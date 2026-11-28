@@ -9,6 +9,7 @@ export type ContinuousLightSensorType =
 
 export interface LightSensorDataEventMessages {
   light: {
+    /** lux */
     light: number;
   };
 }
@@ -17,7 +18,7 @@ const _console = createConsole("LightSensorDataManager", { log: false });
 
 class LightSensorDataManager {
   parseData(dataView: DataView<ArrayBuffer>, scalar: number) {
-    const light = dataView.getFloat32(0, true) * scalar;
+    const light = dataView.getUint16(0, true) * scalar;
     _console.log({ light });
     return light;
   }

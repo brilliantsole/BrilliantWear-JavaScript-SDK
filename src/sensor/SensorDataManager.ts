@@ -54,6 +54,11 @@ import LightSensorDataManager, {
   LightSensorDataEventMessages,
   LightSensorTypes,
 } from "./LightSensorDataManager.ts";
+import TemperatureSensorDataManager, {
+  ContinuousTemperatureSensorTypes,
+  TemperatureSensorDataEventMessages,
+  TemperatureSensorTypes,
+} from "./TemperatureSensorDataManager.ts";
 import TrackpadSensorDataManager, {
   TrackpadMessageType,
   TrackpadSensorDataEventMessages,
@@ -75,6 +80,7 @@ export const SensorTypes = [
   ...TouchSensorTypes,
   ...LightSensorTypes,
   ...TrackpadSensorTypes,
+  ...TemperatureSensorTypes,
 ] as const;
 export type SensorType = (typeof SensorTypes)[number];
 
@@ -83,6 +89,7 @@ export const ContinuousSensorTypes = [
   ...ContinuousMotionTypes,
   ...ContinuousBarometerSensorTypes,
   ...ContinuousLightSensorTypes,
+  ...ContinuousTemperatureSensorTypes,
 ] as const;
 export type ContinuousSensorType = (typeof ContinuousSensorTypes)[number];
 
@@ -118,7 +125,8 @@ export type BaseSensorDataEventMessages = BarometerSensorDataEventMessages &
   ButtonSensorDataEventMessages &
   TouchSensorDataEventMessages &
   LightSensorDataEventMessages &
-  TrackpadSensorDataEventMessages;
+  TrackpadSensorDataEventMessages &
+  TemperatureSensorDataEventMessages;
 type _SensorDataEventMessages = ExtendInterfaceValues<
   AddKeysAsPropertyToInterface<BaseSensorDataEventMessages, "sensorType">,
   BaseSensorDataEventMessage
@@ -213,6 +221,7 @@ class SensorDataManager {
   touchSensorDataManager = new TouchSensorDataManager();
   lightSensorDataManager = new LightSensorDataManager();
   trackpadSensorDataManager = new TrackpadSensorDataManager();
+  temperatureSensorDataManager = new TemperatureSensorDataManager();
 
   #scalars: Map<SensorType, number> = new Map();
   #counts: Map<SensorType, number> = new Map();
@@ -440,6 +449,12 @@ class SensorDataManager {
         return;
       case "light":
         sensorData = this.lightSensorDataManager.parseData(dataView, scalar);
+        break;
+      case "temperature":
+        sensorData = this.temperatureSensorDataManager.parseData(
+          dataView,
+          scalar,
+        );
         break;
       case "trackpadBitmaps":
         sensorData = this.trackpadSensorDataManager.parseBitmaps(dataView);

@@ -43,6 +43,9 @@
     <button id="addDevice">add device</button>
 
     <br /><br />
+    <label>battery level: <span id="batteryLevel">0</span>%</label>
+    <br /><br />
+
     <label>
       orientation
       <select id="orientationSelect" disabled>
@@ -92,6 +95,14 @@
     <label>
       gravity data:
       <pre id="gravityData"></pre>
+    </label>
+    <br />
+
+    <button id="toggleTemperature" disabled>enable temperature</button>
+    <br />
+    <label>
+      temperature data:
+      <pre id="temperatureData"></pre>
     </label>
     <br />
 
@@ -201,6 +212,35 @@
     </label>
     <br />
 
+    <div id="leds">
+      <template id="analogSingleLedTemplate">
+        <div class="setLed">
+          <input type="color" disabled />
+          <input type="range" min="0" max="255" step="1" value="0" />
+        </div>
+      </template>
+      <template id="digitalSingleLedTemplate">
+        <div class="setLed">
+          <input type="color" disabled />
+          <input type="checkbox" />
+        </div>
+      </template>
+      <template id="digitalRGBLedTemplate">
+        <div class="setLed">
+          <input type="color" disabled />
+          <label>r<input type="checkbox" class="r" /> </label>
+          <label>g<input type="checkbox" class="g" /> </label>
+          <label>b<input type="checkbox" class="b" /> </label>
+        </div>
+      </template>
+      <template id="analogRGBLedTemplate">
+        <div class="setLed">
+          <input type="color" />
+        </div>
+      </template>
+    </div>
+    <br />
+
     <button id="toggleMicrophoneRecording" disabled>record microphone</button>
     <br />
     <label>
@@ -271,6 +311,12 @@
                 color="black"
                 radius="0.003"
                 position="0 0.032 -0.007"
+              ></a-sphere>
+              <a-sphere
+                class="led"
+                color="black"
+                radius="0.002"
+                position="0.007 0.027 -0.004"
               ></a-sphere>
             </a-entity>
           </a-entity>

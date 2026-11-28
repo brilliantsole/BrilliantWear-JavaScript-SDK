@@ -4,6 +4,7 @@ export declare const ContinuousLightSensorTypes: readonly ["light"];
 export type ContinuousLightSensorType = (typeof ContinuousLightSensorTypes)[number];
 export interface LightSensorDataEventMessages {
     light: {
+        /** lux */
         light: number;
     };
 }

@@ -551,6 +551,7 @@ function incrementQuaternionPermutation(offset = 1) {
 window.incrementQuaternionPermutation = incrementQuaternionPermutation;
 
 document.addEventListener("keydown", (event) => {
+  let preventDefault = true;
   switch (event.key) {
     case ".":
       incrementQuaternionPermutation(-1);
@@ -558,6 +559,11 @@ document.addEventListener("keydown", (event) => {
     case "/":
       incrementQuaternionPermutation(1);
       break;
+    default:
+      preventDefault = false;
+      break;
   }
-  event.preventDefault();
+  if (preventDefault) {
+    event.preventDefault();
+  }
 });

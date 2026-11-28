@@ -131,6 +131,33 @@ const updateTargetRotationEntityQuaternion = (quaternion, timestamp) => {
   targetPositionEntity.object3D.quaternion.set(x, y, z, w);
 };
 
+const ledEntity = targetEntity.querySelector(".led");
+/**
+ * @param {number} index
+ * @param {string|number} color
+ */
+const updateLed = (index, color) => {
+  // console.log("updateLed", { index, color });
+  if (index != 0) {
+    console.error(`invalid ledMaterials index ${index}`);
+    return;
+  }
+  ledEntity.components.material.material.color.set(color);
+};
+
+// BATTERY LEVEL
+/** @type {HTMLSpanElement} */
+const batteryLevelSpan = document.getElementById("batteryLevel");
+onRingDeviceConnected((device) => {
+  device.addEventListener(
+    "batteryLevel",
+    () => {
+      batteryLevelSpan.textContent = device.batteryLevel;
+    },
+    { immediate: true, ...device.connectionAbortSignalObject },
+  );
+});
+
 // ORIENTATION
 /** @type {HTMLSelectElement} */
 const orientationSelect = document.getElementById("orientationSelect");
@@ -445,8 +472,8 @@ function drawTrackpadCanvas(vector, isMovement, canvas, context, scalar = 1) {
   }
 
   // crosshair
-  context.strokeStyle = "white";
-  context.lineWidth = 0.5;
+  context.strokeStyle = "grey";
+  context.lineWidth = 1;
   context.beginPath();
   context.moveTo(0.5 * width, 0);
   context.lineTo(0.5 * width, height);
@@ -469,6 +496,15 @@ function drawTrackpadCanvas(vector, isMovement, canvas, context, scalar = 1) {
   context.arc(x * width, y * height, radius, 0, 2 * Math.PI);
   context.fill();
 }
+
+// TEMPERATURE
+setupSensor({
+  type: "temperature",
+  buttonId: "toggleTemperature",
+  dataId: "temperatureData",
+  label: "temperature",
+  formatData: ({ timestamp, temperature }) => ({ timestamp, temperature }),
+});
 
 // TAP DETECTOR
 setupSensor({
@@ -710,6 +746,151 @@ onRingDeviceConnected((device) => {
   );
 });
 
+// LEDS
+const setLedInterval = 20;
+const throttledSetDeviceLeds = BW.ThrottleUtils.throttle(
+  /**
+   * @param {BW.Device} device
+   * @param {BW.LedColorConfiguration[]} ledConfigurations
+   */
+  (device, ledConfigurations) => {
+    device.setLeds(ledConfigurations);
+  },
+  setLedInterval,
+  true,
+);
+/** @param {BW.LedColorConfiguration[]} ledConfigurations */
+const setLeds = (ledConfigurations) => {
+  const device = getPMSGDevice();
+  if (device) {
+    throttledSetDeviceLeds(device, ledConfigurations);
+  } else {
+    ledConfigurations.forEach(({ index, color }) => {
+      updateLed(index, color);
+    });
+  }
+};
+
+const ledsContainer = document.getElementById("leds");
+/** @type {{range?: HTMLInputElement, colorInput?: HTMLInputElement, checkbox?: HTMLInputElement}[]} */
+const setLedContainers = [];
+/** @type {Record<BW.LedType, HTMLTemplateElement>} */
+const setLedTemplates = {
+  analogSingle: document.getElementById("analogSingleLedTemplate"),
+  digitalSingle: document.getElementById("digitalSingleLedTemplate"),
+  digitalRGB: document.getElementById("digitalRGBLedTemplate"),
+  analogRGB: document.getElementById("analogRGBLedTemplate"),
+};
+
+onRingDeviceIsConnected((device) => {
+  device.addEventListener(
+    "setLed",
+    (event) => {
+      const { ledIndex, led } = event.message;
+      const color = BW.rgbToHex(led.color);
+      updateLed(ledIndex, color);
+    },
+    device.connectionAbortSignalObject,
+  );
+
+  setLedContainers.forEach((container) => container.remove());
+  setLedContainers.length = 0;
+
+  device.leds.forEach((led, index) => {
+    const template = setLedTemplates[led.type];
+    const setLedContainer = template.content
+      .cloneNode(true)
+      .querySelector(".setLed");
+    /** @type {HTMLInputElement} */
+    const range = setLedContainer.querySelector(`input[type="range"]`);
+    let onRangeInput = () => {
+      if (!range.isChanging) {
+        return;
+      }
+      device.setLed({ index, brightness: +range.value });
+    };
+    onRangeInput = BW.ThrottleUtils.throttle(
+      onRangeInput,
+      setLedInterval,
+      true,
+    );
+    range?.addEventListener("input", () => onRangeInput());
+    /** @type {HTMLInputElement} */
+    const colorInput = setLedContainer.querySelector(`input[type="color"]`);
+    let onColorInput = () => {
+      if (!colorInput.isChanging) {
+        return;
+      }
+      device.setLed({ index, color: colorInput.value });
+    };
+    onColorInput = BW.ThrottleUtils.throttle(
+      onColorInput,
+      setLedInterval,
+      true,
+    );
+    colorInput?.addEventListener("input", (event) => onColorInput());
+    if (colorInput?.disabled) {
+      colorInput.value = BW.rgbToHex(led.maxColor);
+    }
+    /** @type {HTMLInputElement} */
+    const checkbox = setLedContainer.querySelector(`input[type="checkbox"]`);
+    let onCheckboxInput = () => {
+      if (!checkbox.isChanging) {
+        return;
+      }
+
+      device.setLed({
+        index,
+        brightness: checkbox.checked ? 255 : 0,
+      });
+    };
+    onCheckboxInput = BW.ThrottleUtils.throttle(
+      onCheckboxInput,
+      setLedInterval,
+      true,
+    );
+    checkbox?.addEventListener("input", (event) => onCheckboxInput());
+
+    [range, colorInput, checkbox].forEach((input) => {
+      input?.addEventListener("focusin", () => {
+        input.isChanging = true;
+      });
+      input?.addEventListener("focusout", () => {
+        input.isChanging = false;
+      });
+      input?.addEventListener("mousedown", (event) => {
+        input.isChanging = true;
+      });
+      if (input?.type != "color") {
+        input?.addEventListener("change", (event) => {
+          input.isChanging = false;
+        });
+      }
+    });
+
+    setLedContainers[index] = { range, colorInput, checkbox };
+
+    ledsContainer.appendChild(setLedContainer);
+  });
+
+  device.addEventListener("setLed", (event) => {
+    const { led, ledIndex } = event.message;
+    const { range, checkbox, colorInput } = setLedContainers[ledIndex];
+
+    [range, checkbox, colorInput].forEach((input) => {
+      if (colorInput && !colorInput.disabled && !colorInput.isChanging) {
+        colorInput.value = BW.rgbToHex(led.color);
+      }
+      if (checkbox && !checkbox.isChanging) {
+        checkbox.checked = BW.projectColor(led.color, led.maxColor) > 0;
+      }
+      if (range && !range.isChanging) {
+        range.value = BW.projectColor(led.color, led.maxColor) * 255;
+      }
+    });
+  });
+});
+
 // MICROPHONE
 
 const toggleMicrophoneRecordingButton = document.getElementById(
@@ -770,8 +951,10 @@ onRingDeviceIsConnected((device, isConnected) => {
       async (event) => {
         if (device.microphoneStatus == "streaming") {
           device.startRecordingMicrophone();
+          device.setLed({ index: 0, brightness: 100 });
         } else {
           device.stopRecordingMicrophone();
+          device.setLed({ index: 0, brightness: 0 });
         }
       },
       device.connectionAbortSignalObject,

@@ -219,7 +219,7 @@ export type TrackpadSensorEventDispatcher = EventDispatcher<
   TrackpadSensorEventMessages
 >;
 
-const _console = createConsole("TrackpadSensorDataManager", { log: true });
+const _console = createConsole("TrackpadSensorDataManager", { log: false });
 
 class TrackpadSensorDataManager {
   constructor() {
