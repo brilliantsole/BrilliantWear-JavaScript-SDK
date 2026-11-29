@@ -40,6 +40,13 @@ import TouchSensorDataManager, {
   TouchSensorEventTypes,
   TouchSensorTypes,
 } from "./TouchSensorDataManager.ts";
+import SwitchSensorDataManager, {
+  SwitchSensorDataEventMessages,
+  SwitchSensorEventDispatcher,
+  SwitchSensorEventMessages,
+  SwitchSensorEventTypes,
+  SwitchSensorTypes,
+} from "./SwitchSensorDataManager.ts";
 import Device from "../Device.ts";
 import {
   AddKeysAsPropertyToInterface,
@@ -81,6 +88,7 @@ export const SensorTypes = [
   ...LightSensorTypes,
   ...TrackpadSensorTypes,
   ...TemperatureSensorTypes,
+  ...SwitchSensorTypes,
 ] as const;
 export type SensorType = (typeof SensorTypes)[number];
 
@@ -111,6 +119,7 @@ export const SensorDataEventTypes = [
   ...ButtonSensorEventTypes,
   ...TouchSensorEventTypes,
   ...TrackpadSensorEventTypes,
+  ...SwitchSensorEventTypes,
 ] as const;
 export type SensorDataEventType = (typeof SensorDataEventTypes)[number];
 
@@ -126,7 +135,8 @@ export type BaseSensorDataEventMessages = BarometerSensorDataEventMessages &
   TouchSensorDataEventMessages &
   LightSensorDataEventMessages &
   TrackpadSensorDataEventMessages &
-  TemperatureSensorDataEventMessages;
+  TemperatureSensorDataEventMessages &
+  SwitchSensorDataEventMessages;
 type _SensorDataEventMessages = ExtendInterfaceValues<
   AddKeysAsPropertyToInterface<BaseSensorDataEventMessages, "sensorType">,
   BaseSensorDataEventMessage
@@ -141,7 +151,9 @@ export type SensorDataEventMessages = (_SensorDataEventMessages &
   PressureSensorEventMessages &
   ButtonSensorEventMessages &
   TouchSensorEventMessages &
-  TrackpadSensorEventMessages;
+  TrackpadSensorEventMessages &
+  TemperatureSensorDataEventMessages &
+  SwitchSensorEventMessages;
 
 export type SensorDataEventDispatcher = EventDispatcher<
   Device,
@@ -222,6 +234,7 @@ class SensorDataManager {
   lightSensorDataManager = new LightSensorDataManager();
   trackpadSensorDataManager = new TrackpadSensorDataManager();
   temperatureSensorDataManager = new TemperatureSensorDataManager();
+  switchSensorDataManager = new SwitchSensorDataManager();
 
   #scalars: Map<SensorType, number> = new Map();
   #counts: Map<SensorType, number> = new Map();
@@ -258,6 +271,8 @@ class SensorDataManager {
       eventDispatcher as TouchSensorEventDispatcher;
     this.trackpadSensorDataManager.eventDispatcher =
       eventDispatcher as TrackpadSensorEventDispatcher;
+    this.switchSensorDataManager.eventDispatcher =
+      eventDispatcher as SwitchSensorEventDispatcher;
   }
 
   get dispatchEvent() {
@@ -335,6 +350,9 @@ class SensorDataManager {
           break;
         case "touches":
           this.touchSensorDataManager.numberOfTouches = sensorCount;
+          break;
+        case "switches":
+          this.switchSensorDataManager.numberOfSwitches = sensorCount;
           break;
         default:
           _console.warn(`uncaught count for sensorType "${sensorType}"`);
@@ -441,6 +459,9 @@ class SensorDataManager {
       case "touches":
         sensorData = this.touchSensorDataManager.parseData(dataView);
         break;
+      case "switches":
+        sensorData = this.switchSensorDataManager.parseData(dataView);
+        break;
       case "camera":
         // we parse camera data using CameraManager
         return;
@@ -531,6 +552,7 @@ class SensorDataManager {
     this.buttonSensorDataManager.clear();
     this.touchSensorDataManager.clear();
     this.trackpadSensorDataManager.clear();
+    this.switchSensorDataManager.clear();
   }
 }
 

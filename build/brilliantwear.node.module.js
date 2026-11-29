@@ -198,7 +198,7 @@ function setAllConsoleLevelFlags(levelFlags) {
     Console.setAllLevelFlags(levelFlags);
 }
 
-const _console$12 = createConsole("EventDispatcher", { log: false });
+const _console$13 = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
 const DefaultEventDispatcherOptions = {
     once: false,
@@ -219,7 +219,7 @@ class EventDispatcher {
         autoBind$1(this);
         this.#target = target;
         this.#validEventTypes = validEventTypes;
-        _console$12.assertWithError(
+        _console$13.assertWithError(
         !validEventTypes.includes(wildcardEventType), `eventTypes cannot include the wildcardSymbol "${wildcardEventType}"`);
     }
     #isValidEventType(type) {
@@ -240,7 +240,7 @@ class EventDispatcher {
         }
         if (!this.#listeners[type]) {
             this.#listeners[type] = [];
-            _console$12.log(`creating "${type}" listeners array`, this.#listeners[type]);
+            _console$13.log(`creating "${type}" listeners array`, this.#listeners[type]);
         }
         const alreadyAdded = this.#listeners[type].find((listenerObject) => {
             return (listenerObject.listener === listener &&
@@ -249,15 +249,15 @@ class EventDispatcher {
             );
         });
         if (alreadyAdded) {
-            _console$12.log("already added listener");
+            _console$13.log("already added listener");
             return;
         }
         let signalAbortController;
         if (options.signal) {
             signalAbortController = new AbortController();
-            _console$12.log(`listening to "abort" signal`);
+            _console$13.log(`listening to "abort" signal`);
             options.signal.addEventListener("abort", () => {
-                _console$12.log(`removing "${type}" listener after receiving "abort" signal`);
+                _console$13.log(`removing "${type}" listener after receiving "abort" signal`);
                 this.removeEventListener(type, listener);
             }, { once: true, signal: signalAbortController.signal });
         }
@@ -268,9 +268,9 @@ class EventDispatcher {
             signal: options.signal,
             signalAbortController,
         };
-        _console$12.log(`adding "${type}" listener`, listenerObject);
+        _console$13.log(`adding "${type}" listener`, listenerObject);
         this.#listeners[type].push(listenerObject);
-        _console$12.log(`currently have ${this.#listeners[type].length} "${type}" listeners`);
+        _console$13.log(`currently have ${this.#listeners[type].length} "${type}" listeners`);
         if (options.immediate && type != wildcardEventType) {
             const latestEvent = this.#latestEvents[type];
             if (latestEvent) {
@@ -285,12 +285,12 @@ class EventDispatcher {
         }
         if (!this.#listeners[type])
             return;
-        _console$12.log(`removing "${type}" listener...`, listener);
+        _console$13.log(`removing "${type}" listener...`, listener);
         let foundListener = false;
         this.#listeners[type].forEach((listenerObj) => {
             const isListenerToRemove = listenerObj.listener === listener;
             if (isListenerToRemove) {
-                _console$12.log(`flagging "${type}" listener for removal`, listener);
+                _console$13.log(`flagging "${type}" listener for removal`, listener);
                 listenerObj.shouldRemove = true;
                 listenerObj?.signalAbortController?.abort();
                 foundListener = true;
@@ -306,11 +306,11 @@ class EventDispatcher {
         }
         if (!this.#listeners[type])
             return;
-        _console$12.log(`removing "${type}" listeners...`);
+        _console$13.log(`removing "${type}" listeners...`);
         this.#listeners[type] = [];
     }
     removeAllEventListeners() {
-        _console$12.log(`removing listeners...`);
+        _console$13.log(`removing listeners...`);
         this.#listeners = {};
     }
     dispatchEvent(type, message) {
@@ -326,15 +326,15 @@ class EventDispatcher {
         this.#dispatchEvent(type, message, true);
     }
     #invokeListener(listenerObject, type, message) {
-        _console$12.log(`dispatching "${type}" listener`, listenerObject);
+        _console$13.log(`dispatching "${type}" listener`, listenerObject);
         try {
             listenerObject.listener({ type, target: this.#target, message });
         }
         catch (error) {
-            _console$12.error(error);
+            _console$13.error(error);
         }
         if (listenerObject.once) {
-            _console$12.log(`flagging "${type}" listener`, listenerObject);
+            _console$13.log(`flagging "${type}" listener`, listenerObject);
             listenerObject.shouldRemove = true;
         }
     }
@@ -365,12 +365,12 @@ class EventDispatcher {
     }
 }
 
-const _console$11 = createConsole("Timer", { log: false });
+const _console$12 = createConsole("Timer", { log: false });
 async function wait(delay, signal) {
-    _console$11.log(`waiting for ${delay}ms`);
+    _console$12.log(`waiting for ${delay}ms`);
     return new Promise((resolve) => {
         if (signal) {
-            _console$11.log("aborting out of wait early");
+            _console$12.log("aborting out of wait early");
             signal.onabort = () => resolve();
         }
         setTimeout(() => resolve(), delay);
@@ -382,8 +382,8 @@ class Timer {
         return this.#callback;
     }
     set callback(newCallback) {
-        _console$11.assertTypeWithError(newCallback, "function");
-        _console$11.log({ newCallback });
+        _console$12.assertTypeWithError(newCallback, "function");
+        _console$12.log({ newCallback });
         this.#callback = newCallback;
         if (this.isRunning) {
             this.restart();
@@ -394,9 +394,9 @@ class Timer {
         return this.#interval;
     }
     set interval(newInterval) {
-        _console$11.assertTypeWithError(newInterval, "number");
-        _console$11.assertWithError(newInterval > 0, "interval must be above 0");
-        _console$11.log({ newInterval });
+        _console$12.assertTypeWithError(newInterval, "number");
+        _console$12.assertWithError(newInterval > 0, "interval must be above 0");
+        _console$12.log({ newInterval });
         this.#interval = newInterval;
         if (this.isRunning) {
             this.restart();
@@ -412,10 +412,10 @@ class Timer {
     }
     start(immediately = false) {
         if (this.isRunning) {
-            _console$11.log("interval already running");
+            _console$12.log("interval already running");
             return;
         }
-        _console$11.log(`starting interval every ${this.#interval}ms`);
+        _console$12.log(`starting interval every ${this.#interval}ms`);
         this.#intervalId = setInterval(this.#callback, this.#interval);
         if (immediately) {
             this.#callback();
@@ -423,10 +423,10 @@ class Timer {
     }
     stop() {
         if (!this.isRunning) {
-            _console$11.log("interval already not running");
+            _console$12.log("interval already not running");
             return;
         }
-        _console$11.log("stopping interval");
+        _console$12.log("stopping interval");
         clearInterval(this.#intervalId);
         this.#intervalId = undefined;
     }
@@ -491,7 +491,7 @@ else {
 const textEncoder = new _TextEncoder();
 const textDecoder = new _TextDecoder();
 
-const _console$10 = createConsole("ArrayBufferUtils", { log: false });
+const _console$11 = createConsole("ArrayBufferUtils", { log: false });
 function concatenateArrayBuffers(...arrayBuffers) {
     arrayBuffers = arrayBuffers.filter((arrayBuffer) => arrayBuffer != undefined || arrayBuffer != null);
     arrayBuffers = arrayBuffers.map((arrayBuffer) => {
@@ -568,7 +568,7 @@ function sliceDataView(dataView, begin, length) {
     if (length != undefined) {
         end = dataView.byteOffset + begin + length;
     }
-    _console$10.log({ dataView, begin, end, length });
+    _console$11.log({ dataView, begin, end, length });
     return new DataView(dataView.buffer.slice(dataView.byteOffset + begin, end));
 }
 async function getFileBuffer(file) {
@@ -606,7 +606,7 @@ function valueToUInt8ArrayBuffer(value) {
     return valueToUInt8DataView(value).buffer;
 }
 
-const _console$$ = createConsole("ParseUtils", { log: false });
+const _console$10 = createConsole("ParseUtils", { log: false });
 function parseStringFromDataView(dataView, byteOffset = 0) {
     const stringLength = dataView.getUint8(byteOffset++);
     const string = textDecoder.decode(dataView.buffer.slice(dataView.byteOffset + byteOffset, dataView.byteOffset + byteOffset + stringLength));
@@ -617,7 +617,7 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
     let byteOffset = 0;
     while (byteOffset < dataView.byteLength) {
         const messageTypeEnum = dataView.getUint8(byteOffset++);
-        _console$$.assertWithError(messageTypeEnum in messageTypes, `invalid messageTypeEnum ${messageTypeEnum}`);
+        _console$10.assertWithError(messageTypeEnum in messageTypes, `invalid messageTypeEnum ${messageTypeEnum}`);
         const messageType = messageTypes[messageTypeEnum];
         let messageLength;
         if (parseMessageLengthAsUint16) {
@@ -627,7 +627,7 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
         else {
             messageLength = dataView.getUint8(byteOffset++);
         }
-        _console$$.log({
+        _console$10.log({
             messageTypeEnum,
             messageType,
             messageLength,
@@ -635,14 +635,14 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
             byteOffset,
         });
         const _dataView = sliceDataView(dataView, byteOffset, messageLength);
-        _console$$.log({ _dataView });
+        _console$10.log({ _dataView });
         byteOffset += messageLength;
         const isLast = byteOffset >= dataView.byteLength;
         callback(messageType, _dataView, context, isLast);
     }
 }
 function enumToArrayBuffer(enumeration, value) {
-    _console$$.assertEnumWithError(enumeration, value);
+    _console$10.assertEnumWithError(enumeration, value);
     const valueEnum = enumeration.indexOf(value);
     return valueToUInt8ArrayBuffer(valueEnum);
 }
@@ -661,7 +661,7 @@ function valueToUInt32DataView(value, littleEndian) {
 }
 
 var _a$8;
-const _console$_ = createConsole("FileTransferManager", { log: false });
+const _console$$ = createConsole("FileTransferManager", { log: false });
 const emptyHeaderDataView = new DataView(new ArrayBuffer(2));
 emptyHeaderDataView.setUint16(0, 2, true);
 const FileTransferMessageTypes = [
@@ -730,19 +730,19 @@ class FileTransferManager {
         return this.eventDispatcher.waitForEvent;
     }
     #assertValidType(type) {
-        _console$_.assertEnumWithError(FileTypes, type);
+        _console$$.assertEnumWithError(FileTypes, type);
     }
     #isValidType(type) {
         return FileTypes.includes(type);
     }
     #assertValidTypeEnum(typeEnum) {
-        _console$_.assertWithError(typeEnum in FileTypes, `invalid typeEnum ${typeEnum}`);
+        _console$$.assertWithError(typeEnum in FileTypes, `invalid typeEnum ${typeEnum}`);
     }
     #assertValidStatusEnum(statusEnum) {
-        _console$_.assertWithError(statusEnum in FileTransferStatuses, `invalid statusEnum ${statusEnum}`);
+        _console$$.assertWithError(statusEnum in FileTransferStatuses, `invalid statusEnum ${statusEnum}`);
     }
     #assertValidCommand(command) {
-        _console$_.assertEnumWithError(FileTransferCommands, command);
+        _console$$.assertEnumWithError(FileTransferCommands, command);
     }
     #fileTypes = [];
     get fileTypes() {
@@ -756,7 +756,7 @@ class FileTransferManager {
             .map((index) => FileTypes[index])
             .filter(Boolean);
         this.#fileTypes = fileTypes;
-        _console$_.log("fileTypes", fileTypes);
+        _console$$.log("fileTypes", fileTypes);
         this.#dispatchEvent("getFileTypes", {
             fileTypes: this.#fileTypes,
         });
@@ -773,18 +773,18 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$_.log("parseFileMaxLength", dataView);
+        _console$$.log("parseFileMaxLength", dataView);
         const maxLength = dataView.getUint32(0, true);
-        _console$_.log(`maxLength: ${maxLength / 1024}kB`);
+        _console$$.log(`maxLength: ${maxLength / 1024}kB`);
         this.#updateMaxLength(maxLength);
     }
     #updateMaxLength(maxLength) {
-        _console$_.log({ maxLength });
+        _console$$.log({ maxLength });
         this.#maxLength = maxLength;
         this.#dispatchEvent("maxFileLength", { maxFileLength: maxLength });
     }
     #assertValidLength(length) {
-        _console$_.assertWithError(length <= this.maxLength, `file length ${length}kB too large - must be ${this.maxLength}kB or less`);
+        _console$$.assertWithError(length <= this.maxLength, `file length ${length}kB too large - must be ${this.maxLength}kB or less`);
     }
     #type;
     get type() {
@@ -794,21 +794,21 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$_.log("parseFileType", dataView);
+        _console$$.log("parseFileType", dataView);
         const typeEnum = dataView.getUint8(0);
         this.#assertValidTypeEnum(typeEnum);
         const type = FileTypes[typeEnum];
         this.#updateType(type);
     }
     #updateType(type) {
-        _console$_.log({ fileTransferType: type });
+        _console$$.log({ fileTransferType: type });
         this.#type = type;
         this.#dispatchEvent("getFileType", { fileType: type });
     }
     async #setType(newType, sendImmediately) {
         this.#assertValidType(newType);
         if (this.type == newType && !this.isClientConnectionType) {
-            _console$_.log(`redundant type assignment ${newType}`);
+            _console$$.log(`redundant type assignment ${newType}`);
             return;
         }
         let promise;
@@ -822,7 +822,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$_.log(`different fileType "${fileType}" - waiting for "${newType}"`);
+                        _console$$.log(`different fileType "${fileType}" - waiting for "${newType}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -838,21 +838,21 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$_.log("parseFileLength", dataView, { isSending });
+        _console$$.log("parseFileLength", dataView, { isSending });
         const length = dataView.getUint32(0, true);
         this.#updateLength(length);
     }
     #updateLength(length) {
-        _console$_.log(`length: ${length / 1024}kB (${length} bytes)`);
+        _console$$.log(`length: ${length / 1024}kB (${length} bytes)`);
         this.#length = length;
         this.#dispatchEvent("getFileLength", { fileLength: length });
     }
     async #setLength(newLength, sendImmediately) {
-        _console$_.assertTypeWithError(newLength, "number");
+        _console$$.assertTypeWithError(newLength, "number");
         this.#assertValidLength(newLength);
-        _console$_.log("#setLength", { newLength, sendImmediately });
+        _console$$.log("#setLength", { newLength, sendImmediately });
         if (this.length == newLength && !this.isClientConnectionType) {
-            _console$_.log(`redundant length assignment ${newLength}`);
+            _console$$.log(`redundant length assignment ${newLength}`);
             return;
         }
         let promise;
@@ -866,7 +866,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$_.log(`different fileLength "${fileLength}" - waiting for "${newLength}"`);
+                        _console$$.log(`different fileLength "${fileLength}" - waiting for "${newLength}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -884,20 +884,20 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$_.log("checksum", dataView);
+        _console$$.log("checksum", dataView);
         const checksum = dataView.getUint32(0, true);
         this.#updateChecksum(checksum);
     }
     #updateChecksum(checksum) {
-        _console$_.log({ checksum });
+        _console$$.log({ checksum });
         this.#checksum = checksum;
         this.#dispatchEvent("getFileChecksum", { fileChecksum: checksum });
     }
     async #setChecksum(newChecksum, sendImmediately) {
-        _console$_.assertTypeWithError(newChecksum, "number");
-        _console$_.log("#setChecksum", { newChecksum, sendImmediately });
+        _console$$.assertTypeWithError(newChecksum, "number");
+        _console$$.log("#setChecksum", { newChecksum, sendImmediately });
         if (this.checksum == newChecksum && !this.isClientConnectionType) {
-            _console$_.log(`redundant checksum assignment ${newChecksum}`);
+            _console$$.log(`redundant checksum assignment ${newChecksum}`);
             return;
         }
         let promise;
@@ -911,7 +911,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$_.log(`different fileChecksum "${fileChecksum}" - waiting for "${newChecksum}"`);
+                        _console$$.log(`different fileChecksum "${fileChecksum}" - waiting for "${newChecksum}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -935,12 +935,12 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$_.log(`different fileTransferStatus "${fileTransferStatus}" - waiting for "${expectedStatus}"`);
+                        _console$$.log(`different fileTransferStatus "${fileTransferStatus}" - waiting for "${expectedStatus}"`);
                     }
                 }, { signal: abortController.signal });
             });
         }
-        _console$_.log(`setting command ${command}`);
+        _console$$.log(`setting command ${command}`);
         this.sendMessages([
             {
                 type: "setFileTransferCommand",
@@ -950,11 +950,11 @@ class FileTransferManager {
         await promise;
     }
     #parseFileTransferCommand(dataView) {
-        _console$_.log("parseFileTransferCommand", dataView);
+        _console$$.log("parseFileTransferCommand", dataView);
         const commandEnum = dataView.getUint8(0);
         const command = FileTransferCommands[commandEnum];
-        _console$_.assertEnumWithError(FileTransferCommands, command);
-        _console$_.log({ command });
+        _console$$.assertEnumWithError(FileTransferCommands, command);
+        _console$$.log({ command });
     }
     #status = "idle";
     get status() {
@@ -964,14 +964,14 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$_.log("parseFileTransferStatus", dataView);
+        _console$$.log("parseFileTransferStatus", dataView);
         const statusEnum = dataView.getUint8(0);
         this.#assertValidStatusEnum(statusEnum);
         const status = FileTransferStatuses[statusEnum];
         this.#updateStatus(status);
     }
     #updateStatus(status) {
-        _console$_.log({ status });
+        _console$$.log({ status });
         this.#status = status;
         this.#receivedBlocks.length = 0;
         this.#isCancelling = false;
@@ -989,18 +989,18 @@ class FileTransferManager {
         }
     }
     #assertIsIdle() {
-        _console$_.assertWithError(this.#status == "idle", "status is not idle");
+        _console$$.assertWithError(this.#status == "idle", "status is not idle");
     }
     #assertIsNotIdle() {
-        _console$_.assertWithError(this.#status != "idle", "status is idle");
+        _console$$.assertWithError(this.#status != "idle", "status is idle");
     }
     #receivedBlocks = [];
     async #parseFileBlock(dataView, isSending) {
-        _console$_.log("parseFileBlock", dataView, { isSending });
+        _console$$.log("parseFileBlock", dataView, { isSending });
         if (this.#receivedBlocks.length == 0) {
             if (this.isClientConnectionType) {
                 const headerLength = dataView.getUint16(0, true);
-                _console$_.log({ headerLength });
+                _console$$.log({ headerLength });
                 this.#headerLength = headerLength;
             }
             else {
@@ -1018,20 +1018,20 @@ class FileTransferManager {
             ? this.#length + this.#headerLength
             : this.#length;
         const progress = bytesReceived / length;
-        _console$_.log(`received ${bytesReceived}/${length}} bytes (${progress * 100}%) - ${length - bytesReceived} bytes remaining`);
+        _console$$.log(`received ${bytesReceived}/${length}} bytes (${progress * 100}%) - ${length - bytesReceived} bytes remaining`);
         const direction = "receiving";
         const indirectly = !this.#isRequestingReceive;
         const fileType = this.type;
         let file;
         const isComplete = progress == 1;
-        _console$_.log({ isComplete });
+        _console$$.log({ isComplete });
         let buffer;
         let fileConfiguration;
         if (isComplete) {
             buffer = concatenateArrayBuffers(this.#receivedBlocks);
             file = this.#createFile(buffer);
-            _console$_.assertWithError(file, "file not created");
-            _console$_.log("received file", file);
+            _console$$.assertWithError(file, "file not created");
+            _console$$.log("received file", file);
             file = file;
             buffer = buffer;
             const checksum = this.#checksum;
@@ -1065,18 +1065,18 @@ class FileTransferManager {
                 (this.isClientConnectionType && !isSending)) {
                 const dataView = new DataView(new ArrayBuffer(4));
                 dataView.setUint32(0, bytesReceived, true);
-                _console$_.log("sending fileBytesTransferred", { bytesReceived });
+                _console$$.log("sending fileBytesTransferred", { bytesReceived });
                 await this.sendMessages([
                     { type: "fileBytesTransferred", data: dataView.buffer },
                 ]);
             }
             else {
-                _console$_.log("not sending fileBytesTransferred (not requesting)");
+                _console$$.log("not sending fileBytesTransferred (not requesting)");
             }
         }
     }
     parseMessage(messageType, dataView, isSending) {
-        _console$_.log({ messageType, isSending }, dataView);
+        _console$$.log({ messageType, isSending }, dataView);
         switch (messageType) {
             case "getFileTypes":
                 this.#parseFileTypes(dataView, isSending);
@@ -1117,7 +1117,7 @@ class FileTransferManager {
     }
     #file;
     async send(type, file, includesHeader) {
-        _console$_.log("send", { type, includesHeader }, file);
+        _console$$.log("send", { type, includesHeader }, file);
         {
             this.#assertIsIdle();
             this.#assertValidType(type);
@@ -1129,7 +1129,7 @@ class FileTransferManager {
             const fileDataView = new DataView(fileBufferWithHeader);
             let offset = 0;
             headerLength = fileDataView.getUint16(offset, true);
-            _console$_.log({ headerLength });
+            _console$$.log({ headerLength });
             offset += headerLength;
             fileBuffer = fileBufferWithHeader.slice(offset);
         }
@@ -1139,25 +1139,25 @@ class FileTransferManager {
             fileBufferWithHeader = concatenateArrayBuffers(emptyHeaderDataView.buffer, fileBuffer);
         }
         this.#headerLength = headerLength;
-        _console$_.log({
+        _console$$.log({
             fileBufferWithHeader,
             fileBuffer,
         });
         const fileLength = fileBuffer.byteLength;
         const checksum = crc32(fileBuffer);
-        _console$_.log({ checksum, fileLength });
+        _console$$.log({ checksum, fileLength });
         this.#assertValidLength(fileLength);
         if (type != this.type) {
-            _console$_.log("different fileTypes - sending");
+            _console$$.log("different fileTypes - sending");
         }
         else if (fileLength != this.length) {
-            _console$_.log("different fileLengths - sending");
+            _console$$.log("different fileLengths - sending");
         }
         else if (checksum != this.checksum) {
-            _console$_.log("different fileChecksums - sending");
+            _console$$.log("different fileChecksums - sending");
         }
         else {
-            _console$_.log("attempted sending similar file");
+            _console$$.log("attempted sending similar file");
         }
         const promises = [];
         this.#pendingBufferWithHeader = fileBufferWithHeader;
@@ -1169,26 +1169,26 @@ class FileTransferManager {
         this.sendMessages();
         await Promise.all(promises);
         if (this.#pendingBufferWithHeader != fileBufferWithHeader) {
-            _console$_.log("file uploaded early - exiting");
+            _console$$.log("file uploaded early - exiting");
             return;
         }
         this.#pendingBufferWithHeader = undefined;
         if (this.#status != "sending") {
-            _console$_.log(`status is not "sending" - not gonna send file`);
+            _console$$.log(`status is not "sending" - not gonna send file`);
             return false;
         }
         if (this.#buffer) {
-            _console$_.log("existing buffer");
+            _console$$.log("existing buffer");
             await this.cancel();
             return false;
         }
         if (this.#length != fileLength) {
-            _console$_.log(`wrong fileLength - expected ${fileLength}, got ${this.#length}`);
+            _console$$.log(`wrong fileLength - expected ${fileLength}, got ${this.#length}`);
             await this.cancel();
             return false;
         }
         if (this.#checksum != checksum) {
-            _console$_.log(`wrong checksum - expected ${checksum}, got ${this.#checksum}`);
+            _console$$.log(`wrong checksum - expected ${checksum}, got ${this.#checksum}`);
             await this.cancel();
             return false;
         }
@@ -1202,24 +1202,24 @@ class FileTransferManager {
     }
     onFileConfiguration;
     async onParseFile(partialFileConfiguration) {
-        _console$_.log("onParseFile", partialFileConfiguration);
-        _console$_.assertWithError(this.#type == partialFileConfiguration.fileType, `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`);
+        _console$$.log("onParseFile", partialFileConfiguration);
+        _console$$.assertWithError(this.#type == partialFileConfiguration.fileType, `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`);
         let fileConfiguration = this.getCurrentFileConfiguration();
         if (fileConfiguration) {
-            _console$_.log("fileConfiguration - assigning", partialFileConfiguration);
+            _console$$.log("fileConfiguration - assigning", partialFileConfiguration);
             Object.assign(fileConfiguration, partialFileConfiguration);
         }
         else {
-            _console$_.log("no fileConfiguration - checking #pendingBufferWithHeader");
+            _console$$.log("no fileConfiguration - checking #pendingBufferWithHeader");
             if (!this.#pendingBufferWithHeader) {
-                _console$_.log("no pendingBuffer - skipping");
+                _console$$.log("no pendingBuffer - skipping");
                 return;
             }
             const file = this.#createFile(this.#pendingBufferWithHeader);
             const buffer = this.#pendingBufferWithHeader;
             this.#pendingBufferWithHeader = undefined;
             if (!file) {
-                _console$_.error("no file defined");
+                _console$$.error("no file defined");
                 return;
             }
             const fileType = partialFileConfiguration.fileType;
@@ -1265,7 +1265,7 @@ class FileTransferManager {
                             break;
                     }
                     if (remove) {
-                        _console$_.log("removing fileConfiguration", _fileConfiguration);
+                        _console$$.log("removing fileConfiguration", _fileConfiguration);
                         _fileConfiguration.removed = true;
                         this.fileConfigurations.splice(i, 1);
                     }
@@ -1273,7 +1273,7 @@ class FileTransferManager {
                 break;
         }
         const { indirectly, fileType, file } = fileConfiguration;
-        _console$_.log("onParseFile", {
+        _console$$.log("onParseFile", {
             fileConfiguration,
             indirectly,
         });
@@ -1311,7 +1311,7 @@ class FileTransferManager {
     async #send(buffer, bufferWithHeader) {
         this.#buffer = buffer;
         this.#bufferWithHeader = bufferWithHeader;
-        _console$_.log("#buffer", this.#buffer);
+        _console$$.log("#buffer", this.#buffer);
         return this.#sendBlock();
     }
     mtu;
@@ -1320,28 +1320,28 @@ class FileTransferManager {
             return;
         }
         if (this.#isCancelling) {
-            _console$_.error("not sending block - busy cancelling");
+            _console$$.error("not sending block - busy cancelling");
             return;
         }
         if (!this.#buffer) {
-            _console$_.log("can't send block - no buffer defined");
+            _console$$.log("can't send block - no buffer defined");
             return;
         }
         const buffer = this.#buffer;
         let offset = this.#bytesTransferred;
-        _console$_.log("sending block", { buffer, offset, mtu: this.mtu });
+        _console$$.log("sending block", { buffer, offset, mtu: this.mtu });
         const slicedBuffer = buffer.slice(offset, offset + (this.mtu - 3 - 3));
-        _console$_.log("slicedBuffer", slicedBuffer);
+        _console$$.log("slicedBuffer", slicedBuffer);
         const bytesLeft = buffer.byteLength - offset;
         const progress = 1 - bytesLeft / buffer.byteLength;
-        _console$_.log(`sending bytes ${offset}-${offset + slicedBuffer.byteLength} of ${buffer.byteLength} bytes (currently ${progress * 100}%)`);
+        _console$$.log(`sending bytes ${offset}-${offset + slicedBuffer.byteLength} of ${buffer.byteLength} bytes (currently ${progress * 100}%)`);
         const isComplete = progress == 1;
         const fileType = this.type;
         const file = this.#file;
         const direction = "sending";
         let fileConfiguration;
         if (isComplete) {
-            _console$_.log("finished sending buffer");
+            _console$$.log("finished sending buffer");
             fileConfiguration = {
                 file,
                 fileType,
@@ -1350,7 +1350,7 @@ class FileTransferManager {
                 buffer: this.#bufferWithHeader,
                 direction,
             };
-            _console$_.log("sent file directly", fileConfiguration);
+            _console$$.log("sent file directly", fileConfiguration);
             this.fileConfigurations.push(fileConfiguration);
         }
         this.#dispatchEvent("fileTransferProgress", {
@@ -1380,17 +1380,17 @@ class FileTransferManager {
         const arrayBufferWithHeader = buffer;
         const arrayBuffer = arrayBufferWithHeader.slice(headerLength);
         const checksum = crc32(arrayBuffer);
-        _console$_.log({
+        _console$$.log({
             arrayBufferWithHeader,
             arrayBuffer,
             checksum,
             headerLength,
         });
         if (checksum != this.#checksum) {
-            _console$_.error(`wrong checksum - expected ${this.#checksum}, got ${checksum}`);
+            _console$$.error(`wrong checksum - expected ${this.#checksum}, got ${checksum}`);
             return;
         }
-        _console$_.log("created file", file);
+        _console$$.log("created file", file);
         return file;
     }
     #indirectSentBlocks = [];
@@ -1404,7 +1404,7 @@ class FileTransferManager {
                 checksum == this.checksum &&
                 length == this.length);
         });
-        _console$_.log("currentFileConfiguration", currentFileConfiguration, this.fileConfigurations);
+        _console$$.log("currentFileConfiguration", currentFileConfiguration, this.fileConfigurations);
         return currentFileConfiguration;
     }
     #headerLength;
@@ -1412,13 +1412,13 @@ class FileTransferManager {
         return this.#headerLength;
     }
     async #parseSentFileBlock(dataView, isSending) {
-        _console$_.log("parseFileBlock", dataView, { isSending });
+        _console$$.log("parseFileBlock", dataView, { isSending });
         if (!isSending) {
             return;
         }
         if (this.#indirectSentBlocks.length == 0) {
             const headerLength = dataView.getUint16(0, true);
-            _console$_.log({ headerLength });
+            _console$$.log({ headerLength });
             this.#headerLength = headerLength;
         }
         this.#indirectSentBlocks.push(dataView);
@@ -1427,15 +1427,15 @@ class FileTransferManager {
         const lengthPlusHeader = this.#length + (this.headerLength ?? 0);
         const progress = bytesReceived / lengthPlusHeader;
         const isComplete = progress == 1;
-        _console$_.log(`sent ${bytesReceived}/${lengthPlusHeader} bytes indirectly (${progress * 100}%) - ${lengthPlusHeader - bytesReceived} bytes remaining`);
+        _console$$.log(`sent ${bytesReceived}/${lengthPlusHeader} bytes indirectly (${progress * 100}%) - ${lengthPlusHeader - bytesReceived} bytes remaining`);
         let file;
         const fileType = this.type;
         const indirectly = true;
         const bufferWithHeader = concatenateArrayBuffers(this.#indirectSentBlocks.map((dataView) => dataView.buffer));
         if (isComplete) {
             file = this.#createFile(bufferWithHeader);
-            _console$_.assertWithError(file, "file not created");
-            _console$_.log("file transfer complete", file);
+            _console$$.assertWithError(file, "file not created");
+            _console$$.log("file transfer complete", file);
         }
         const direction = "sending";
         let fileConfiguration;
@@ -1453,11 +1453,11 @@ class FileTransferManager {
             };
             const currentSentFileConfiguration = this.getCurrentFileConfiguration();
             if (currentSentFileConfiguration) {
-                _console$_.log("replacing currentSentFileConfiguration...", currentSentFileConfiguration);
+                _console$$.log("replacing currentSentFileConfiguration...", currentSentFileConfiguration);
                 this.fileConfigurations.splice(this.fileConfigurations.indexOf(currentSentFileConfiguration), 1);
             }
             this.fileConfigurations.push(fileConfiguration);
-            _console$_.log("sent file indirectly", fileConfiguration);
+            _console$$.log("sent file indirectly", fileConfiguration);
         }
         this.#dispatchEvent("fileTransferProgress", {
             isComplete,
@@ -1472,24 +1472,24 @@ class FileTransferManager {
         this.#dispatchEvent("setFileBlock", { fileTransferBlock: dataView });
     }
     async #parseBytesTransferred(dataView, isSending) {
-        _console$_.log("parseBytesTransferred", dataView);
+        _console$$.log("parseBytesTransferred", dataView);
         const bytesTransferred = dataView.getUint32(0, true);
-        _console$_.log({ bytesTransferred });
+        _console$$.log({ bytesTransferred });
         this.#dispatchEvent("fileBytesTransferred", { bytesTransferred });
         if (isSending) {
-            _console$_.log("skipping parseBytesTransferred (isSending)");
+            _console$$.log("skipping parseBytesTransferred (isSending)");
             return;
         }
         if (this.status != "sending") {
-            _console$_.log("skipping parseBytesTransferred (not currently sending file)");
+            _console$$.log("skipping parseBytesTransferred (not currently sending file)");
             return;
         }
         if (!this.#buffer) {
-            _console$_.log("skipping parseBytesTransferred (no buffer defined)");
+            _console$$.log("skipping parseBytesTransferred (no buffer defined)");
             return;
         }
         if (this.#bytesTransferred != bytesTransferred) {
-            _console$_.error(`bytesTransferred are not equal - got ${bytesTransferred}, expected ${this.#bytesTransferred}`);
+            _console$$.error(`bytesTransferred are not equal - got ${bytesTransferred}, expected ${this.#bytesTransferred}`);
             this.cancel();
             return;
         }
@@ -1507,12 +1507,12 @@ class FileTransferManager {
     #isCancelling = false;
     async cancel() {
         this.#assertIsNotIdle();
-        _console$_.log("cancelling file transfer...");
+        _console$$.log("cancelling file transfer...");
         this.#isCancelling = true;
         await this.#setCommand("cancel");
     }
     requestRequiredInformation() {
-        _console$_.log("requesting required fileTransfer information");
+        _console$$.log("requesting required fileTransfer information");
         const messages = RequiredFileTransferMessageTypes.map((messageType) => ({
             type: messageType,
         }));
@@ -1545,7 +1545,7 @@ class FileTransferManager {
 }
 _a$8 = FileTransferManager;
 
-const _console$Z = createConsole("MathUtils", { log: false });
+const _console$_ = createConsole("MathUtils", { log: false });
 function getInterpolation(value, min, max, span) {
     if (span == undefined) {
         span = max - min;
@@ -1566,10 +1566,10 @@ function parseTimestamp(dataView, byteOffset) {
     let timestamp = nowWithoutLower2Bytes + lower2Bytes;
     const timestampDifference = Math.abs(now - timestamp);
     if (timestampDifference > timestampThreshold) {
-        _console$Z.log("correcting timestamp delta");
+        _console$_.log("correcting timestamp delta");
         timestamp += Uint16Max * Math.sign(now - timestamp);
     }
-    _console$Z.log({
+    _console$_.log({
         now,
         nowWithoutLower2Bytes,
         lower2Bytes,
@@ -1791,7 +1791,7 @@ async function isTensorFlowModelAvailable(url) {
     return Boolean(model);
 }
 
-const _console$Y = createConsole("CenterOfPressureModel", { log: false });
+const _console$Z = createConsole("CenterOfPressureModel", { log: false });
 class CenterOfPressureModel {
     constructor() {
         autoBind$1(this);
@@ -1814,23 +1814,23 @@ class CenterOfPressureModel {
             return;
         }
         this.#numberOfSensors = newNumberOfSensors;
-        _console$Y.log({ numberOfSensors: this.numberOfSensors });
+        _console$Z.log({ numberOfSensors: this.numberOfSensors });
         this.#createModel();
     }
     async #createModel() {
         if (!isTensorFlowAvailable()) {
-            _console$Y.warn("tensorflow is not available");
+            _console$Z.warn("tensorflow is not available");
             return;
         }
         if (this.#model) {
-            _console$Y.log("disposing model", this.#model);
+            _console$Z.log("disposing model", this.#model);
             this.#model.dispose();
             this.#data.inputs.length = this.#data.outputs.length = 0;
             this.#model = undefined;
             this.#isTrained;
         }
         if (this.numberOfSensors == 0) {
-            _console$Y.log("zero numberOfSensors - no model needed");
+            _console$Z.log("zero numberOfSensors - no model needed");
             return;
         }
         await tf.ready();
@@ -1850,7 +1850,7 @@ class CenterOfPressureModel {
             loss: "meanSquaredError",
         });
         this.#model = model;
-        _console$Y.log("created model", this.#model);
+        _console$Z.log("created model", this.#model);
     }
     #maxDataLength = 2000;
     #data = { inputs: [], outputs: [] };
@@ -1858,7 +1858,7 @@ class CenterOfPressureModel {
         return this.#data;
     }
     clearData() {
-        _console$Y.log("clearData");
+        _console$Z.log("clearData");
         this.#data.outputs.length = 0;
         this.#data.inputs.length = 0;
         this.#dispatchRecordingProgress();
@@ -1917,7 +1917,7 @@ class CenterOfPressureModel {
             this.#data.inputs.shift();
             this.#data.outputs.shift();
         }
-        _console$Y.log({
+        _console$Z.log({
             numberOfSamples: this.numberOfSamples,
         });
         this.#dispatchRecordingProgress();
@@ -1935,20 +1935,20 @@ class CenterOfPressureModel {
             return;
         }
         if (!this.#model) {
-            _console$Y.error("no model defined");
+            _console$Z.error("no model defined");
             return;
         }
         if (this.isTraining) {
-            _console$Y.warn("already training");
+            _console$Z.warn("already training");
             return;
         }
         await tf.nextFrame();
         const { inputs, outputs } = this.#data;
         if (inputs.length == 0) {
-            _console$Y.log("no data to train on");
+            _console$Z.log("no data to train on");
             return;
         }
-        _console$Y.log("train");
+        _console$Z.log("train");
         const xs = tf.tensor2d(inputs);
         const ys = tf.tidy(() => {
             const ys = tf.tensor2d(outputs);
@@ -1971,16 +1971,16 @@ class CenterOfPressureModel {
                 shuffle: true,
                 callbacks: {
                     onTrainBegin: (logs) => {
-                        _console$Y.log("onTrainBegin", logs);
+                        _console$Z.log("onTrainBegin", logs);
                     },
                     onTrainEnd: (logs) => {
-                        _console$Y.log("onTrainEnd", logs);
+                        _console$Z.log("onTrainEnd", logs);
                     },
                     onEpochBegin: (epoch, logs) => {
                     },
                     onEpochEnd: (epoch, logs) => {
                         const { loss } = logs;
-                        _console$Y.log("onEpochEnd", { epoch, loss }, logs);
+                        _console$Z.log("onEpochEnd", { epoch, loss }, logs);
                         this.dispatchEvent("pressureCalibrationTrainProgress", {
                             pressureCalibrationTrainProgress: (epoch + 1) / epochs,
                             epoch,
@@ -1995,18 +1995,18 @@ class CenterOfPressureModel {
                         const { size, loss } = logs;
                     },
                     onYield: (epoch, batch, logs) => {
-                        _console$Y.log("onYield", { epoch, batch }, logs);
+                        _console$Z.log("onYield", { epoch, batch }, logs);
                     },
                 },
             });
         }
         catch (error) {
-            _console$Y.error("error training", error);
+            _console$Z.error("error training", error);
         }
         xs.dispose();
         ys.dispose();
         this.#isTraining = false;
-        _console$Y.log("finished training");
+        _console$Z.log("finished training");
         this.#onTrainedModel();
     }
     #onTrainedModel(wasLoaded = false) {
@@ -2021,18 +2021,18 @@ class CenterOfPressureModel {
             return;
         }
         if (!this.#model) {
-            _console$Y.log("no model defined");
+            _console$Z.log("no model defined");
             return;
         }
         if (!this.#isTrained) {
             return;
         }
         const inputs = this.#getInputs(pressureData);
-        _console$Y.log("predict", inputs);
+        _console$Z.log("predict", inputs);
         const input = tf.tensor2d([inputs]);
         const prediction = this.#model.predict(input);
         const [x, y] = prediction.dataSync().map((value) => clamp(value, 0, 1));
-        _console$Y.log({ x, y });
+        _console$Z.log({ x, y });
         input.dispose();
         prediction.dispose();
         return { x, y };
@@ -2043,18 +2043,18 @@ class CenterOfPressureModel {
         }
         await tf.ready();
         if (!this.model) {
-            _console$Y.error("model not found");
+            _console$Z.error("model not found");
             return false;
         }
         if (!this.isTrained) {
-            _console$Y.error("model not trained");
+            _console$Z.error("model not trained");
             return false;
         }
         try {
             await this.model.save(handlerOrURL, config);
         }
         catch (error) {
-            _console$Y.error("failed to save model", error);
+            _console$Z.error("failed to save model", error);
             return false;
         }
         return true;
@@ -2065,7 +2065,7 @@ class CenterOfPressureModel {
         }
         await tf.ready();
         if (!this.model) {
-            _console$Y.error("model not found");
+            _console$Z.error("model not found");
             return false;
         }
         let pathOrIOHandler;
@@ -2074,11 +2074,11 @@ class CenterOfPressureModel {
             const jsonFile = fileList.find((f) => f.name.endsWith(".json"));
             const weightsFile = fileList.find((f) => f.name.endsWith(".bin"));
             if (!jsonFile) {
-                _console$Y.error("no model.json found");
+                _console$Z.error("no model.json found");
                 return false;
             }
             if (!weightsFile) {
-                _console$Y.error("no weights.bin found");
+                _console$Z.error("no weights.bin found");
                 return false;
             }
             pathOrIOHandler = tf.io.browserFiles([jsonFile, weightsFile]);
@@ -2089,7 +2089,7 @@ class CenterOfPressureModel {
         let loadedModel;
         try {
             loadedModel = await tf.loadLayersModel(pathOrIOHandler, options);
-            _console$Y.log("loadedModel", loadedModel);
+            _console$Z.log("loadedModel", loadedModel);
             if (this.model.layers.length != loadedModel.layers.length) {
                 throw Error("layer count mismatch");
             }
@@ -2108,11 +2108,11 @@ class CenterOfPressureModel {
                 }
             }
             this.model.setWeights(loadedModel.getWeights());
-            _console$Y.log("weights successfully loaded into model");
+            _console$Z.log("weights successfully loaded into model");
             this.#onTrainedModel(true);
         }
         catch (error) {
-            _console$Y.error("error loading model", error);
+            _console$Z.error("error loading model", error);
             loadedModel?.dispose();
             return false;
         }
@@ -2123,7 +2123,7 @@ class CenterOfPressureModel {
     }
 }
 
-const _console$X = createConsole("PressureSensorDataManager", { log: false });
+const _console$Y = createConsole("PressureSensorDataManager", { log: false });
 const PressureSensorTypes = ["pressure"];
 const ContinuousPressureSensorTypes = PressureSensorTypes;
 const PressureSensorEventTypes = [
@@ -2155,7 +2155,7 @@ class PressureSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$X.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$Y.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
         this.#centerOfPressureModel.eventDispatcher =
             eventDispatcher;
@@ -2178,7 +2178,7 @@ class PressureSensorDataManager {
                 y: dataView.getUint8(byteOffset + 1) / 2 ** 8,
             });
         }
-        _console$X.log({ positions });
+        _console$Y.log({ positions });
         this.#positions = positions;
         this.#centerOfPressureModel.numberOfSensors = this.numberOfSensors;
         this.#sensorRangeHelpers = createArray(this.numberOfSensors, () => new RangeHelper());
@@ -2204,7 +2204,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#autoRange = newAutoRange;
-        _console$X.log({ autoRange: this.autoRange });
+        _console$Y.log({ autoRange: this.autoRange });
         this.dispatchEvent("pressureAutoRange", {
             pressureAutoRange: this.autoRange,
         });
@@ -2227,7 +2227,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#motionAutoRange = newMotionAutoRange;
-        _console$X.log({ motionAutoRange: this.motionAutoRange });
+        _console$Y.log({ motionAutoRange: this.motionAutoRange });
         this.dispatchEvent("pressureMotionAutoRange", {
             pressureMotionAutoRange: this.motionAutoRange,
         });
@@ -2282,7 +2282,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#isRecordingCalibrationData = newIsRecordingCalibrationData;
-        _console$X.log({
+        _console$Y.log({
             isRecordingCalibrationData: this.isRecordingCalibrationData,
         });
         this.dispatchEvent("isRecordingPressureCalibrationData", {
@@ -2300,7 +2300,7 @@ class PressureSensorDataManager {
     }
     startRecordingCalibrationData() {
         if (!this.canCalibrate) {
-            _console$X.error("cannot calibrate pressure - tensorflow is not available");
+            _console$Y.error("cannot calibrate pressure - tensorflow is not available");
             return;
         }
         this.#setIsRecordingCalibrationData(true);
@@ -2402,7 +2402,7 @@ class PressureSensorDataManager {
     }
 }
 
-const _console$W = createConsole("MotionSensorDataManager", { log: false });
+const _console$X = createConsole("MotionSensorDataManager", { log: false });
 const MotionSensorTypes = [
     "acceleration",
     "gravity",
@@ -2453,7 +2453,7 @@ class MotionSensorDataManager {
             dataView.getInt16(4, true),
         ].map((value) => value * scalar);
         const vector = { x, y, z };
-        _console$W.log({ vector });
+        _console$X.log({ vector });
         return vector;
     }
     parseQuaternion(dataView, scalar) {
@@ -2464,7 +2464,7 @@ class MotionSensorDataManager {
             dataView.getInt16(6, true),
         ].map((value) => value * scalar);
         const quaternion = { x, y, z, w };
-        _console$W.log({ quaternion });
+        _console$X.log({ quaternion });
         return quaternion;
     }
     quaternionToEuler(quaternion, absolute) {
@@ -2488,39 +2488,39 @@ class MotionSensorDataManager {
             heading += 360;
         }
         const euler = { heading, pitch, roll, absolute };
-        _console$W.log({ euler });
+        _console$X.log({ euler });
         return euler;
     }
     parseStepCounter(dataView) {
-        _console$W.log("parseStepCounter", dataView);
+        _console$X.log("parseStepCounter", dataView);
         const stepCount = dataView.getUint32(0, true);
-        _console$W.log({ stepCount });
+        _console$X.log({ stepCount });
         return stepCount;
     }
     parseActivity(dataView) {
-        _console$W.log("parseActivity", dataView);
+        _console$X.log("parseActivity", dataView);
         const activity = {};
         const activityBitfield = dataView.getUint8(0);
-        _console$W.log("activityBitfield", activityBitfield.toString(2));
+        _console$X.log("activityBitfield", activityBitfield.toString(2));
         ActivityTypes.forEach((activityType, index) => {
             activity[activityType] = Boolean(activityBitfield & (1 << index));
         });
-        _console$W.log("activity", activity);
+        _console$X.log("activity", activity);
         return activity;
     }
     parseDeviceOrientation(dataView) {
-        _console$W.log("parseDeviceOrientation", dataView);
+        _console$X.log("parseDeviceOrientation", dataView);
         const index = dataView.getUint8(0);
         const deviceOrientation = DeviceOrientations[index];
-        _console$W.assertWithError(deviceOrientation, "undefined deviceOrientation");
-        _console$W.log({ deviceOrientation });
+        _console$X.assertWithError(deviceOrientation, "undefined deviceOrientation");
+        _console$X.log({ deviceOrientation });
         return deviceOrientation;
     }
 }
 
 const BarometerSensorTypes = ["barometer"];
 const ContinuousBarometerSensorTypes = BarometerSensorTypes;
-const _console$V = createConsole("BarometerSensorDataManager", { log: false });
+const _console$W = createConsole("BarometerSensorDataManager", { log: false });
 class BarometerSensorDataManager {
     #calculcateAltitude(pressure) {
         const P0 = 101325;
@@ -2536,7 +2536,7 @@ class BarometerSensorDataManager {
     parseData(dataView, scalar) {
         const pressure = dataView.getUint32(0, true) * scalar;
         const altitude = this.#calculcateAltitude(pressure);
-        _console$V.log({ pressure, altitude });
+        _console$W.log({ pressure, altitude });
         return { pressure };
     }
 }
@@ -2548,7 +2548,7 @@ const ButtonSensorEventTypes = [
     "buttonDown",
     "buttonUp",
 ];
-const _console$U = createConsole("ButtonSensorDataManager", { log: false });
+const _console$V = createConsole("ButtonSensorDataManager", { log: false });
 class ButtonSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -2561,7 +2561,7 @@ class ButtonSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$U.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$V.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -2575,11 +2575,11 @@ class ButtonSensorDataManager {
             const value = dataView.getUint8(offset++);
             const isDown = value > 0;
             const button = { index, isDown, value };
-            _console$U.log("button", button);
+            _console$V.log("button", button);
             buttons.push(button);
         }
         buttons.forEach((button) => {
-            _console$U.assertRangeWithError("button.index", button.index, 0, this.numberOfButtons - 1);
+            _console$V.assertRangeWithError("button.index", button.index, 0, this.numberOfButtons - 1);
             this.dispatchEvent("button", { button });
             const internalButton = this.buttons[button.index];
             if (button.isDown) {
@@ -2602,7 +2602,7 @@ class ButtonSensorDataManager {
     }
     set numberOfButtons(newNumberOfButtons) {
         this.#numberOfButtons = newNumberOfButtons;
-        _console$U.log({ numberOfButtons: this.numberOfButtons });
+        _console$V.log({ numberOfButtons: this.numberOfButtons });
         this.buttons = Array.from({ length: this.numberOfButtons }, (_, index) => ({
             index,
             value: 0,
@@ -2614,7 +2614,7 @@ class ButtonSensorDataManager {
     }
     buttons = [];
     clear() {
-        _console$U.log("clear");
+        _console$V.log("clear");
     }
 }
 
@@ -2625,7 +2625,7 @@ const TouchSensorEventTypes = [
     "touchDown",
     "touchUp",
 ];
-const _console$T = createConsole("TouchSensorDataManager", { log: false });
+const _console$U = createConsole("TouchSensorDataManager", { log: false });
 class TouchSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -2638,7 +2638,7 @@ class TouchSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$T.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$U.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -2652,11 +2652,11 @@ class TouchSensorDataManager {
             const value = dataView.getUint8(offset++);
             const isDown = value > 0;
             const touch = { index, isDown, value };
-            _console$T.log("touch", touch);
+            _console$U.log("touch", touch);
             touches.push(touch);
         }
         touches.forEach((touch) => {
-            _console$T.assertRangeWithError("touch.index", touch.index, 0, this.numberOfTouches - 1);
+            _console$U.assertRangeWithError("touch.index", touch.index, 0, this.numberOfTouches - 1);
             this.dispatchEvent("touch", { touch });
             const internalTouch = this.#touches[touch.index];
             if (touch.isDown) {
@@ -2679,7 +2679,7 @@ class TouchSensorDataManager {
     }
     set numberOfTouches(newNumberOfTouches) {
         this.#numberOfTouches = newNumberOfTouches;
-        _console$T.log({ numberOfTouches: this.numberOfTouches });
+        _console$U.log({ numberOfTouches: this.numberOfTouches });
         this.#touches = Array.from({ length: this.numberOfTouches }, (_, index) => ({
             index,
             value: 0,
@@ -2692,6 +2692,86 @@ class TouchSensorDataManager {
     #touches = [];
     get touches() {
         return this.#touches;
+    }
+    clear() {
+        _console$U.log("clear");
+    }
+}
+
+const SwitchSensorTypes = ["switches"];
+const SwitchSensorEventTypes = [
+    "numberOfSwitches",
+    "switch",
+    "switchDown",
+    "switchUp",
+];
+const _console$T = createConsole("SwitchSensorDataManager", { log: false });
+class SwitchSensorDataManager {
+    constructor() {
+        autoBind$1(this);
+    }
+    #eventDispatcher;
+    get eventDispatcher() {
+        return this.#eventDispatcher;
+    }
+    set eventDispatcher(eventDispatcher) {
+        if (this.#eventDispatcher == eventDispatcher) {
+            return;
+        }
+        _console$T.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        this.#eventDispatcher = eventDispatcher;
+    }
+    get dispatchEvent() {
+        return this.eventDispatcher.dispatchEvent;
+    }
+    parseData(dataView) {
+        const switches = [];
+        let offset = 0;
+        while (offset < dataView.byteLength) {
+            const index = dataView.getUint8(offset++);
+            const value = dataView.getUint8(offset++);
+            const isDown = value > 0;
+            const _switch = { index, isDown, value };
+            _console$T.log("switch", _switch);
+            switches.push(_switch);
+        }
+        switches.forEach((_switch) => {
+            _console$T.assertRangeWithError("switch.index", _switch.index, 0, this.numberOfSwitches - 1);
+            this.dispatchEvent("switch", { switch: _switch });
+            const internalSwitch = this.#switches[_switch.index];
+            if (_switch.isDown) {
+                internalSwitch.lastTimeDown = Date.now();
+                this.dispatchEvent("switchDown", { switch: _switch });
+            }
+            else {
+                let duration = 0;
+                if (internalSwitch.lastTimeDown != undefined) {
+                    duration = Date.now() - internalSwitch.lastTimeDown;
+                }
+                this.dispatchEvent("switchUp", { switch: _switch, duration });
+            }
+        });
+        return switches;
+    }
+    #numberOfSwitches = 0;
+    get numberOfSwitches() {
+        return this.#numberOfSwitches;
+    }
+    set numberOfSwitches(newNumberOfSwitches) {
+        this.#numberOfSwitches = newNumberOfSwitches;
+        _console$T.log({ numberOfSwitches: this.numberOfSwitches });
+        this.#switches = Array.from({ length: this.numberOfSwitches }, (_, index) => ({
+            index,
+            value: 0,
+            isDown: false,
+        }));
+        this.dispatchEvent("numberOfSwitches", {
+            numberOfSwitches: this.numberOfSwitches,
+        });
+    }
+    #switches = [];
+    get switches() {
+        return this.#switches;
     }
     clear() {
         _console$T.log("clear");
@@ -4326,6 +4406,7 @@ const SensorTypes = [
     ...LightSensorTypes,
     ...TrackpadSensorTypes,
     ...TemperatureSensorTypes,
+    ...SwitchSensorTypes,
 ];
 const ContinuousSensorTypes = [
     ...ContinuousPressureSensorTypes,
@@ -4349,6 +4430,7 @@ const SensorDataEventTypes = [
     ...ButtonSensorEventTypes,
     ...TouchSensorEventTypes,
     ...TrackpadSensorEventTypes,
+    ...SwitchSensorEventTypes,
 ];
 const SensorMetaDataMessageTypes = ["getSensorCounts"];
 const RequiredSensorMetaDataMessageTypes = [
@@ -4382,6 +4464,7 @@ class SensorDataManager {
     lightSensorDataManager = new LightSensorDataManager();
     trackpadSensorDataManager = new TrackpadSensorDataManager();
     temperatureSensorDataManager = new TemperatureSensorDataManager();
+    switchSensorDataManager = new SwitchSensorDataManager();
     #scalars = new Map();
     #counts = new Map();
     static AssertValidSensorType(sensorType) {
@@ -4408,6 +4491,8 @@ class SensorDataManager {
         this.touchSensorDataManager.eventDispatcher =
             eventDispatcher;
         this.trackpadSensorDataManager.eventDispatcher =
+            eventDispatcher;
+        this.switchSensorDataManager.eventDispatcher =
             eventDispatcher;
     }
     get dispatchEvent() {
@@ -4465,6 +4550,9 @@ class SensorDataManager {
                     break;
                 case "touches":
                     this.touchSensorDataManager.numberOfTouches = sensorCount;
+                    break;
+                case "switches":
+                    this.switchSensorDataManager.numberOfSwitches = sensorCount;
                     break;
                 default:
                     _console$N.warn(`uncaught count for sensorType "${sensorType}"`);
@@ -4536,6 +4624,9 @@ class SensorDataManager {
             case "touches":
                 sensorData = this.touchSensorDataManager.parseData(dataView);
                 break;
+            case "switches":
+                sensorData = this.switchSensorDataManager.parseData(dataView);
+                break;
             case "camera":
                 return;
             case "microphone":
@@ -4596,6 +4687,7 @@ class SensorDataManager {
         this.buttonSensorDataManager.clear();
         this.touchSensorDataManager.clear();
         this.trackpadSensorDataManager.clear();
+        this.switchSensorDataManager.clear();
     }
 }
 
@@ -20687,6 +20779,12 @@ class Device {
     }
     get numberOfTouches() {
         return this.#sensorDataManager.touchSensorDataManager.numberOfTouches;
+    }
+    get hasSwitches() {
+        return this.numberOfSwitches > 0;
+    }
+    get numberOfSwitches() {
+        return this.#sensorDataManager.switchSensorDataManager.numberOfSwitches;
     }
     get vibrationLocations() {
         return this.#vibrationManager.vibrationLocations;

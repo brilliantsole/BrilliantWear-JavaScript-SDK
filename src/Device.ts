@@ -1537,6 +1537,14 @@ class Device {
     return this.#sensorDataManager.touchSensorDataManager.numberOfTouches;
   }
 
+  // SWITCHES
+  get hasSwitches() {
+    return this.numberOfSwitches > 0;
+  }
+  get numberOfSwitches() {
+    return this.#sensorDataManager.switchSensorDataManager.numberOfSwitches;
+  }
+
   // VIBRATION
   get vibrationLocations() {
     return this.#vibrationManager.vibrationLocations;
