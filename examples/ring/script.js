@@ -382,7 +382,7 @@ onRingDeviceIsConnected((device, isConnected) => {
  * @param {string} options.dataId
  * @param {string} options.label
  * @param {(event: BW.DeviceEventMap[T]["message"]) => object} options.formatData
- * @param {number?} sensorRate
+ * @param {number?} options.sensorRate
  */
 function setupSensor({
   type,
@@ -522,6 +522,7 @@ setupSensor({
   dataId: "tapDetectorData",
   label: "tap detector",
   formatData: ({ timestamp }) => ({ timestamp }),
+  sensorRate: 5,
 });
 
 // STEP DETECTOR
@@ -681,6 +682,7 @@ setupSensor({
     trackpadGestures,
     timestamp,
   }),
+  sensorRate: 5,
 });
 
 /** @type {HTMLCanvasElement} */
