@@ -2000,7 +2000,7 @@ class Device {
     this.#assertHasMicrophone();
     await this.#microphoneManager.vad(sendImmediately);
   }
-  async toggleMicrophone(sensorRate: number = 20, sendImmediately?: boolean) {
+  async toggleMicrophone(sensorRate: number = 5, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
     if (
       this.sensorConfiguration.microphone == 0 &&

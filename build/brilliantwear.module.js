@@ -2,9 +2,10 @@
  * @copyright Zack Qattan 2024
  * @license MIT
  */
+const __BRILLIANTWEAR__ENVIRONMENT__ = "__BRILLIANTWEAR__DEV__";
 const isInProduction =
-"__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__PROD__";
-const isInDev = "__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__DEV__";
+__BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__PROD__";
+const isInDev = __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__DEV__";
 const isInBrowser = typeof window !== "undefined" && typeof window?.document !== "undefined";
 let isInIframe = false;
 try {
@@ -138,6 +139,9 @@ class Console {
     }
     static create(type, levelFlags) {
         const console = this.#consoles[type] || new Console(type);
+        if (levelFlags) {
+            console.setLevelFlags(levelFlags);
+        }
         return console;
     }
     get log() {
@@ -36010,7 +36014,7 @@ class Device {
         this.#assertHasMicrophone();
         await this.#microphoneManager.vad(sendImmediately);
     }
-    async toggleMicrophone(sensorRate = 20, sendImmediately) {
+    async toggleMicrophone(sensorRate = 5, sendImmediately) {
         this.#assertHasMicrophone();
         if (this.sensorConfiguration.microphone == 0 &&
             this.sensorConfiguration.microphone != sensorRate) {

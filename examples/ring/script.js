@@ -8,7 +8,7 @@ const THREE = window.THREE;
 // DEVICE HELPERS
 
 /** @param {BW.Device} device */
-const isDeviceRing = (device) => device.isRing;
+const isDeviceRing = (device) => true || device.isRing;
 const getRingDevice = () =>
   BW.DeviceManager.connectedDevices.find((device) => isDeviceRing(device));
 
@@ -382,8 +382,16 @@ onRingDeviceIsConnected((device, isConnected) => {
  * @param {string} options.dataId
  * @param {string} options.label
  * @param {(event: BW.DeviceEventMap[T]["message"]) => object} options.formatData
+ * @param {number?} sensorRate
  */
-function setupSensor({ type, buttonId, dataId, label, formatData }) {
+function setupSensor({
+  type,
+  buttonId,
+  dataId,
+  label,
+  formatData,
+  sensorRate,
+}) {
   /** @type {HTMLButtonElement} */
   const button = document.getElementById(buttonId);
 
@@ -406,7 +414,7 @@ function setupSensor({ type, buttonId, dataId, label, formatData }) {
   };
 
   button.addEventListener("click", () => {
-    getRingDevice()?.toggleSensor(type, 20);
+    getRingDevice()?.toggleSensor(type, sensorRate ?? 20);
   });
 
   onRingDeviceIsConnected((device, isConnected) => {
@@ -898,28 +906,9 @@ const toggleMicrophoneRecordingButton = document.getElementById(
   "toggleMicrophoneRecording",
 );
 /** @type {HTMLInputElement} */
-const toggleMicrophoneRecordingOnTouchCheckbox = document.getElementById(
-  "toggleMicrophoneRecordingOnTouch",
+const toggleMicrophoneRecordingOnTapCheckbox = document.getElementById(
+  "toggleMicrophoneRecordingOnTap",
 );
-const microphoneSampleRate = 5;
-toggleMicrophoneRecordingOnTouchCheckbox.addEventListener("input", (event) => {
-  const device = getRingDevice();
-  if (!device) {
-    return;
-  }
-  device.setSensorConfiguration({
-    microphone: toggleMicrophoneRecordingOnTouchCheckbox.checked
-      ? microphoneSampleRate
-      : 0,
-  });
-});
-onRingDeviceConnected((device) => {
-  device.setSensorConfiguration({
-    microphone: toggleMicrophoneRecordingOnTouchCheckbox.checked
-      ? microphoneSampleRate
-      : 0,
-  });
-});
 /** @type {HTMLAudioElement} */
 const microphoneRecordingAudio = document.getElementById("microphoneRecording");
 
@@ -934,7 +923,7 @@ const tapToToggleMicrophone = false;
 onRingDeviceIsConnected((device, isConnected) => {
   toggleMicrophoneRecordingButton.disabled = !isConnected;
   if (isConnected) {
-    device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "8" });
+    device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "4" });
     device.addEventListener(
       "microphoneRecording",
       (event) => {
@@ -958,12 +947,13 @@ onRingDeviceIsConnected((device, isConnected) => {
       "trackpadTouch",
       async (event) => {
         console.log(event.message);
-        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
+        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
           return;
         }
         if (tapToToggleMicrophone) {
           return;
         }
+        return;
         if (event.message.isDown) {
           await device.startMicrophone();
         } else {
@@ -976,10 +966,22 @@ onRingDeviceIsConnected((device, isConnected) => {
       "trackpadTap",
       async (event) => {
         console.log(event.message);
-        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
+        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
           return;
         }
         if (!tapToToggleMicrophone) {
+          return;
+        }
+        return;
+        await device.toggleMicrophone();
+      },
+      device.connectionAbortSignalObject,
+    );
+    device.addEventListener(
+      "tapDetector",
+      async (event) => {
+        console.log(event.message);
+        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
           return;
         }
         await device.toggleMicrophone();
