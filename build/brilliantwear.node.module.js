@@ -3539,6 +3539,80 @@ function writeString(view, offset, string) {
     }
 }
 
+const IMA_ADPCM_HEADER_SIZE = 4;
+const IMA_ADPCM_MAX_STEP_INDEX = 88;
+const STEP_TABLE = new Int16Array([
+    7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45,
+    50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230,
+    253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963,
+    1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327,
+    3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442,
+    11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794,
+    32767,
+]);
+const INDEX_TABLE = new Int8Array([
+    -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
+]);
+function toDataView(input) {
+    if (input instanceof DataView)
+        return input;
+    if (input instanceof ArrayBuffer)
+        return new DataView(input);
+    return new DataView(input.buffer, input.byteOffset, input.byteLength);
+}
+function imaAdpcmSampleCount(byteLength) {
+    return byteLength > IMA_ADPCM_HEADER_SIZE
+        ? (byteLength - IMA_ADPCM_HEADER_SIZE) * 2
+        : 0;
+}
+function decodeImaAdpcmFrame(input) {
+    const view = toDataView(input);
+    const samples = new Int16Array(imaAdpcmSampleCount(view.byteLength));
+    if (samples.length === 0)
+        return samples;
+    let predictor = view.getInt16(0, true);
+    let stepIndex = view.getUint8(2);
+    if (stepIndex > IMA_ADPCM_MAX_STEP_INDEX) {
+        throw new RangeError(`invalid IMA ADPCM step index ${stepIndex}`);
+    }
+    const decodeNibble = (nibble) => {
+        const step = STEP_TABLE[stepIndex];
+        let delta = step >> 3;
+        if (nibble & 4)
+            delta += step;
+        if (nibble & 2)
+            delta += step >> 1;
+        if (nibble & 1)
+            delta += step >> 2;
+        predictor += nibble & 8 ? -delta : delta;
+        if (predictor > 32767)
+            predictor = 32767;
+        else if (predictor < -32768)
+            predictor = -32768;
+        stepIndex += INDEX_TABLE[nibble];
+        if (stepIndex < 0)
+            stepIndex = 0;
+        else if (stepIndex > IMA_ADPCM_MAX_STEP_INDEX)
+            stepIndex = IMA_ADPCM_MAX_STEP_INDEX;
+        return predictor;
+    };
+    for (let i = 0; i < samples.length; i += 2) {
+        const byte = view.getUint8(IMA_ADPCM_HEADER_SIZE + (i >> 1));
+        samples[i] = decodeNibble(byte & 0x0f);
+        samples[i + 1] = decodeNibble(byte >> 4);
+    }
+    return samples;
+}
+function decode4BitFrame(input, useImaAdpcm) {
+    return decodeImaAdpcmFrame(input) ;
+}
+function int16ToFloat32(samples) {
+    const out = new Float32Array(samples.length);
+    for (let i = 0; i < samples.length; i++)
+        out[i] = samples[i] / 32768;
+    return out;
+}
+
 var _a$6;
 const alawmulaw = _alawmulaw.default ?? _alawmulaw;
 const { mulaw } = alawmulaw;
@@ -3697,22 +3771,49 @@ class MicrophoneManager {
     #parseMicrophoneData(dataView) {
         this.#assertValidBitDepth();
         _console$R.log("parsing microphone data", dataView);
-        const numberOfSamples = dataView.byteLength / this.#bytesPerSample;
-        const samples = new Float32Array(numberOfSamples);
-        for (let i = 0; i < numberOfSamples; i++) {
-            let sample;
-            switch (this.bitDepth) {
-                case "16":
-                    sample = dataView.getInt16(i * 2, true);
-                    samples[i] = sample / 2 ** 15;
-                    break;
-                case "8":
-                    sample = dataView.getUint8(i);
-                    sample = mulaw.decodeSample(sample);
-                    sample = sample / 2 ** 15;
-                    samples[i] = sample;
-                    break;
-            }
+        let numberOfSamples;
+        switch (this.bitDepth) {
+            case "16":
+            case "8":
+                numberOfSamples = dataView.byteLength / this.#bytesPerSample;
+                break;
+            case "4":
+                numberOfSamples = imaAdpcmSampleCount(dataView.byteLength);
+                break;
+            default:
+                throw `uncaught bitDepth "${this.bitDepth}"`;
+        }
+        let samples;
+        switch (this.bitDepth) {
+            case "16":
+            case "8":
+                {
+                    samples = new Float32Array(numberOfSamples);
+                    for (let i = 0; i < numberOfSamples; i++) {
+                        let sample;
+                        switch (this.bitDepth) {
+                            case "16":
+                                sample = dataView.getInt16(i * 2, true);
+                                samples[i] = sample / 2 ** 15;
+                                break;
+                            case "8":
+                                sample = dataView.getUint8(i);
+                                sample = mulaw.decodeSample(sample);
+                                sample = sample / 2 ** 15;
+                                samples[i] = sample;
+                                break;
+                        }
+                    }
+                }
+                break;
+            case "4":
+                {
+                    const rawSamples = decode4BitFrame(dataView);
+                    samples = int16ToFloat32(rawSamples);
+                }
+                break;
+            default:
+                throw `uncaught bitDepth "${this.bitDepth}"`;
         }
         _console$R.log("samples", samples);
         if (this.#isRecording && this.#microphoneRecordingData) {

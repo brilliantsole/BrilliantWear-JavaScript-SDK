@@ -7,6 +7,11 @@ import { float32ArrayToWav } from "./utils/AudioUtils.ts";
 
 import * as _alawmulaw from "alawmulaw";
 import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
+import {
+  decode4BitFrame,
+  imaAdpcmSampleCount,
+  int16ToFloat32,
+} from "./utils/imaAdpcm.ts";
 const alawmulaw = (_alawmulaw as any).default ?? _alawmulaw;
 const { mulaw } = alawmulaw;
 
@@ -263,27 +268,54 @@ class MicrophoneManager {
 
     _console.log("parsing microphone data", dataView);
 
-    const numberOfSamples = dataView.byteLength / this.#bytesPerSample!;
-    const samples = new Float32Array(numberOfSamples);
+    let numberOfSamples: number | undefined;
+    switch (this.bitDepth) {
+      case "16":
+      case "8":
+        numberOfSamples = dataView.byteLength / this.#bytesPerSample!;
+        break;
+      case "4":
+        numberOfSamples = imaAdpcmSampleCount(dataView.byteLength);
+        break;
+      default:
+        throw `uncaught bitDepth "${this.bitDepth}"`;
+        break;
+    }
 
-    for (let i = 0; i < numberOfSamples; i++) {
-      let sample;
-      switch (this.bitDepth) {
-        case "16":
-          sample = dataView.getInt16(i * 2, true);
-          samples[i] = sample / 2 ** 15; // Normalize to [-1, 1]
-          break;
-        case "8":
-          // mu-law compression
-          sample = dataView.getUint8(i);
-          sample = mulaw.decodeSample(sample);
-          sample = sample / 2 ** 15; // Normalize to [-1, 1]
-          samples[i] = sample;
-          break;
-        case "4":
-          // FILL
-          break;
-      }
+    let samples: Float32Array | undefined;
+
+    switch (this.bitDepth) {
+      case "16":
+      case "8":
+        {
+          samples = new Float32Array(numberOfSamples);
+          for (let i = 0; i < numberOfSamples; i++) {
+            let sample;
+            switch (this.bitDepth) {
+              case "16":
+                sample = dataView.getInt16(i * 2, true);
+                samples[i] = sample / 2 ** 15; // Normalize to [-1, 1]
+                break;
+              case "8":
+                // mu-law compression
+                sample = dataView.getUint8(i);
+                sample = mulaw.decodeSample(sample);
+                sample = sample / 2 ** 15; // Normalize to [-1, 1]
+                samples[i] = sample;
+                break;
+            }
+          }
+        }
+        break;
+      case "4":
+        {
+          const rawSamples = decode4BitFrame(dataView, true);
+          samples = int16ToFloat32(rawSamples);
+        }
+        break;
+      default:
+        throw `uncaught bitDepth "${this.bitDepth}"`;
+        break;
     }
 
     _console.log("samples", samples);

@@ -70,7 +70,7 @@ declare class MicrophoneManager {
     toggle(sendImmediately?: boolean): Promise<void>;
     get microphoneConfiguration(): MicrophoneConfiguration;
     get availableMicrophoneConfigurationTypes(): ("sampleRate" | "bitDepth")[];
-    get bitDepth(): "8" | "16" | "4" | undefined;
+    get bitDepth(): "4" | "8" | "16" | undefined;
     get sampleRate(): "8000" | "16000" | undefined;
     setMicrophoneConfiguration(newMicrophoneConfiguration: MicrophoneConfiguration): Promise<void>;
     static AssertValidMicrophoneConfigurationType(microphoneConfigurationType: MicrophoneConfigurationType): void;

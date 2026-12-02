@@ -57,6 +57,7 @@ addDeviceButton.addEventListener("click", async () => {
     if (!isDeviceRing(device)) {
       window.alert("device isn't a ring - disconnecting now");
       await device.disconnect();
+      addDeviceButton.innerText = "add device";
     }
   } else {
     addDeviceButton.innerText = "add device";
@@ -896,9 +897,29 @@ onRingDeviceIsConnected((device) => {
 const toggleMicrophoneRecordingButton = document.getElementById(
   "toggleMicrophoneRecording",
 );
+/** @type {HTMLInputElement} */
 const toggleMicrophoneRecordingOnTouchCheckbox = document.getElementById(
   "toggleMicrophoneRecordingOnTouch",
 );
+const microphoneSampleRate = 5;
+toggleMicrophoneRecordingOnTouchCheckbox.addEventListener("input", (event) => {
+  const device = getRingDevice();
+  if (!device) {
+    return;
+  }
+  device.setSensorConfiguration({
+    microphone: toggleMicrophoneRecordingOnTouchCheckbox.checked
+      ? microphoneSampleRate
+      : 0,
+  });
+});
+onRingDeviceConnected((device) => {
+  device.setSensorConfiguration({
+    microphone: toggleMicrophoneRecordingOnTouchCheckbox.checked
+      ? microphoneSampleRate
+      : 0,
+  });
+});
 /** @type {HTMLAudioElement} */
 const microphoneRecordingAudio = document.getElementById("microphoneRecording");
 
@@ -909,6 +930,7 @@ toggleMicrophoneRecordingButton.addEventListener("click", () => {
   }
   device.toggleMicrophone();
 });
+const tapToToggleMicrophone = false;
 onRingDeviceIsConnected((device, isConnected) => {
   toggleMicrophoneRecordingButton.disabled = !isConnected;
   if (isConnected) {
@@ -935,7 +957,11 @@ onRingDeviceIsConnected((device, isConnected) => {
     device.addEventListener(
       "trackpadTouch",
       async (event) => {
+        console.log(event.message);
         if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
+          return;
+        }
+        if (tapToToggleMicrophone) {
           return;
         }
         if (event.message.isDown) {
@@ -943,6 +969,20 @@ onRingDeviceIsConnected((device, isConnected) => {
         } else {
           await device.stopMicrophone();
         }
+      },
+      device.connectionAbortSignalObject,
+    );
+    device.addEventListener(
+      "trackpadTap",
+      async (event) => {
+        console.log(event.message);
+        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
+          return;
+        }
+        if (!tapToToggleMicrophone) {
+          return;
+        }
+        await device.toggleMicrophone();
       },
       device.connectionAbortSignalObject,
     );
