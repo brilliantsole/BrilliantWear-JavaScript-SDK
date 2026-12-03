@@ -1,0 +1,1599 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ring | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+
+    <script>
+      // apply the saved theme before first paint (dark by default)
+      try {
+        if (localStorage.getItem("ring-demo-theme") === "light") {
+          document.documentElement.dataset.theme = "light";
+        }
+      } catch {}
+    </script>
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+    <script>
+      // FIX for aframe-orbit-controls-component
+      THREE.Math = {};
+      THREE.Math.radToDeg = THREE.MathUtils.radToDeg;
+
+      THREE.Quaternion.prototype.inverse = THREE.Quaternion.prototype.invert;
+      THREE.Math = THREE.MathUtils;
+    </script>
+    <script src="https://cdn.rawgit.com/tizzle/aframe-orbit-controls-component/v0.1.14/dist/aframe-orbit-controls-component.min.js"></script>
+    <script type="module" src="./script.js"></script>
+
+    <style>
+      :root {
+        --bg: #0b0d12;
+        --panel: #12151c;
+        --panel-2: #171b24;
+        --line: #232938;
+        --line-2: #2e3547;
+        --text: #e8ebf2;
+        --muted: #8a93a6;
+        --faint: #5b6377;
+        --led: #ff4d5e;
+        --led-soft: rgba(255, 77, 94, 0.16);
+        --teal: #3ad6c5;
+        --blue: #7aa2ff;
+        --amber: #f5c451;
+        --green: #4ade80;
+        --radius: 16px;
+        --mono:
+          ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+        --topbar-bg: rgba(11, 13, 18, 0.82);
+        --glass: rgba(11, 13, 18, 0.7);
+        --stage-bg: radial-gradient(
+          ellipse at 50% 40%,
+          #1b2030 0%,
+          #0e1118 75%
+        );
+        --bulb-off: #1a1d26;
+        --knob: #e8ebf2;
+        color-scheme: dark;
+      }
+
+      :root[data-theme="light"] {
+        --bg: #f3f4f7;
+        --panel: #ffffff;
+        --panel-2: #f7f8fb;
+        --line: #e3e6ee;
+        --line-2: #cdd2de;
+        --text: #151821;
+        --muted: #5b6375;
+        --faint: #8b92a3;
+        --led: #e5364a;
+        --led-soft: rgba(229, 54, 74, 0.12);
+        --teal: #0e9f90;
+        --blue: #3d6be0;
+        --amber: #c48606;
+        --green: #16a34a;
+        --topbar-bg: rgba(243, 244, 247, 0.85);
+        --glass: rgba(255, 255, 255, 0.78);
+        --stage-bg: radial-gradient(
+          ellipse at 50% 40%,
+          #ffffff 0%,
+          #e4e7ee 75%
+        );
+        --bulb-off: #e6e8ee;
+        --knob: #ffffff;
+        color-scheme: light;
+      }
+
+      html,
+      body,
+      .card,
+      .tile,
+      .stat,
+      .chip,
+      .btn,
+      .segmented {
+        transition:
+          background-color 0.25s,
+          border-color 0.25s,
+          color 0.25s;
+      }
+
+      .theme-toggle {
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        border: 1px solid var(--line-2);
+        background: var(--panel-2);
+        color: var(--muted);
+        cursor: pointer;
+        padding: 0;
+      }
+      .theme-toggle:hover {
+        color: var(--text);
+        border-color: var(--muted);
+      }
+      .theme-toggle svg {
+        width: 18px;
+        height: 18px;
+      }
+      .theme-toggle .icon-sun {
+        display: none;
+      }
+      :root[data-theme="light"] .theme-toggle .icon-sun {
+        display: block;
+      }
+      :root[data-theme="light"] .theme-toggle .icon-moon {
+        display: none;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+        font-size: 14px;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        font: inherit;
+        color: inherit;
+      }
+
+      /* ---------- TOP BAR ---------- */
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        padding: 14px 28px;
+        background: var(--topbar-bg);
+        backdrop-filter: blur(14px);
+        border-bottom: 1px solid var(--line);
+      }
+      .back {
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 13px;
+      }
+      .back:hover {
+        color: var(--text);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 600;
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+      .brand small {
+        font-weight: 400;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .brand-mark {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 3px solid #d2b48c;
+        position: relative;
+      }
+      .brand-mark::after {
+        content: "";
+        position: absolute;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--led);
+        top: -5px;
+        right: 1px;
+        box-shadow: 0 0 8px var(--led);
+      }
+      .status {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .pill .dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--faint);
+      }
+      body[data-connection="connected"] .pill .dot {
+        background: var(--green);
+        box-shadow: 0 0 10px var(--green);
+      }
+      body[data-connection="connected"] .pill {
+        color: var(--text);
+      }
+      body[data-connection="connecting"] .pill .dot {
+        background: var(--amber);
+        animation: blink 0.9s infinite;
+      }
+
+      .battery {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .battery-body {
+        position: relative;
+        width: 30px;
+        height: 14px;
+        border: 1.5px solid var(--line-2);
+        border-radius: 4px;
+        padding: 1.5px;
+      }
+      .battery-body::after {
+        content: "";
+        position: absolute;
+        right: -4px;
+        top: 3px;
+        width: 2px;
+        height: 5px;
+        border-radius: 0 2px 2px 0;
+        background: var(--line-2);
+      }
+      .battery-fill {
+        height: 100%;
+        width: 0%;
+        border-radius: 2px;
+        background: var(--green);
+        transition:
+          width 0.4s,
+          background 0.4s;
+      }
+      .battery.low .battery-fill {
+        background: var(--led);
+      }
+      .battery.mid .battery-fill {
+        background: var(--amber);
+      }
+      .charging-bolt {
+        color: var(--amber);
+        display: none;
+      }
+      .battery.charging .charging-bolt {
+        display: inline;
+      }
+
+      .btn {
+        border: 1px solid var(--line-2);
+        background: var(--panel-2);
+        padding: 9px 16px;
+        border-radius: 10px;
+        cursor: pointer;
+        transition:
+          background 0.15s,
+          border-color 0.15s,
+          opacity 0.15s;
+      }
+      .btn:hover:not(:disabled) {
+        border-color: var(--muted);
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .btn.primary {
+        background: var(--text);
+        color: var(--bg);
+        border-color: var(--text);
+        font-weight: 600;
+      }
+      body[data-connection="connected"] .btn.primary {
+        background: transparent;
+        color: var(--text);
+        border-color: var(--line-2);
+        font-weight: 500;
+      }
+
+      /* ---------- LAYOUT ---------- */
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(360px, 1fr) minmax(420px, 1.15fr);
+        gap: 20px;
+        padding: 20px 28px 40px;
+        max-width: 1440px;
+        margin: 0 auto;
+      }
+      @media (max-width: 980px) {
+        .layout {
+          grid-template-columns: 1fr;
+          padding: 16px;
+        }
+        .topbar {
+          padding: 12px 16px;
+          flex-wrap: wrap;
+        }
+      }
+      .stage-column {
+        position: sticky;
+        top: 78px;
+        align-self: start;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      @media (max-width: 980px) {
+        .stage-column {
+          position: static;
+        }
+      }
+      .panel-column {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 18px;
+      }
+      .card-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+      .card-head h2 {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .card-head .hint {
+        margin-left: auto;
+        color: var(--faint);
+        font-size: 12px;
+      }
+      .eyebrow {
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--faint);
+        margin: 0 0 8px;
+      }
+
+      /* ---------- STAGE ---------- */
+      .stage {
+        padding: 0;
+        overflow: hidden;
+      }
+      .viewport {
+        position: relative;
+        height: 440px;
+        background: var(--stage-bg);
+      }
+      .viewport a-scene {
+        width: 100%;
+        height: 100%;
+      }
+      .hud {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .hud-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .hud-badge {
+        font-size: 12px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        background: var(--glass);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        backdrop-filter: blur(6px);
+      }
+      .hud-badge b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .hud-badge.rec {
+        display: none;
+        color: var(--led);
+        border-color: rgba(255, 77, 94, 0.5);
+      }
+      body.mic-streaming .hud-badge.rec {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .hud-badge.rec::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--led);
+        animation: blink 1s infinite;
+      }
+      .hud-hint {
+        align-self: flex-end;
+        font-size: 11px;
+        color: var(--faint);
+      }
+      .empty-overlay {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+        transition: opacity 0.3s;
+      }
+      .empty-overlay div {
+        text-align: center;
+        color: var(--muted);
+        background: var(--glass);
+        padding: 12px 18px;
+        border-radius: 12px;
+        backdrop-filter: blur(6px);
+        margin-top: 220px;
+        font-size: 13px;
+      }
+      body[data-connection="connected"] .empty-overlay {
+        opacity: 0;
+      }
+
+      .stage-controls {
+        padding: 16px 18px 18px;
+        display: grid;
+        gap: 14px;
+        border-top: 1px solid var(--line);
+      }
+      .control-row {
+        display: grid;
+        grid-template-columns: 78px 1fr;
+        align-items: center;
+        gap: 12px;
+      }
+      .control-row > span {
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .segmented {
+        display: flex;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 3px;
+        gap: 2px;
+      }
+      .segmented button {
+        flex: 1;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        padding: 7px 6px;
+        border-radius: 7px;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background 0.15s,
+          color 0.15s;
+      }
+      .segmented button:hover:not(:disabled) {
+        color: var(--text);
+      }
+      .segmented button.active {
+        background: var(--panel-2);
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px var(--line-2);
+      }
+      .segmented button:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+
+      /* ---------- MOTION ---------- */
+      .motion-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+      @media (max-width: 560px) {
+        .motion-grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .readout {
+        display: grid;
+        gap: 6px;
+        margin-bottom: 10px;
+        min-height: 20px;
+      }
+      .readout-empty {
+        color: var(--faint);
+        font-size: 12px;
+      }
+      .axis {
+        display: grid;
+        grid-template-columns: 56px 1fr 58px;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+      }
+      .axis-key {
+        color: var(--muted);
+      }
+      .axis-track {
+        position: relative;
+        height: 6px;
+        background: var(--bg);
+        border-radius: 3px;
+        overflow: hidden;
+      }
+      .axis-track::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 0;
+        bottom: 0;
+        width: 1px;
+        background: var(--line-2);
+      }
+      .axis-fill {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        width: 0;
+        border-radius: 3px;
+      }
+      .axis-value {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .spark {
+        width: 100%;
+        height: 70px;
+        display: block;
+        background: var(--bg);
+        border-radius: 10px;
+        border: 1px solid var(--line);
+      }
+
+      /* ---------- CHIPS ---------- */
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 16px;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--line-2);
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        cursor: pointer;
+        transition: all 0.15s;
+      }
+      .chip .chip-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--faint);
+        transition: all 0.15s;
+      }
+      .chip:hover:not(:disabled) {
+        color: var(--text);
+        border-color: var(--muted);
+      }
+      .chip.on {
+        color: var(--text);
+        border-color: rgba(58, 214, 197, 0.5);
+        background: rgba(58, 214, 197, 0.08);
+      }
+      .chip.on .chip-dot {
+        background: var(--teal);
+        box-shadow: 0 0 8px var(--teal);
+      }
+      .chip:disabled {
+        opacity: 0.35;
+        cursor: not-allowed;
+      }
+
+      /* ---------- TRACKPAD ---------- */
+      .trackpad-layout {
+        display: grid;
+        grid-template-columns: 1fr 180px;
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 560px) {
+        .trackpad-layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .trackpad-surface {
+        display: grid;
+        place-items: center;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        min-height: 200px;
+      }
+      #trackpadCanvas {
+        display: block;
+        max-width: 100%;
+        max-height: 340px;
+        width: auto;
+        height: auto;
+        border-radius: 10px;
+        box-shadow: inset 0 0 0 1px var(--line-2);
+        background: #07080c;
+      }
+      .side-stats {
+        display: grid;
+        gap: 12px;
+      }
+      .stat {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 10px 12px;
+      }
+      .stat-label {
+        font-size: 11px;
+        color: var(--faint);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      .stat-value {
+        font-size: 20px;
+        font-weight: 600;
+        margin-top: 4px;
+        font-variant-numeric: tabular-nums;
+      }
+      .stat-value small {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--muted);
+      }
+      .meter {
+        height: 5px;
+        border-radius: 3px;
+        background: var(--bg);
+        margin-top: 8px;
+        overflow: hidden;
+      }
+      .meter > div {
+        height: 100%;
+        width: 0;
+        background: var(--teal);
+        border-radius: 3px;
+        transition: width 0.08s linear;
+      }
+      .touch-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .touch-state::before {
+        content: "";
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--line-2);
+        transition: all 0.1s;
+      }
+      .touch-state.down::before {
+        background: var(--led);
+        box-shadow: 0 0 10px var(--led);
+      }
+
+      /* ---------- HEALTH ---------- */
+      .health-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+      }
+      @media (max-width: 640px) {
+        .health-grid {
+          grid-template-columns: repeat(2, 1fr);
+        }
+      }
+      .tile {
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 12px;
+        min-height: 92px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .tile .stat-value {
+        font-size: 24px;
+      }
+      .tile .sub {
+        font-size: 11px;
+        color: var(--faint);
+        font-family: var(--mono);
+      }
+      .tile.pulse {
+        animation: tilePulse 0.6s ease-out;
+      }
+
+      /* ---------- LED + MIC ---------- */
+      .duo {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+      }
+      @media (max-width: 640px) {
+        .duo {
+          grid-template-columns: 1fr;
+        }
+      }
+      .led-preview {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+      .led-bulb {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: var(--bulb-off);
+        border: 1px solid var(--line-2);
+        transition:
+          background 0.1s,
+          box-shadow 0.1s;
+        flex: none;
+      }
+      .led-meta {
+        color: var(--muted);
+        font-size: 12px;
+        font-family: var(--mono);
+      }
+      #ledControls {
+        display: grid;
+        gap: 10px;
+      }
+      .setLed {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+      }
+      .setLed .led-name {
+        font-size: 12px;
+        color: var(--muted);
+        width: 40px;
+      }
+      .setLed input[type="color"] {
+        width: 28px;
+        height: 28px;
+        border: 0;
+        padding: 0;
+        background: none;
+        border-radius: 50%;
+        cursor: pointer;
+      }
+      .setLed input[type="color"]:disabled {
+        cursor: default;
+      }
+      .setLed input[type="color"]::-webkit-color-swatch-wrapper {
+        padding: 0;
+      }
+      .setLed input[type="color"]::-webkit-color-swatch {
+        border: 1px solid var(--line-2);
+        border-radius: 50%;
+      }
+      .setLed input[type="range"] {
+        flex: 1;
+        accent-color: var(--led);
+      }
+      .setLed label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .muted-note {
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      .switch {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        cursor: pointer;
+        font-size: 13px;
+        color: var(--muted);
+        user-select: none;
+      }
+      .switch input {
+        appearance: none;
+        width: 34px;
+        height: 20px;
+        border-radius: 999px;
+        background: var(--line-2);
+        position: relative;
+        cursor: pointer;
+        transition: background 0.15s;
+        flex: none;
+        margin: 0;
+      }
+      .switch input::after {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--knob);
+        transition: transform 0.15s;
+      }
+      .switch input:checked {
+        background: var(--led);
+      }
+      .switch input:checked::after {
+        transform: translateX(14px);
+      }
+
+      .mic-row {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 14px;
+      }
+      .rec-button {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        border: 2px solid var(--line-2);
+        background: var(--panel-2);
+        display: grid;
+        place-items: center;
+        cursor: pointer;
+        flex: none;
+        transition: all 0.2s;
+      }
+      .rec-button::before {
+        content: "";
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--led);
+        transition: all 0.2s;
+      }
+      .rec-button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      body.mic-streaming .rec-button {
+        border-color: var(--led);
+        animation: ring 1.4s infinite;
+      }
+      body.mic-streaming .rec-button::before {
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+      }
+      .mic-status {
+        display: grid;
+        gap: 2px;
+      }
+      .mic-status b {
+        font-weight: 600;
+      }
+      .mic-timer {
+        font-family: var(--mono);
+        color: var(--muted);
+        font-size: 12px;
+      }
+      #microphoneRecording {
+        width: 100%;
+        margin-top: 14px;
+        height: 36px;
+      }
+
+      /* ---------- EVENT LOG ---------- */
+      #eventLog {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 220px;
+        overflow-y: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+      #eventLog li {
+        display: grid;
+        grid-template-columns: 70px 64px 1fr;
+        gap: 8px;
+        padding: 6px 4px;
+        border-bottom: 1px solid var(--line);
+        animation: slideIn 0.25s ease-out;
+      }
+      #eventLog li:last-child {
+        border-bottom: 0;
+      }
+      .log-time {
+        color: var(--faint);
+      }
+      .log-tag {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--panel-2);
+        color: var(--muted);
+        justify-self: start;
+        align-self: center;
+      }
+      li.tone-red .log-tag {
+        background: var(--led-soft);
+        color: var(--led);
+      }
+      li.tone-teal .log-tag {
+        background: rgba(58, 214, 197, 0.12);
+        color: var(--teal);
+      }
+      li.tone-blue .log-tag {
+        background: rgba(122, 162, 255, 0.14);
+        color: var(--blue);
+      }
+      li.tone-amber .log-tag {
+        background: rgba(245, 196, 81, 0.14);
+        color: var(--amber);
+      }
+      .log-empty {
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      /* ---------- RAW DATA ---------- */
+      details.raw {
+        margin-top: 14px;
+        border-top: 1px dashed var(--line);
+        padding-top: 10px;
+      }
+      details.raw summary {
+        cursor: pointer;
+        color: var(--faint);
+        font-size: 12px;
+        list-style: none;
+      }
+      details.raw summary::before {
+        content: "▸ ";
+      }
+      details.raw[open] summary::before {
+        content: "▾ ";
+      }
+      .raw-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .raw-grid figure {
+        margin: 0;
+      }
+      .raw-grid figcaption {
+        font-size: 11px;
+        color: var(--faint);
+        margin-bottom: 4px;
+        font-family: var(--mono);
+      }
+      .raw-grid pre {
+        margin: 0;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 8px;
+        font-size: 11px;
+        max-height: 160px;
+        overflow: auto;
+        color: var(--muted);
+        min-height: 34px;
+      }
+
+      /* ---------- ANIMATIONS ---------- */
+      @keyframes blink {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @keyframes ring {
+        0% {
+          box-shadow: 0 0 0 0 rgba(255, 77, 94, 0.45);
+        }
+        100% {
+          box-shadow: 0 0 0 16px rgba(255, 77, 94, 0);
+        }
+      }
+      @keyframes tilePulse {
+        0% {
+          border-color: var(--teal);
+          box-shadow: 0 0 0 0 rgba(58, 214, 197, 0.35);
+        }
+        100% {
+          border-color: var(--line);
+          box-shadow: 0 0 0 12px rgba(58, 214, 197, 0);
+        }
+      }
+      @keyframes slideIn {
+        from {
+          opacity: 0;
+          transform: translateY(-4px);
+        }
+      }
+    </style>
+  </head>
+
+  <body data-connection="disconnected">
+    <header class="topbar">
+      <a class="back" href="../../">← home</a>
+      <div class="brand">
+        <span class="brand-mark"></span>
+        Ring
+        <small>BrilliantWear JavaScript SDK</small>
+      </div>
+      <div class="status">
+        <span class="pill"
+          ><span class="dot"></span
+          ><span id="connectionText">disconnected</span></span
+        >
+        <span class="battery" id="battery" title="battery">
+          <span class="battery-body"
+            ><span
+              class="battery-fill"
+              id="batteryFill"
+              style="display: block"
+            ></span
+          ></span>
+          <span><span id="batteryLevel">--</span>%</span>
+          <span class="charging-bolt" title="charging">⚡</span>
+        </span>
+        <button
+          id="themeToggle"
+          class="theme-toggle"
+          aria-label="switch to light mode"
+          title="switch to light mode"
+        >
+          <svg
+            class="icon-moon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+          <svg
+            class="icon-sun"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+            />
+          </svg>
+        </button>
+        <button id="addDevice" class="btn primary">Connect ring</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- LEFT: 3D STAGE -->
+      <div class="stage-column">
+        <section class="card stage">
+          <div class="viewport">
+            <a-scene
+              embedded
+              xr-mode-ui="enabled: false;"
+              device-orientation-permission-ui="enabled: false"
+              renderer="colorManagement: true; antialias: true;"
+              vr-mode-ui="enabled: false"
+            >
+              <a-assets></a-assets>
+
+              <a-light
+                type="directional"
+                position="2 2 -2"
+                target=".target"
+              ></a-light>
+              <a-light
+                type="directional"
+                position="-2 2 2"
+                target=".target"
+              ></a-light>
+              <a-light
+                type="directional"
+                position="2 -2 2"
+                target=".target"
+              ></a-light>
+              <a-entity light="color: #BBB; type: ambient;"></a-entity>
+
+              <a-camera
+                class="camera"
+                camera="fov: 50; zoom: 3.2;"
+                position="0 0 0.5"
+                look-controls="enabled: false"
+                wasd-controls="enabled: false"
+                orbit-controls="
+                  enableZoom: true;
+                  autoRotate: false;
+                  target: .target;
+                  enableDamping: true;
+                  dampingFactor: 0.125;
+                  rotateSpeed: 0.25;
+                  minDistance: 0.35;
+                  maxDistance: 2;
+                "
+              ></a-camera>
+
+              <a-sky color="#10131a"></a-sky>
+
+              <a-entity class="target">
+                <a-entity class="rotation">
+                  <a-entity class="position" position="0 0 0.005">
+                    <a-entity data-type="rightRing">
+                      <a-torus
+                        rotation="0 90 0"
+                        radius="0.030"
+                        radius-tubular="0.002"
+                        color="tan"
+                        metalness="0.6"
+                        roughness="0.35"
+                        scale="1 1 2.5"
+                      ></a-torus>
+                      <a-cylinder
+                        class="touchpad"
+                        color="#111"
+                        material="side: double; shader: flat;"
+                        open-ended="true"
+                        height="0.015"
+                        radius="0.035"
+                        theta-length="70"
+                        rotation="-10 0 90"
+                      ></a-cylinder>
+                      <a-sphere
+                        class="mic"
+                        color="black"
+                        radius="0.003"
+                        position="0 0.032 -0.007"
+                      ></a-sphere>
+                      <a-sphere
+                        class="led"
+                        color="black"
+                        radius="0.002"
+                        position="0.007 0.027 -0.004"
+                      ></a-sphere>
+                    </a-entity>
+                  </a-entity>
+                </a-entity>
+              </a-entity>
+            </a-scene>
+
+            <div class="hud">
+              <div class="hud-row">
+                <span class="hud-badge"
+                  >rotation <b id="rotationBadge">off</b></span
+                >
+                <span class="hud-badge"
+                  >position <b id="positionBadge">off</b></span
+                >
+                <span class="hud-badge rec"
+                  >REC <span id="hudTimer">0:00</span></span
+                >
+              </div>
+              <span class="hud-hint">drag to orbit · scroll to zoom</span>
+            </div>
+            <div class="empty-overlay">
+              <div>Connect your ring to start streaming</div>
+            </div>
+          </div>
+
+          <div class="stage-controls">
+            <div class="control-row">
+              <span>Rotation</span>
+              <div class="segmented" id="rotationMode">
+                <button data-value="none" class="active" disabled>Off</button>
+                <button data-value="gameRotation" disabled>
+                  Game rotation
+                </button>
+                <button data-value="orientation" disabled>Orientation</button>
+                <button data-value="gyroscope" disabled>Gyroscope</button>
+              </div>
+            </div>
+            <div class="control-row">
+              <span>Position</span>
+              <div class="segmented" id="positionMode">
+                <button data-value="none" class="active" disabled>Off</button>
+                <button data-value="linearAcceleration" disabled>
+                  Linear accel
+                </button>
+                <button data-value="acceleration" disabled>Acceleration</button>
+                <button data-value="gravity" disabled>Gravity</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2>Event feed</h2>
+            <span class="hint">taps, steps, gestures, mic</span>
+          </div>
+          <ul id="eventLog"></ul>
+          <div class="log-empty" id="logEmpty">
+            Events will appear here as they happen.
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT: PANELS -->
+      <div class="panel-column">
+        <!-- MOTION -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Motion</h2>
+            <span class="hint">choose a mode under the 3D view</span>
+          </div>
+          <div class="motion-grid">
+            <div>
+              <p class="eyebrow">
+                Rotation · <span id="rotationLabel">off</span>
+              </p>
+              <div class="readout" id="rotationReadout">
+                <span class="readout-empty">No rotation sensor active</span>
+              </div>
+              <canvas class="spark" id="rotationSpark"></canvas>
+            </div>
+            <div>
+              <p class="eyebrow">
+                Position · <span id="positionLabel">off</span>
+              </p>
+              <div class="readout" id="positionReadout">
+                <span class="readout-empty">No position sensor active</span>
+              </div>
+              <canvas class="spark" id="positionSpark"></canvas>
+            </div>
+          </div>
+          <details class="raw">
+            <summary>raw data</summary>
+            <div class="raw-grid">
+              <figure>
+                <figcaption>gameRotation</figcaption>
+                <pre id="gameRotationData"></pre>
+              </figure>
+              <figure>
+                <figcaption>orientation</figcaption>
+                <pre id="orientationData"></pre>
+              </figure>
+              <figure>
+                <figcaption>gyroscope</figcaption>
+                <pre id="gyroscopeData"></pre>
+              </figure>
+              <figure>
+                <figcaption>linearAcceleration</figcaption>
+                <pre id="linearAccelerationData"></pre>
+              </figure>
+              <figure>
+                <figcaption>acceleration</figcaption>
+                <pre id="accelerationData"></pre>
+              </figure>
+              <figure>
+                <figcaption>gravity</figcaption>
+                <pre id="gravityData"></pre>
+              </figure>
+            </div>
+          </details>
+        </section>
+
+        <!-- TRACKPAD -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Trackpad</h2>
+            <span class="hint">tap a chip to stream it</span>
+          </div>
+          <div class="chips">
+            <button class="chip" data-sensor="trackpadTouches" disabled>
+              <span class="chip-dot"></span>Touch
+            </button>
+            <button class="chip" data-sensor="trackpadTouchPositions" disabled>
+              <span class="chip-dot"></span>Position
+            </button>
+            <button class="chip" data-sensor="trackpadTouchMovements" disabled>
+              <span class="chip-dot"></span>Movement
+            </button>
+            <button
+              class="chip"
+              data-sensor="trackpadGestures"
+              data-rate="5"
+              disabled
+            >
+              <span class="chip-dot"></span>Gestures
+            </button>
+            <button class="chip" data-sensor="trackpadTouchStrengths" disabled>
+              <span class="chip-dot"></span>Strength
+            </button>
+            <button class="chip" data-sensor="trackpadTouchAreas" disabled>
+              <span class="chip-dot"></span>Area
+            </button>
+            <button class="chip" data-sensor="trackpadBitmaps" disabled>
+              <span class="chip-dot"></span>Bitmap
+            </button>
+          </div>
+          <div class="trackpad-layout">
+            <div class="trackpad-surface">
+              <canvas id="trackpadCanvas" width="300" height="300"></canvas>
+            </div>
+            <div class="side-stats">
+              <div class="stat">
+                <div class="stat-label">Touch</div>
+                <div class="stat-value">
+                  <span class="touch-state" id="touchState">idle</span>
+                </div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Strength</div>
+                <div class="stat-value" id="strengthValue">–</div>
+                <div class="meter"><div id="strengthMeter"></div></div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Area</div>
+                <div class="stat-value" id="areaValue">–</div>
+                <div class="meter"><div id="areaMeter"></div></div>
+              </div>
+              <div class="stat">
+                <div class="stat-label">Last gesture</div>
+                <div
+                  class="stat-value"
+                  id="gestureValue"
+                  style="font-size: 15px"
+                >
+                  –
+                </div>
+              </div>
+            </div>
+          </div>
+          <details class="raw">
+            <summary>raw data</summary>
+            <div class="raw-grid">
+              <figure>
+                <figcaption>trackpadTouches</figcaption>
+                <pre data-raw="trackpadTouches"></pre>
+              </figure>
+              <figure>
+                <figcaption>trackpadTouchPositions</figcaption>
+                <pre data-raw="trackpadTouchPositions"></pre>
+              </figure>
+              <figure>
+                <figcaption>trackpadTouchMovements</figcaption>
+                <pre data-raw="trackpadTouchMovements"></pre>
+              </figure>
+              <figure>
+                <figcaption>trackpadGestures</figcaption>
+                <pre data-raw="trackpadGestures"></pre>
+              </figure>
+              <figure>
+                <figcaption>trackpadTouchStrengths</figcaption>
+                <pre data-raw="trackpadTouchStrengths"></pre>
+              </figure>
+              <figure>
+                <figcaption>trackpadTouchAreas</figcaption>
+                <pre data-raw="trackpadTouchAreas"></pre>
+              </figure>
+            </div>
+          </details>
+        </section>
+
+        <!-- ACTIVITY & HEALTH -->
+        <section class="card">
+          <div class="card-head">
+            <h2>Activity &amp; sensors</h2>
+          </div>
+          <div class="chips">
+            <button class="chip" data-sensor="temperature" disabled>
+              <span class="chip-dot"></span>Temperature
+            </button>
+            <button
+              class="chip"
+              data-sensor="tapDetector"
+              data-rate="5"
+              disabled
+            >
+              <span class="chip-dot"></span>Tap detector
+            </button>
+            <button class="chip" data-sensor="stepDetector" disabled>
+              <span class="chip-dot"></span>Step detector
+            </button>
+            <button class="chip" data-sensor="stepCounter" disabled>
+              <span class="chip-dot"></span>Step counter
+            </button>
+            <button class="chip" data-sensor="activity" disabled>
+              <span class="chip-dot"></span>Activity
+            </button>
+          </div>
+          <div class="health-grid">
+            <div class="tile" id="temperatureTile">
+              <div class="stat-label">Temperature</div>
+              <div class="stat-value">
+                <span id="temperatureValue">–</span><small> °C</small>
+              </div>
+              <div class="sub" id="temperatureSub">&nbsp;</div>
+            </div>
+            <div class="tile" id="stepsTile">
+              <div class="stat-label">Steps</div>
+              <div class="stat-value" id="stepCounterValue">–</div>
+              <div class="sub" id="stepSub">&nbsp;</div>
+            </div>
+            <div class="tile" id="tapTile">
+              <div class="stat-label">Taps</div>
+              <div class="stat-value" id="tapCount">0</div>
+              <div class="sub" id="tapSub">&nbsp;</div>
+            </div>
+            <div class="tile" id="activityTile">
+              <div class="stat-label">Activity</div>
+              <div
+                class="stat-value"
+                id="activityValue"
+                style="font-size: 15px"
+              >
+                –
+              </div>
+              <div class="sub" id="activitySub">&nbsp;</div>
+            </div>
+          </div>
+          <details class="raw">
+            <summary>raw data</summary>
+            <div class="raw-grid">
+              <figure>
+                <figcaption>temperature</figcaption>
+                <pre data-raw="temperature"></pre>
+              </figure>
+              <figure>
+                <figcaption>tapDetector</figcaption>
+                <pre data-raw="tapDetector"></pre>
+              </figure>
+              <figure>
+                <figcaption>stepDetector</figcaption>
+                <pre data-raw="stepDetector"></pre>
+              </figure>
+              <figure>
+                <figcaption>stepCounter</figcaption>
+                <pre data-raw="stepCounter"></pre>
+              </figure>
+              <figure>
+                <figcaption>activity</figcaption>
+                <pre data-raw="activity"></pre>
+              </figure>
+            </div>
+          </details>
+        </section>
+
+        <!-- LED + MIC -->
+        <div class="duo">
+          <section class="card">
+            <div class="card-head"><h2>LED</h2></div>
+            <div class="led-preview">
+              <div class="led-bulb" id="ledBulb"></div>
+              <div class="led-meta" id="ledMeta">off</div>
+            </div>
+            <div id="ledControls">
+              <span class="muted-note">Connect to control the LED.</span>
+            </div>
+
+            <template id="analogSingleLedTemplate">
+              <div class="setLed">
+                <span class="led-name"></span>
+                <input type="color" disabled />
+                <input type="range" min="0" max="255" step="1" value="0" />
+              </div>
+            </template>
+            <template id="digitalSingleLedTemplate">
+              <div class="setLed">
+                <span class="led-name"></span>
+                <input type="color" disabled />
+                <label class="switch"><input type="checkbox" /> on</label>
+              </div>
+            </template>
+            <template id="digitalRGBLedTemplate">
+              <div class="setLed">
+                <span class="led-name"></span>
+                <input type="color" disabled />
+                <label>r<input type="checkbox" class="r" /></label>
+                <label>g<input type="checkbox" class="g" /></label>
+                <label>b<input type="checkbox" class="b" /></label>
+              </div>
+            </template>
+            <template id="analogRGBLedTemplate">
+              <div class="setLed">
+                <span class="led-name"></span>
+                <input type="color" />
+              </div>
+            </template>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2>Microphone</h2></div>
+            <div class="mic-row">
+              <button
+                class="rec-button"
+                id="toggleMicrophoneRecording"
+                aria-label="record microphone"
+                disabled
+              ></button>
+              <div class="mic-status">
+                <b id="micStatusText">idle</b>
+                <span class="mic-timer" id="micTimer">0:00</span>
+              </div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="toggleMicrophoneRecordingOnTap" />
+              Record on tap (uses tap detector)
+            </label>
+            <audio id="microphoneRecording" controls></audio>
+          </section>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
