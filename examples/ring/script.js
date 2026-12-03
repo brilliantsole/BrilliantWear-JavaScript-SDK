@@ -159,6 +159,19 @@ onRingDeviceConnected((device) => {
   );
 });
 
+// CHARGING
+/** @type {HTMLSpanElement} */
+const isChargingSpan = document.getElementById("isCharging");
+onRingDeviceConnected((device) => {
+  device.addEventListener(
+    "isCharging",
+    () => {
+      isChargingSpan.textContent = device.isCharging;
+    },
+    { immediate: true, ...device.connectionAbortSignalObject },
+  );
+});
+
 // ORIENTATION
 /** @type {HTMLSelectElement} */
 const orientationSelect = document.getElementById("orientationSelect");

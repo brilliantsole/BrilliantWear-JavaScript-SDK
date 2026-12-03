@@ -21292,7 +21292,7 @@ class Device {
         this.#assertHasMicrophone();
         await this.#microphoneManager.vad(sendImmediately);
     }
-    async toggleMicrophone(sensorRate = 20, sendImmediately) {
+    async toggleMicrophone(sensorRate = 5, sendImmediately) {
         this.#assertHasMicrophone();
         if (this.sensorConfiguration.microphone == 0 &&
             this.sensorConfiguration.microphone != sensorRate) {
