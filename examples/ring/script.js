@@ -216,9 +216,10 @@ onRingDeviceIsConnected((device, isConnected) => {
     device.addEventListener(
       "gameRotation",
       (event) => {
-        const { gameRotation, timestamp } = event.message;
+        const { gameRotation, gameRotationEuler, timestamp } = event.message;
         gameRotationDataPre.textContent = JSON.stringify(
-          { gameRotation, timestamp },
+          // gameRotationEuler is {heading: number, pitch: number, roll: number}
+          { gameRotation, gameRotationEuler, timestamp },
           null,
           2,
         );
@@ -525,7 +526,130 @@ setupSensor({
   buttonId: "toggleTemperature",
   dataId: "temperatureData",
   label: "temperature",
+  // temperature in C
   formatData: ({ timestamp, temperature }) => ({ timestamp, temperature }),
+});
+
+// PPG
+setupSensor({
+  type: "ppgGreen",
+  buttonId: "togglePpgGreen",
+  dataId: "ppgGreen",
+  label: "ppgGreen",
+  // ppgGreen is number[], one per green signal
+  formatData: ({ timestamp, ppgGreen }) => ({ timestamp, ppgGreen }),
+  sensorRate: 40,
+});
+setupSensor({
+  type: "ppgRed",
+  buttonId: "togglePpgRed",
+  dataId: "ppgRed",
+  label: "ppgRed",
+  // ppgRed is number[], one per red signal
+  formatData: ({ timestamp, ppgRed }) => ({ timestamp, ppgRed }),
+  sensorRate: 40,
+});
+setupSensor({
+  type: "ppgIr",
+  buttonId: "togglePpgIr",
+  dataId: "ppgIr",
+  label: "ppgIr",
+  // ppgIr is number[], one per ir signal
+  formatData: ({ timestamp, ppgIr }) => ({ timestamp, ppgIr }),
+  sensorRate: 40,
+});
+
+setupSensor({
+  type: "ppgHeartRate",
+  buttonId: "togglePpgHeartRate",
+  dataId: "ppgHeartRate",
+  label: "ppgHeartRate",
+  // quality is [0, 100]
+  formatData: ({ timestamp, ppgHeartRate: { bpm, quality } }) => ({
+    timestamp,
+    bpm,
+    quality,
+  }),
+});
+setupSensor({
+  type: "ppgPulseInterval",
+  buttonId: "togglePpgPulseInterval",
+  dataId: "ppgPulseInterval",
+  label: "ppgPulseInterval",
+  // "Pulse interval (PPI)" in ms, quality is [0, 100]
+  formatData: ({ timestamp, ppgPulseInterval: { ppi, quality } }) => ({
+    timestamp,
+    ppi,
+    quality,
+  }),
+});
+
+setupSensor({
+  type: "ppgSpo2",
+  buttonId: "togglePpgSpo2",
+  dataId: "ppgSpo2",
+  label: "ppgSpo2",
+  // spo2 in percent, quality is [0, 100]
+  formatData: ({ timestamp, ppgSpo2: { spo2, quality } }) => ({
+    timestamp,
+    spo2,
+    quality,
+  }),
+});
+setupSensor({
+  type: "ppgSpo2R",
+  buttonId: "togglePpgSpo2R",
+  dataId: "ppgSpo2R",
+  label: "ppgSpo2R",
+  // quality is [0, 100]
+  formatData: ({ timestamp, ppgSpo2R: { r, quality } }) => ({
+    timestamp,
+    r,
+    quality,
+  }),
+});
+
+setupSensor({
+  type: "ppgGreenPerfusion",
+  buttonId: "togglePpgGreenPerfusion",
+  dataId: "ppgGreenPerfusion",
+  label: "ppgGreenPerfusion",
+  // ppgGreenPerfusion is number[], one per green signal
+  formatData: ({ timestamp, ppgGreenPerfusion }) => ({
+    timestamp,
+    ppgGreenPerfusion,
+  }),
+});
+setupSensor({
+  type: "ppgRedPerfusion",
+  buttonId: "togglePpgRedPerfusion",
+  dataId: "ppgRedPerfusion",
+  label: "ppgRedPerfusion",
+  // ppgRedPerfusion is number[], one per red signal
+  formatData: ({ timestamp, ppgRedPerfusion }) => ({
+    timestamp,
+    ppgRedPerfusion,
+  }),
+});
+setupSensor({
+  type: "ppgIrPerfusion",
+  buttonId: "togglePpgIrPerfusion",
+  dataId: "ppgIrPerfusion",
+  label: "ppgIrPerfusion",
+  // ppgIrPerfusion is number[], one per ir signal
+  formatData: ({ timestamp, ppgIrPerfusion }) => ({
+    timestamp,
+    ppgIrPerfusion,
+  }),
+});
+
+onRingDeviceConnected((device) => {
+  // can check how many of each ppg sensor there is (if any)
+  console.log(
+    device.numberOfGreenPPGSensors,
+    device.numberOfRedPPGSensors,
+    device.numberOfIrPPGSensors,
+  );
 });
 
 // TAP DETECTOR
@@ -565,6 +689,16 @@ setupSensor({
   buttonId: "toggleActivity",
   dataId: "activityData",
   label: "activity recognition",
+  /**
+  activity {
+    still: boolean;
+    walking: boolean;
+    running: boolean;
+    bicycle: boolean;
+    vehicle: boolean;
+    tilting: boolean;
+}
+   */
   formatData: ({ activity, timestamp }) => ({
     activity,
     timestamp,
@@ -577,6 +711,14 @@ setupSensor({
   buttonId: "toggleTrackpadTouch",
   dataId: "trackpadTouchData",
   label: "trackpad touch",
+  /**
+trackpadTouches: {
+    trackpadIndex: number;
+    touchIndex: number;
+    value: number;
+    isDown: boolean;
+}[]
+   */
   formatData: ({ trackpadTouches, timestamp }) => ({
     trackpadTouches,
     timestamp,
@@ -667,6 +809,13 @@ setupSensor({
   buttonId: "toggleTrackpadTouchStrength",
   dataId: "trackpadTouchStrengthData",
   label: "trackpad touch strength",
+  /**
+trackpadTouchStrengths: {
+    trackpadIndex: number;
+    touchIndex: number;
+    strength: number; // [0, 1]
+}[]
+   */
   formatData: ({ trackpadTouchStrengths, timestamp }) => ({
     trackpadTouchStrengths,
     timestamp,
@@ -679,6 +828,13 @@ setupSensor({
   buttonId: "toggleTrackpadTouchArea",
   dataId: "trackpadTouchAreaData",
   label: "trackpad touch area",
+  /**
+trackpadTouchAreas: {
+    trackpadIndex: number;
+    touchIndex: number;
+    area: number; // [0, 1]
+}[]
+   */
   formatData: ({ trackpadTouchAreas, timestamp }) => ({
     trackpadTouchAreas,
     timestamp,
@@ -691,6 +847,17 @@ setupSensor({
   buttonId: "toggleTrackpadGesture",
   dataId: "trackpadGestureData",
   label: "trackpad gesture",
+  /**
+   trackpadGestures: ({
+    trackpadIndex: number;
+    gesture: "tap";
+    position: {x:number,y:number};
+} | {
+    trackpadIndex: number;
+    gesture: "swipeLeft" | "swipeRight" | "swipeUp" | "swipeDown";
+    delta: {x:number,y:number};
+})[]
+   */
   formatData: ({ trackpadGestures, timestamp }) => ({
     trackpadGestures,
     timestamp,
@@ -921,8 +1088,8 @@ const toggleMicrophoneRecordingButton = document.getElementById(
   "toggleMicrophoneRecording",
 );
 /** @type {HTMLInputElement} */
-const toggleMicrophoneRecordingOnTapCheckbox = document.getElementById(
-  "toggleMicrophoneRecordingOnTap",
+const toggleMicrophoneRecordingOnTouchCheckbox = document.getElementById(
+  "toggleMicrophoneRecordingOnTouch",
 );
 /** @type {HTMLAudioElement} */
 const microphoneRecordingAudio = document.getElementById("microphoneRecording");
@@ -962,7 +1129,7 @@ onRingDeviceIsConnected((device, isConnected) => {
       "trackpadTouch",
       async (event) => {
         console.log(event.message);
-        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
+        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
           return;
         }
         if (tapToToggleMicrophone) {
@@ -981,7 +1148,7 @@ onRingDeviceIsConnected((device, isConnected) => {
       "trackpadTap",
       async (event) => {
         console.log(event.message);
-        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
+        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
           return;
         }
         if (!tapToToggleMicrophone) {
@@ -993,16 +1160,32 @@ onRingDeviceIsConnected((device, isConnected) => {
       device.connectionAbortSignalObject,
     );
     device.addEventListener(
-      "tapDetector",
+      "trackpadTouch",
       async (event) => {
         console.log(event.message);
-        if (!toggleMicrophoneRecordingOnTapCheckbox.checked) {
+        if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
           return;
         }
-        await device.toggleMicrophone();
+        if (event.message.isDown) {
+          await device.startMicrophone();
+        } else {
+          await device.stopMicrophone();
+        }
       },
       device.connectionAbortSignalObject,
     );
+    // old option to toggle recording on tap detection
+    // device.addEventListener(
+    //   "tapDetector",
+    //   async (event) => {
+    //     console.log(event.message);
+    //     if (!toggleMicrophoneRecordingOnTouchCheckbox.checked) {
+    //       return;
+    //     }
+    //     await device.toggleMicrophone();
+    //   },
+    //   device.connectionAbortSignalObject,
+    // );
     device.addEventListener(
       "microphoneStatus",
       async (event) => {
@@ -1026,7 +1209,7 @@ onRingDeviceConnected((device) => {
     (event) => {
       micEntity.setAttribute(
         "color",
-        device.microphoneStatus == "streaming" ? "red" : "black",
+        device.microphoneStatus == "streaming" ? "orange" : "black",
       );
     },
     device.connectionAbortSignalObject,

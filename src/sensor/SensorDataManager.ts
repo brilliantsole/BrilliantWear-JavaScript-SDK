@@ -8,16 +8,23 @@ import PressureSensorDataManager, {
 } from "./PressureSensorDataManager.ts";
 import MotionSensorDataManager, {
   MotionSensorDataEventMessages,
+  MotionSensorTypes,
+  ContinuousMotionTypes,
 } from "./MotionSensorDataManager.ts";
+import PpgSensorDataManager, {
+  PpgSensorDataEventMessages,
+  PpgSensorEventDispatcher,
+  PpgSensorEventTypes,
+  PpgSensorTypes,
+  ContinuousPpgSensorTypes,
+  CountablePpgSensorType,
+  CountablePpgSensorTypes,
+} from "./PpgSensorDataManager.ts";
 import BarometerSensorDataManager, {
   BarometerSensorDataEventMessages,
 } from "./BarometerSensorDataManager.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
-import {
-  MotionSensorTypes,
-  ContinuousMotionTypes,
-} from "./MotionSensorDataManager.ts";
 import {
   PressureSensorTypes,
   ContinuousPressureSensorTypes,
@@ -89,6 +96,7 @@ export const SensorTypes = [
   ...TrackpadSensorTypes,
   ...TemperatureSensorTypes,
   ...SwitchSensorTypes,
+  ...PpgSensorTypes,
 ] as const;
 export type SensorType = (typeof SensorTypes)[number];
 
@@ -98,8 +106,16 @@ export const ContinuousSensorTypes = [
   ...ContinuousBarometerSensorTypes,
   ...ContinuousLightSensorTypes,
   ...ContinuousTemperatureSensorTypes,
+  ...ContinuousPpgSensorTypes,
 ] as const;
 export type ContinuousSensorType = (typeof ContinuousSensorTypes)[number];
+
+export const CountableSensorTypes = [
+  ...ButtonSensorTypes,
+  ...TouchSensorTypes,
+  ...CountablePpgSensorTypes,
+] as const;
+export type CountableSensorType = (typeof CountableSensorTypes)[number];
 
 export const SensorDataMessageTypes = [
   "getPressurePositions",
@@ -120,6 +136,7 @@ export const SensorDataEventTypes = [
   ...TouchSensorEventTypes,
   ...TrackpadSensorEventTypes,
   ...SwitchSensorEventTypes,
+  ...PpgSensorEventTypes,
 ] as const;
 export type SensorDataEventType = (typeof SensorDataEventTypes)[number];
 
@@ -136,7 +153,8 @@ export type BaseSensorDataEventMessages = BarometerSensorDataEventMessages &
   LightSensorDataEventMessages &
   TrackpadSensorDataEventMessages &
   TemperatureSensorDataEventMessages &
-  SwitchSensorDataEventMessages;
+  SwitchSensorDataEventMessages &
+  PpgSensorDataEventMessages;
 type _SensorDataEventMessages = ExtendInterfaceValues<
   AddKeysAsPropertyToInterface<BaseSensorDataEventMessages, "sensorType">,
   BaseSensorDataEventMessage
@@ -153,7 +171,8 @@ export type SensorDataEventMessages = (_SensorDataEventMessages &
   TouchSensorEventMessages &
   TrackpadSensorEventMessages &
   TemperatureSensorDataEventMessages &
-  SwitchSensorEventMessages;
+  SwitchSensorEventMessages &
+  PpgSensorDataEventMessages;
 
 export type SensorDataEventDispatcher = EventDispatcher<
   Device,
@@ -235,9 +254,16 @@ class SensorDataManager {
   trackpadSensorDataManager = new TrackpadSensorDataManager();
   temperatureSensorDataManager = new TemperatureSensorDataManager();
   switchSensorDataManager = new SwitchSensorDataManager();
+  ppgSensorDataManager = new PpgSensorDataManager();
 
   #scalars: Map<SensorType, number> = new Map();
+  get scalars() {
+    return this.#scalars;
+  }
   #counts: Map<SensorType, number> = new Map();
+  get counts() {
+    return this.#counts;
+  }
 
   static AssertValidSensorType(sensorType: SensorType) {
     _console.assertEnumWithError(SensorTypes, sensorType);
@@ -273,6 +299,8 @@ class SensorDataManager {
       eventDispatcher as TrackpadSensorEventDispatcher;
     this.switchSensorDataManager.eventDispatcher =
       eventDispatcher as SwitchSensorEventDispatcher;
+    this.ppgSensorDataManager.eventDispatcher =
+      eventDispatcher as PpgSensorEventDispatcher;
   }
 
   get dispatchEvent() {
@@ -355,7 +383,18 @@ class SensorDataManager {
           this.switchSensorDataManager.numberOfSwitches = sensorCount;
           break;
         default:
-          _console.warn(`uncaught count for sensorType "${sensorType}"`);
+          if (
+            CountablePpgSensorTypes.includes(
+              sensorType as CountablePpgSensorType,
+            )
+          ) {
+            this.ppgSensorDataManager.setNumberOfSensors(
+              sensorType as CountablePpgSensorType,
+              sensorCount,
+            );
+          } else {
+            _console.warn(`uncaught count for sensorType "${sensorType}"`);
+          }
           break;
       }
     }
@@ -513,6 +552,54 @@ class SensorDataManager {
           scalar,
         );
         break;
+      case "ppgGreen":
+        sensorData = this.ppgSensorDataManager.parsePpgGreen(dataView, scalar);
+        break;
+      case "ppgRed":
+        sensorData = this.ppgSensorDataManager.parsePpgRed(dataView, scalar);
+        break;
+      case "ppgIr":
+        sensorData = this.ppgSensorDataManager.parsePpgIr(dataView, scalar);
+        break;
+      case "ppgHeartRate":
+        sensorData = this.ppgSensorDataManager.parsePpgHeartRate(
+          dataView,
+          scalar,
+        );
+        break;
+      case "ppgPulseInterval":
+        sensorData = this.ppgSensorDataManager.parsePpgPulseInterval(
+          dataView,
+          scalar,
+        );
+        break;
+      case "ppgSpo2":
+        sensorData = this.ppgSensorDataManager.parsePpgSpo2(dataView, scalar);
+        break;
+      case "ppgSpo2R":
+        sensorData = this.ppgSensorDataManager.parsePpgSpo2R(dataView, scalar);
+        break;
+      case "ppgIsWearing":
+        sensorData = this.ppgSensorDataManager.parsePpgWear(dataView);
+        break;
+      case "ppgGreenPerfusion":
+        sensorData = this.ppgSensorDataManager.parsePpgGreenPerfusion(
+          dataView,
+          scalar,
+        );
+        break;
+      case "ppgRedPerfusion":
+        sensorData = this.ppgSensorDataManager.parsePpgRedPerfusion(
+          dataView,
+          scalar,
+        );
+        break;
+      case "ppgIrPerfusion":
+        sensorData = this.ppgSensorDataManager.parsePpgIrPerfusion(
+          dataView,
+          scalar,
+        );
+        break;
       default:
         _console.error(`uncaught sensorType "${sensorType}"`);
     }
@@ -553,6 +640,7 @@ class SensorDataManager {
     this.touchSensorDataManager.clear();
     this.trackpadSensorDataManager.clear();
     this.switchSensorDataManager.clear();
+    this.ppgSensorDataManager.clear();
   }
 }
 

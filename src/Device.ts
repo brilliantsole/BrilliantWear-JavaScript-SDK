@@ -41,6 +41,7 @@ import SensorDataManager, {
   SensorMetaDataEventTypes,
   SensorMetaDataEventMessages,
   RequiredSensorMetaDataMessageTypes,
+  CountableSensorTypes,
 } from "./sensor/SensorDataManager.ts";
 import VibrationManager, {
   SendVibrationMessagesCallback,
@@ -434,10 +435,10 @@ class Device {
         _console.log("don't need to request microphone infomration");
       }
 
-      if (
-        this.sensorTypes.includes("buttons") ||
-        this.sensorTypes.includes("touches")
-      ) {
+      const hasAtLeastOneCountableSensorType = CountableSensorTypes.some(
+        (sensorType) => this.sensorTypes.includes(sensorType),
+      );
+      if (hasAtLeastOneCountableSensorType) {
         _console.log("requesting number of buttons/touches");
         const messages = RequiredSensorMetaDataMessageTypes.map(
           (messageType) => ({
@@ -1367,6 +1368,13 @@ class Device {
     );
   }
 
+  get sensorScalars() {
+    return this.#sensorDataManager.scalars;
+  }
+  get sensorCounts() {
+    return this.#sensorDataManager.counts;
+  }
+
   // SENSOR CONFIGURATION
 
   #sensorConfigurationManager = new SensorConfigurationManager();
@@ -1543,6 +1551,26 @@ class Device {
   }
   get numberOfSwitches() {
     return this.#sensorDataManager.switchSensorDataManager.numberOfSwitches;
+  }
+
+  // PPG
+  get numberOfGreenPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors[
+        "ppgGreen"
+      ] ?? 0
+    );
+  }
+  get numberOfRedPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgRed"] ??
+      0
+    );
+  }
+  get numberOfIrPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgIr"] ?? 0
+    );
   }
 
   // VIBRATION

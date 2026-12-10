@@ -29,7 +29,7 @@ export const ContinuousMotionTypes = [
   "gameRotation",
   "rotation",
   "orientation",
-] as const;
+] as const satisfies readonly MotionSensorType[];
 export type ContinuousMotionType = (typeof ContinuousMotionTypes)[number];
 
 import { Vector3, Quaternion, Euler } from "../utils/MathUtils.ts";
