@@ -3918,6 +3918,7 @@ class MicrophoneManager {
             bufferSource.disconnect();
         });
         this.#pendingBufferSources.length = 0;
+        this.#nextSampleIndex = undefined;
         this.#dispatchEvent("microphoneStatus", {
             microphoneStatus: this.microphoneStatus,
             previousMicrophoneStatus,
@@ -3988,9 +3989,35 @@ class MicrophoneManager {
     #targetLead = 0.12;
     #maxLead = 0.6;
     #pendingBufferSources = [];
-    #parseMicrophoneData(dataView) {
+    static MicrophoneDataHeaderLength = 4;
+    static SampleIndexTolerance = 1;
+    #nextSampleIndex;
+    #getSkippedSamples(firstSampleIndex) {
+        if (this.#nextSampleIndex == undefined) {
+            return 0;
+        }
+        const difference = (firstSampleIndex - this.#nextSampleIndex) | 0;
+        if (difference < 0) {
+            if (difference < -_a$6.SampleIndexTolerance) {
+                _console$R.log(`sample index went back (${this.#nextSampleIndex} -> ${firstSampleIndex}) - assuming restart`);
+            }
+            return 0;
+        }
+        if (difference <= _a$6.SampleIndexTolerance) {
+            return 0;
+        }
+        return difference;
+    }
+    #parseMicrophoneData(_dataView) {
         this.#assertValidBitDepth();
-        _console$R.log("parsing microphone data", dataView);
+        _console$R.log("parsing microphone data", _dataView);
+        const headerLength = _a$6.MicrophoneDataHeaderLength;
+        if (_dataView.byteLength < headerLength) {
+            _console$R.log(`microphoneData too short for header (${_dataView.byteLength} bytes)`);
+            return;
+        }
+        const firstSampleIndex = _dataView.getUint32(0, true);
+        const dataView = new DataView(_dataView.buffer, _dataView.byteOffset + headerLength, _dataView.byteLength - headerLength);
         let numberOfSamples;
         switch (this.bitDepth) {
             case "16":
@@ -4036,7 +4063,15 @@ class MicrophoneManager {
                 throw `uncaught bitDepth "${this.bitDepth}"`;
         }
         _console$R.log("samples", samples);
+        const skippedSamples = this.#getSkippedSamples(firstSampleIndex);
+        if (skippedSamples > 0) {
+            _console$R.log(`skipped ${skippedSamples} samples before ${firstSampleIndex}`);
+        }
+        this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
         if (this.#isRecording && this.#microphoneRecordingData) {
+            if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
+                this.#microphoneRecordingData.push(new Float32Array(skippedSamples));
+            }
             this.#microphoneRecordingData.push(samples);
         }
         if (this.#audioContext) {
@@ -4075,6 +4110,7 @@ class MicrophoneManager {
             samples,
             sampleRate: this.sampleRate,
             bitDepth: this.bitDepth,
+            skippedSamples,
         });
     }
     get #bytesPerSample() {
@@ -4307,6 +4343,7 @@ class MicrophoneManager {
     clear() {
         this.#microphoneStatus = undefined;
         this.#microphoneConfiguration = {};
+        this.#nextSampleIndex = undefined;
         if (this.isRecording) {
             this.stopRecording();
         }
@@ -21556,8 +21593,15 @@ class Device {
         this.#assertHasMicrophone();
         await this.#microphoneManager.stop(sendImmediately);
     }
-    async enableMicrophoneVad(sendImmediately) {
+    async enableMicrophoneVad(sensorRate, sendImmediately) {
         this.#assertHasMicrophone();
+        if (sensorRate == undefined && this.sensorConfiguration.microphone == 0) {
+            sensorRate = 5;
+        }
+        if (sensorRate != undefined &&
+            this.sensorConfiguration.microphone != sensorRate) {
+            this.setSensorConfiguration({ microphone: sensorRate }, false, false);
+        }
         await this.#microphoneManager.vad(sendImmediately);
     }
     async toggleMicrophone(sensorRate = 5, sendImmediately) {
