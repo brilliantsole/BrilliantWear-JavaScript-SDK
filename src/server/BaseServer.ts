@@ -1,9 +1,6 @@
 import { createConsole } from "../utils/Console.ts";
 import EventDispatcher, {
-  BoundEventListeners,
-  Event,
   EventDispatcherTypes,
-  EventMap,
 } from "../utils/EventDispatcher.ts";
 import {
   createServerMessage,
@@ -26,27 +23,40 @@ import {
   addEventListeners,
   removeEventListeners,
 } from "../utils/EventUtils.ts";
-import scanner from "../scanner/Scanner.ts";
-import { parseMessage, parseStringFromDataView } from "../utils/ParseUtils.ts";
 import {
+  enumToDataView,
+  parseMessage,
+  parseStringFromDataView,
+  valueToUInt16DataView,
+  valueToUInt32DataView,
+} from "../utils/ParseUtils.ts";
+import {
+  ClientConnectionType,
   ConnectionMessageType,
   ConnectionMessageTypes,
   ConnectionTypes,
+  TxMessage,
+  TxRxMessageType,
   TxRxMessageTypes,
 } from "../connection/BaseConnectionManager.ts";
-import {
+import BaseScanner, {
   BoundScannerEventListeners,
-  DiscoveredDevice,
   ScannerEventMap,
 } from "../scanner/BaseScanner.ts";
-import { concatenateArrayBuffers } from "../utils/ArrayBufferUtils.ts";
+import {
+  concatenateArrayBuffers,
+  valueToUInt8DataView,
+} from "../utils/ArrayBufferUtils.ts";
 import DeviceManager, {
   DeviceManagerEventMap,
   BoundDeviceManagerEventListeners,
 } from "../DeviceManager.ts";
+import DisplayCanvasHelperManager, {
+  BoundDisplayCanvasHelperManagerEventListeners,
+  DisplayCanvasHelperManagerEventMap,
+} from "../utils/DisplayCanvasHelperManager.ts";
 import { RequiredWifiMessageTypes } from "../WifiManager.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
-import GuardManager from "../utils/GuardManager.ts";
 import {
   parseSensorConfiguration,
   serializeSensorConfiguration,
@@ -57,12 +67,33 @@ import {
   SensorType,
   SensorTypes,
 } from "../sensor/SensorDataManager.ts";
-import { RequiredFileTransferMessageTypes } from "../FileTransferManager.ts";
+import {
+  FileTransferCommands,
+  FileTransferStatuses,
+  RequiredFileTransferMessageTypes,
+  ExtendedFileConfiguration,
+  FileTypes,
+} from "../FileTransferManager.ts";
 import { RequiredTfliteMessageTypes } from "../TfliteManager.ts";
 import { RequiredCameraMessageTypes } from "../CameraManager.ts";
 import { RequiredMicrophoneMessageTypes } from "../MicrophoneManager.ts";
-import { RequiredDisplayMessageTypes } from "../DisplayManager.ts";
-import { serializeContextCommands } from "../utils/DisplayContextCommand.ts";
+import {
+  DisplaySpriteSheetFileConfiguration,
+  RequiredDisplayMessageTypes,
+} from "../DisplayManager.ts";
+import {
+  DisplayContextCommand,
+  parseDisplayContextCommands,
+  serializeDisplayContextCommands,
+  ShowDisplayContextCommandType,
+  ShowDisplayContextCommandTypes,
+} from "../utils/DisplayContextCommand.ts";
+import {
+  parseVibrationConfigurations,
+  serializeVibrationConfigurations,
+  VibrationConfiguration,
+} from "../vibration/VibrationManager.ts";
+import { default as PubSubManager } from "../pubSub/PubSubManager.ts";
 
 const RequiredDeviceInformationMessageTypes: ConnectionMessageType[] = [
   ...DeviceInformationTypes,
@@ -79,41 +110,58 @@ const RequiredDeviceInformationMessageTypes: ConnectionMessageType[] = [
 
 const _console = createConsole("BaseServer", { log: false });
 
-export interface BaseServerClient {}
+export const ServerTypes = ["window", "webSocket", "udp"] as const;
+export type ServerType = (typeof ServerTypes)[number];
+
+export const serverMtus: Record<ServerType, number> = {
+  udp: 1024,
+  webSocket: 1024,
+  window: 1024 * 5,
+};
+
+export interface BaseServerClient {
+  readonly type: ServerType;
+}
 
 export const ServerEventTypes = [
   "clientConnected",
-  "clientDisconnected",
+  "clientNotConnected",
 ] as const;
 export type ServerEventType = (typeof ServerEventTypes)[number];
 
-interface ServerEventMessages<ServerClient extends BaseServerClient> {
+export interface BaseServerEventMessages<
+  ServerClient extends BaseServerClient,
+> {
   clientConnected: { client: ServerClient };
-  clientDisconnected: { client: ServerClient };
+  clientNotConnected: { client: ServerClient };
 }
 
-export type ServerEventDispatcherTypes<ServerClient extends BaseServerClient> =
-  EventDispatcherTypes<
-    BaseServer<ServerClient>,
-    ServerEventType,
-    ServerEventMessages<ServerClient>
-  >;
-export type ServerEvent<ServerClient extends BaseServerClient> =
-  ServerEventDispatcherTypes<ServerClient>["Event"];
-export type ServerEventMap<ServerClient extends BaseServerClient> =
-  ServerEventDispatcherTypes<ServerClient>["EventMap"];
-export type ServerEventListenerMap<ServerClient extends BaseServerClient> =
-  ServerEventDispatcherTypes<ServerClient>["EventListenerMap"];
-export type ServerEventDispatcher<ServerClient extends BaseServerClient> =
-  ServerEventDispatcherTypes<ServerClient>["EventDispatcher"];
-export type BoundServerEventListeners<ServerClient extends BaseServerClient> =
-  ServerEventDispatcherTypes<ServerClient>["BoundEventListeners"];
+export type BaseServerEventDispatcherTypes<
+  ServerClient extends BaseServerClient,
+> = EventDispatcherTypes<
+  BaseServer<ServerClient>,
+  ServerEventType,
+  BaseServerEventMessages<ServerClient>
+>;
+export type BaseServerEvent<ServerClient extends BaseServerClient> =
+  BaseServerEventDispatcherTypes<ServerClient>["Event"];
+export type BaseServerEventMap<ServerClient extends BaseServerClient> =
+  BaseServerEventDispatcherTypes<ServerClient>["EventMap"];
+export type BaseServerEventListenerMap<ServerClient extends BaseServerClient> =
+  BaseServerEventDispatcherTypes<ServerClient>["EventListenerMap"];
+export type BaseServerEventDispatcher<ServerClient extends BaseServerClient> =
+  BaseServerEventDispatcherTypes<ServerClient>["EventDispatcher"];
+export type BoundBaseServerEventListeners<
+  ServerClient extends BaseServerClient,
+> = BaseServerEventDispatcherTypes<ServerClient>["BoundEventListeners"];
 
 export interface BaseServerClientContext<
   ServerClient extends BaseServerClient,
 > {
   client: ServerClient;
   responseMessages: (ArrayBuffer | undefined)[];
+  localBroadcastMessages: (ArrayBuffer | undefined)[];
+  broadcastMessages: (ArrayBuffer | undefined)[];
 }
 
 export interface BaseServerClientDeviceContext<
@@ -121,55 +169,58 @@ export interface BaseServerClientDeviceContext<
 > {
   client: ServerClient;
   deviceMessages: DeviceMessage[];
+  broadcastDeviceMessages: DeviceMessage[];
   device: Device;
 }
 
-export interface BaseServerClientGuardManagerArg<
-  Server extends BaseServer<ServerClient>,
-  ServerClient extends BaseServerClient,
-> {
-  client: ServerClient;
-  message?: ServerMessage;
-  server: Server;
-}
-
-export interface BaseServerClientDeviceGuardManagerArg<
-  Server extends BaseServer<ServerClient>,
-  ServerClient extends BaseServerClient,
-> {
-  device: Device;
-  client: ServerClient;
-  message?: DeviceMessage;
-  server: Server;
-}
-
-export interface BaseServerClientDeviceSensorDataGuardManagerArg<
-  Server extends BaseServer<ServerClient>,
-  ServerClient extends BaseServerClient,
-> {
-  device: Device;
-  client: ServerClient;
-  sensorType: SensorType;
-  sensorData: DataView;
-  server: Server;
-}
-export interface BaseServerClientDeviceSensorConfigurationGuardManagerArg<
-  Server extends BaseServer<ServerClient>,
-  ServerClient extends BaseServerClient,
-> {
-  device: Device;
-  client: ServerClient;
-  sensorType: SensorType;
-  sensorRate: number;
-  server: Server;
+export interface BaseServerClientMetaData {
+  sent?: boolean;
+  initiated?: boolean;
+  bytesTransferred: number;
 }
 
 abstract class BaseServer<ServerClient extends BaseServerClient> {
+  #scanner!: BaseScanner;
+  get scanner() {
+    return this.#scanner;
+  }
+  set scanner(newScanner) {
+    if (this.#scanner == newScanner) {
+      return;
+    }
+    if (this.#scanner) {
+      _console.log("removing scanner", this.#scanner);
+      removeEventListeners(this.#scanner, this.#boundScannerListeners);
+    }
+    _console.log("assigning scanner", newScanner);
+    addEventListeners(newScanner, this.#boundScannerListeners);
+    this.#scanner = newScanner;
+
+    this.#broadcastIsScanningAvailable();
+    this.#broadcastScannerIsScanning();
+    Object.entries(this.scanner.discoveredDevices).forEach(
+      ([id, discoveredDevice]) => {
+        this.#broadcastDiscoveredDevice(discoveredDevice);
+      },
+    );
+  }
+
+  static type: ServerType;
+  abstract readonly type: ServerType;
+
+  protected get baseConstructor() {
+    return this.constructor as typeof BaseServer;
+  }
+  static get clientMtu() {
+    return serverMtus[this.type];
+  }
+  get clientMtu() {
+    return this.baseConstructor.clientMtu;
+  }
+
   // EVENT DISPATCHER
-  #eventDispatcher: ServerEventDispatcher<ServerClient> = new EventDispatcher(
-    this as BaseServer<ServerClient>,
-    ServerEventTypes,
-  );
+  #eventDispatcher: BaseServerEventDispatcher<ServerClient> =
+    new EventDispatcher(this as BaseServer<ServerClient>, ServerEventTypes);
   get addEventListener() {
     return this.#eventDispatcher.addEventListener;
   }
@@ -185,14 +236,26 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
 
   // CONSTRUCTOR
 
-  constructor() {
-    _console.assertWithError(scanner, "no scanner defined");
+  // DISPLAY CANVAS HELPER MANAGER
+  private static OnServer: (server: BaseServer<BaseServerClient>) => void;
 
-    addEventListeners(scanner, this.#boundScannerListeners);
+  constructor() {
+    ScannerManager.scanners.forEach((scanner) => this.#onScanner(scanner));
+
+    addEventListeners(ScannerManager, this.#boundScannerManagerListeners);
     addEventListeners(DeviceManager, this.#boundDeviceManagerListeners);
-    addEventListeners(this, this.#boundServerListeners);
+    addEventListeners(
+      DisplayCanvasHelperManager,
+      this.#boundDisplayCanvasHelperManagerEventListeners,
+    );
+
+    BaseServer.OnServer(this);
   }
 
+  #requiredMessageTypesSentToClients: Map<
+    ServerClient,
+    Set<ServerMessageOrMessageType>
+  > = new Map();
   clients: ServerClient[] = [];
 
   static #ClearSensorConfigurationsWhenNoClients = true;
@@ -215,27 +278,67 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   }
 
   // SERVER LISTENERS
-  #boundServerListeners: BoundServerEventListeners<ServerClient> = {
-    clientConnected: this.#onClientConnected.bind(this),
-    clientDisconnected: this.#onClientDisconnected.bind(this),
-  };
-  #onClientConnected(event: ServerEventMap<ServerClient>["clientConnected"]) {
-    const client = event.message.client;
+
+  #onClientConnected(client: ServerClient) {
     if (!this.clients.includes(client)) {
       this.clients.push(client);
     }
-    _console.log("onClientConnected");
+    _console.log("#onClientConnected", client);
     _console.log(`currently have ${this.clients.length} clients`);
+
+    this.#eventDispatcher.dispatchEvent("clientConnected", { client });
   }
-  #onClientDisconnected(
-    event: ServerEventMap<ServerClient>["clientDisconnected"],
-  ) {
-    const client = event.message.client;
+  protected _onClientConnected(client: ServerClient) {
+    _console.log("_onClientConnected", client);
+    this.#requiredMessageTypesSentToClients.set(client, new Set());
+  }
+  protected _onClientNotConnected(client: ServerClient) {
     if (this.clients.includes(client)) {
       this.clients.splice(this.clients.indexOf(client), 1);
     }
 
-    _console.log("onClientDisconnected");
+    for (const [device, _client] of [...this.#clientsRequestingSend]) {
+      if (_client == client) {
+        this.#clientsRequestingSend.delete(device);
+        device.cancelFileTransfer();
+      }
+    }
+    for (const [device, _client] of [...this.#clientsSendingToDevice]) {
+      if (_client == client) {
+        this.#clientsSendingToDevice.delete(device);
+        device.cancelFileTransfer();
+      }
+    }
+    for (const [device, clients] of [...this.#clientsWaitingToRequestSend]) {
+      if (clients.includes(client)) {
+        clients.splice(clients.indexOf(client), 1);
+      }
+    }
+    for (const [device, clientMap] of [
+      ...this.#clientsWaitingToRequestSendMetaData,
+    ]) {
+      if (clientMap.has(client)) {
+        clientMap.delete(client);
+      }
+    }
+
+    for (const [device, _client] of [...this.#clientsSendingToSelf]) {
+      if (_client == client) {
+        this.#clientsSendingToSelf.delete(device);
+        _console.log("cancelling fileTransfer because client is gone");
+        device.cancelFileTransfer();
+      }
+    }
+
+    for (const [device, map] of [...this.#clientSentFileConfigurations]) {
+      for (const [fileConfiguration, _map] of [...map]) {
+        if (_map.has(client)) {
+          _map.delete(client);
+        }
+      }
+    }
+
+    _console.log("_onClientNotConnected");
     _console.log(`currently have ${this.clients.length} clients`);
     if (
       this.clients.length == 0 &&
@@ -246,28 +349,49 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         device.setTfliteInferencingEnabled(false);
       });
     }
+    this.#eventDispatcher.dispatchEvent("clientNotConnected", { client });
   }
 
   // CLIENT MESSAGING
-  protected abstract sendToClient(
+  _sendToClient(
     client: ServerClient,
-    message: ArrayBuffer,
-  ): void;
-
-  #sendToClient(client: ServerClient, message: ArrayBuffer) {
-    if (this.#allowServerToClient(client)) {
-      this.sendToClient(client, message);
+    arrayBuffer: ArrayBuffer,
+    isWrapped?: boolean,
+  ) {
+    return this.#allowServerToClient(client);
+  }
+  protected _onSendToClient(client: ServerClient) {
+    _console.log("_onSendToClient", client);
+    if (!this.clients.includes(client)) {
+      const didSendRequiredMessageTypes = BaseClient.RequiredMessageTypes.every(
+        (messageType) =>
+          this.#requiredMessageTypesSentToClients.get(client)!.has(messageType),
+      );
+      _console.log(
+        { didSendRequiredMessageTypes },
+        this.#requiredMessageTypesSentToClients.get(client),
+      );
+      if (didSendRequiredMessageTypes) {
+        this.#onClientConnected(client);
+      }
     }
   }
 
-  broadcastMessage(
-    message: ArrayBuffer,
+  broadcast(
+    arrayBuffer: ArrayBuffer,
     clients: ServerClient[] = this.clients,
+    excludeClients?: ServerClient[],
+    isWrapped?: boolean,
   ) {
-    _console.log("broadcasting", message);
-    clients.forEach((client) => {
-      this.#sendToClient(client, message);
-    });
+    _console.log("broadcasting", arrayBuffer);
+    if (excludeClients) {
+      clients = clients.filter((client) => !excludeClients.includes(client));
+    }
+    clients
+      .filter((client) => this.clients.includes(client))
+      .forEach((client) => {
+        this._sendToClient(client, arrayBuffer, isWrapped);
+      });
   }
 
   // SCANNER
@@ -275,11 +399,15 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     isScanningAvailable: this.#onScannerIsAvailable.bind(this),
     isScanning: this.#onScannerIsScanning.bind(this),
     discoveredDevice: this.#onScannerDiscoveredDevice.bind(this),
+    discoveredDeviceUpdate: this.#onScannerDiscoveredDeviceUpdate.bind(this),
     expiredDiscoveredDevice: this.#onExpiredDiscoveredDevice.bind(this),
   };
 
   #onScannerIsAvailable(event: ScannerEventMap["isScanningAvailable"]) {
-    this.broadcastMessage(
+    this.#broadcastIsScanningAvailable();
+  }
+  #broadcastIsScanningAvailable() {
+    this.broadcast(
       this.#isScanningAvailableMessage,
       this.#filterServerToClients("isScanningAvailable"),
     );
@@ -287,12 +415,15 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   get #isScanningAvailableMessage() {
     return createServerMessage({
       type: "isScanningAvailable",
-      data: scanner.isScanningAvailable,
+      data: this.scanner.isScanningAvailable,
     });
   }
 
   #onScannerIsScanning(event: ScannerEventMap["isScanning"]) {
-    this.broadcastMessage(
+    this.#broadcastScannerIsScanning();
+  }
+  #broadcastScannerIsScanning() {
+    this.broadcast(
       this.#isScanningMessage,
       this.#filterServerToClients("isScanning"),
     );
@@ -300,15 +431,25 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   get #isScanningMessage() {
     return createServerMessage({
       type: "isScanning",
-      data: scanner.isScanning,
+      data: this.scanner.isScanning,
     });
   }
 
   #onScannerDiscoveredDevice(event: ScannerEventMap["discoveredDevice"]) {
     const { discoveredDevice } = event.message;
-    _console.log(discoveredDevice);
-
-    this.broadcastMessage(
+    _console.log("#onScannerDiscoveredDevice", discoveredDevice);
+    this.#broadcastDiscoveredDevice(discoveredDevice);
+  }
+  #onScannerDiscoveredDeviceUpdate(
+    event: ScannerEventMap["discoveredDeviceUpdate"],
+  ) {
+    const { discoveredDevice, keys } = event.message;
+    _console.log("#onScannerDiscoveredDeviceUpdate", discoveredDevice, keys);
+    this.#broadcastDiscoveredDevice(discoveredDevice);
+  }
+  #broadcastDiscoveredDevice(discoveredDevice: DiscoveredDevice) {
+    _console.log("#broadcastDiscoveredDevice", discoveredDevice);
+    this.broadcast(
       this.#createDiscoveredDeviceMessage(discoveredDevice),
       this.#filterServerToClients("discoveredDevice"),
     );
@@ -326,7 +467,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   ) {
     const { discoveredDevice } = event.message;
     _console.log("expired", discoveredDevice);
-    this.broadcastMessage(
+    this.broadcast(
       this.#createExpiredDiscoveredDeviceMessage(discoveredDevice),
       this.#filterServerToClients("discoveredDevice"),
     );
@@ -339,7 +480,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   }
 
   get #discoveredDevicesMessage() {
-    const serverMessages: ServerMessage[] = scanner.discoveredDevicesArray
+    const serverMessages: ServerMessage[] = this.scanner.discoveredDevicesArray
       .filter((discoveredDevice) => {
         const existingConnectedDevice = DeviceManager.connectedDevices.find(
           (device) => device.bluetoothId == discoveredDevice.bluetoothId,
@@ -366,8 +507,82 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   // DEVICE LISTENERS
   #boundDeviceListeners: BoundDeviceEventListeners = {
     connectionMessage: this.#onDeviceConnectionMessage.bind(this),
+    displayContextCommands: this.#onDeviceDisplayContextCommands.bind(this),
+    fileTransferComplete: this.#onDeviceFileTransferComplete.bind(this),
+    fileTransferStatus: this.#onDeviceFileTransferStatus.bind(this),
   };
 
+  #isClientBusyReceivingFileFromSelf(client: ServerClient, device?: Device) {
+    return Boolean(
+      this.#getCurrentFileConfigurationSendingToClientDevice(client, device),
+    );
+  }
+  #getCurrentFileConfigurationSendingToClientDevice(
+    client: ServerClient,
+    device?: Device,
+  ) {
+    _console.log("#getCurrentFileConfigurationSendingToClientDevice", {
+      client,
+      device,
+    });
+    const fileConfigurationMaps = device
+      ? [this.#clientSentFileConfigurations.get(device)!]
+      : this.#clientSentFileConfigurations.values();
+
+    for (const fileConfigurationMap of fileConfigurationMaps) {
+      if (!fileConfigurationMap) {
+        continue;
+      }
+
+      for (const [fileConfiguration, clientMap] of fileConfigurationMap) {
+        const state = clientMap.get(client);
+        if (state?.initiated && !state.sent) {
+          _console.log(
+            "found currentFileConfigurationSendingToClientDevice",
+            fileConfiguration,
+          );
+          return fileConfiguration;
+        }
+      }
+    }
+  }
+
+  #isBusyTransferringFile(device?: Device, client?: ServerClient) {
+    if (device) {
+      // self => device
+      if (device._fileTransferManager.pendingBufferWithHeader) {
+        return true;
+      }
+      if (device.fileTransferStatus != "idle") {
+        return true;
+      }
+      if (device.displayManager.displayCanvasHelper?.isSettingDevice) {
+        return true;
+      }
+
+      // client => self => device (self intercepts)
+      if (this.#clientsSendingToDevice.has(device)) {
+        return true;
+      }
+      if (this.#clientsRequestingSend.has(device)) {
+        return true;
+      }
+
+      // client => self (device already has it)
+      if (this.#clientsSendingToSelf.has(device)) {
+        return true;
+      }
+    }
+
+    // client <= self (self already uploaded it)
+    if (client) {
+      if (this.#isClientBusyReceivingFileFromSelf(client, device)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
   #createDeviceMessage(
     device: Device,
     messageType: DeviceEventType,
@@ -378,16 +593,21 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         return {
           type: "cameraData",
           // @ts-expect-error
-          data: dataView ?? device._buildCameraData(),
+          data: dataView ?? device._cameraManager.buildCameraMetaData(),
         };
         break;
       case "displayContextCommands":
         return {
           type: "displayContextCommands",
-          data: serializeContextCommands(
-            device.displayManager,
-            device.displayManager.serializeContextState(),
-          ),
+          data:
+            dataView ??
+            new DataView(
+              serializeDisplayContextCommands(device.displayManager, [
+                ...device.displayManager.serializeColors(),
+                ...device.displayManager.serializeOpacities(),
+                ...device.displayManager.serializeContextState(),
+              ]),
+            ),
         };
         break;
       default:
@@ -396,8 +616,9 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         ) {
           const connectionMessageType = messageType as ConnectionMessageType;
           _console.assertWithError(
-            device.latestConnectionMessages.has(connectionMessageType),
-            `device doesn't have messageType "${messageType}"`,
+            dataView ||
+              device.latestConnectionMessages.has(connectionMessageType),
+            `device doesn't have dataView for messageType "${messageType}"`,
           );
           dataView =
             dataView ??
@@ -412,23 +633,29 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   }
 
   #onDeviceConnectionMessage(deviceEvent: DeviceEventMap["connectionMessage"]) {
+    if (this.clients.length == 0) {
+      return;
+    }
     const { target: device, message: deviceConnectionMessage } = deviceEvent;
     _console.log("onDeviceConnectionMessage", deviceConnectionMessage);
 
     if (!device.isConnected) {
+      _console.log("device isn't connected");
       return;
     }
 
     const { messageType, dataView } = deviceConnectionMessage;
 
+    const deviceMessages: DeviceMessage[] = [];
+
     switch (messageType) {
       case "sensorData":
-        if (!this.deviceSensorDataToClientGuardManager.isEmpty) {
+        if (!ServerManager.deviceSensorDataToClientGuardManager.isEmpty) {
           const clientSensorDataMessageMap: Map<ServerClient, ArrayBuffer[]> =
             new Map();
 
           const timestampArrayBuffer = dataView.buffer.slice(0, 2);
-          const context = parseSensorData(
+          const sensorDataContext = parseSensorData(
             dataView,
             (sensorType, sensorDataView, context, isLast) => {
               this.clients.forEach((client) => {
@@ -464,13 +691,230 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
               dataView,
             );
 
-            this.#sendToClient(
+            this._sendToClient(
               client,
               this.#createDeviceServerMessage(device, deviceMessage),
             );
           });
           return;
         }
+        break;
+      case "fileTransferStatus":
+        {
+          const clientRequestingSend = this.#clientsRequestingSend.get(device);
+          const clientSendingToSelf = this.#clientsSendingToSelf.get(device);
+          const clientSendingToDevice =
+            this.#clientsSendingToDevice.get(device);
+
+          const fileTransferStatusEnum = dataView.getUint8(0);
+          const fileTransferStatus =
+            FileTransferStatuses[fileTransferStatusEnum];
+          _console.assertEnumWithError(
+            FileTransferStatuses,
+            fileTransferStatus,
+          );
+
+          _console.log({
+            fileTransferStatus,
+            clientRequestingSend,
+            clientSendingToSelf,
+            clientSendingToDevice,
+          });
+
+          if (clientRequestingSend) {
+            this.#clientsRequestingSend.delete(device);
+            this.#clientsSendingToDevice.set(device, clientRequestingSend);
+
+            switch (fileTransferStatus) {
+              case "sending":
+                if (clientSendingToSelf) {
+                  _console.log(
+                    `already sending "sending" fileTransferStatus to client`,
+                  );
+                  return;
+                } else {
+                  _console.log(
+                    `sending "sending" fileTransferStatus only to client`,
+                  );
+                  const deviceMessage = this.#createDeviceMessage(
+                    device,
+                    messageType,
+                    dataView,
+                  );
+                  this._sendToClient(
+                    clientRequestingSend,
+                    this.#createDeviceServerMessage(device, deviceMessage),
+                  );
+                  return;
+                }
+                break;
+              case "idle":
+                {
+                  this.#clientsSendingToDevice.delete(device);
+
+                  const currentSentFileConfiguration =
+                    device._fileTransferManager.getCurrentFileConfiguration();
+                  if (currentSentFileConfiguration) {
+                    _console.log("already received file - no need to resend");
+
+                    if (clientSendingToSelf) {
+                      _console.log(
+                        `already sending "idle" fileTransferStatus to client`,
+                      );
+                      return;
+                    }
+                  } else {
+                    _console.log(
+                      "local device doesn't have file - requesting client send to self",
+                    );
+                    this.#clientsSendingToSelf.set(
+                      device,
+                      clientRequestingSend,
+                    );
+                    device._onRemoteConnectionMessageSent(
+                      "fileTransferStatus",
+                      enumToDataView(FileTransferStatuses, "sending"),
+                      false,
+                    );
+
+                    const deviceMessages: DeviceMessage[] = [];
+                    // _console.log(
+                    //   `temporaily increasing mtu to ${this.clientMtu}`,
+                    // );
+                    const mtuDeviceMessage = this.#createDeviceMessage(
+                      device,
+                      "getMtu",
+                      valueToUInt16DataView(this.clientMtu, true),
+                    );
+                    deviceMessages.push(mtuDeviceMessage);
+
+                    const fileTransferStatusDeviceMessage =
+                      this.#createDeviceMessage(device, messageType, dataView);
+                    deviceMessages.push(fileTransferStatusDeviceMessage);
+
+                    fileTransferStatusDeviceMessage.data = enumToDataView(
+                      FileTransferStatuses,
+                      "sending",
+                    );
+
+                    this._sendToClient(
+                      clientRequestingSend,
+                      this.#createDeviceServerMessage(
+                        device,
+                        ...deviceMessages,
+                      ),
+                    );
+                    return;
+                  }
+                }
+                break;
+              case "receiving":
+                break;
+            }
+          } else if (clientSendingToSelf) {
+            _console.log(
+              "file is being transferred locally - not relaying fileTransferStatus",
+            );
+            return;
+          } else if (clientSendingToDevice) {
+            switch (fileTransferStatus) {
+              case "idle":
+                {
+                  _console.log("client done sending file to device");
+                  this.#clientsSendingToDevice.delete(device);
+                  // TODO: - necessary?
+                  // if (false) {
+                  //   const _deviceMessages = this.#onDoneTransferringFile(
+                  //     device,
+                  //     clientSendingToDevice,
+                  //   );
+                  //   if (_deviceMessages) {
+                  //     deviceMessages.push(..._deviceMessages);
+                  //   }
+                  // }
+                }
+                break;
+              default:
+                _console.error(
+                  `uncaught fileTransferStatus "${fileTransferStatus}" when sending file between client and device`,
+                );
+                return;
+                break;
+            }
+          } else {
+            _console.log(
+              "file is being sent directly to device - not relaying fileTransferStatus",
+            );
+            return;
+          }
+        }
+        break;
+      case "tfliteIsReady":
+      case "displaySpriteSheetIndex":
+        {
+          const fileConfiguration =
+            device._fileTransferManager.getCurrentFileConfiguration();
+          if (!fileConfiguration) {
+            _console.log(
+              `delaying messageType "${messageType}" until after receiving file from client`,
+            );
+            return;
+          } else if (!fileConfiguration.indirectly) {
+            _console.log(
+              `delaying messageType "${messageType}" until after sending file to clients`,
+            );
+            return;
+          }
+        }
+        break;
+      case "setFileChecksum":
+      case "setFileLength":
+      case "setFileType":
+      case "setDisplaySpriteSheetName":
+      case "setTfliteSensorTypes":
+      case "setTfliteName":
+      case "setTfliteSampleRate":
+      case "setTfliteTask":
+        {
+          const clientRequestingSend = this.#clientsRequestingSend.get(device);
+          const clientSendingToSelf = this.#clientsSendingToSelf.get(device);
+          const clientSendingToDevice =
+            this.#clientsSendingToDevice.get(device);
+
+          _console.log({
+            clientRequestingSend,
+            clientSendingToSelf,
+            clientSendingToDevice,
+          });
+
+          if (clientRequestingSend) {
+            _console.log(
+              "sending fileTransfer metadata response to clientRequestingSend",
+            );
+            const deviceMessage = this.#createDeviceMessage(
+              device,
+              messageType,
+              dataView,
+            );
+            this._sendToClient(
+              clientRequestingSend,
+              this.#createDeviceServerMessage(device, deviceMessage),
+            );
+          } else {
+            _console.log(
+              `no client to send fileTransfer metadata "${messageType}" response to`,
+            );
+          }
+          return;
+        }
+        break;
+      case "fileBytesTransferred":
+      case "getFileBlock":
+      case "getFileLength":
+      case "getFileChecksum":
+      case "getFileType":
+        _console.log(`skipping messageType "${messageType}"`);
+        return;
         break;
       default:
         break;
@@ -481,10 +925,189 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       messageType,
       dataView,
     );
-    this.broadcastMessage(
-      this.#createDeviceServerMessage(device, deviceMessage),
+    deviceMessages.unshift(deviceMessage);
+
+    this.broadcast(
+      this.#createDeviceServerMessage(device, ...deviceMessages),
       this.#allowDeviceToClients(device, deviceMessage),
     );
+  }
+  #onDeviceDisplayContextCommands(
+    deviceEvent: DeviceEventMap["displayContextCommands"],
+  ) {
+    if (this.clients.length == 0) {
+      return;
+    }
+
+    const { target: device, message } = deviceEvent;
+    const { displayContextCommands } = message;
+    _console.log("onDeviceDisplayContextCommands", displayContextCommands);
+    if (!device.isConnected) {
+      _console.warn("device isn't connected");
+      return;
+    }
+    const serializedDisplayContextCommands = serializeDisplayContextCommands(
+      device.displayManager,
+      displayContextCommands,
+    );
+    // _console.log(
+    //   "serializedDisplayContextCommands",
+    //   serializedDisplayContextCommands,
+    // );
+    const deviceMessage = this.#createDeviceMessage(
+      device,
+      "displayContextCommands",
+      new DataView(serializedDisplayContextCommands),
+    );
+    // _console.log("deviceMessage", deviceMessage);
+    const deviceServerMessage = this.#createDeviceServerMessage(
+      device,
+      deviceMessage,
+    );
+    // @ts-expect-error
+    ServerManager.broadcast(deviceServerMessage, undefined, undefined, false);
+  }
+  #onDeviceFileTransferStatus(
+    deviceEvent: DeviceEventMap["fileTransferStatus"],
+  ) {
+    if (this.clients.length == 0) {
+      return;
+    }
+    const { target: device, message } = deviceEvent;
+    const { fileTransferStatus, fileType } = message;
+
+    _console.log("#onDeviceFileTransferStatus", device, {
+      fileTransferStatus,
+      fileType,
+    });
+
+    if (fileTransferStatus == "idle" && fileType == "cameraImage") {
+      this.#onDoneTransferringFile(device);
+    }
+  }
+  #onDeviceFileTransferComplete(
+    deviceEvent: DeviceEventMap["fileTransferComplete"],
+  ) {
+    if (this.clients.length == 0) {
+      return;
+    }
+
+    const { target: device, message } = deviceEvent;
+    _console.log("#onDeviceFileTransferComplete", message);
+    if (!device.isConnected) {
+      _console.warn("device isn't connected");
+      return;
+    }
+
+    for (const [_fileConfiguration, _] of [
+      ...this.#clientSentFileConfigurations.get(device)!,
+    ]) {
+      if (_fileConfiguration.removed) {
+        _console.log(
+          "removing fileConfiguration from #clientSentFileConfigurations",
+          _fileConfiguration,
+        );
+        this.#clientSentFileConfigurations
+          .get(device)!
+          .delete(_fileConfiguration);
+
+        this.#clientFileConfigurationMetaData
+          .get(device)!
+          .delete(_fileConfiguration);
+      }
+    }
+
+    const { fileConfiguration } = message;
+
+    if (
+      !this.#clientSentFileConfigurations.get(device)!.has(fileConfiguration)
+    ) {
+      this.#clientSentFileConfigurations
+        .get(device)!
+        .set(fileConfiguration, new Map());
+    }
+
+    const fileTransferMetaData: DeviceMessage[] = [];
+    switch (fileConfiguration.fileType) {
+      case "tflite":
+        if (device.latestConnectionMessages.has("setTfliteTask")) {
+          fileTransferMetaData.push(
+            this.#createDeviceMessage(device, "setTfliteTask"),
+          );
+        }
+        if (device.latestConnectionMessages.has("setTfliteSensorTypes")) {
+          fileTransferMetaData.push(
+            this.#createDeviceMessage(device, "setTfliteSensorTypes"),
+          );
+        }
+        if (device.latestConnectionMessages.has("setTfliteName")) {
+          fileTransferMetaData.push(
+            this.#createDeviceMessage(device, "setTfliteName"),
+          );
+        }
+        break;
+      case "spriteSheet":
+        fileTransferMetaData.push(
+          this.#createDeviceMessage(device, "setDisplaySpriteSheetName"),
+        );
+        break;
+      case "cameraImage":
+        break;
+    }
+
+    this.#clientFileConfigurationMetaData
+      .get(device)!
+      .set(fileConfiguration, fileTransferMetaData);
+
+    this.clients.forEach((client) => {
+      if (
+        this.#allowDeviceFileToClientGuardManager(
+          device,
+          client,
+          fileConfiguration,
+        )
+      ) {
+        this.#sendDeviceFileConfigurationToClient(
+          device,
+          fileConfiguration,
+          client,
+        );
+      }
+    });
+  }
+
+  // STATIC DISPLAY CANVAS HELPER MANAGER LISTENERS
+  #boundDisplayCanvasHelperManagerEventListeners: BoundDisplayCanvasHelperManagerEventListeners =
+    {
+      displayCanvasHelperDeviceConnected:
+        this.#onDisplayCanvasHelperDeviceConnected.bind(this),
+    };
+  #onDisplayCanvasHelperDeviceConnected(
+    staticDisplayCanvasHelperEvent: DisplayCanvasHelperManagerEventMap["displayCanvasHelperDeviceConnected"],
+  ) {
+    const { device } = staticDisplayCanvasHelperEvent.message;
+    _console.log(
+      "#onDisplayCanvasHelperDeviceConnected",
+      staticDisplayCanvasHelperEvent,
+    );
+    this.#onDoneTransferringFile(device, undefined);
+  }
+
+  // STATIC SCANNER LISTENERS
+  #boundScannerManagerListeners: BoundScannerManagerEventListeners = {
+    scanner: this.#onScannerManagerScanner.bind(this),
+  };
+  #onScannerManagerScanner(scannerEvent: ScannerManagerEventMap["scanner"]) {
+    const { scanner } = scannerEvent.message;
+    _console.log("#onScannerManagerScanner", scanner);
+    this.#onScanner(scanner);
+  }
+  #onScanner(scanner: ScannerLike) {
+    _console.log("#onScanner", scanner);
+    if (!scanner.isClient) {
+      if (!this.scanner || this.#scanner.connectionType == "none")
+        this.scanner = scanner;
+    }
   }
 
   // STATIC DEVICE LISTENERS
@@ -500,6 +1123,10 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     const { device } = staticDeviceEvent.message;
     _console.log("onDeviceConnected", device.bluetoothId);
     addEventListeners(device, this.#boundDeviceListeners);
+    this.#clientsWaitingToRequestSend.set(device, []);
+    this.#clientsWaitingToRequestSendMetaData.set(device, new Map());
+    this.#clientSentFileConfigurations.set(device, new Map());
+    this.#clientFileConfigurationMetaData.set(device, new Map());
   }
 
   #onDeviceNotConnected(
@@ -508,6 +1135,10 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     const { device } = staticDeviceEvent.message;
     _console.log("onDeviceNotConnected", device.bluetoothId);
     removeEventListeners(device, this.#boundDeviceListeners);
+    this.#clientsWaitingToRequestSend.delete(device);
+    this.#clientsWaitingToRequestSendMetaData.delete(device);
+    this.#clientSentFileConfigurations.delete(device);
+    this.#clientFileConfigurationMetaData.delete(device);
   }
 
   #onDeviceIsConnected(
@@ -515,7 +1146,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   ) {
     const { device } = staticDeviceEvent.message;
     _console.log("onDeviceIsConnected", device.bluetoothId);
-    this.broadcastMessage(
+    this.broadcast(
       this.#createDeviceIsConnectedMessage(device),
       this.#allowDeviceToClients(device, "isConnected"),
     );
@@ -536,13 +1167,15 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   }
 
   // PARSING
-  clientToServerGuardManager = new GuardManager<
-    [BaseServerClientGuardManagerArg<BaseServer<ServerClient>, ServerClient>]
-  >();
-  serverToClientGuardManager = new GuardManager<
-    [BaseServerClientGuardManagerArg<BaseServer<ServerClient>, ServerClient>]
-  >();
-
+  #allowClientToServer(client: ServerClient, message?: ServerMessage) {
+    return ServerManager.clientToServerGuardManager.evaluate({
+      message,
+      // @ts-expect-error
+      client,
+      // @ts-expect-error
+      server: this,
+    });
+  }
   #allowServerToClient(
     client: ServerClient,
     message?: ServerMessageOrMessageType,
@@ -550,52 +1183,37 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     if (typeof message == "string") {
       message = { type: message };
     }
-    return this.serverToClientGuardManager.evaluate({
+    return ServerManager.serverToClientGuardManager.evaluate({
+      // @ts-expect-error
       client,
       message,
+      // @ts-expect-error
       server: this,
     });
   }
-  #filterServerToClients(message: ServerMessageOrMessageType) {
-    return this.clients.filter((client) =>
+  #filterServerToClients(
+    message: ServerMessageOrMessageType,
+    clients: ServerClient[] = this.clients,
+    excludeClients?: ServerClient[],
+  ) {
+    if (excludeClients) {
+      clients = clients.filter((client) => !excludeClients.includes(client));
+    }
+    return clients.filter((client) =>
       this.#allowServerToClient(client, message),
     );
   }
-
-  #allowClientToServer(client: ServerClient, message?: ServerMessage) {
-    return this.clientToServerGuardManager.evaluate({
-      message,
-      client,
-      server: this,
-    });
-  }
-
-  clientToDeviceGuardManager = new GuardManager<
-    [
-      BaseServerClientDeviceGuardManagerArg<
-        BaseServer<ServerClient>,
-        ServerClient
-      >,
-    ]
-  >();
-  deviceToClientGuardManager = new GuardManager<
-    [
-      BaseServerClientDeviceGuardManagerArg<
-        BaseServer<ServerClient>,
-        ServerClient
-      >,
-    ]
-  >();
-
   #allowClientToDevice(
     client: ServerClient,
     device: Device,
     message?: DeviceMessage,
   ) {
-    return this.clientToDeviceGuardManager.evaluate({
+    return ServerManager.clientToDeviceGuardManager.evaluate({
       device,
+      // @ts-expect-error
       client,
       message,
+      // @ts-expect-error
       server: this,
     });
   }
@@ -607,105 +1225,160 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     if (typeof message == "string") {
       message = { type: message };
     }
-    return this.deviceToClientGuardManager.evaluate({
+    return ServerManager.deviceToClientGuardManager.evaluate({
       device,
+      // @ts-expect-error
       client,
       message,
+      // @ts-expect-error
       server: this,
     });
   }
-  #allowDeviceToClients(device: Device, message: DeviceMessageOrMessageType) {
-    return this.clients.filter((client) =>
+  #allowDeviceToClients(
+    device: Device,
+    message: DeviceMessageOrMessageType,
+    clients: ServerClient[] = this.clients,
+    excludeClients?: ServerClient[],
+  ) {
+    if (excludeClients) {
+      clients = clients.filter((client) => !excludeClients.includes(client));
+    }
+    return clients.filter((client) =>
       this.#allowDeviceToClient(device, client, message),
     );
   }
-
-  deviceSensorDataToClientGuardManager = new GuardManager<
-    [
-      BaseServerClientDeviceSensorDataGuardManagerArg<
-        BaseServer<ServerClient>,
-        ServerClient
-      >,
-    ]
-  >();
   #allowDeviceSensorDataToClient(
     device: Device,
     client: ServerClient,
     sensorType: SensorType,
     sensorData: DataView,
   ) {
-    return this.deviceSensorDataToClientGuardManager.evaluate({
+    return ServerManager.deviceSensorDataToClientGuardManager.evaluate({
       device,
+      // @ts-expect-error
       client,
       sensorType,
       sensorData,
+      // @ts-expect-error
       server: this,
     });
   }
-
-  clientSensorConfigurationToDeviceGuardManager = new GuardManager<
-    [
-      BaseServerClientDeviceSensorConfigurationGuardManagerArg<
-        BaseServer<ServerClient>,
-        ServerClient
-      >,
-    ]
-  >();
-  #allowDeviceSensorConfigurationToClient(
+  #allowClientSensorConfigurationToDevice(
     device: Device,
     client: ServerClient,
     sensorType: SensorType,
     sensorRate: number,
   ) {
-    return this.clientSensorConfigurationToDeviceGuardManager.evaluate({
-      device,
-      client,
-      sensorType,
-      sensorRate,
-      server: this,
-    });
+    return ServerManager.clientSensorConfigurationToDeviceGuardManager.evaluate(
+      {
+        device,
+        // @ts-expect-error
+        client,
+        sensorType,
+        sensorRate,
+        // @ts-expect-error
+        server: this,
+      },
+    );
+  }
+  #allowClientDisplayContextCommandToDevice(
+    device: Device,
+    client: ServerClient,
+    displayContextCommand: DisplayContextCommand,
+  ) {
+    return ServerManager.clientDisplayContextCommandToDeviceGuardManager.evaluate(
+      {
+        device,
+        // @ts-expect-error
+        client,
+        displayContextCommand,
+        // @ts-expect-error
+        server: this,
+      },
+    );
+  }
+  #allowClientVibrationConfigurationToDevice(
+    device: Device,
+    client: ServerClient,
+    vibrationConfiguration: VibrationConfiguration,
+  ) {
+    return ServerManager.clientVibrationConfigurationToDeviceGuardManager.evaluate(
+      {
+        device,
+        // @ts-expect-error
+        client,
+        vibrationConfiguration,
+        // @ts-expect-error
+        server: this,
+      },
+    );
+  }
+  #allowDeviceFileToClientGuardManager(
+    device: Device,
+    client: ServerClient,
+    fileConfiguration: ExtendedFileConfiguration,
+  ) {
+    return (
+      !fileConfiguration.removed &&
+      ServerManager.deviceFileToClientGuardManager.evaluate({
+        device,
+        // @ts-expect-error
+        client,
+        fileConfiguration,
+        // @ts-expect-error
+        server: this,
+      })
+    );
   }
 
   protected parseClientMessage(
     client: ServerClient,
     dataView: DataView<ArrayBuffer>,
   ) {
-    let responseMessages: ArrayBuffer[] = [];
-
-    const context: BaseServerClientContext<BaseServerClient> = {
-      responseMessages,
-      client,
-    };
-
     if (!this.#allowClientToServer(client)) {
       return;
     }
+
+    const clientContext: BaseServerClientContext<BaseServerClient> = {
+      responseMessages: [],
+      broadcastMessages: [],
+      localBroadcastMessages: [],
+      client,
+    };
 
     parseMessage(
       dataView,
       ServerMessageTypes,
       this.#onClientMessage.bind(this),
-      context,
+      clientContext,
       true,
     );
 
-    responseMessages = responseMessages.filter(Boolean);
+    clientContext.responseMessages =
+      clientContext.responseMessages.filter(Boolean);
+    clientContext.broadcastMessages =
+      clientContext.broadcastMessages.filter(Boolean);
+    clientContext.localBroadcastMessages =
+      clientContext.localBroadcastMessages.filter(Boolean);
 
-    if (responseMessages.length > 0) {
-      return concatenateArrayBuffers(responseMessages);
-    }
+    return clientContext;
   }
 
   #onClientMessage(
     messageType: ServerMessageType,
     dataView: DataView<ArrayBuffer>,
-    context: BaseServerClientContext<ServerClient>,
+    clientContext: BaseServerClientContext<ServerClient>,
   ) {
     _console.log(
       `onClientMessage "${messageType}" (${dataView.byteLength} bytes)`,
     );
 
-    const { client, responseMessages } = context;
+    const {
+      client,
+      responseMessages,
+      localBroadcastMessages,
+      broadcastMessages,
+    } = clientContext;
 
     const message: ServerMessage = { type: messageType, data: dataView };
 
@@ -717,22 +1390,40 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       case "isScanningAvailable":
         if (this.#allowServerToClient(client, "isScanningAvailable")) {
           responseMessages.push(this.#isScanningAvailableMessage);
+          this.#requiredMessageTypesSentToClients
+            .get(client)!
+            .add("isScanningAvailable");
+
+          if (this.scanner.isScanningAvailable) {
+            if (this.#allowServerToClient(client, "isScanning")) {
+              responseMessages.push(this.#isScanningMessage);
+              this.#requiredMessageTypesSentToClients
+                .get(client)!
+                .add("isScanning");
+            }
+          }
         }
         break;
       case "isScanning":
         if (this.#allowServerToClient(client, "isScanning")) {
           responseMessages.push(this.#isScanningMessage);
+          this.#requiredMessageTypesSentToClients
+            .get(client)!
+            .add("isScanning");
         }
         break;
       case "startScan":
-        scanner.startScan();
+        this.scanner.startScan();
         break;
       case "stopScan":
-        scanner.stopScan();
+        this.scanner.stopScan();
         break;
       case "discoveredDevices":
         if (this.#allowServerToClient(client, "discoveredDevices")) {
           responseMessages.push(this.#discoveredDevicesMessage);
+          this.#requiredMessageTypesSentToClients
+            .get(client)!
+            .add("discoveredDevices");
         }
         break;
       case "connectToDevice":
@@ -749,11 +1440,15 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           const device = DeviceManager.availableDevices.find(
             (device) => device.bluetoothId == deviceId,
           );
-          if (device) {
+
+          if (device && connectionType != this.scanner.connectionType) {
             // @ts-expect-error
             device.connect({ type: connectionType, reconnect: true });
           } else {
-            scanner.connectToDevice(deviceId, connectionType);
+            this.scanner.connectToDevice(
+              deviceId,
+              connectionType as ClientConnectionType,
+            );
           }
         }
         break;
@@ -766,7 +1461,6 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           let device = DeviceManager.availableDevices.find(
             (device) => device.bluetoothId == deviceId,
           );
-          device = device ?? scanner.devices[deviceId];
           if (!device) {
             _console.error(`no device found with id ${deviceId}`);
             break;
@@ -775,7 +1469,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           device.addEventListener(
             "notConnected",
             () => {
-              this.broadcastMessage(
+              this.broadcast(
                 this.#createDeviceIsConnectedMessage(device),
                 this.#allowDeviceToClients(device, "isConnected"),
               );
@@ -788,6 +1482,9 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       case "connectedDevices":
         if (this.#allowServerToClient(client, "connectedDevices")) {
           responseMessages.push(this.#connectedDevicesMessage);
+          this.#requiredMessageTypesSentToClients
+            .get(client)!
+            .add("connectedDevices");
         }
         break;
       case "deviceMessage":
@@ -808,27 +1505,42 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
             dataView.buffer,
             dataView.byteOffset + byteOffset,
           );
-          const responseMessage = this.parseClientDeviceMessage(
+          const clientDeviceContext = this.#parseClientDeviceMessage(
             client,
             device,
             _dataView,
           );
-          if (responseMessage) {
-            responseMessages.push(responseMessage);
+          if (clientDeviceContext) {
+            const { deviceMessages, broadcastDeviceMessages } =
+              clientDeviceContext;
+            if (deviceMessages.length > 0) {
+              responseMessages.push(
+                this.#createDeviceServerMessage(device, ...deviceMessages),
+              );
+            }
+            if (broadcastDeviceMessages.length > 0) {
+              broadcastMessages.push(
+                this.#createDeviceServerMessage(
+                  device,
+                  ...broadcastDeviceMessages,
+                ),
+              );
+            }
           }
         }
         break;
       case "requiredDeviceInformation":
         {
-          const { string: deviceId } = parseStringFromDataView(dataView);
-          if (!deviceId) {
+          const { string: bluetoothId } = parseStringFromDataView(dataView);
+          if (!bluetoothId) {
+            _console.log("no string found in message");
             break;
           }
           const device = DeviceManager.connectedDevices.find(
-            (device) => device.bluetoothId == deviceId,
+            (device) => device.bluetoothId == bluetoothId,
           );
           if (!device) {
-            _console.error(`no device found with id ${deviceId}`);
+            _console.log(`no device found with id ${bluetoothId}`);
             break;
           }
 
@@ -863,12 +1575,52 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
             }
           }
 
+          for (const [device, map] of [...this.#clientSentFileConfigurations]) {
+            for (const [fileConfiguration, _] of [...map]) {
+              if (
+                fileConfiguration.fileType != "cameraImage" &&
+                this.#allowDeviceFileToClientGuardManager(
+                  device,
+                  client,
+                  fileConfiguration,
+                )
+              ) {
+                const _messages = this.#sendDeviceFileConfigurationToClient(
+                  device,
+                  fileConfiguration,
+                  client,
+                  false,
+                );
+                if (_messages) {
+                  messages.push(..._messages);
+                }
+              }
+            }
+          }
+
           const responseMessage = this.#createDeviceServerMessage(
             device,
             ...messages,
           );
           if (responseMessage) {
             responseMessages.push(responseMessage);
+          } else {
+            _console.log("no responseMessage for requiredDeviceInformation");
+          }
+        }
+        break;
+      case "pubSub":
+        {
+          // @ts-expect-error
+          const responseMessage = PubSubManager._parsePeerMessage(
+            // @ts-expect-error
+            client,
+            dataView,
+          );
+          if (responseMessage) {
+            responseMessages.push(
+              createServerMessage({ type: "pubSub", data: responseMessage }),
+            );
           }
         }
         break;
@@ -879,21 +1631,20 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     _console.log("responseMessages", responseMessages);
   }
 
-  protected parseClientDeviceMessage(
+  #parseClientDeviceMessage(
     client: ServerClient,
     device: Device,
     dataView: DataView<ArrayBuffer>,
   ) {
     _console.log("onDeviceMessage", device.bluetoothId, dataView);
 
-    let deviceMessages: DeviceMessage[] = [];
-
     if (!this.#allowClientToDevice(client, device)) {
       return;
     }
 
-    const context: BaseServerClientDeviceContext<ServerClient> = {
-      deviceMessages,
+    const clientDeviceContext: BaseServerClientDeviceContext<ServerClient> = {
+      deviceMessages: [],
+      broadcastDeviceMessages: [],
       device,
       client,
     };
@@ -902,12 +1653,422 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       dataView,
       ConnectionMessageTypes,
       this.#parseClientDeviceMessageCallback.bind(this),
-      context,
+      clientDeviceContext,
       true,
     );
 
-    if (deviceMessages.length > 0) {
-      return this.#createDeviceServerMessage(device, ...deviceMessages);
+    clientDeviceContext.deviceMessages =
+      clientDeviceContext.deviceMessages.filter(Boolean);
+    clientDeviceContext.broadcastDeviceMessages =
+      clientDeviceContext.broadcastDeviceMessages.filter(Boolean);
+
+    return clientDeviceContext;
+  }
+
+  #clientsSendingToDevice: Map<Device, ServerClient> = new Map();
+  #clientsRequestingSend: Map<Device, ServerClient> = new Map();
+  #clientsWaitingToRequestSend: Map<Device, ServerClient[]> = new Map();
+  #clientsWaitingToRequestSendMetaData: Map<
+    Device,
+    Map<ServerClient, DeviceMessage[]>
+  > = new Map();
+  #clientsSendingToSelf: Map<Device, ServerClient> = new Map();
+  #appendClientSentFileConfigurations(device: Device, client: ServerClient) {
+    _console.log("#appendClientSentFileConfigurations", device, client);
+    const currentSentFileConfiguration =
+      device._fileTransferManager.getCurrentFileConfiguration()!;
+    _console.assertWithError(
+      currentSentFileConfiguration,
+      "currentSentFileConfiguration not found",
+    );
+    _console.log(
+      "adding currentSentFileConfiguration to clientFileConfigurations",
+    );
+    if (
+      !this.#clientSentFileConfigurations
+        .get(device)!
+        .has(currentSentFileConfiguration)
+    ) {
+      this.#clientSentFileConfigurations
+        .get(device)!
+        .set(currentSentFileConfiguration, new Map());
+    }
+    this.#clientSentFileConfigurations
+      .get(device)!
+      .get(currentSentFileConfiguration)!
+      .set(client, {
+        sent: true,
+        initiated: false,
+        bytesTransferred: currentSentFileConfiguration.length,
+      });
+    return currentSentFileConfiguration;
+  }
+  #onDoneTransferringFile(device: Device, client?: ServerClient) {
+    _console.log("#onDoneTransferringFile", device, client);
+
+    if (client) {
+      const deviceMessages = this.#sendNextFileToClient(device, client);
+      if (deviceMessages) {
+        return deviceMessages;
+      }
+    }
+
+    {
+      let deviceMessages: DeviceMessage[] | undefined;
+      let _client: ServerClient | undefined;
+      this.clients.some((__client) => {
+        if (__client == client) {
+          return false;
+        }
+        deviceMessages = this.#sendNextFileToClient(device, __client);
+        if (deviceMessages) {
+          _client = __client;
+        }
+        return Boolean(_client);
+      });
+      if (deviceMessages && _client) {
+        if (client == _client) {
+          return deviceMessages;
+        } else {
+          this._sendToClient(
+            _client,
+            this.#createDeviceServerMessage(device, ...deviceMessages),
+          );
+        }
+      }
+    }
+
+    const clientsWaitingToRequestSend =
+      this.#clientsWaitingToRequestSend.get(device)!;
+    if (clientsWaitingToRequestSend.length > 0) {
+      const client = clientsWaitingToRequestSend.shift()!;
+      _console.log("clientWaitingToRequestSend", client);
+      this.#clientsRequestingSend.set(device, client);
+
+      const messages = this.#clientsWaitingToRequestSendMetaData
+        .get(device)!
+        .get(client)!;
+      this.#clientsWaitingToRequestSendMetaData.get(device)!.delete(client);
+      messages.push({
+        type: "setFileTransferCommand",
+        data: enumToDataView(FileTransferCommands, "startSend"),
+      });
+      _console.log("fileTransfer metadata", messages);
+
+      const filteredTxMessages: TxMessage[] = [];
+      messages.forEach((message) => {
+        if (this.#allowClientToDevice(client, device, message)) {
+          filteredTxMessages.push(message as TxMessage);
+          device._onRemoteConnectionMessageSent(
+            message.type as TxRxMessageType,
+            message.data,
+          );
+        }
+      });
+      _console.log("filtered fileTransfer metadata", filteredTxMessages);
+      device.connectionManager!.sendTxMessages(filteredTxMessages, true, true);
+    }
+  }
+  #onDoneReceivingFileFromClient(
+    device: Device,
+    client: ServerClient,
+    deviceMessages: DeviceMessage[],
+  ) {
+    _console.log("#onDoneReceivingFileFromClient", { device, client });
+
+    this.#appendClientSentFileConfigurations(device, client);
+
+    device._onRemoteConnectionMessageSent(
+      "fileTransferStatus",
+      enumToDataView(FileTransferStatuses, "idle"),
+      false,
+    );
+    this.#clientsSendingToSelf.delete(device);
+    _console.log("restoring device mtu");
+    const resetMtuMessage = this.#createDeviceMessage(device, "getMtu");
+    deviceMessages.push(resetMtuMessage);
+
+    const fileTransferStatusDeviceMessage = this.#createDeviceMessage(
+      device,
+      "fileTransferStatus",
+    );
+    deviceMessages.push(fileTransferStatusDeviceMessage);
+
+    const _deviceMessages = this.#onDoneTransferringFile(device, client);
+    if (_deviceMessages) {
+      deviceMessages.push(..._deviceMessages);
+    }
+  }
+
+  #clientSentFileConfigurations: Map<
+    Device,
+    Map<ExtendedFileConfiguration, Map<ServerClient, BaseServerClientMetaData>>
+  > = new Map();
+  #clientFileConfigurationMetaData: Map<
+    Device,
+    Map<ExtendedFileConfiguration, DeviceMessage[]>
+  > = new Map();
+  #sendFileBlockToClient(
+    device: Device,
+    client: ServerClient,
+    fileConfiguration: ExtendedFileConfiguration,
+    metadata: BaseServerClientMetaData,
+  ) {
+    _console.log(
+      "#sendFileBlockToClient",
+      device,
+      client,
+      fileConfiguration,
+      metadata,
+    );
+    const deviceMessages: DeviceMessage[] = [];
+    if (!metadata.initiated) {
+      metadata.initiated = true;
+      metadata.bytesTransferred = 0;
+    }
+    const maxBlockLength = this.clientMtu - 3;
+    const block = fileConfiguration.buffer.slice(
+      metadata.bytesTransferred,
+      metadata.bytesTransferred + maxBlockLength,
+    );
+    const blockLength = block.byteLength;
+    _console.log(
+      `sending ${blockLength} bytes [${metadata.bytesTransferred}-${metadata.bytesTransferred + blockLength}]/${fileConfiguration.buffer.byteLength} (${(100 * (metadata.bytesTransferred + blockLength)) / fileConfiguration.buffer.byteLength}%)`,
+      metadata,
+    );
+    _console.assertWithError(blockLength > 0, "blockLength cannot be 0");
+    metadata.bytesTransferred += blockLength;
+    metadata.sent =
+      metadata.bytesTransferred == fileConfiguration.buffer.byteLength;
+    const fileBlockDeviceMessage = this.#createDeviceMessage(
+      device,
+      "getFileBlock",
+      new DataView(block),
+    );
+    deviceMessages.push(fileBlockDeviceMessage);
+
+    if (metadata.sent) {
+      _console.log("finished sending file to client");
+      const idleFileTransferStatusMessage = this.#createDeviceMessage(
+        device,
+        "fileTransferStatus",
+        enumToDataView(FileTransferStatuses, "idle"),
+      );
+      deviceMessages.push(idleFileTransferStatusMessage);
+
+      const _deviceMessages = this.#onDoneSendingFileToClient(
+        device,
+        client,
+        fileConfiguration,
+      );
+      deviceMessages.push(..._deviceMessages);
+    }
+    return deviceMessages;
+  }
+  #sendNextFileToClient(device: Device, client: ServerClient) {
+    _console.log("#sendNextFileToClient", device, client);
+
+    let nextFileConfiguration: ExtendedFileConfiguration | undefined;
+    _console.log("finding next fileConfiguration to send");
+    if (this.#clientSentFileConfigurations.has(device)) {
+      for (const [_fileConfiguration, map] of [
+        ...this.#clientSentFileConfigurations.get(device)!.entries(),
+      ]) {
+        if (map.has(client)) {
+          const metadata = map.get(client)!;
+          const { sent, initiated } = metadata;
+          if (!sent && !initiated) {
+            if (
+              this.#allowDeviceFileToClientGuardManager(
+                device,
+                client,
+                _fileConfiguration,
+              )
+            ) {
+              _console.log("found nextFileConfiguration", _fileConfiguration);
+              nextFileConfiguration = _fileConfiguration;
+            }
+            break;
+          }
+        }
+      }
+    }
+    _console.log("nextFileConfiguration", nextFileConfiguration);
+
+    if (nextFileConfiguration) {
+      _console.log(
+        "sending followup nextFileConfiguration",
+        nextFileConfiguration,
+      );
+      const _deviceMessages = this.#sendDeviceFileConfigurationToClient(
+        device,
+        nextFileConfiguration,
+        client,
+        false,
+      );
+      return _deviceMessages;
+    }
+  }
+  #onDoneSendingFileToClient(
+    device: Device,
+    client: ServerClient,
+    fileConfiguration: ExtendedFileConfiguration,
+  ) {
+    _console.log(
+      "#onDoneSendingFileToClient",
+      device,
+      client,
+      fileConfiguration,
+    );
+
+    const deviceMessages: DeviceMessage[] = [];
+
+    switch (fileConfiguration.fileType) {
+      case "spriteSheet":
+        {
+          const spriteSheetFileConfiguration =
+            fileConfiguration as DisplaySpriteSheetFileConfiguration;
+          const displaySpriteSheetIndexDeviceMessage =
+            this.#createDeviceMessage(
+              device,
+              "displaySpriteSheetIndex",
+              valueToUInt8DataView(
+                spriteSheetFileConfiguration.spriteSheetIndex!,
+              ),
+            );
+          deviceMessages.push(displaySpriteSheetIndexDeviceMessage);
+        }
+        break;
+      case "tflite":
+        {
+          const tfliteIsReadyDeviceMessage = this.#createDeviceMessage(
+            device,
+            "tfliteIsReady",
+          );
+          deviceMessages.push(tfliteIsReadyDeviceMessage);
+        }
+        break;
+      case "cameraImage":
+        break;
+      default:
+        _console.log(`uncaught fileType "${fileConfiguration.fileType}"`);
+        break;
+    }
+
+    const _deviceMessages = this.#onDoneTransferringFile(device, client);
+    if (_deviceMessages) {
+      deviceMessages.push(..._deviceMessages);
+    }
+
+    return deviceMessages;
+  }
+  #sendDeviceFileConfigurationToClient(
+    device: Device,
+    fileConfiguration: ExtendedFileConfiguration,
+    client: ServerClient,
+    sendImmediately = true,
+  ) {
+    _console.log(
+      "#sendDeviceFileConfigurationToClient",
+      device,
+      fileConfiguration,
+      client,
+      { sendImmediately },
+    );
+
+    switch (fileConfiguration.fileType) {
+      case "tflite":
+      case "spriteSheet":
+      case "cameraImage":
+        break;
+      default:
+        _console.log(`not sending fileType "${fileConfiguration.fileType}"`);
+        return;
+    }
+
+    const map = this.#clientSentFileConfigurations
+      .get(device)!
+      .get(fileConfiguration)!;
+    _console.assertWithError(map, "map not found");
+
+    let metadata = map.get(client);
+    if (metadata) {
+      const { sent, initiated } = map.get(client)!;
+      if (initiated) {
+        _console.log("already initiated");
+        return;
+      }
+      if (sent) {
+        _console.log("already sent file");
+        return;
+      }
+    } else {
+      metadata = {
+        bytesTransferred: 0,
+      };
+      map.set(client, metadata);
+    }
+
+    const isBusy = this.#isBusyTransferringFile(device, client);
+    _console.log({ isBusy, metadata });
+
+    if (isBusy) {
+      _console.log("currently busy - will send later");
+    } else {
+      _console.log("not busy - sending file to client");
+      const fileLengthDeviceMessage = this.#createDeviceMessage(
+        device,
+        "setFileLength",
+        valueToUInt32DataView(fileConfiguration.length, true),
+      );
+      const fileChecksumDeviceMessage = this.#createDeviceMessage(
+        device,
+        "setFileChecksum",
+        valueToUInt32DataView(fileConfiguration.checksum, true),
+      );
+
+      const receivingFileTransferStatusDeviceMessage =
+        this.#createDeviceMessage(
+          device,
+          "fileTransferStatus",
+          enumToDataView(FileTransferStatuses, "receiving"),
+        );
+      const deviceMessages: DeviceMessage[] = [
+        fileLengthDeviceMessage,
+        fileChecksumDeviceMessage,
+        receivingFileTransferStatusDeviceMessage,
+      ];
+
+      const fileMetaData = this.#clientFileConfigurationMetaData
+        .get(device)!
+        .get(fileConfiguration)!;
+      deviceMessages.unshift(...fileMetaData);
+
+      const fileTypeDeviceMessage = this.#createDeviceMessage(
+        device,
+        "setFileType",
+        enumToDataView(FileTypes, fileConfiguration.fileType),
+      );
+      deviceMessages.unshift(fileTypeDeviceMessage);
+
+      const _deviceMessages = this.#sendFileBlockToClient(
+        device,
+        client,
+        fileConfiguration,
+        metadata,
+      );
+      if (_deviceMessages) {
+        deviceMessages.push(..._deviceMessages);
+      }
+
+      if (sendImmediately) {
+        this._sendToClient(
+          client,
+          this.#createDeviceServerMessage(device, ...deviceMessages),
+        );
+      }
+
+      return deviceMessages;
     }
   }
 
@@ -915,28 +2076,29 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     client: ServerClient,
     device: Device,
     dataView: DataView<ArrayBuffer>,
+    deviceMessages: DeviceMessage[],
+    broadcastDeviceMessages: DeviceMessage[],
   ) {
-    if (
-      this.clientToDeviceGuardManager.isEmpty &&
-      this.clientSensorConfigurationToDeviceGuardManager.isEmpty
-    ) {
-      return dataView;
-    }
-    const filteredTxMessages: ArrayBuffer[] = [];
+    const filteredTxMessages: TxMessage[] = [];
     parseMessage(
       dataView,
       TxRxMessageTypes,
       (messageType, dataView) => {
         _console.log("filtering txMessage", { messageType, dataView });
+
         let message: DeviceMessage = { type: messageType, data: dataView };
+
         switch (message.type) {
           case "setSensorConfiguration":
-            if (!this.clientSensorConfigurationToDeviceGuardManager.isEmpty) {
+            if (
+              !ServerManager.clientSensorConfigurationToDeviceGuardManager
+                .isEmpty
+            ) {
               _console.log("trimming sensorConfiguration...");
               const sensorConfiguration = parseSensorConfiguration(
                 message.data,
                 (sensorType, sensorRate) => {
-                  return this.#allowDeviceSensorConfigurationToClient(
+                  return this.#allowClientSensorConfigurationToDevice(
                     device,
                     client,
                     sensorType,
@@ -953,35 +2115,611 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
                 _console.log(
                   "no sensorConfigurationData - sending existing sensorConfiguration",
                 );
-                message = this.#createDeviceMessage(
+                const getSensorConfigurationMessage = this.#createDeviceMessage(
                   device,
                   "getSensorConfiguration",
                 );
+                if (true) {
+                  // responds directly back to the client without a device roundtrip
+                  deviceMessages.push(getSensorConfigurationMessage);
+                  return;
+                } else {
+                  // does a roundtrip with the device
+                  message = getSensorConfigurationMessage;
+                }
               }
             }
             break;
+          case "triggerVibration":
+            if (
+              !ServerManager.clientVibrationConfigurationToDeviceGuardManager
+                .isEmpty
+            ) {
+              _console.log("trimming vibrationConfigurations...");
+              const vibrationConfigurations =
+                parseVibrationConfigurations(dataView);
+              _console.log("vibrationConfigurations", vibrationConfigurations);
+
+              const filteredVibrationConfigurations =
+                vibrationConfigurations.filter((vibrationConfiguration) =>
+                  this.#allowClientVibrationConfigurationToDevice(
+                    device,
+                    client,
+                    vibrationConfiguration,
+                  ),
+                );
+              _console.log(
+                "filteredVibrationConfigurations",
+                filteredVibrationConfigurations,
+              );
+
+              const serializedFilteredVibrationConfigurations =
+                serializeVibrationConfigurations(
+                  filteredVibrationConfigurations,
+                );
+              _console.log(
+                "serializedFilteredVibrationConfigurations",
+                serializedFilteredVibrationConfigurations,
+              );
+
+              if (serializedFilteredVibrationConfigurations.byteLength == 0) {
+                _console.log(
+                  "empty serializedFilteredVibrationConfigurations - skipping",
+                );
+                return;
+              }
+              message.data = serializedFilteredVibrationConfigurations;
+            }
+            break;
+          case "displayContextCommands":
+            {
+              const displayContextCommands = parseDisplayContextCommands(
+                device.displayManager,
+                dataView,
+              );
+              _console.log(
+                "trimming displayContextCommands...",
+                displayContextCommands,
+              );
+              const filteredDisplayContextCommands =
+                displayContextCommands.filter((displayContextCommand) => {
+                  return this.#allowClientDisplayContextCommandToDevice(
+                    device,
+                    client,
+                    displayContextCommand,
+                  );
+                });
+              _console.log(
+                "filteredDisplayContextCommands",
+                filteredDisplayContextCommands,
+              );
+
+              const partitionedFilteredDisplayContextCommands: DisplayContextCommand[][] =
+                [];
+              let sendRemaining = false;
+
+              if (true) {
+                let lastCommandToSendImmediatelyIndex = -1;
+                for (
+                  let index = filteredDisplayContextCommands.length - 1;
+                  index >= 0;
+                  index--
+                ) {
+                  const displayContextCommand =
+                    filteredDisplayContextCommands[index];
+                  const shouldSendImmediately =
+                    ShowDisplayContextCommandTypes.includes(
+                      displayContextCommand.type as ShowDisplayContextCommandType,
+                    );
+                  if (shouldSendImmediately) {
+                    lastCommandToSendImmediatelyIndex = index;
+                    break;
+                  }
+                }
+
+                sendRemaining =
+                  lastCommandToSendImmediatelyIndex == -1 ||
+                  lastCommandToSendImmediatelyIndex ==
+                    filteredDisplayContextCommands.length - 1;
+                if (sendRemaining) {
+                  partitionedFilteredDisplayContextCommands.push(
+                    filteredDisplayContextCommands,
+                  );
+                } else {
+                  partitionedFilteredDisplayContextCommands.push(
+                    filteredDisplayContextCommands.slice(
+                      0,
+                      lastCommandToSendImmediatelyIndex + 1,
+                    ),
+                  );
+                  partitionedFilteredDisplayContextCommands.push(
+                    filteredDisplayContextCommands.slice(
+                      lastCommandToSendImmediatelyIndex + 1,
+                    ),
+                  );
+                }
+              } else {
+                partitionedFilteredDisplayContextCommands.push([]);
+                filteredDisplayContextCommands.forEach(
+                  (displayContextCommand, index) => {
+                    const shouldSendImmediately =
+                      ShowDisplayContextCommandTypes.includes(
+                        displayContextCommand.type as ShowDisplayContextCommandType,
+                      );
+                    const isLast =
+                      index == filteredDisplayContextCommands.length - 1;
+
+                    const _filteredDisplayContextCommands =
+                      partitionedFilteredDisplayContextCommands.at(-1)!;
+
+                    const endsWithSendImmediately =
+                      _filteredDisplayContextCommands.length > 0 &&
+                      ShowDisplayContextCommandTypes.includes(
+                        _filteredDisplayContextCommands.at(-1)!
+                          .type as ShowDisplayContextCommandType,
+                      );
+
+                    _console.log({
+                      isLast,
+                      shouldSendImmediately,
+                      endsWithSendImmediately,
+                      _filteredDisplayContextCommands,
+                    });
+
+                    if (!shouldSendImmediately && endsWithSendImmediately) {
+                      partitionedFilteredDisplayContextCommands.push([]);
+                    }
+
+                    _filteredDisplayContextCommands.push(displayContextCommand);
+
+                    if (shouldSendImmediately && isLast) {
+                      sendRemaining = true;
+                    }
+                  },
+                );
+              }
+              _console.log(
+                "partitionedFilteredDisplayContextCommands",
+                partitionedFilteredDisplayContextCommands,
+                { sendRemaining },
+              );
+              partitionedFilteredDisplayContextCommands.forEach(
+                (_filteredDisplayContextCommands, index) => {
+                  const isLast =
+                    index ==
+                    partitionedFilteredDisplayContextCommands.length - 1;
+                  const sendImmediately = !isLast || sendRemaining;
+                  _console.log(
+                    "filteredDisplayContextCommands",
+                    _filteredDisplayContextCommands,
+                    { isLast, sendImmediately },
+                  );
+                  device.displayManager.runContextCommands(
+                    _filteredDisplayContextCommands,
+                    sendImmediately,
+                  );
+                },
+              );
+              return;
+            }
+            break;
+          case "setFileChecksum":
+          case "setFileLength":
+          case "setFileType":
+          case "setDisplaySpriteSheetName":
+          case "setTfliteSensorTypes":
+          case "setTfliteName":
+          case "setTfliteSampleRate":
+          case "setTfliteTask":
+            {
+              const map =
+                this.#clientsWaitingToRequestSendMetaData.get(device)!;
+              if (!map.has(client)) {
+                map.set(client, []);
+              }
+              const messages = map.get(client)!;
+              _console.log("storing message in fileTransferMetaData", message);
+              messages.push(message);
+              return;
+            }
+            break;
+          case "setFileTransferCommand":
+            {
+              const fileTransferCommandEnum = dataView.getUint8(0);
+              const fileTransferCommand =
+                FileTransferCommands[fileTransferCommandEnum];
+              _console.assertEnumWithError(
+                FileTransferCommands,
+                fileTransferCommand,
+              );
+
+              const isClientSendingToSelf =
+                client == this.#clientsSendingToSelf.get(device);
+              const isClientSendingToDevice =
+                client == this.#clientsSendingToDevice.get(device);
+              const isClientReceivingFileFromSelf =
+                this.#isClientBusyReceivingFileFromSelf(client, device);
+              const isBusy = this.#isBusyTransferringFile(device, client);
+
+              _console.log({
+                isBusy,
+                fileTransferCommand,
+                isClientSendingToSelf,
+                isClientSendingToDevice,
+                isClientReceivingFileFromSelf,
+              });
+
+              if (isBusy) {
+                _console.log("busy transferring file");
+                switch (fileTransferCommand) {
+                  case "startSend":
+                    _console.log(
+                      "adding client to #clientsWaitingToRequestSend...",
+                    );
+                    if (
+                      !this.#clientsWaitingToRequestSend
+                        .get(device)!
+                        .includes(client)
+                    ) {
+                      this.#clientsWaitingToRequestSend
+                        .get(device)!
+                        .push(client);
+                    } else {
+                      _console.error(
+                        "client already in #clientsWaitingToRequestSend",
+                      );
+                    }
+                    break;
+                  case "startReceive":
+                    _console.log("adding client to receive queue...");
+                    // FILL - add to queue
+                    break;
+                  case "cancel":
+                    if (isClientSendingToSelf) {
+                      _console.log("cancelling client sending file to self");
+                      this.#onDoneReceivingFileFromClient(
+                        device,
+                        client,
+                        deviceMessages,
+                      );
+                      return;
+                    } else if (isClientReceivingFileFromSelf) {
+                      _console.log("cancelling client receiving file to self");
+                      // FILL
+                      return;
+                    } else if (isClientSendingToDevice) {
+                      _console.log("cancelling client sending file to device");
+                    } else {
+                      _console.error(
+                        "not allowing client to cancel device file transfer",
+                      );
+                      return;
+                    }
+                    break;
+                }
+                return;
+              } else {
+                switch (fileTransferCommand) {
+                  case "startSend":
+                    _console.log("adding client to #clientsRequestingSend");
+                    this.#clientsRequestingSend.set(device, client);
+
+                    const fileTransferMetaDataMessages =
+                      this.#clientsWaitingToRequestSendMetaData
+                        .get(device)!
+                        .get(client)!;
+                    this.#clientsWaitingToRequestSendMetaData
+                      .get(device)!
+                      .delete(client);
+
+                    _console.log(
+                      "fileTransferMetaDataMessages",
+                      fileTransferMetaDataMessages,
+                    );
+
+                    fileTransferMetaDataMessages.forEach((message) => {
+                      if (this.#allowClientToDevice(client, device, message)) {
+                        filteredTxMessages.push(message as TxMessage);
+                        device._onRemoteConnectionMessageSent(
+                          message.type as TxRxMessageType,
+                          message.data,
+                        );
+                      }
+                    });
+                    break;
+                  case "startReceive":
+                    // FILL
+                    break;
+                  case "cancel":
+                    _console.error("device is not busy - no reason to cancel");
+                    break;
+                }
+              }
+            }
+            break;
+          case "fileBytesTransferred":
+            if (this.#isClientBusyReceivingFileFromSelf(client, device)) {
+              const bytesTransferred = dataView.getUint32(0, true);
+              const fileConfiguration =
+                this.#getCurrentFileConfigurationSendingToClientDevice(
+                  client,
+                  device,
+                )!;
+              const metadata = this.#clientSentFileConfigurations
+                .get(device)!
+                .get(fileConfiguration)!
+                .get(client)!;
+              _console.log({ bytesTransferred, fileConfiguration, metadata });
+
+              if (metadata.bytesTransferred != bytesTransferred) {
+                _console.log(
+                  `invalid bytesTransferred - expected ${metadata.bytesTransferred}, got ${bytesTransferred} - cancelling`,
+                );
+
+                metadata.initiated = false;
+                metadata.bytesTransferred = 0;
+
+                const idleFileTransferStatusMessage = this.#createDeviceMessage(
+                  device,
+                  "fileTransferStatus",
+                  enumToDataView(FileTransferStatuses, "idle"),
+                );
+                deviceMessages.push(idleFileTransferStatusMessage);
+
+                const _deviceMessages = this.#sendNextFileToClient(
+                  device,
+                  client,
+                );
+                if (_deviceMessages) {
+                  deviceMessages.push(..._deviceMessages);
+                }
+                return;
+              }
+
+              const _deviceMessages = this.#sendFileBlockToClient(
+                device,
+                client,
+                fileConfiguration,
+                metadata,
+              );
+              if (_deviceMessages) {
+                deviceMessages.push(..._deviceMessages);
+              }
+
+              return;
+            }
+            break;
+          case "setFileBlock":
+            {
+              const isClientSendingToSelf =
+                client == this.#clientsSendingToSelf.get(device);
+              const isDeviceConnectedDirectly =
+                device.connectionType != "client";
+              const isClientSendingToDevice =
+                client == this.#clientsSendingToDevice.get(device);
+
+              _console.log({
+                isClientSendingToSelf,
+                isDeviceConnectedDirectly,
+                isClientSendingToDevice,
+              });
+
+              let sentToDevice = false;
+
+              device.addEventListener(
+                "fileTransferProgress",
+                async (event) => {
+                  const { message } = event;
+                  const { isComplete, fileType, fileConfiguration } = message;
+                  let { bytesTransferred } = message;
+
+                  _console.log("intercepted fileTransferProgress", message, {
+                    sentToDevice,
+                  });
+
+                  if (isComplete && !isClientSendingToSelf) {
+                    this.#appendClientSentFileConfigurations(device, client);
+                  }
+
+                  const deviceMessages: DeviceMessage[] = [];
+
+                  if (isComplete) {
+                    switch (fileConfiguration!.fileType) {
+                      case "tflite":
+                        {
+                          // @ts-expect-error
+                          device._tfliteManager.onFileConfiguration(
+                            fileConfiguration!,
+                          );
+                        }
+                        break;
+                      case "spriteSheet":
+                        {
+                          const arrayBuffer = fileConfiguration!.buffer;
+                          const dataView = new DataView(arrayBuffer);
+                          const parsedSpriteSheet =
+                            device.parseDisplaySpriteSheet(
+                              dataView,
+                              device.pendingDisplaySpriteSheetName,
+                            );
+                          if (!isClientSendingToSelf) {
+                            device.displayManager.pendingSpriteSheet =
+                              parsedSpriteSheet;
+                          }
+                          await device.uploadDisplaySpriteSheet(
+                            parsedSpriteSheet,
+                          );
+                        }
+                        break;
+                    }
+                  }
+
+                  if (!sentToDevice) {
+                    _console.log(
+                      "relaying fileBytesTransferred back to client directly",
+                    );
+                    const fileBytesTransferredDeviceMessage =
+                      this.#createDeviceMessage(
+                        device,
+                        "fileBytesTransferred",
+                        valueToUInt32DataView(bytesTransferred, true),
+                      );
+
+                    deviceMessages.push(fileBytesTransferredDeviceMessage);
+                  }
+
+                  if (isComplete && isClientSendingToSelf) {
+                    _console.log("client done sending file to self");
+
+                    switch (fileType) {
+                      case "tflite":
+                        {
+                          const tfliteIsReadyDeviceMessage =
+                            this.#createDeviceMessage(device, "tfliteIsReady");
+                          deviceMessages.push(tfliteIsReadyDeviceMessage);
+                        }
+                        break;
+                      case "spriteSheet":
+                        {
+                          const displaySpriteSheetIndexDeviceMessage =
+                            this.#createDeviceMessage(
+                              device,
+                              "displaySpriteSheetIndex",
+                            );
+                          deviceMessages.push(
+                            displaySpriteSheetIndexDeviceMessage,
+                          );
+                        }
+                        break;
+                    }
+
+                    this.#onDoneReceivingFileFromClient(
+                      device,
+                      client,
+                      deviceMessages,
+                    );
+                  }
+
+                  if (deviceMessages.length > 0) {
+                    _console.log(
+                      "sending fileTransfer deviceMessages to client",
+                      deviceMessages,
+                    );
+                    this._sendToClient(
+                      client,
+                      this.#createDeviceServerMessage(
+                        device,
+                        ...deviceMessages,
+                      ),
+                    );
+                  }
+                },
+                {
+                  once: true,
+                },
+              );
+
+              if (isClientSendingToSelf) {
+                _console.log("parsing file block sent from client");
+                device._onRemoteConnectionMessageSent(messageType, dataView);
+                return;
+              } else {
+                const fileBytesTransferred =
+                  device._fileTransferManager.bytesTransferred;
+                const fileHeaderLength =
+                  device._fileTransferManager.indirectSentBlocks.length == 0
+                    ? dataView.getUint16(0, true)
+                    : device._fileTransferManager.headerLength!;
+
+                const headerBytesRemaining = Math.max(
+                  0,
+                  fileHeaderLength - fileBytesTransferred,
+                );
+                const didSendHeader = headerBytesRemaining == 0;
+                _console.log({
+                  fileBytesTransferred,
+                  fileHeaderLength,
+                  headerBytesRemaining,
+                  didSendHeader,
+                });
+
+                const data = message.data as DataView;
+
+                const nonHeaderData = data.buffer.slice(headerBytesRemaining);
+                _console.log("nonHeaderData", nonHeaderData);
+
+                if (
+                  nonHeaderData.byteLength > 0 ||
+                  !isDeviceConnectedDirectly
+                ) {
+                  if (isDeviceConnectedDirectly) {
+                    _console.log("relaying nonHeaderData", nonHeaderData);
+                    message.data = nonHeaderData;
+                  }
+                  device.addEventListener(
+                    "fileBytesTransferred",
+                    (event) => {
+                      let { bytesTransferred } = event.message;
+
+                      if (isDeviceConnectedDirectly) {
+                        bytesTransferred +=
+                          device._fileTransferManager.headerLength!;
+                      }
+                      _console.log(
+                        `relaying bytesTransferred ${bytesTransferred} (+${device._fileTransferManager.headerLength!})`,
+                      );
+
+                      const fileBytesTransferredDeviceMessage =
+                        this.#createDeviceMessage(
+                          device,
+                          "fileBytesTransferred",
+                          valueToUInt32DataView(bytesTransferred, true),
+                        );
+
+                      this._sendToClient(
+                        client,
+                        this.#createDeviceServerMessage(
+                          device,
+                          fileBytesTransferredDeviceMessage,
+                        ),
+                      );
+                    },
+                    { once: true },
+                  );
+                } else {
+                  _console.log(
+                    "nonHeaderData is empty - parsing client file block locally",
+                  );
+                  device._onRemoteConnectionMessageSent(messageType, dataView);
+                  return;
+                }
+              }
+              sentToDevice = true;
+            }
+            break;
         }
+
         if (this.#allowClientToDevice(client, device, message)) {
-          filteredTxMessages.push(
-            createMessage(TxRxMessageTypes, true, message),
-          );
+          filteredTxMessages.push(message as TxMessage);
+          device._onRemoteConnectionMessageSent(messageType, dataView);
         }
       },
       null,
       true,
     );
-    return new DataView(concatenateArrayBuffers(...filteredTxMessages));
+    return filteredTxMessages;
   }
   #parseClientDeviceMessageCallback(
     messageType: ConnectionMessageType,
     dataView: DataView<ArrayBuffer>,
-    context: BaseServerClientDeviceContext<ServerClient>,
+    clientDeviceContext: BaseServerClientDeviceContext<ServerClient>,
   ) {
     _console.log(
       `clientDeviceMessage ${messageType} (${dataView.byteLength} bytes)`,
     );
 
-    const { client, device, deviceMessages } = context;
+    const { client, device, deviceMessages, broadcastDeviceMessages } =
+      clientDeviceContext;
 
     const message: DeviceMessage = { type: messageType, data: dataView };
     if (!this.#allowClientToDevice(client, device, message)) {
@@ -993,18 +2731,81 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         device.connectionManager!.sendSmpMessage(dataView.buffer);
         break;
       case "tx":
-        dataView = this.#filterClientToDeviceTxMessage(
-          client,
-          device,
-          dataView,
-        );
-        device.connectionManager!.sendTxData(dataView.buffer);
+        {
+          const filteredTxMessages = this.#filterClientToDeviceTxMessage(
+            client,
+            device,
+            dataView,
+            deviceMessages,
+            broadcastDeviceMessages,
+          );
+          _console.log("filteredTxMessages", filteredTxMessages);
+          device.connectionManager!.sendTxMessages(
+            filteredTxMessages,
+            true,
+            true,
+          );
+        }
         break;
       default:
         deviceMessages.push(message);
         break;
     }
   }
+
+  protected sendClientContext(
+    clientContext: BaseServerClientContext<ServerClient>,
+  ) {
+    _console.log("sendClientContext", clientContext);
+
+    clientContext.responseMessages =
+      clientContext.responseMessages.filter(Boolean);
+    clientContext.broadcastMessages =
+      clientContext.broadcastMessages.filter(Boolean);
+    clientContext.localBroadcastMessages =
+      clientContext.localBroadcastMessages.filter(Boolean);
+
+    const responseMessage = concatenateArrayBuffers(
+      clientContext.responseMessages,
+    );
+    _console.log(`sending ${responseMessage.byteLength} bytes to client...`);
+    this._sendToClient(clientContext.client, responseMessage, true);
+
+    const localBroadcastMessage = concatenateArrayBuffers(
+      clientContext.localBroadcastMessages,
+    );
+    _console.log(
+      `locally broadcasting ${localBroadcastMessage.byteLength} bytes...`,
+    );
+    this.broadcast(
+      localBroadcastMessage,
+      undefined,
+      [clientContext.client],
+      true,
+    );
+
+    const broadcastMessage = concatenateArrayBuffers(
+      clientContext.broadcastMessages,
+    );
+    _console.log(`broadcasting ${broadcastMessage.byteLength} bytes...`);
+    // @ts-expect-error
+    ServerManager.broadcast(
+      broadcastMessage,
+      undefined,
+      // @ts-expect-error
+      [clientContext.client],
+      true,
+    );
+  }
 }
 
 export default BaseServer;
+
+import { default as ServerManager } from "./ServerManager.ts";
+import BaseClient from "./BaseClient.ts";
+import { DiscoveredDevice, ScannerManager } from "../index.ts";
+import {
+  BoundScannerManagerEventListeners,
+  ScannerManagerEventMap,
+} from "../scanner/ScannerManager.ts";
+import { ScannerLike } from "../scanner/Scanner.ts";

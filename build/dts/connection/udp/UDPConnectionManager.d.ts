@@ -1,4 +1,4 @@
-import BaseConnectionManager, { ConnectionType } from "../BaseConnectionManager.ts";
+import BaseConnectionManager, { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
 import * as dgram from "dgram";
 export declare const UDPSendPort = 3000;
 export declare const UDPPingInterval = 2000;
@@ -8,8 +8,8 @@ declare class UDPConnectionManager extends BaseConnectionManager {
     defaultMtu: number;
     constructor(ipAddress: string, bluetoothId?: string, receivePort?: number);
     get isAvailable(): boolean;
-    static get isSupported(): boolean;
-    static get type(): ConnectionType;
+    static type: "udp";
+    readonly type: "udp";
     get ipAddress(): string;
     set ipAddress(newIpAddress: string);
     get receivePort(): number | undefined;
@@ -18,7 +18,7 @@ declare class UDPConnectionManager extends BaseConnectionManager {
     set socket(newSocket: dgram.Socket | undefined);
     sendSmpMessage(data: ArrayBuffer): Promise<void>;
     sendTxData(data: ArrayBuffer): Promise<void>;
-    connect(): Promise<boolean>;
+    connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
     disconnect(): Promise<boolean>;
     get canReconnect(): boolean;
     reconnect(): Promise<boolean>;

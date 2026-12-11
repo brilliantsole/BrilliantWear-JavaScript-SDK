@@ -1,5 +1,5 @@
 import { createConsole } from "./Console.ts";
-import { textEncoder } from "./Text.ts";
+import { textDecoder, textEncoder } from "./Text.ts";
 
 const _console = createConsole("ArrayBufferUtils", { log: false });
 
@@ -62,6 +62,20 @@ export function stringToArrayBuffer(string: string) {
   const encoding = textEncoder.encode(string);
   return concatenateArrayBuffers(encoding.byteLength, encoding);
 }
+export function arrayBufferToStrings(arrayBuffer: ArrayBuffer) {
+  const dataView = new DataView(arrayBuffer);
+  let offset = 0;
+  const strings: string[] = [];
+  while (offset < dataView.byteLength) {
+    const stringLength = dataView.getUint8(offset++);
+    const string = textDecoder.decode(
+      dataView.buffer.slice(offset, offset + stringLength),
+    );
+    offset += stringLength;
+    strings.push(string);
+  }
+  return strings;
+}
 
 export function objectToArrayBuffer(object: object) {
   return stringToArrayBuffer(JSON.stringify(object));
@@ -87,18 +101,19 @@ export type FileLike =
   | URL
   | string
   | File
-  | Buffer;
+  | Buffer
+  | Blob;
 
 export async function getFileBuffer(file: FileLike) {
   let fileBuffer;
   if (file instanceof Array) {
-    fileBuffer = Uint8Array.from(file);
+    fileBuffer = Uint8Array.from(file).buffer;
   } else if (file instanceof DataView) {
-    fileBuffer = file.buffer;
+    fileBuffer = file.buffer as ArrayBuffer;
   } else if (typeof file == "string" || file instanceof URL) {
     const response = await fetch(file);
     fileBuffer = await response.arrayBuffer();
-  } else if (file instanceof File) {
+  } else if (file instanceof File || file instanceof Blob) {
     fileBuffer = await file.arrayBuffer();
   } else if (file instanceof ArrayBuffer) {
     fileBuffer = file;
@@ -110,6 +125,26 @@ export async function getFileBuffer(file: FileLike) {
   return fileBuffer;
 }
 
-export function UInt8ByteBuffer(value: number) {
-  return Uint8Array.from([value]).buffer;
+export function valueToUInt8DataView(value: number) {
+  const dataView = new DataView(new ArrayBuffer(1));
+  dataView.setUint8(0, value);
+  return dataView;
+}
+
+export function valueToUInt8ArrayBuffer(value: number) {
+  return valueToUInt8DataView(value).buffer;
+}
+
+export function areArrayBuffersEqual(a: ArrayBuffer, b: ArrayBuffer): boolean {
+  if (a === b) return true;
+  if (a.byteLength !== b.byteLength) return false;
+
+  const viewA = new Uint8Array(a);
+  const viewB = new Uint8Array(b);
+
+  for (let i = 0; i < viewA.length; i++) {
+    if (viewA[i] !== viewB[i]) return false;
+  }
+
+  return true;
 }

@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 window.BS = BS;
 
 // DEVICE
@@ -22,7 +22,7 @@ toggleConnectionButton.addEventListener("click", () => {
     });
   } else {
     if (isSecure) {
-      device.toggleConnection({ type: "webBluetooth" });
+      device.toggleConnection({ type: "bluetooth" });
     } else {
       device.toggleConnection({ type: "webSocket" });
     }

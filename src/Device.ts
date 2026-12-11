@@ -1,8 +1,9 @@
 import { createConsole } from "./utils/Console.ts";
 import EventDispatcher, {
+  EventDispatcherOptions,
   EventDispatcherTypes,
 } from "./utils/EventDispatcher.ts";
-import BaseConnectionManager, {
+import {
   TxMessage,
   TxRxMessageType,
   ConnectionStatus,
@@ -13,10 +14,11 @@ import BaseConnectionManager, {
   ConnectionStatusEventMessages,
   ConnectOptions,
 } from "./connection/BaseConnectionManager.ts";
+import { ConnectionManager } from "./connection/ConnectionManager.ts";
 import { isInBrowser, isInNode } from "./utils/environment.ts";
 import WebBluetoothConnectionManager from "./connection/bluetooth/WebBluetoothConnectionManager.ts";
 import SensorConfigurationManager, {
-  SendSensorConfigurationMessageCallback,
+  SendSensorConfigurationMessagesCallback,
   SensorConfiguration,
   SensorConfigurationEventDispatcher,
   SensorConfigurationEventMessages,
@@ -39,9 +41,10 @@ import SensorDataManager, {
   SensorMetaDataEventTypes,
   SensorMetaDataEventMessages,
   RequiredSensorMetaDataMessageTypes,
+  CountableSensorTypes,
 } from "./sensor/SensorDataManager.ts";
 import VibrationManager, {
-  SendVibrationMessageCallback,
+  SendVibrationMessagesCallback,
   VibrationConfiguration,
   VibrationEventDispatcher,
   VibrationEventTypes,
@@ -52,19 +55,22 @@ import FileTransferManager, {
   FileTransferEventTypes,
   FileTransferEventMessages,
   FileTransferEventDispatcher,
-  SendFileTransferMessageCallback,
+  SendFileTransferMessagesCallback,
   FileTransferMessageTypes,
   FileTransferMessageType,
   FileType,
   FileTypes,
   RequiredFileTransferMessageTypes,
   SendFileCallback,
+  OnParseFileCallback,
+  ExtendedFileConfiguration,
+  OnFileConfigurationCallback,
 } from "./FileTransferManager.ts";
 import TfliteManager, {
   TfliteEventTypes,
   TfliteEventMessages,
   TfliteEventDispatcher,
-  SendTfliteMessageCallback,
+  SendTfliteMessagesCallback,
   TfliteMessageTypes,
   TfliteMessageType,
   TfliteSensorTypes,
@@ -93,7 +99,7 @@ import InformationManager, {
   InformationMessageType,
   InformationMessageTypes,
   InformationEventMessages,
-  SendInformationMessageCallback,
+  SendInformationMessagesCallback,
 } from "./InformationManager.ts";
 import { FileLike } from "./utils/ArrayBufferUtils.ts";
 import CameraManager, {
@@ -103,7 +109,7 @@ import CameraManager, {
   CameraMessageType,
   CameraMessageTypes,
   RequiredCameraMessageTypes,
-  SendCameraMessageCallback,
+  SendCameraMessagesCallback,
 } from "./CameraManager.ts";
 import MicrophoneManager, {
   MicrophoneEventDispatcher,
@@ -112,7 +118,7 @@ import MicrophoneManager, {
   MicrophoneMessageType,
   MicrophoneMessageTypes,
   RequiredMicrophoneMessageTypes,
-  SendMicrophoneMessageCallback,
+  SendMicrophoneMessagesCallback,
 } from "./MicrophoneManager.ts";
 import DisplayManager, {
   DisplayEventDispatcher,
@@ -121,11 +127,11 @@ import DisplayManager, {
   DisplayMessageType,
   DisplayMessageTypes,
   RequiredDisplayMessageTypes,
-  SendDisplayMessageCallback,
+  SendDisplayMessagesCallback,
 } from "./DisplayManager.ts";
 import WifiManager, {
   RequiredWifiMessageTypes,
-  SendWifiMessageCallback,
+  SendWifiMessagesCallback,
   WifiEventDispatcher,
   WifiEventMessages,
   WifiEventTypes,
@@ -133,12 +139,8 @@ import WifiManager, {
   WifiMessageTypes,
 } from "./WifiManager.ts";
 import WebSocketConnectionManager from "./connection/websocket/WebSocketConnectionManager.ts";
-import ClientConnectionManager from "./connection/ClientConnectionManager.ts";
 
-/** NODE_START */
-import UDPConnectionManager from "./connection/udp/UDPConnectionManager.ts";
-import { DisplayManagerInterface } from "./utils/DisplayManagerInterface.ts";
-/** NODE_END */
+/** NODE_START */ import UDPConnectionManager from "./connection/udp/UDPConnectionManager.ts"; /** NODE_END */
 
 import autoBind from "auto-bind";
 import LedManager, {
@@ -147,8 +149,15 @@ import LedManager, {
   LedEventTypes,
   LedMessageType,
   LedMessageTypes,
-  SendLedMessageCallback,
+  SendLedMessagesCallback,
 } from "./led/LedManager.ts";
+import { DeviceManager } from "./index.ts";
+import {
+  RequiredTrackpadMessageTypes,
+  TrackpadMessageType,
+  TrackpadMessageTypes,
+  TrackpadSensorTypes,
+} from "./sensor/TrackpadSensorDataManager.ts";
 
 const _console = createConsole("Device", { log: false });
 
@@ -197,7 +206,7 @@ export interface DeviceEventMessages
   };
 }
 
-export type SendMessageCallback<MessageType extends string> = (
+export type SendMessagesCallback<MessageType extends string> = (
   messages?: { type: MessageType; data?: ArrayBuffer }[],
   sendImmediately?: boolean,
 ) => Promise<void>;
@@ -261,13 +270,13 @@ class Device {
     this.#deviceInformationManager.eventDispatcher = this
       .#eventDispatcher as DeviceInformationEventDispatcher;
 
-    this._informationManager.sendMessage = this
-      .sendTxMessages as SendInformationMessageCallback;
+    this._informationManager.sendMessages = this
+      .sendTxMessages as SendInformationMessagesCallback;
     this._informationManager.eventDispatcher = this
       .#eventDispatcher as InformationEventDispatcher;
 
-    this.#sensorConfigurationManager.sendMessage = this
-      .sendTxMessages as SendSensorConfigurationMessageCallback;
+    this.#sensorConfigurationManager.sendMessages = this
+      .sendTxMessages as SendSensorConfigurationMessagesCallback;
     this.#sensorConfigurationManager.eventDispatcher = this
       .#eventDispatcher as SensorConfigurationEventDispatcher;
 
@@ -275,49 +284,59 @@ class Device {
       .#eventDispatcher as SensorDataEventDispatcher &
       SensorMetaDataEventDispatcher;
 
-    this.#vibrationManager.sendMessage = this
-      .sendTxMessages as SendVibrationMessageCallback;
+    this.#vibrationManager.sendMessages = this
+      .sendTxMessages as SendVibrationMessagesCallback;
     this.#vibrationManager.eventDispatcher = this
       .#eventDispatcher as VibrationEventDispatcher;
 
-    this.#tfliteManager.sendMessage = this
-      .sendTxMessages as SendTfliteMessageCallback;
+    this.#tfliteManager.sendMessages = this
+      .sendTxMessages as SendTfliteMessagesCallback;
     this.#tfliteManager.eventDispatcher = this
       .#eventDispatcher as TfliteEventDispatcher;
+    this.#tfliteManager.sendFile = this.#fileTransferManager
+      .send as SendFileCallback;
+    this.#tfliteManager.onParseFile = this.#fileTransferManager
+      .onParseFile as OnParseFileCallback;
 
-    this.#fileTransferManager.sendMessage = this
-      .sendTxMessages as SendFileTransferMessageCallback;
+    this.#fileTransferManager.sendMessages = this
+      .sendTxMessages as SendFileTransferMessagesCallback;
     this.#fileTransferManager.eventDispatcher = this
       .#eventDispatcher as FileTransferEventDispatcher;
+    this.#fileTransferManager.onFileConfiguration =
+      this.#onFileConfiguration.bind(this) as OnFileConfigurationCallback;
 
-    this.#wifiManager.sendMessage = this
-      .sendTxMessages as SendWifiMessageCallback;
+    this.#wifiManager.sendMessages = this
+      .sendTxMessages as SendWifiMessagesCallback;
     this.#wifiManager.eventDispatcher = this
       .#eventDispatcher as WifiEventDispatcher;
 
-    this.#cameraManager.sendMessage = this
-      .sendTxMessages as SendCameraMessageCallback;
+    this.#cameraManager.sendMessages = this
+      .sendTxMessages as SendCameraMessagesCallback;
     this.#cameraManager.eventDispatcher = this
       .#eventDispatcher as CameraEventDispatcher;
+    this.#cameraManager.onParseFile = this.#fileTransferManager
+      .onParseFile as OnParseFileCallback;
 
-    this.#microphoneManager.sendMessage = this
-      .sendTxMessages as SendMicrophoneMessageCallback;
+    this.#microphoneManager.sendMessages = this
+      .sendTxMessages as SendMicrophoneMessagesCallback;
     this.#microphoneManager.eventDispatcher = this
       .#eventDispatcher as MicrophoneEventDispatcher;
 
-    this.#displayManager.sendMessage = this
-      .sendTxMessages as SendDisplayMessageCallback;
+    this.#displayManager.sendMessages = this
+      .sendTxMessages as SendDisplayMessagesCallback;
     this.#displayManager.eventDispatcher = this
       .#eventDispatcher as DisplayEventDispatcher;
     this.#displayManager.sendFile = this.#fileTransferManager
       .send as SendFileCallback;
+    this.#displayManager.onParseFile = this.#fileTransferManager
+      .onParseFile as OnParseFileCallback;
 
-    this.#ledManager.sendMessage = this
-      .sendTxMessages as SendLedMessageCallback;
+    this.#ledManager.sendMessages = this
+      .sendTxMessages as SendLedMessagesCallback;
     this.#ledManager.eventDispatcher = this
       .#eventDispatcher as LedEventDispatcher;
 
-    this.#firmwareManager.sendMessage = this
+    this.#firmwareManager.sendMessages = this
       .sendSmpMessage as SendSmpMessageCallback;
     this.#firmwareManager.eventDispatcher = this
       .#eventDispatcher as FirmwareEventDispatcher;
@@ -341,7 +360,7 @@ class Device {
     }
   }
 
-  static #DefaultConnectionManager(): BaseConnectionManager {
+  static #DefaultConnectionManager(): ConnectionManager {
     return new WebBluetoothConnectionManager();
   }
 
@@ -371,7 +390,7 @@ class Device {
 
   #initThisEventListeners() {
     this.addEventListener("getMtu", () => {
-      _console.log("updating mtu...");
+      _console.log("updating mtu", { mtu: this.mtu });
       this.#firmwareManager.mtu = this.mtu;
       this.#fileTransferManager.mtu = this.mtu;
       this.connectionManager!.mtu = this.mtu;
@@ -385,6 +404,7 @@ class Device {
       if (this.connectionStatus != "connecting") {
         return;
       }
+      this.#sensorDataManager.allSensorTypes = this.sensorTypes;
       if (this.sensorTypes.includes("pressure")) {
         _console.log("requesting required pressure information");
         const messages = RequiredPressureMessageTypes.map((messageType) => ({
@@ -415,10 +435,10 @@ class Device {
         _console.log("don't need to request microphone infomration");
       }
 
-      if (
-        this.sensorTypes.includes("buttons") ||
-        this.sensorTypes.includes("touches")
-      ) {
+      const hasAtLeastOneCountableSensorType = CountableSensorTypes.some(
+        (sensorType) => this.sensorTypes.includes(sensorType),
+      );
+      if (hasAtLeastOneCountableSensorType) {
         _console.log("requesting number of buttons/touches");
         const messages = RequiredSensorMetaDataMessageTypes.map(
           (messageType) => ({
@@ -428,6 +448,20 @@ class Device {
         this.sendTxMessages(messages, false);
       } else {
         _console.log("don't need to request number of buttons/touches");
+      }
+
+      if (
+        TrackpadSensorTypes.some((trackpadSensorType) =>
+          this.sensorTypes.includes(trackpadSensorType),
+        )
+      ) {
+        _console.log("requesting required trackpad information");
+        const messages = RequiredTrackpadMessageTypes.map((messageType) => ({
+          type: messageType,
+        }));
+        this.sendTxMessages(messages, false);
+      } else {
+        _console.log("don't need to request trackpad infomration");
       }
     });
     this.addEventListener("getSensorConfiguration", (event) => {
@@ -505,27 +539,18 @@ class Device {
           break;
       }
     });
-    this.addEventListener("fileReceived", async (event) => {
-      const { fileType, file } = event.message;
-      switch (fileType) {
-        case "cameraImage":
-          {
-            const arrayBuffer = await file.arrayBuffer();
-            const dataView = new DataView(arrayBuffer);
-            this.#cameraManager.parseMessage("cameraData", dataView);
-          }
-          break;
-        default:
-          break;
-      }
-    });
 
     Device.OnDevice(this);
   }
 
   // CONNECTION MANAGER
 
-  #connectionManager?: BaseConnectionManager;
+  get #isWebBluetooth() {
+    return (
+      this.#connectionManager?.constructor == WebBluetoothConnectionManager
+    );
+  }
+  #connectionManager?: ConnectionManager;
   get connectionManager() {
     return this.#connectionManager;
   }
@@ -545,12 +570,21 @@ class Device {
         this.#onConnectionMessageReceived.bind(this);
       newConnectionManager.onMessagesReceived =
         this.#onConnectionMessagesReceived.bind(this);
+      newConnectionManager.onMessageSent =
+        this.#onConnectionMessageSent.bind(this);
+      newConnectionManager.onMessagesSent =
+        this.#onConnectionMessagesSent.bind(this);
     }
 
     this.#connectionManager = newConnectionManager;
     _console.log("assigned new connectionManager", this.#connectionManager);
 
     this._informationManager.connectionType = this.connectionType;
+    this.#fileTransferManager.connectionType = this.connectionType;
+    this.#displayManager.connectionType = this.connectionType;
+    if (this.connectionManager?.type == "client") {
+      this.#displayManager.clientMtu = this.connectionManager!.client.clientMtu;
+    }
   }
   async #sendTxMessages(messages?: TxMessage[], sendImmediately = true) {
     _console.log("sendTxMessages", messages, { sendImmediately });
@@ -571,27 +605,53 @@ class Device {
       return;
     }
 
-    if (options?.reconnect && this.canReconnect) {
+    _console.log("connect options", options, {
+      connectionManagerType: this.connectionManager?.type,
+    });
+
+    if (
+      options?.reconnect &&
+      this.canReconnect &&
+      (!options?.type || options.type == this.connectionType)
+    ) {
       return this.reconnect();
     }
 
-    _console.log("connect options", options);
     if (options) {
       switch (options.type) {
-        case "webBluetooth":
-          if (this.connectionType != "webBluetooth") {
+        case "bluetooth":
+          if (this.connectionManager?.type != "bluetooth") {
             this.connectionManager = new WebBluetoothConnectionManager();
+          }
+          if (navigator?.bluetooth?.getDevices) {
+            const bluetoothDevices = await navigator.bluetooth.getDevices();
+            const bluetoothDevice = bluetoothDevices.find(
+              (bluetoothDevice) =>
+                bluetoothDevice.id == this.bluetoothId ||
+                DeviceManager.bluetoothDeviceMap[bluetoothDevice.id] == this,
+            );
+            _console.log("bluetoothDevice", bluetoothDevice, {
+              isWebBluetooth:
+                this.connectionManager.constructor ==
+                WebBluetoothConnectionManager,
+            });
+            if (
+              bluetoothDevice &&
+              this.connectionManager.constructor ==
+                WebBluetoothConnectionManager
+            ) {
+              _console.log("assigning bluetoothDevice", bluetoothDevice);
+              this.connectionManager.device = bluetoothDevice;
+            }
           }
           break;
         case "webSocket":
           {
             let createConnectionManager = false;
-            if (this.connectionType == "webSocket") {
-              const connectionManager = this
-                .connectionManager as WebSocketConnectionManager;
+            if (this.connectionManager?.type == "webSocket") {
               if (
-                connectionManager.ipAddress != options.ipAddress ||
-                connectionManager.isSecure != options.isWifiSecure
+                this.connectionManager.ipAddress != options.ipAddress ||
+                this.connectionManager.isSecure != options.isWifiSecure
               ) {
                 createConnectionManager = true;
               }
@@ -611,10 +671,8 @@ class Device {
         case "udp":
           {
             let createConnectionManager = false;
-            if (this.connectionType == "udp") {
-              const connectionManager = this
-                .connectionManager as UDPConnectionManager;
-              if (connectionManager.ipAddress != options.ipAddress) {
+            if (this.connectionManager?.type == "udp") {
+              if (this.connectionManager.ipAddress != options.ipAddress) {
                 createConnectionManager = true;
               }
               this.reconnectOnDisconnection = true;
@@ -638,16 +696,27 @@ class Device {
 
     if (options?.type == "client") {
       _console.assertWithError(
-        this.connectionType == "client",
+        this.connectionManager.type == "client",
         "expected clientConnectionManager",
       );
-      const clientConnectionManager = this
-        .connectionManager as ClientConnectionManager;
-      clientConnectionManager.subType = options.subType;
-      return clientConnectionManager.connect();
+      if (this.connectionManager.type == "client") {
+        this.connectionManager.subType = options.subType;
+      }
     }
-    _console.log("connectionManager type", this.connectionManager.type);
-    return this.connectionManager.connect();
+    _console.log(`connectionManager type "${this.connectionManager.type}"`);
+    const abortController = new AbortController();
+    const waitForIsConnected = this.waitForEvent("isConnected", {
+      signal: abortController.signal,
+    });
+    const isConnectionManagerConnected =
+      await this.connectionManager.connect(options);
+    _console.log({ isConnectionManagerConnected });
+    if (isConnectionManagerConnected) {
+      await waitForIsConnected;
+    } else {
+      abortController.abort();
+    }
+    return this.isConnected;
   }
   #isConnected = false;
   get isConnected() {
@@ -714,6 +783,14 @@ class Device {
       hasRequiredInformation = this.#didReceiveMessageTypes(
         RequiredDisplayMessageTypes,
       );
+      if (this.connectionType == "client") {
+        hasRequiredInformation =
+          hasRequiredInformation &&
+          this.#didReceiveMessageTypes(["displayContextCommands"]);
+      }
+    }
+    if (hasRequiredInformation && this.connectionType == "client") {
+      hasRequiredInformation = this.fileTransferStatus == "idle";
     }
     return hasRequiredInformation;
   }
@@ -753,10 +830,49 @@ class Device {
     return this.connectionManager?.reconnect();
   }
 
-  static async Connect() {
+  static async CanConnect() {
+    if (!navigator.bluetooth) {
+      return false;
+    }
+    return navigator.bluetooth.getAvailability();
+  }
+  static async Connect(options?: ConnectOptions) {
+    const canConnect = await this.CanConnect();
+    _console.assertWithError(
+      canConnect,
+      `can't connect to any device - must connect to discovered device`,
+    );
     const device = new Device();
-    await device.connect();
-    return device;
+    const abortController = new AbortController();
+    const deviceConnectedEventPromise = DeviceManager.waitForEvent(
+      "deviceConnected",
+      {
+        signal: abortController.signal,
+      },
+    );
+    const getNumberOfConnectingDevices = () =>
+      DeviceManager.availableDevices.filter(
+        (device) => device.connectionStatus == "connecting",
+      ).length;
+    const numberOfConnectingDevices = getNumberOfConnectingDevices();
+
+    const isConnected = await device.connect({
+      type: "bluetooth",
+      useAvailableDevice: true,
+      ...options,
+    });
+
+    if (isConnected) {
+      abortController.abort();
+      return device;
+    } else {
+      const newNumberOfConnectingDevices = getNumberOfConnectingDevices();
+      _console.log({ numberOfConnectingDevices, newNumberOfConnectingDevices });
+      if (newNumberOfConnectingDevices != numberOfConnectingDevices) {
+        const event = await deviceConnectedEventPromise;
+        return event.message.device;
+      }
+    }
   }
 
   static #ReconnectOnDisconnection = false;
@@ -779,7 +895,7 @@ class Device {
   #reconnectIntervalId?: NodeJS.Timeout | number;
 
   get connectionType() {
-    return this.connectionManager?.type;
+    return this.connectionManager?.type ?? "none";
   }
   async disconnect() {
     if (this.connectionStatus == "notConnected") {
@@ -801,7 +917,10 @@ class Device {
         { once: true },
       );
     }
-    return this.connectionManager!.disconnect();
+
+    const waitForIsConnected = this.waitForEvent("isConnected");
+    this.connectionManager!.disconnect();
+    await waitForIsConnected;
   }
 
   async toggleConnection(options: ConnectOptions): Promise<void>;
@@ -899,7 +1018,20 @@ class Device {
     Device.OnDeviceConnectionStatusUpdated(this, connectionStatus);
   }
 
+  #connectionAbortController = new AbortController();
+  get connectionAbortSignal() {
+    return this.#connectionAbortController.signal;
+  }
+  get connectionAbortSignalObject(): EventDispatcherOptions {
+    return { signal: this.connectionAbortSignal };
+  }
   #dispatchConnectionEvents(includeIsConnected: boolean = false) {
+    if (includeIsConnected) {
+      if (!this.isConnected) {
+        this.#connectionAbortController.abort();
+        this.#connectionAbortController = new AbortController();
+      }
+    }
     this.#dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
     });
@@ -914,9 +1046,21 @@ class Device {
       this.#hasRequiredInformation &&
       this._informationManager.isCurrentTimeSet;
 
+    _console.log("#isConnected", this.#isConnected);
+
     switch (this.connectionStatus) {
       case "connected":
         if (this.#isConnected) {
+          if (
+            this.#connectionManager?.type == "bluetooth" &&
+            this.#isWebBluetooth
+          ) {
+            _console.log(
+              "assigning device to webBluetiothConnectionManager...",
+            );
+            // @ts-expect-error
+            this.#connectionManager.device.device = this;
+          }
           this.#dispatchConnectionEvents(true);
         }
         break;
@@ -953,8 +1097,9 @@ class Device {
   #onConnectionMessageReceived(
     messageType: ConnectionMessageType,
     dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
   ) {
-    _console.log({ messageType, dataView });
+    _console.log({ messageType, dataView, isSending });
     switch (messageType) {
       case "batteryLevel":
         const batteryLevel = dataView.getUint8(0);
@@ -971,6 +1116,7 @@ class Device {
           this.#fileTransferManager.parseMessage(
             messageType as FileTransferMessageType,
             dataView,
+            isSending,
           );
         } else if (
           TfliteMessageTypes.includes(messageType as TfliteMessageType)
@@ -978,6 +1124,7 @@ class Device {
           this.#tfliteManager.parseMessage(
             messageType as TfliteMessageType,
             dataView,
+            isSending,
           );
         } else if (
           SensorDataMessageTypes.includes(messageType as SensorDataMessageType)
@@ -985,6 +1132,7 @@ class Device {
           this.#sensorDataManager.parseMessage(
             messageType as SensorDataMessageType,
             dataView,
+            isSending,
           );
         } else if (
           SensorMetaDataMessageTypes.includes(
@@ -994,6 +1142,15 @@ class Device {
           this.#sensorDataManager.parseMessage(
             messageType as SensorMetaDataMessageType,
             dataView,
+            isSending,
+          );
+        } else if (
+          TrackpadMessageTypes.includes(messageType as TrackpadMessageType)
+        ) {
+          this.#sensorDataManager.parseMessage(
+            messageType as TrackpadMessageType,
+            dataView,
+            isSending,
           );
         } else if (
           FirmwareMessageTypes.includes(messageType as FirmwareMessageType)
@@ -1001,6 +1158,7 @@ class Device {
           this.#firmwareManager.parseMessage(
             messageType as FirmwareMessageType,
             dataView,
+            isSending,
           );
         } else if (
           DeviceInformationTypes.includes(messageType as DeviceInformationType)
@@ -1008,6 +1166,7 @@ class Device {
           this.#deviceInformationManager.parseMessage(
             messageType as DeviceInformationType,
             dataView,
+            isSending,
           );
         } else if (
           InformationMessageTypes.includes(
@@ -1017,6 +1176,7 @@ class Device {
           this._informationManager.parseMessage(
             messageType as InformationMessageType,
             dataView,
+            isSending,
           );
         } else if (
           SensorConfigurationMessageTypes.includes(
@@ -1026,6 +1186,7 @@ class Device {
           this.#sensorConfigurationManager.parseMessage(
             messageType as SensorConfigurationMessageType,
             dataView,
+            isSending,
           );
         } else if (
           VibrationMessageTypes.includes(messageType as VibrationMessageType)
@@ -1033,11 +1194,13 @@ class Device {
           this.#vibrationManager.parseMessage(
             messageType as VibrationMessageType,
             dataView,
+            isSending,
           );
         } else if (WifiMessageTypes.includes(messageType as WifiMessageType)) {
           this.#wifiManager.parseMessage(
             messageType as WifiMessageType,
             dataView,
+            isSending,
           );
         } else if (
           CameraMessageTypes.includes(messageType as CameraMessageType)
@@ -1045,6 +1208,7 @@ class Device {
           this.#cameraManager.parseMessage(
             messageType as CameraMessageType,
             dataView,
+            isSending,
           );
         } else if (
           MicrophoneMessageTypes.includes(messageType as MicrophoneMessageType)
@@ -1052,6 +1216,7 @@ class Device {
           this.#microphoneManager.parseMessage(
             messageType as MicrophoneMessageType,
             dataView,
+            isSending,
           );
         } else if (
           DisplayMessageTypes.includes(messageType as DisplayMessageType)
@@ -1059,15 +1224,21 @@ class Device {
           this.#displayManager.parseMessage(
             messageType as DisplayMessageType,
             dataView,
+            isSending,
           );
         } else if (LedMessageTypes.includes(messageType as LedMessageType)) {
           this.#ledManager.parseMessage(
             messageType as LedMessageType,
             dataView,
+            isSending,
           );
         } else {
-          throw Error(`uncaught messageType ${messageType}`);
+          throw Error(`uncaught messageType "${messageType}"`);
         }
+    }
+
+    if (isSending) {
+      return;
     }
 
     this.latestConnectionMessages.set(messageType, dataView);
@@ -1091,6 +1262,22 @@ class Device {
       return;
     }
     this.#sendTxMessages();
+  }
+
+  _onRemoteConnectionMessageSent(
+    messageType: ConnectionMessageType,
+    dataView: DataView<ArrayBuffer>,
+    isSending = true,
+  ) {
+    _console.log("_onConnectionMessageSent", { messageType }, dataView);
+    this.#onConnectionMessageReceived(messageType, dataView, isSending);
+  }
+
+  #onConnectionMessageSent(message: TxMessage, indirectly?: boolean) {
+    _console.log("onConnectionMessageSent", message, { indirectly });
+  }
+  #onConnectionMessagesSent(messages: TxMessage[], indirectly?: boolean) {
+    _console.log("onConnectionMessagesSent", messages, { indirectly });
   }
 
   latestConnectionMessages: Map<ConnectionMessageType, DataView> = new Map();
@@ -1118,8 +1305,7 @@ class Device {
   }
 
   // INFORMATION
-  /** @private */
-  _informationManager = new InformationManager();
+  private _informationManager = new InformationManager();
 
   get id() {
     return this._informationManager.id;
@@ -1155,6 +1341,9 @@ class Device {
   get isGlove() {
     return this._informationManager.isGlove;
   }
+  get isRing() {
+    return this._informationManager.isRing;
+  }
   get isGlasses() {
     return this._informationManager.isGlasses;
   }
@@ -1179,6 +1368,13 @@ class Device {
     );
   }
 
+  get sensorScalars() {
+    return this.#sensorDataManager.scalars;
+  }
+  get sensorCounts() {
+    return this.#sensorDataManager.counts;
+  }
+
   // SENSOR CONFIGURATION
 
   #sensorConfigurationManager = new SensorConfigurationManager();
@@ -1200,6 +1396,13 @@ class Device {
   }
   get hasSensorType() {
     return this.#sensorConfigurationManager.hasSensorType;
+  }
+  get hasSensorTypes() {
+    return this.#sensorConfigurationManager.hasSensorTypes;
+  }
+
+  get getLatestMessage() {
+    return this.#eventDispatcher.getLatestMessage;
   }
 
   async clearSensorConfiguration() {
@@ -1342,6 +1545,34 @@ class Device {
     return this.#sensorDataManager.touchSensorDataManager.numberOfTouches;
   }
 
+  // SWITCHES
+  get hasSwitches() {
+    return this.numberOfSwitches > 0;
+  }
+  get numberOfSwitches() {
+    return this.#sensorDataManager.switchSensorDataManager.numberOfSwitches;
+  }
+
+  // PPG
+  get numberOfGreenPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors[
+        "ppgGreen"
+      ] ?? 0
+    );
+  }
+  get numberOfRedPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgRed"] ??
+      0
+    );
+  }
+  get numberOfIrPPGSensors() {
+    return (
+      this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgIr"] ?? 0
+    );
+  }
+
   // VIBRATION
   get vibrationLocations() {
     return this.#vibrationManager.vibrationLocations;
@@ -1356,7 +1587,51 @@ class Device {
   }
 
   // FILE TRANSFER
+  get _fileTransferManager() {
+    return this.#fileTransferManager;
+  }
   #fileTransferManager = new FileTransferManager();
+  async #onFileConfiguration(fileConfiguration: ExtendedFileConfiguration) {
+    _console.log("#onFileConfiguration", fileConfiguration);
+    const { fileType, buffer, direction } = fileConfiguration;
+    switch (fileType) {
+      case "cameraImage":
+        if (direction == "receiving") {
+          this.#cameraManager.onFileConfiguration(fileConfiguration);
+        }
+        break;
+      case "spriteSheet":
+        {
+          const dataView = new DataView(buffer);
+          const parsedSpriteSheet = this.parseDisplaySpriteSheet(
+            dataView,
+            this.pendingDisplaySpriteSheetName,
+          );
+          const existingPendingSpriteSheet =
+            this.#displayManager.pendingSpriteSheet;
+          _console.log(
+            "existingPendingSpriteSheet",
+            existingPendingSpriteSheet,
+          );
+          this.#displayManager.pendingSpriteSheet = parsedSpriteSheet;
+          await this.uploadDisplaySpriteSheet(parsedSpriteSheet);
+          if (existingPendingSpriteSheet) {
+            _console.log(
+              "replacing existingPendingSpriteSheet",
+              existingPendingSpriteSheet,
+            );
+            this.#displayManager.pendingSpriteSheet =
+              existingPendingSpriteSheet;
+          }
+        }
+        break;
+      case "tflite":
+        this.#tfliteManager.onFileConfiguration(fileConfiguration);
+        break;
+      default:
+        break;
+    }
+  }
 
   get fileTypes() {
     return this.#fileTransferManager.fileTypes;
@@ -1379,13 +1654,21 @@ class Device {
       `invalid fileType ${fileType}`,
     );
     const promise = this.waitForEvent("fileTransferComplete");
-    this.#fileTransferManager.send(fileType, file);
+    const isSending = await this.#fileTransferManager.send(fileType, file);
+    if (!isSending) {
+      return false;
+    }
     await promise;
+    return true;
   }
   async receiveFile(fileType: FileType) {
     const promise = this.waitForEvent("fileTransferComplete");
-    this.#fileTransferManager.receive(fileType);
+    const isReceiving = await this.#fileTransferManager.receive(fileType);
+    if (!isReceiving) {
+      return false;
+    }
     await promise;
+    return true;
   }
 
   get fileTransferStatus() {
@@ -1398,6 +1681,9 @@ class Device {
 
   // TFLITE
   #tfliteManager = new TfliteManager();
+  private get _tfliteManager() {
+    return this.#tfliteManager;
+  }
 
   get isTfliteAvailable() {
     return this.fileTypes.includes("tflite");
@@ -1409,22 +1695,8 @@ class Device {
     return this.#tfliteManager.setName;
   }
 
-  async sendTfliteConfiguration(configuration: TfliteFileConfiguration) {
-    configuration.type = "tflite";
-    this.#tfliteManager.sendConfiguration(configuration, false);
-    const didSendFile = await this.#fileTransferManager.send(
-      configuration.type,
-      configuration.file,
-    );
-    _console.log({ didSendFile });
-    if (!didSendFile) {
-      this.#sendTxMessages();
-      if (this.tfliteIsReady) {
-        this.#dispatchEvent("tfliteIsReady", {
-          tfliteIsReady: this.tfliteIsReady,
-        });
-      }
-    }
+  get uploadTfliteModel() {
+    return this.#tfliteManager.uploadModel;
   }
 
   get tfliteClasses() {
@@ -1626,12 +1898,15 @@ class Device {
 
   // CAMERA
   #cameraManager = new CameraManager();
-
-  private get _buildCameraData() {
-    return this.#cameraManager.buildCameraData;
+  private get _cameraManager() {
+    return this.#cameraManager;
   }
+
   get hasCamera() {
     return this.sensorTypes.includes("camera");
+  }
+  get isCameraDisabled() {
+    return this.#cameraManager.isDisabled;
   }
   get cameraStatus() {
     return this.#cameraManager.cameraStatus;
@@ -1639,10 +1914,16 @@ class Device {
   #assertHasCamera() {
     _console.assertWithError(this.hasCamera, "camera not available");
   }
-  async takePicture(sensorRate?: number) {
+  async takePicture(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasCamera();
     if (sensorRate == undefined && this.sensorConfiguration.camera == 0) {
       sensorRate = 20;
+    }
+    if (sensorRate == 0 && this.fileTransferStatus != "idle") {
+      _console.error(
+        "device is currently busy transferring file - cannot request cameraImage",
+      );
+      return;
     }
     if (
       sensorRate != undefined &&
@@ -1650,7 +1931,7 @@ class Device {
     ) {
       this.setSensorConfiguration({ camera: sensorRate }, false, false);
     }
-    await this.#cameraManager.takePicture();
+    await this.#cameraManager.takePicture(sendImmediately);
   }
   get autoPicture() {
     return this.#cameraManager.autoPicture;
@@ -1658,7 +1939,7 @@ class Device {
   set autoPicture(newAutoPicture) {
     this.#cameraManager.autoPicture = newAutoPicture;
   }
-  async focusCamera(sensorRate?: number) {
+  async focusCamera(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasCamera();
     if (sensorRate == undefined && this.sensorConfiguration.camera == 0) {
       sensorRate = 20;
@@ -1669,19 +1950,19 @@ class Device {
     ) {
       this.setSensorConfiguration({ camera: sensorRate }, false, false);
     }
-    await this.#cameraManager.focus();
+    await this.#cameraManager.focus(sendImmediately);
   }
-  async stopCamera() {
+  async stopCamera(sendImmediately?: boolean) {
     this.#assertHasCamera();
-    await this.#cameraManager.stop();
+    await this.#cameraManager.stop(sendImmediately);
   }
-  async wakeCamera() {
+  async wakeCamera(sendImmediately?: boolean) {
     this.#assertHasCamera();
-    await this.#cameraManager.wake();
+    await this.#cameraManager.wake(sendImmediately);
   }
-  async sleepCamera() {
+  async sleepCamera(sendImmediately?: boolean) {
     this.#assertHasCamera();
-    await this.#cameraManager.sleep();
+    await this.#cameraManager.sleep(sendImmediately);
   }
 
   get cameraConfiguration() {
@@ -1716,6 +1997,9 @@ class Device {
   get hasMicrophone() {
     return this.sensorTypes.includes("microphone");
   }
+  get isMicrophoneDisabled() {
+    return this.#microphoneManager.isDisabled;
+  }
   get microphoneStatus() {
     return this.#microphoneManager.microphoneStatus;
   }
@@ -1723,7 +2007,7 @@ class Device {
     _console.assertWithError(this.hasMicrophone, "microphone not available");
   }
 
-  async startMicrophone(sensorRate?: number) {
+  async startMicrophone(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
     if (sensorRate == undefined && this.sensorConfiguration.microphone == 0) {
       sensorRate = 5;
@@ -1734,17 +2018,26 @@ class Device {
     ) {
       this.setSensorConfiguration({ microphone: sensorRate }, false, false);
     }
-    await this.#microphoneManager.start();
+    await this.#microphoneManager.start(sendImmediately);
   }
-  async stopMicrophone() {
+  async stopMicrophone(sendImmediately?: boolean) {
     this.#assertHasMicrophone();
-    await this.#microphoneManager.stop();
+    await this.#microphoneManager.stop(sendImmediately);
   }
-  async enableMicrophoneVad() {
+  async enableMicrophoneVad(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
-    await this.#microphoneManager.vad();
+    if (sensorRate == undefined && this.sensorConfiguration.microphone == 0) {
+      sensorRate = 5;
+    }
+    if (
+      sensorRate != undefined &&
+      this.sensorConfiguration.microphone != sensorRate
+    ) {
+      this.setSensorConfiguration({ microphone: sensorRate }, false, false);
+    }
+    await this.#microphoneManager.vad(sendImmediately);
   }
-  async toggleMicrophone(sensorRate: number = 20) {
+  async toggleMicrophone(sensorRate: number = 5, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
     if (
       this.sensorConfiguration.microphone == 0 &&
@@ -1752,7 +2045,7 @@ class Device {
     ) {
       this.setSensorConfiguration({ microphone: sensorRate }, false, false);
     }
-    await this.#microphoneManager.toggle();
+    await this.#microphoneManager.toggle(sendImmediately);
   }
 
   get microphoneConfiguration() {
@@ -1800,7 +2093,7 @@ class Device {
   }
 
   // DISPLAY
-  #displayManager = new DisplayManager();
+  #displayManager = new DisplayManager(this);
 
   get isDisplayAvailable() {
     return this.#displayManager.isAvailable;
@@ -1838,6 +2131,12 @@ class Device {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.setBrightness;
   }
+  get pendingDisplaySpriteSheetName() {
+    return this.#displayManager.pendingSpriteSheetName;
+  }
+  get parseDisplaySpriteSheet() {
+    return this.#displayManager.parseSpriteSheet;
+  }
 
   get displayInformation() {
     this.#assertDisplayIsAvailable();
@@ -1872,6 +2171,27 @@ class Device {
   get clearDisplay() {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.clear;
+  }
+
+  get isWaitingToDrawDisplay() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.isWaitingToDraw;
+  }
+  get isDrawingDisplay() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.isDrawing;
+  }
+  get drawDisplay() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.draw;
+  }
+  get setDrawDisplayCallback() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.setDrawCallback;
+  }
+  get drawDisplayCallback() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.drawCallback;
   }
 
   get setDisplayColor() {
@@ -1987,6 +2307,11 @@ class Device {
   get clearDisplayCrop() {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.clearCrop;
+  }
+
+  get clearDisplayContext() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.clearContext;
   }
 
   get setDisplayRotationCropTop() {
@@ -2165,8 +2490,12 @@ class Device {
   }
 
   get displayManager() {
+    // return this.#displayManager as DisplayManagerInterface;
+    return this.#displayManager;
+  }
+  get displayCanvasHelper() {
     this.#assertDisplayIsAvailable();
-    return this.#displayManager as DisplayManagerInterface;
+    return this.#displayManager.displayCanvasHelper;
   }
 
   get uploadDisplaySpriteSheet() {
@@ -2268,6 +2597,19 @@ class Device {
   }
   get clearLeds() {
     return this.#ledManager.clearLeds;
+  }
+
+  // TRACKPAD
+  get hasTrackpad() {
+    return (
+      this.#sensorDataManager.trackpadSensorDataManager.numberOfTrackPads > 0
+    );
+  }
+  get trackpadsInformation() {
+    return this.#sensorDataManager.trackpadSensorDataManager.information;
+  }
+  get trackpadTouches() {
+    return this.#sensorDataManager.trackpadSensorDataManager.touches;
   }
 }
 

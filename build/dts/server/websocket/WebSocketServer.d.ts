@@ -3,16 +3,19 @@ import BaseServer, { BaseServerClient, BaseServerClientContext } from "../BaseSe
 /** NODE_START */
 import type * as ws from "ws";
 /** NODE_END */
-interface WebSocketServerClient extends ws.WebSocket, BaseServerClient {
+export interface WebSocketServerClient extends ws.WebSocket, BaseServerClient {
     isAlive: boolean;
     pingClientTimer?: Timer;
+    type: "webSocket";
 }
 export interface WebSocketServerClientContext extends BaseServerClientContext<WebSocketServerClient> {
 }
 declare class WebSocketServer extends BaseServer<WebSocketServerClient> {
     #private;
+    static type: "webSocket";
+    readonly type: "webSocket";
     get server(): ws.WebSocketServer | undefined;
     set server(newServer: ws.WebSocketServer | undefined);
-    protected sendToClient(client: WebSocketServerClient, message: ArrayBuffer): void;
+    _sendToClient(client: WebSocketServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
 }
 export default WebSocketServer;

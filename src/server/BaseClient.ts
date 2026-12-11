@@ -17,18 +17,27 @@ import {
   stringToArrayBuffer,
 } from "../utils/ArrayBufferUtils.ts";
 import {
-  DiscoveredDevice,
-  DiscoveredDevicesMap,
   ScannerEventMessages,
+  ScannerEventTypes,
 } from "../scanner/BaseScanner.ts";
 import ClientConnectionManager from "../connection/ClientConnectionManager.ts";
-import { DeviceManager } from "../BS.ts";
+import DeviceManager from "../DeviceManager.ts";
 import {
   ClientConnectionType,
+  ConnectionStatus,
   ConnectionTypes,
 } from "../connection/BaseConnectionManager.ts";
+import { serverMtus, ServerTypes } from "./BaseServer.ts";
+import { default as PubSubManager } from "../pubSub/PubSubManager.ts";
+import DiscoveredDevice, {
+  DiscoveredDeviceMetadata,
+  DiscoveredDevicesMap,
+} from "../scanner/DiscoveredDevice.ts";
 
 const _console = createConsole("BaseClient", { log: false });
+
+export const ClientTypes = ServerTypes;
+export type ClientType = (typeof ClientTypes)[number];
 
 export const ClientConnectionStatuses = [
   "notConnected",
@@ -42,14 +51,15 @@ export const ClientEventTypes = [
   ...ClientConnectionStatuses,
   "connectionStatus",
   "isConnected",
-  "isScanningAvailable",
-  "isScanning",
-  "discoveredDevice",
-  "expiredDiscoveredDevice",
+  ...ScannerEventTypes,
 ] as const;
 export type ClientEventType = (typeof ClientEventTypes)[number];
 
 interface ClientConnectionEventMessages {
+  notConnected: any;
+  connecting: any;
+  connected: any;
+  disconnecting: any;
   connectionStatus: { connectionStatus: ClientConnectionStatus };
   isConnected: { isConnected: boolean };
 }
@@ -73,9 +83,32 @@ export type BoundClientEventListeners =
 
 export type ServerURL = string | URL;
 
+export interface ClientContext {
+  responseMessages: ServerMessageOrMessageType[];
+}
+
 abstract class BaseClient {
+  static type: ClientType;
+  abstract readonly type: ClientType;
+
   protected get baseConstructor() {
     return this.constructor as typeof BaseClient;
+  }
+
+  // DISPLAY CANVAS HELPER MANAGER
+  private static OnClient: (client: BaseClient) => void;
+
+  constructor() {
+    BaseClient.OnClient(this);
+  }
+
+  readonly isClient = true;
+
+  static get clientMtu() {
+    return serverMtus[this.type];
+  }
+  get clientMtu() {
+    return this.baseConstructor.clientMtu;
   }
 
   #reset() {
@@ -88,12 +121,15 @@ abstract class BaseClient {
       connectionManager.isConnected = false;
       // device.removeAllEventListeners();
     }
+    for (const bluetoothId in this.#discoveredDevices) {
+      this.#onExpiredDiscoveredDevice(bluetoothId);
+    }
     this.#receivedMessageTypes.length = 0;
     //this.#devices = {};
   }
 
   // DEVICES
-  #devices: { [deviceId: string]: Device } = {};
+  #devices: { [bluetoothId: string]: Device } = {};
   get devices() {
     return this.#devices;
   }
@@ -131,17 +167,39 @@ abstract class BaseClient {
   abstract reconnect(): void;
   abstract toggleConnection(url?: ServerURL): void;
 
-  private static _reconnectOnDisconnection = true;
-  static get ReconnectOnDisconnection() {
-    return this._reconnectOnDisconnection;
+  private static _defaultReconnectOnDisconnection = true;
+  static get DefaultReconnectOnDisconnection() {
+    return this._defaultReconnectOnDisconnection;
   }
-  static set ReconnectOnDisconnection(newReconnectOnDisconnection) {
-    _console.assertTypeWithError(newReconnectOnDisconnection, "boolean");
-    this._reconnectOnDisconnection = newReconnectOnDisconnection;
+  static set DefaultReconnectOnDisconnection(
+    newDefaultReconnectOnDisconnection,
+  ) {
+    _console.assertTypeWithError(newDefaultReconnectOnDisconnection, "boolean");
+    this._defaultReconnectOnDisconnection = newDefaultReconnectOnDisconnection;
+  }
+
+  #_isWaitingToReattemptConnection = false;
+  protected get _isWaitingToReattemptConnection() {
+    return this.#_isWaitingToReattemptConnection;
+  }
+  protected set _isWaitingToReattemptConnection(
+    newIsWaitingToReattemptConnection,
+  ) {
+    _console.assertTypeWithError(newIsWaitingToReattemptConnection, "boolean");
+    _console.log({ newIsWaitingToReattemptConnection });
+    if (
+      this.#_isWaitingToReattemptConnection == newIsWaitingToReattemptConnection
+    ) {
+      return;
+    }
+    this.#_isWaitingToReattemptConnection = newIsWaitingToReattemptConnection;
+  }
+  get isWaitingToReattemptConnection() {
+    return this._isWaitingToReattemptConnection;
   }
 
   protected _reconnectOnDisconnection =
-    this.baseConstructor.ReconnectOnDisconnection;
+    this.baseConstructor.DefaultReconnectOnDisconnection;
   get reconnectOnDisconnection() {
     return this._reconnectOnDisconnection;
   }
@@ -150,20 +208,36 @@ abstract class BaseClient {
     this._reconnectOnDisconnection = newReconnectOnDisconnection;
   }
 
-  abstract sendServerMessage(...messages: ServerMessageOrMessageType[]): void;
+  abstract sendToServer(...messages: ServerMessageOrMessageType[]): void;
 
   // CONNECTION STATUS
+  #hasConnectedOnce = false;
+  get hasConnectedOnce() {
+    return this.#hasConnectedOnce;
+  }
   #_connectionStatus: ClientConnectionStatus = "notConnected";
   protected get _connectionStatus() {
     return this.#_connectionStatus;
   }
+  get #latestDispatchedConnectionStatus() {
+    return this.#eventDispatcher.latestEvents["connectionStatus"]?.message
+      .connectionStatus;
+  }
   protected set _connectionStatus(newConnectionStatus) {
     _console.assertTypeWithError(newConnectionStatus, "string");
     _console.log({ newConnectionStatus });
-    if (this.#_connectionStatus == newConnectionStatus) {
+
+    this.#_connectionStatus = newConnectionStatus;
+    if (this.#_connectionStatus == "connected") {
+      this.#hasConnectedOnce = true;
+    }
+
+    if (this.#latestDispatchedConnectionStatus == this.connectionStatus) {
+      _console.log(
+        `redundant assignment "${this.#latestDispatchedConnectionStatus}" - skipping dispatch`,
+      );
       return;
     }
-    this.#_connectionStatus = newConnectionStatus;
 
     this.#dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
@@ -182,21 +256,24 @@ abstract class BaseClient {
         break;
     }
   }
-  get connectionStatus() {
+  get connectionStatus(): ConnectionStatus {
+    if (this.isWaitingToReattemptConnection) {
+      return "connecting";
+    }
     return this._connectionStatus;
   }
 
-  static #RequiredMessageTypes: ServerMessageOrMessageType[] = [
+  static RequiredMessageTypes: ServerMessageOrMessageType[] = [
     "isScanningAvailable",
     "discoveredDevices",
     "connectedDevices",
   ];
   get #requiredMessageTypes(): ServerMessageOrMessageType[] {
-    return BaseClient.#RequiredMessageTypes;
+    return BaseClient.RequiredMessageTypes;
   }
   protected _sendRequiredMessages() {
     _console.log("sending required messages", this.#requiredMessageTypes);
-    this.sendServerMessage(...this.#requiredMessageTypes);
+    this.sendToServer(...this.#requiredMessageTypes);
   }
 
   #receivedMessageTypes: ServerMessageOrMessageType[] = [];
@@ -224,23 +301,38 @@ abstract class BaseClient {
 
   protected parseMessage(dataView: DataView<ArrayBuffer>) {
     _console.log("parseMessage", { dataView });
+
+    const context: ClientContext = {
+      responseMessages: [],
+    };
+
     parseMessage(
       dataView,
       ServerMessageTypes,
       this.#parseMessageCallback.bind(this),
-      null,
+      context,
       true,
     );
     this.#checkIfFullyConnected();
+
+    const { responseMessages } = context;
+    if (responseMessages.length == 0) {
+      _console.log("no responseMessages");
+      return;
+    }
+    this.sendToServer(...responseMessages);
   }
 
   #parseMessageCallback(
     messageType: ServerMessageType,
     dataView: DataView<ArrayBuffer>,
+    context: ClientContext,
   ) {
     let byteOffset = 0;
 
-    _console.log({ messageType }, dataView);
+    _console.log({ messageType }, dataView, context);
+
+    const { responseMessages } = context;
 
     switch (messageType) {
       case "isScanningAvailable":
@@ -265,12 +357,12 @@ abstract class BaseClient {
           );
           _console.log({ discoveredDeviceString });
 
-          const discoveredDevice: DiscoveredDevice = JSON.parse(
+          const discoveredDeviceMetadata: DiscoveredDeviceMetadata = JSON.parse(
             discoveredDeviceString,
           );
-          _console.log({ discoveredDevice });
+          _console.log({ discoveredDeviceMetadata });
 
-          this.onDiscoveredDevice(discoveredDevice);
+          this.#onDiscoveredDevice(discoveredDeviceMetadata);
         }
         break;
       case "expiredDiscoveredDevice":
@@ -316,6 +408,19 @@ abstract class BaseClient {
           connectionManager.onClientMessage(_dataView);
         }
         break;
+      case "pubSub":
+        {
+          // @ts-expect-error
+          const responseMessage = PubSubManager._parsePeerMessage(
+            // @ts-expect-error
+            this,
+            dataView,
+          );
+          if (responseMessage) {
+            responseMessages.push({ type: "pubSub", data: responseMessage });
+          }
+        }
+        break;
       default:
         _console.error(`uncaught messageType "${messageType}"`);
         break;
@@ -324,6 +429,7 @@ abstract class BaseClient {
     if (this.connectionStatus == "connecting") {
       this.#receivedMessageTypes.push(messageType);
     }
+    _console.log("responseMessages", responseMessages);
   }
 
   // SCANNING
@@ -337,9 +443,6 @@ abstract class BaseClient {
     this.#dispatchEvent("isScanningAvailable", {
       isScanningAvailable: this.isScanningAvailable,
     });
-    if (this.isScanningAvailable) {
-      this.#requestIsScanning();
-    }
   }
   get isScanningAvailable() {
     return this.#isScanningAvailable;
@@ -352,7 +455,7 @@ abstract class BaseClient {
     );
   }
   protected requestIsScanningAvailable() {
-    this.sendServerMessage("isScanningAvailable");
+    this.sendToServer("isScanningAvailable");
   }
 
   #_isScanning = false;
@@ -368,7 +471,7 @@ abstract class BaseClient {
     return this.#isScanning;
   }
   #requestIsScanning() {
-    this.sendServerMessage("isScanning");
+    this.sendToServer("isScanning");
   }
 
   #assertIsScanning() {
@@ -380,11 +483,11 @@ abstract class BaseClient {
 
   startScan() {
     this.#assertIsNotScanning();
-    this.sendServerMessage("startScan");
+    this.sendToServer("startScan");
   }
   stopScan() {
     this.#assertIsScanning();
-    this.sendServerMessage("stopScan");
+    this.sendToServer("stopScan");
   }
   toggleScan() {
     this.#assertIsScanningAvailable();
@@ -402,13 +505,42 @@ abstract class BaseClient {
     return this.#discoveredDevices;
   }
 
-  protected onDiscoveredDevice(discoveredDevice: DiscoveredDevice) {
-    _console.log({ discoveredDevice });
-    this.#discoveredDevices[discoveredDevice.bluetoothId] = discoveredDevice;
-    this.#dispatchEvent("discoveredDevice", { discoveredDevice });
+  #onDiscoveredDevice(discoveredDeviceMetadata: DiscoveredDeviceMetadata) {
+    _console.log({ discoveredDeviceMetadata });
+    let discoveredDevice =
+      this.#discoveredDevices[discoveredDeviceMetadata.bluetoothId];
+    let exists = Boolean(discoveredDevice);
+    if (discoveredDevice) {
+      const keys = discoveredDevice.update(discoveredDeviceMetadata);
+      if (keys.length > 0) {
+        this.#dispatchEvent("discoveredDeviceUpdate", {
+          discoveredDevice,
+          keys,
+        });
+      }
+    } else {
+      discoveredDevice = new DiscoveredDevice(
+        // @ts-expect-error
+        this,
+        discoveredDeviceMetadata,
+        this.devices[discoveredDeviceMetadata.bluetoothId],
+      );
+
+      this.#discoveredDevices[discoveredDeviceMetadata.bluetoothId] =
+        discoveredDevice;
+    }
+
+    if (!exists) {
+      this.#dispatchEvent("discoveredDevice", {
+        discoveredDevice,
+      });
+      this.#dispatchEvent("discoveredDevices", {
+        discoveredDevices: this.discoveredDevices,
+      });
+    }
   }
   requestDiscoveredDevices() {
-    this.sendServerMessage({ type: "discoveredDevices" });
+    this.sendToServer({ type: "discoveredDevices" });
   }
   #onExpiredDiscoveredDevice(bluetoothId: string) {
     _console.log({ expiredBluetoothDeviceId: bluetoothId });
@@ -417,16 +549,20 @@ abstract class BaseClient {
       _console.warn(`no discoveredDevice found with id "${bluetoothId}"`);
       return;
     }
+    if (discoveredDevice.isConnected) {
+      return;
+    }
     _console.log({ expiredDiscoveredDevice: discoveredDevice });
     delete this.#discoveredDevices[bluetoothId];
+    discoveredDevice._expire();
     this.#dispatchEvent("expiredDiscoveredDevice", { discoveredDevice });
   }
 
   // DEVICE CONNECTION
   connectToDevice(bluetoothId: string, connectionType?: ClientConnectionType) {
-    return this.requestConnectionToDevice(bluetoothId, connectionType);
+    return this.#requestConnectionToDevice(bluetoothId, connectionType);
   }
-  protected requestConnectionToDevice(
+  #requestConnectionToDevice(
     bluetoothId: string,
     connectionType?: ClientConnectionType,
   ) {
@@ -447,7 +583,7 @@ abstract class BaseClient {
     connectionType?: ClientConnectionType,
   ) {
     if (connectionType) {
-      this.sendServerMessage({
+      this.sendToServer({
         type: "connectToDevice",
         data: concatenateArrayBuffers(
           stringToArrayBuffer(bluetoothId),
@@ -455,19 +591,15 @@ abstract class BaseClient {
         ),
       });
     } else {
-      this.sendServerMessage({ type: "connectToDevice", data: bluetoothId });
+      this.sendToServer({ type: "connectToDevice", data: bluetoothId });
     }
   }
 
   // DEVICE CONNECTION
-  createDevice(bluetoothId: string) {
+  #createDevice(bluetoothId: string) {
     const device = new Device();
-    const discoveredDevice = this.#discoveredDevices[bluetoothId];
     const clientConnectionManager = new ClientConnectionManager();
-    clientConnectionManager.discoveredDevice = Object.assign(
-      {},
-      discoveredDevice,
-    );
+    // @ts-expect-error
     clientConnectionManager.client = this;
     clientConnectionManager.bluetoothId = bluetoothId;
     clientConnectionManager.sendClientMessage = this.sendDeviceMessage.bind(
@@ -487,7 +619,7 @@ abstract class BaseClient {
   #getOrCreateDevice(bluetoothId: string) {
     let device = this.#devices[bluetoothId];
     if (!device) {
-      device = this.createDevice(bluetoothId);
+      device = this.#createDevice(bluetoothId);
       this.#devices[bluetoothId] = device;
     }
     return device;
@@ -517,21 +649,21 @@ abstract class BaseClient {
     return device;
   }
   protected sendDisconnectFromDeviceMessage(bluetoothId: string) {
-    this.sendServerMessage({ type: "disconnectFromDevice", data: bluetoothId });
+    this.sendToServer({ type: "disconnectFromDevice", data: bluetoothId });
   }
 
   protected sendDeviceMessage(
     bluetoothId: string,
     ...messages: ClientDeviceMessage[]
   ) {
-    this.sendServerMessage({
+    this.sendToServer({
       type: "deviceMessage",
       data: [bluetoothId, createClientDeviceMessage(...messages)],
     });
   }
 
   protected sendRequiredDeviceInformationMessage(bluetoothId: string) {
-    this.sendServerMessage({
+    this.sendToServer({
       type: "requiredDeviceInformation",
       data: [bluetoothId],
     });

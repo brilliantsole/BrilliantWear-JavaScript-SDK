@@ -10,40 +10,40 @@ import {
 import { parseMessage } from "../utils/ParseUtils.ts";
 import {
   createWindowManagerMessage,
-  WindowManagerMessage,
   windowManagerMessageKey,
   WindowManagerMessageType,
   WindowManagerMessageTypes,
   windowManagerPongMessage,
 } from "./WindowManagerUtils.ts";
 
+import { Singleton } from "../utils/TypeScriptUtils.ts";
+import { BaseServerClientContext } from "../server/BaseServer.ts";
 import { default as WindowServer } from "../server/window/WindowServer.ts";
 
-const _console = createConsole("WindowManager", { log: false });
+const _console = createConsole("WindowManagerServer", { log: false });
 
 export interface WindowManagerServerClient {
+  type: "window";
   iframe: HTMLIFrameElement;
   messageChannel?: MessageChannel;
   didSendMessagePort?: boolean;
   didLoad?: boolean;
-  allowRedirects?: boolean;
+  transfer?: Transferable[];
 }
-export interface WindowManagerServerClientContext {
-  client: WindowManagerServerClient;
-  responseMessages: (ArrayBuffer | undefined)[];
+export interface WindowManagerServerClientContext extends BaseServerClientContext<WindowManagerServerClient> {
   transfer: Transferable[];
 }
 
 export const WindowManagerServerEventTypes = [
   "clientConnected",
-  "clientDisconnected",
+  "clientNotConnected",
 ] as const;
 export type WindowManagerServerEventType =
   (typeof WindowManagerServerEventTypes)[number];
 
 interface WindowManagerServerEventMessages {
   clientConnected: { client: WindowManagerServerClient };
-  clientDisconnected: { client: WindowManagerServerClient };
+  clientNotConnected: { client: WindowManagerServerClient };
 }
 
 export type WindowManagerServerEventDispatcherTypes = EventDispatcherTypes<
@@ -62,6 +62,7 @@ export type WindowManagerServerEventDispatcher =
 export type BoundWindowManagerServerEventListeners =
   WindowManagerServerEventDispatcherTypes["BoundEventListeners"];
 
+@Singleton
 class WindowManagerServer {
   // EVENT DISPATCHER
   #eventDispatcher: WindowManagerServerEventDispatcher = new EventDispatcher(
@@ -86,21 +87,19 @@ class WindowManagerServer {
   removeAllEventListeners() {
     this.#eventDispatcher.removeAllEventListeners();
     // @ts-expect-error
-    WindowServer.init();
+    WindowServer._init();
   }
 
   // CONSTRUCTOR
-  static readonly shared = new WindowManagerServer();
+  static readonly shared: WindowManagerServer;
 
   constructor() {
-    if (WindowManagerServer.shared && this != WindowManagerServer.shared) {
-      throw Error("WindowManager is a singleton - use WindowManager.shared");
-    }
-
     addEventListeners(window, this.#boundWindowEventListeners);
 
     this.#iframeObserver = new MutationObserver((mutations) => {
+      // _console.log("mutations", mutations);
       for (const mutation of mutations) {
+        // _console.log("mutation", mutation);
         // Handle added iframes
         for (const node of mutation.addedNodes) {
           this.#collectIframes(node).forEach((iframe) => {
@@ -143,45 +142,39 @@ class WindowManagerServer {
     return this.clients.find((client) => client.messageChannel?.port1 == port);
   }
 
-  #sendToClient(
-    client: WindowManagerServerClient,
-    message: ArrayBuffer,
-    transfer?: Transferable[] | undefined,
-  ) {
-    if (message.byteLength == 0) {
+  #sendToClient(client: WindowManagerServerClient, arrayBuffer: ArrayBuffer) {
+    if (arrayBuffer.byteLength == 0) {
       _console.log("nothing to send to client");
-      return;
+      return false;
     }
 
-    _console.log("sendToClient", client, message, { transfer });
+    _console.log("sendToClient", client, arrayBuffer);
     const { messageChannel, iframe, didSendMessagePort } = client;
     // _console.log({ messageChannel, didSendMessagePort });
     if (messageChannel && didSendMessagePort) {
-      messageChannel.port1.postMessage(message, { transfer });
+      messageChannel.port1.postMessage(arrayBuffer, {
+        transfer: client.transfer,
+      });
     } else {
       if (messageChannel) {
         client.didSendMessagePort = true;
       }
       iframe.contentWindow!.postMessage(
         {
-          [windowManagerMessageKey]: message,
+          [windowManagerMessageKey]: arrayBuffer,
         },
         "*",
-        transfer,
+        client.transfer,
       );
     }
+    if (client.transfer) {
+      delete client.transfer;
+    }
+    return true;
   }
 
-  sendToClient(
-    client: WindowManagerServerClient,
-    ...messages: WindowManagerMessage[]
-  ) {
-    this.#sendToClient(client, createWindowManagerMessage(...messages));
-  }
-  broadcast(...messages: WindowManagerMessage[]) {
-    this.clients.forEach((client) => {
-      this.sendToClient(client, ...messages);
-    });
+  sendToClient(client: WindowManagerServerClient, arrayBuffer: ArrayBuffer) {
+    return this.#sendToClient(client, arrayBuffer);
   }
 
   // WINDOW
@@ -190,7 +183,7 @@ class WindowManagerServer {
   } = {
     message: this.#onWindowMessage.bind(this),
   };
-  #onWindowMessage(event: WindowEventMap["message"]) {
+  async #onWindowMessage(event: WindowEventMap["message"]) {
     if (event.source == window) {
       return;
     }
@@ -200,13 +193,17 @@ class WindowManagerServer {
     if (event.source == window.parent) {
       return;
     }
-    // _console.log("onWindowMessage", event);
+    _console.log("onWindowMessage", event);
 
     const data: ArrayBuffer | undefined = event.data[windowManagerMessageKey];
     if (!data) {
       return;
     }
     let client = this.#getClientBySource(event.source);
+    if (client) {
+      await this.#waitForClientToLoad(client);
+      client = this.#getClientBySource(event.source);
+    }
     if (!client) {
       const iframe = this.#iframes.find(
         (iframe) => iframe.contentWindow == event.source,
@@ -216,10 +213,10 @@ class WindowManagerServer {
         _console.error("no iframe found for event", event);
         return;
       }
-      addEventListeners(iframe, this.#boundIframeEventListeners);
-      client = { iframe, allowRedirects: true };
-      this.#clients.push(client);
-      this.#dispatchEvent("clientConnected", { client });
+      client = await this.#createClient(iframe);
+      if (!client) {
+        return;
+      }
     }
     _console.log("onWindowMessage", client, data);
     const dataView = new DataView(data) as DataView<ArrayBuffer>;
@@ -227,7 +224,74 @@ class WindowManagerServer {
       `received ${dataView.byteLength} bytes via window`,
       dataView.buffer,
     );
-    this.#parseWindowManagerClientMessage(client, dataView);
+    this.#parseClientMessage(client, dataView);
+  }
+  async #waitForClientToLoad(client: WindowManagerServerClient) {
+    _console.log("waitForClientToLoad", client);
+    await this.#waitForiframeToLoad(client.iframe);
+  }
+  async #waitForiframeToLoad(iframe: HTMLIFrameElement) {
+    _console.log("waitForiframeToLoad", iframe);
+    await new Promise<void>((resolve) => {
+      if (iframe.contentDocument) {
+        if (iframe.contentDocument.readyState === "complete") {
+          _console.log("iframe complete");
+          resolve();
+        } else {
+          _console.log("waiting for iframe to load...");
+          iframe.addEventListener(
+            "load",
+            () => {
+              _console.log("iframe loaded");
+              resolve();
+            },
+            { once: true },
+          );
+        }
+      } else {
+        _console.log("iframe has no contentDocument");
+        resolve();
+      }
+    });
+  }
+
+  async #createClient(iframe: HTMLIFrameElement) {
+    await this.#waitForiframeToLoad(iframe);
+    addEventListeners(iframe, this.#boundIframeEventListeners);
+    const client: WindowManagerServerClient = {
+      iframe,
+      type: "window",
+    };
+    this.#clients.push(client);
+    this.#dispatchEvent("clientConnected", { client });
+    iframe.dispatchEvent(
+      new CustomEvent("bw-client-connected", {
+        detail: { client },
+        bubbles: true,
+      }),
+    );
+    return client;
+  }
+  #destroyClient(client: WindowManagerServerClient) {
+    _console.log("onClientNotConnected", client);
+    const { messageChannel } = client;
+    if (messageChannel) {
+      messageChannel.port1.close();
+      removeEventListeners(
+        messageChannel.port1,
+        this.#boundMessageChannelPortEventListeners,
+      );
+    }
+
+    this.#clients.splice(this.#clients.indexOf(client), 1);
+    this.#dispatchEvent("clientNotConnected", { client });
+    client.iframe.dispatchEvent(
+      new CustomEvent("bw-client-not-connected", {
+        detail: { client },
+        bubbles: true,
+      }),
+    );
+    return client;
   }
 
   // IFRAME
@@ -253,6 +317,10 @@ class WindowManagerServer {
     _console.log("iframe added", iframe);
     this.#iframes.push(iframe);
   }
+  addIframe(iframe: HTMLIFrameElement) {
+    _console.log("addIframe", iframe);
+    this.#onIframeAdded(iframe);
+  }
   #onIframeRemoved(iframe: HTMLIFrameElement) {
     if (!this.#iframes.includes(iframe)) {
       return;
@@ -267,18 +335,9 @@ class WindowManagerServer {
       return;
     }
 
-    const { messageChannel } = client;
-    if (messageChannel) {
-      messageChannel.port1.close();
-      removeEventListeners(
-        messageChannel.port1,
-        this.#boundMessageChannelPortEventListeners,
-      );
-    }
-
-    this.#clients.splice(this.#clients.indexOf(client, 1));
-    this.#dispatchEvent("clientDisconnected", { client });
+    this.#destroyClient(client);
   }
+
   #boundIframeEventListeners: {
     [K in keyof HTMLElementEventMap]?: (event: HTMLElementEventMap[K]) => void;
   } = {
@@ -286,24 +345,14 @@ class WindowManagerServer {
   };
 
   #onIframeLoad(event: WindowEventMap["load"]) {
-    // _console.log("onIframeLoad", event);
+    _console.log("onIframeLoad", event);
     const iframe = event.currentTarget as HTMLIFrameElement;
     const client = this.#getClientByiFrame(iframe);
     if (!client) {
       return;
     }
-    _console.log("onIframeLoad", client);
-    if (client.didLoad) {
-      _console.log("client loaded twice");
-      if (!client.allowRedirects) {
-        _console.log("force reloading...");
-        client.didLoad = false;
-        iframe.src = iframe.src;
-      }
-    } else {
-      _console.log("client first load");
-      client.didLoad = true;
-    }
+    _console.log("onIframeLoad client", client);
+    this.#destroyClient(client);
   }
 
   // MESSAGE PORT
@@ -339,46 +388,51 @@ class WindowManagerServer {
       dataView.buffer,
       client,
     );
-    this.#parseWindowManagerClientMessage(client, dataView);
+    this.#parseClientMessage(client, dataView);
   }
 
   // PARSING
-  #parseWindowManagerClientMessage(
+  #parseClientMessage(
     client: WindowManagerServerClient,
     dataView: DataView<ArrayBuffer>,
   ) {
-    _console.log("parseWindowManagerClientMessage", client, dataView);
+    _console.log("#parseClientMessage", client, dataView);
 
-    let responseMessages: ArrayBuffer[] = [];
-    let transfer: Transferable[] = [];
-    const context: WindowManagerServerClientContext = {
-      responseMessages,
+    const clientContext: WindowManagerServerClientContext = {
+      responseMessages: [],
       client,
-      transfer,
+      transfer: [],
+      localBroadcastMessages: [],
+      broadcastMessages: [],
     };
 
     parseMessage(
       dataView,
       WindowManagerMessageTypes,
       this.#onClientMessage.bind(this),
-      context,
+      clientContext,
       true,
     );
 
-    responseMessages = responseMessages.filter(Boolean);
+    client.transfer = clientContext.transfer;
 
-    const responseMessage = concatenateArrayBuffers(responseMessages);
-    _console.log(`sending ${responseMessage.byteLength} bytes to client...`);
-    this.#sendToClient(client, responseMessage, transfer);
+    // @ts-expect-error
+    WindowServer.sendClientContext(clientContext);
   }
 
   #onClientMessage(
     messageType: WindowManagerMessageType,
     dataView: DataView<ArrayBuffer>,
-    context: WindowManagerServerClientContext,
+    clientContext: WindowManagerServerClientContext,
   ) {
-    const { responseMessages, transfer, client } = context;
-    _console.log("onClientMessage", { messageType }, context);
+    const {
+      responseMessages,
+      transfer,
+      client,
+      localBroadcastMessages,
+      broadcastMessages,
+    } = clientContext;
+    _console.log("onClientMessage", { messageType }, clientContext);
 
     switch (messageType) {
       case "ping":
@@ -390,17 +444,37 @@ class WindowManagerServer {
         break;
       case "serverMessage":
         // @ts-expect-error
-        const responseMessage = WindowServer.parseClientMessage(
+        const _clientContext = WindowServer.parseClientMessage(
           client,
           dataView,
         );
-        if (responseMessage) {
-          responseMessages.push(
-            createWindowManagerMessage({
-              type: "serverMessage",
-              data: responseMessage,
-            }),
-          );
+        if (_clientContext) {
+          if (_clientContext.responseMessages.length > 0) {
+            responseMessages.push(
+              createWindowManagerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.responseMessages),
+              }),
+            );
+          }
+          if (_clientContext.broadcastMessages.length > 0) {
+            broadcastMessages.push(
+              createWindowManagerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.broadcastMessages),
+              }),
+            );
+          }
+          if (_clientContext.localBroadcastMessages.length > 0) {
+            localBroadcastMessages.push(
+              createWindowManagerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(
+                  _clientContext.localBroadcastMessages,
+                ),
+              }),
+            );
+          }
         }
         break;
       default:
@@ -412,4 +486,4 @@ class WindowManagerServer {
 
 export default WindowManagerServer.shared;
 // @ts-expect-error
-WindowServer.init();
+WindowServer._init();

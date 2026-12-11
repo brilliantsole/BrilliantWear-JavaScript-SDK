@@ -15,28 +15,22 @@ import {
   getServiceNameFromUUID,
   getCharacteristicNameFromUUID,
   getCharacteristicProperties,
-} from "./bluetoothUUIDs.ts";
-import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-import {
   BluetoothCharacteristicName,
   BluetoothServiceName,
 } from "./bluetoothUUIDs.ts";
-import { ConnectionType } from "../BaseConnectionManager.ts";
+import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
 
 const _console = createConsole("WebBluetoothConnectionManager", { log: false });
 
 type WebBluetoothInterface = webbluetooth.Bluetooth | Bluetooth;
-
-interface BluetoothService extends BluetoothRemoteGATTService {
-  name?: BluetoothServiceName;
-}
-interface BluetoothCharacteristic extends BluetoothRemoteGATTCharacteristic {
-  name?: BluetoothCharacteristicName;
-}
-
 var bluetooth: WebBluetoothInterface | undefined;
+
 /** NODE_START */
 import * as webbluetooth from "webbluetooth";
+import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
+/** NODE_END */
+
+/** NODE_START */
 if (isInNode) {
   bluetooth = webbluetooth.bluetooth;
 }
@@ -47,6 +41,15 @@ if (isInBrowser) {
   bluetooth = window.navigator.bluetooth;
 }
 /** BROWSER_END */
+
+class weirdRollupFix {}
+
+export interface BluetoothService extends BluetoothRemoteGATTService {
+  name?: BluetoothServiceName;
+}
+export interface BluetoothCharacteristic extends BluetoothRemoteGATTCharacteristic {
+  name?: BluetoothCharacteristicName;
+}
 
 class WebBluetoothConnectionManager extends BluetoothConnectionManager {
   get bluetoothId() {
@@ -67,20 +70,15 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
       gattserverdisconnected: this.#onGattserverdisconnected.bind(this),
     };
 
-  static get isSupported() {
-    return Boolean(bluetooth);
-  }
-  static get type(): ConnectionType {
-    return "webBluetooth";
-  }
-
   #device?: BluetoothDevice;
   get device() {
     return this.#device;
   }
   set device(newDevice) {
     if (this.#device == newDevice) {
-      _console.log("tried to assign the same BluetoothDevice");
+      if (this.#device) {
+        _console.log("tried to assign the same BluetoothDevice");
+      }
       return;
     }
     if (this.#device) {
@@ -92,7 +90,16 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     if (newDevice) {
       addEventListeners(newDevice, this.#boundBluetoothDeviceEventListeners);
     }
+
+    _console.log("set device", newDevice);
+
+    if (this.#device) {
+      this.deviceMap.delete(this.#device);
+    }
     this.#device = newDevice;
+    if (this.#device) {
+      this.deviceMap.set(this.#device, this);
+    }
   }
 
   get server(): BluetoothRemoteGATTServer | undefined {
@@ -106,36 +113,75 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
   #characteristics: Map<BluetoothCharacteristicName, BluetoothCharacteristic> =
     new Map();
 
-  async connect() {
-    const canContinue = super.connect();
+  static #DeviceMap: Map<BluetoothDevice, WebBluetoothConnectionManager> =
+    new Map();
+  get deviceMap() {
+    return WebBluetoothConnectionManager.#DeviceMap;
+  }
+
+  async connect(options?: ConnectionManagerConnectOptions) {
+    const canContinue = super.connect(options);
     if (!canContinue) {
       return false;
     }
 
     try {
-      const device = await bluetooth!.requestDevice({
-        filters: [{ services: serviceUUIDs }],
-        optionalServices: isInBrowser ? optionalServiceUUIDs : [],
-      });
+      let device = this.device;
+      if (!device) {
+        device = await bluetooth!.requestDevice({
+          filters: [{ services: serviceUUIDs }],
+          optionalServices: isInBrowser ? optionalServiceUUIDs : [],
+        });
+        _console.log("got BluetoothDevice", device);
 
-      _console.log("got BluetoothDevice");
-      this.device = device;
+        const existingConnectionManager = this.deviceMap.get(device);
+        if (existingConnectionManager) {
+          _console.log("existingConnectionManager", existingConnectionManager);
+          if (existingConnectionManager.isConnected) {
+            _console.log("device is already connected");
+            return false;
+          }
+
+          if (
+            existingConnectionManager.canReconnect &&
+            this._useAvailableDevce
+          ) {
+            _console.log("connecting to existing available device");
+            await existingConnectionManager.reconnect();
+            return false;
+          }
+        }
+        this.device = device;
+      }
+      if (this._checkSignalIfAborted()) {
+        return false;
+      }
 
       _console.log("connecting to device...");
       const server = await this.server!.connect();
       _console.log(`connected to device? ${server.connected}`);
 
+      if (this._checkSignalIfAborted()) {
+        return false;
+      }
+
       await this.#getServicesAndCharacteristics();
+      if (this._checkSignalIfAborted()) {
+        return false;
+      }
 
       _console.log("fully connected");
 
+      this.deviceMap.set(this.#device!, this);
+
       this.status = "connected";
+
       return true;
     } catch (error) {
       _console.error(error);
       this.status = "notConnected";
       this.server?.disconnect();
-      await this.#removeEventListeners();
+      this.device = undefined;
       return false;
     }
   }
@@ -146,6 +192,10 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     const services = await this.server!.getPrimaryServices();
     _console.log("got services", services.length);
     //const service = await this.server!.getPrimaryService("8d53dc1d-1db7-4cd3-868b-8a527460aa84");
+
+    if (this._checkSignalIfAborted()) {
+      return;
+    }
 
     _console.log("getting characteristics...");
     for (const serviceIndex in services) {
@@ -161,6 +211,9 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
       this.#services.set(serviceName, service);
       _console.log(`getting characteristics for "${serviceName}" service`);
       const characteristics = await service.getCharacteristics();
+      if (this._checkSignalIfAborted()) {
+        return;
+      }
       _console.log(`got characteristics for "${serviceName}" service`);
       for (const characteristicIndex in characteristics) {
         const characteristic = characteristics[
@@ -191,10 +244,16 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
             `starting notifications for "${characteristicName}" characteristic`,
           );
           await characteristic.startNotifications();
+          if (this._checkSignalIfAborted()) {
+            return;
+          }
         }
         if (characteristicProperties.read) {
           _console.log(`reading "${characteristicName}" characteristic...`);
           await characteristic.readValue();
+          if (this._checkSignalIfAborted()) {
+            return;
+          }
           if (isInBluefy || isInWebBLE) {
             this.#onCharacteristicValueChanged(characteristic);
           }
@@ -293,6 +352,11 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     const characteristicProperties =
       characteristic.properties ||
       getCharacteristicProperties(characteristicName);
+    _console.assertWithError(
+      characteristicProperties.write ||
+        characteristicProperties.writeWithoutResponse,
+      `characteristic doesn't have "write" or "writeWithoutResponse" properties`,
+    );
     if (characteristicProperties.writeWithoutResponse) {
       _console.log("writing without response");
       await characteristic.writeValueWithoutResponse(data);
@@ -329,6 +393,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     } catch (error) {
       _console.error(error);
       this.isInRange = false;
+      this.status = "notConnected";
       return false;
     }
 

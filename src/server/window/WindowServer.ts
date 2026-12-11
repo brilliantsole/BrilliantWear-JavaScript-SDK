@@ -6,16 +6,25 @@ import {
   WindowManagerServerClient,
   WindowManagerServerEventMap,
 } from "../../window/WindowManagerServer.ts";
+import { Singleton } from "../../utils/TypeScriptUtils.ts";
+import { createWindowManagerMessage } from "../../window/WindowManagerUtils.ts";
 
 const _console = createConsole("WindowServer", { log: false });
 
-interface WindowServerClient
-  extends BaseServerClient, WindowManagerServerClient {}
+export interface WindowServerClient
+  extends BaseServerClient, WindowManagerServerClient {
+  type: "window";
+}
 
+@Singleton
 class WindowServer extends BaseServer<WindowServerClient> {
-  static readonly shared = new WindowServer();
+  static type = "window" as const;
+  readonly type = WindowServer.type;
 
-  protected init() {
+  static readonly shared: WindowServer;
+
+  protected _init() {
+    // _console.log("_init");
     addEventListeners(
       WindowManagerServer,
       this.#boundWindowManagerServerEventListeners,
@@ -25,20 +34,32 @@ class WindowServer extends BaseServer<WindowServerClient> {
   constructor() {
     super();
 
-    this.clearSensorConfigurationsWhenNoClients = false; // may set to true if it's a headless "app" hub
-
-    if (WindowServer.shared && this != WindowServer.shared) {
-      throw Error("WindowServer is a singleton - use WindowServer.shared");
-    }
+    this.clearSensorConfigurationsWhenNoClients = false; // may set to true if purely a headless hub
   }
 
   // CLIENTS
 
-  protected sendToClient(client: WindowServerClient, message: ArrayBuffer) {
-    WindowManagerServer.sendToClient(client, {
-      type: "serverMessage",
-      data: message,
-    });
+  _sendToClient(
+    client: WindowServerClient,
+    arrayBuffer: ArrayBuffer,
+    isWrapped?: boolean,
+  ) {
+    if (!super._sendToClient(client, arrayBuffer, isWrapped)) {
+      return false;
+    }
+    const didSend = WindowManagerServer.sendToClient(
+      client,
+      isWrapped
+        ? arrayBuffer
+        : createWindowManagerMessage({
+            type: "serverMessage",
+            data: arrayBuffer,
+          }),
+    );
+    if (didSend) {
+      this._onSendToClient(client);
+    }
+    return didSend;
   }
 
   // WINDOW
@@ -47,24 +68,24 @@ class WindowServer extends BaseServer<WindowServerClient> {
       event: WindowManagerServerEventMap[K],
     ) => void;
   } = {
-    clientConnected: this.#onWindowManaagerServerClientConnected.bind(this),
-    clientDisconnected:
-      this.#onWindowManaagerServerClientDisconnected.bind(this),
+    clientConnected: this.#onWindowManagerServerClientConnected.bind(this),
+    clientNotConnected:
+      this.#onWindowManagerServerClientNotConnected.bind(this),
   };
-  #onWindowManaagerServerClientConnected(
+  #onWindowManagerServerClientConnected(
     event: WindowManagerServerEventMap["clientConnected"],
   ) {
     const { client } = event.message;
-    _console.log("onWindowManaagerServerClientConnected", client);
-    this.dispatchEvent("clientConnected", { client });
+    _console.log("onWindowManagerServerClientConnected", client);
+    this._onClientConnected(client);
   }
-  #onWindowManaagerServerClientDisconnected(
-    event: WindowManagerServerEventMap["clientDisconnected"],
+  #onWindowManagerServerClientNotConnected(
+    event: WindowManagerServerEventMap["clientNotConnected"],
   ) {
     const { client } = event.message;
-    _console.log("onWindowManaagerServerClientDisconnected", client);
-    this.dispatchEvent("clientDisconnected", { client });
+    _console.log("onWindowManagerServerClientNotConnected", client);
+    this._onClientNotConnected(client);
   }
 }
-
+export { WindowServer };
 export default WindowServer.shared;

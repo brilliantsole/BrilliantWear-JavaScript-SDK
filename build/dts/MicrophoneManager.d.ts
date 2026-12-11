@@ -1,16 +1,16 @@
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 export declare const MicrophoneSensorTypes: readonly ["microphone"];
 export type MicrophoneSensorType = (typeof MicrophoneSensorTypes)[number];
 export declare const MicrophoneCommands: readonly ["start", "stop", "vad", "inferencing"];
 export type MicrophoneCommand = (typeof MicrophoneCommands)[number];
-export declare const MicrophoneStatuses: readonly ["idle", "streaming", "vad", "inferencing"];
+export declare const MicrophoneStatuses: readonly ["idle", "streaming", "vad", "inferencing", "disabled"];
 export type MicrophoneStatus = (typeof MicrophoneStatuses)[number];
 export declare const MicrophoneConfigurationTypes: readonly ["sampleRate", "bitDepth"];
 export type MicrophoneConfigurationType = (typeof MicrophoneConfigurationTypes)[number];
 export declare const MicrophoneSampleRates: readonly ["8000", "16000"];
 export type MicrophoneSampleRate = (typeof MicrophoneSampleRates)[number];
-export declare const MicrophoneBitDepths: readonly ["8", "16"];
+export declare const MicrophoneBitDepths: readonly ["8", "16", "4"];
 export type MicrophoneBitDepth = (typeof MicrophoneBitDepths)[number];
 export declare const MicrophoneMessageTypes: readonly ["microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData"];
 export type MicrophoneMessageType = (typeof MicrophoneMessageTypes)[number];
@@ -20,7 +20,7 @@ export type MicrophoneConfiguration = {
 };
 export declare const MicrophoneConfigurationValues: {
     sampleRate: readonly ["8000", "16000"];
-    bitDepth: readonly ["8", "16"];
+    bitDepth: readonly ["8", "16", "4"];
 };
 export declare const RequiredMicrophoneMessageTypes: MicrophoneMessageType[];
 export declare const MicrophoneEventTypes: readonly ["microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "isRecordingMicrophone", "startRecordingMicrophone", "stopRecordingMicrophone", "microphoneRecording"];
@@ -37,6 +37,7 @@ export interface MicrophoneEventMessages {
         samples: Float32Array;
         sampleRate: MicrophoneSampleRate;
         bitDepth: MicrophoneBitDepth;
+        skippedSamples: number;
     };
     isRecordingMicrophone: {
         isRecordingMicrophone: boolean;
@@ -46,34 +47,38 @@ export interface MicrophoneEventMessages {
         configuration: MicrophoneConfiguration;
         blob: Blob;
         url: string;
+        _url?: string;
     };
     startRecordingMicrophone: {};
     stopRecordingMicrophone: {};
 }
 export type MicrophoneEventDispatcher = EventDispatcher<Device, MicrophoneEventType, MicrophoneEventMessages>;
-export type SendMicrophoneMessageCallback = SendMessageCallback<MicrophoneMessageType>;
+export type SendMicrophoneMessagesCallback = SendMessagesCallback<MicrophoneMessageType>;
 declare class MicrophoneManager {
     #private;
     constructor();
-    sendMessage: SendMicrophoneMessageCallback;
+    sendMessages: SendMicrophoneMessagesCallback;
     eventDispatcher: MicrophoneEventDispatcher;
     get waitForEvent(): <T extends "microphoneStatus" | "microphoneCommand" | "getMicrophoneConfiguration" | "setMicrophoneConfiguration" | "microphoneData" | "isRecordingMicrophone" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "microphoneRecording">(type: T, options?: {
         immediate?: boolean;
+        signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "microphoneStatus" | "microphoneCommand" | "getMicrophoneConfiguration" | "setMicrophoneConfiguration" | "microphoneData" | "isRecordingMicrophone" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "microphoneRecording", MicrophoneEventMessages, T>>;
     requestRequiredInformation(): void;
-    get microphoneStatus(): "idle" | "vad" | "inferencing" | "streaming";
-    start(): Promise<void>;
-    stop(): Promise<void>;
-    vad(): Promise<void>;
-    toggle(): Promise<void>;
+    get microphoneStatus(): "vad" | "inferencing" | "idle" | "streaming" | "disabled";
+    start(sendImmediately?: boolean): Promise<void>;
+    stop(sendImmediately?: boolean): Promise<void>;
+    vad(sendImmediately?: boolean): Promise<void>;
+    toggle(sendImmediately?: boolean): Promise<void>;
+    static readonly MicrophoneDataHeaderLength = 4;
+    static readonly SampleIndexTolerance = 1;
     get microphoneConfiguration(): MicrophoneConfiguration;
     get availableMicrophoneConfigurationTypes(): ("sampleRate" | "bitDepth")[];
-    get bitDepth(): "8" | "16" | undefined;
+    get bitDepth(): "4" | "8" | "16" | undefined;
     get sampleRate(): "8000" | "16000" | undefined;
     setMicrophoneConfiguration(newMicrophoneConfiguration: MicrophoneConfiguration): Promise<void>;
     static AssertValidMicrophoneConfigurationType(microphoneConfigurationType: MicrophoneConfigurationType): void;
     static AssertValidMicrophoneConfigurationTypeEnum(microphoneConfigurationTypeEnum: number): void;
-    parseMessage(messageType: MicrophoneMessageType, dataView: DataView<ArrayBuffer>): void;
+    parseMessage(messageType: MicrophoneMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     get audioContext(): AudioContext | undefined;
     set audioContext(newAudioContext: AudioContext | undefined);
     get gainNode(): GainNode;
@@ -82,6 +87,7 @@ declare class MicrophoneManager {
     startRecording(): void;
     stopRecording(): void;
     toggleRecording(): void;
+    get isDisabled(): boolean;
     clear(): void;
 }
 export default MicrophoneManager;

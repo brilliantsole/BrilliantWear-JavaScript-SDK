@@ -1,16 +1,103 @@
-import * as BS from "../../build/brilliantsole.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
-BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayManager", { log: false });
+// BW.setConsoleLevelFlagsForType("DeviceManager", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("WebBluetoothConnectionManager", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("BaseServer", { log: true });
+// BW.setConsoleLevelFlagsForType("WindowManagerServer", { log: true });
+// BW.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplaySpriteSheetUtils", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
+
+// WEBWOCKET CLIENT
+const client = new BW.WebSocketClient();
+console.log({ client });
+
+window.client = client;
+
+// WEBWOCKET URL SEARCH PARAMS
+
+const url = new URL(location);
+function setUrlParam(key, value) {
+  if (history.pushState) {
+    let searchParams = new URLSearchParams(window.location.search);
+    if (value) {
+      searchParams.set(key, value);
+    } else {
+      searchParams.delete(key);
+    }
+    let newUrl =
+      window.location.protocol +
+      "//" +
+      window.location.host +
+      window.location.pathname +
+      "?" +
+      searchParams.toString();
+    window.history.pushState({ path: newUrl }, "", newUrl);
+  }
+}
+client.addEventListener("isConnected", () => {
+  if (client.isConnected) {
+    setUrlParam("webSocketUrl", client.webSocket.url);
+    webSocketUrlInput.value = client.webSocket.url;
+    webSocketUrlInput.dispatchEvent(new Event("input"));
+  } else {
+    setUrlParam("webSocketUrl");
+  }
+});
+
+// WEBWOCKET SERVER URL
+
+/** @type {HTMLInputElement} */
+const webSocketUrlInput = document.getElementById("webSocketUrl");
+webSocketUrlInput.value = url.searchParams.get("webSocketUrl") || "";
+webSocketUrlInput.dispatchEvent(new Event("input"));
+
+// WEBWOCKET CONNECTION
+
+/** @type {HTMLButtonElement} */
+const toggleConnectionButton = document.getElementById("toggleConnection");
+toggleConnectionButton.addEventListener("click", () => {
+  if (client.isConnected) {
+    client.disconnect();
+  } else {
+    /** @type {string?} */
+    let webSocketUrl;
+    if (webSocketUrlInput.value.length > 0) {
+      webSocketUrl = webSocketUrlInput.value;
+    }
+    client.connect(webSocketUrl);
+  }
+});
+client.addEventListener("connectionStatus", () => {
+  switch (client.connectionStatus) {
+    case "connected":
+    case "notConnected":
+      toggleConnectionButton.disabled = false;
+      toggleConnectionButton.innerText = client.isConnected
+        ? "disconnect"
+        : "connect";
+      break;
+    case "connecting":
+    case "disconnecting":
+      toggleConnectionButton.innerText = client.connectionStatus;
+      toggleConnectionButton.disabled = true;
+      break;
+  }
+});
 
 // ADD DEVICE
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
 // AVAILABLE DEVICES
@@ -22,8 +109,9 @@ const availableDevicesContainer = document.getElementById(
 const availableDeviceContainerTemplate = document.getElementById(
   "availableDeviceContainerTemplate",
 );
-BS.DeviceManager.addEventListener("availableDevice", (event) => {
-  const { availableDevice: device } = event.message;
+BW.DeviceManager.addEventListener("availableDevice", (event) => {
+  const { device } = event.message;
+  console.log("availableDevice", device);
 
   const availableDeviceContainer = availableDeviceContainerTemplate.content
     .cloneNode(true)
@@ -77,22 +165,84 @@ BS.DeviceManager.addEventListener("availableDevice", (event) => {
   availableDevicesContainer.appendChild(availableDeviceContainer);
 });
 
-const autoConnectToAvailableDevices = true;
-BS.DeviceManager.addEventListener("availableDevice", (event) => {
-  const { availableDevice } = event.message;
-  console.log("availableDevice", availableDevice);
-  if (availableDevice.canReconnect && autoConnectToAvailableDevices) {
-    availableDevice.reconnect();
+const autoConnectToAvailableDevices = false;
+BW.DeviceManager.addEventListener("availableDevice", (event) => {
+  const { device } = event.message;
+  console.log("availableDevice", device);
+  if (device.canReconnect && autoConnectToAvailableDevices) {
+    device.reconnect();
   }
 });
 
 // GET DEVICES
-const connectOnLoad = true;
+const connectOnLoad = false;
 if (connectOnLoad) {
-  const devices = await BS.DeviceManager.getDevices();
+  const devices = await BW.DeviceManager.getDevices();
   console.log("getDevices", devices);
   devices.forEach((device) => device.reconnect());
 }
+
+// CANVAS
+/** @type {HTMLCanvasElement} */
+const displayCanvas = document.getElementById("display");
+
+// DISPLAY CANVAS HELPER
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
+const clearDisplayCanvasHelper = async () => {
+  await displayCanvasHelper.clearContext();
+  await displayCanvasHelper.clear();
+};
+// displayCanvasHelper.setBrightness("veryLow");
+displayCanvasHelper.canvas = displayCanvas;
+window.displayCanvasHelper = displayCanvasHelper;
+
+BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
+  const { device } = event.message;
+  if (device.isGlasses && device.isDisplayAvailable) {
+    displayCanvasHelper.device = device;
+  }
+});
+// COLORS
+
+/** @type {HTMLTemplateElement} */
+const displayColorTemplate = document.getElementById("displayColorTemplate");
+const displayColorsContainer = document.getElementById("displayColors");
+const setDisplayColor = BW.ThrottleUtils.throttle(
+  (colorIndex, colorString) => {
+    console.log({ colorIndex, colorString });
+    displayCanvasHelper.setColor(colorIndex, colorString, true);
+  },
+  100,
+  true,
+);
+/** @type {HTMLInputElement[]} */
+const displayColorInputs = [];
+const setupColors = () => {
+  displayColorsContainer.innerHTML = "";
+  for (
+    let colorIndex = 0;
+    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex++
+  ) {
+    const displayColorContainer = displayColorTemplate.content
+      .cloneNode(true)
+      .querySelector(".displayColor");
+
+    const colorInput = displayColorContainer.querySelector(".color");
+    displayColorInputs[colorIndex] = colorInput;
+    colorInput.addEventListener("input", () => {
+      setDisplayColor(colorIndex, colorInput.value);
+    });
+
+    displayColorsContainer.appendChild(displayColorContainer);
+  }
+};
+displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
+displayCanvasHelper.addEventListener("color", (event) => {
+  const { colorHex, colorIndex } = event.message;
+  displayColorInputs[colorIndex].value = colorHex;
+});
+setupColors();
 
 // IFRAME
 
@@ -103,6 +253,7 @@ const iframeContainerTemplate = document.getElementById(
 );
 /** @type {{name: string, url: string}[]} */
 const selectUrls = [
+  { name: "basic", url: "../basic" },
   { name: "pressure pair", url: "../pressure" },
   { name: "3d pair", url: "../3d" },
   { name: "3d", url: "../3d-generic" },
@@ -114,12 +265,13 @@ const selectUrls = [
   { name: "depth anything v2", url: "../depth-anything-v2" },
   { name: "gloves", url: "../gloves" },
   { name: "punch", url: "../punch" },
-  { name: "display wireframe", url: "../display-wireframe" },
   { name: "canvas", url: "../canvas" },
+  { name: "display wireframe", url: "../display-wireframe" },
   { name: "display text", url: "../display-text" },
   { name: "display image", url: "../display-image" },
   { name: "display prompt", url: "../display-prompt" },
   { name: "display 3d", url: "../display-3d" },
+  { name: "display pitch", url: "../display-pitch" },
   { name: "display graph", url: "../display-graph" },
   { name: "display map", url: "../display-map" },
   { name: "display midi", url: "../display-midi" },
@@ -128,14 +280,16 @@ const selectUrls = [
   { name: "display toss", url: "../display-toss" },
   { name: "display workout", url: "../display-workout" },
   { name: "display face", url: "../display-face" },
+  { name: "display spotify", url: "../display-spotify" },
 ];
-const createIframeContainer = () => {
+const createIframeContainer = (src) => {
   const iframeContainer = iframeContainerTemplate.content
     .cloneNode(true)
     .querySelector(".iframeContainer");
 
   /** @type {HTMLIFrameElement} */
   const iframe = iframeContainer.querySelector(".iframe");
+  iframe.src = src ?? iframe.src;
   iframe.addEventListener("load", (event) => {
     console.log(`iframe loaded "${iframe.src}"`);
     urlInput.value = iframe.src;
@@ -160,23 +314,26 @@ const createIframeContainer = () => {
     urlOptgroup.appendChild(new Option(name, url));
   });
   urlSelect.value = "none";
-  urlSelect.addEventListener("input", () => {
+  urlSelect.addEventListener("input", async () => {
     if (urlSelect.value == "none") {
       return;
     }
+    await clearDisplayCanvasHelper();
     iframe.src = urlSelect.value;
   });
 
-  const urlGo = () => {
+  const urlGo = async () => {
     console.log("urlGo");
+    await clearDisplayCanvasHelper();
     iframe.src = urlInput.value;
   };
   const urlGoButton = iframeContainer.querySelector(".urlGo");
   urlGoButton.addEventListener("click", () => urlGo());
 
-  const urlRefresh = () => {
+  const urlRefresh = async () => {
     console.log("urlRefresh");
     // iframe.contentWindow.location.reload();
+    await clearDisplayCanvasHelper();
     iframe.src = iframe.src;
   };
   const urlRefreshButton = iframeContainer.querySelector(".urlRefresh");
@@ -207,12 +364,28 @@ const createIframeContainer = () => {
 
   toggleSensorDataButton.addEventListener("click", () => toggleSensorData());
 
+  const closeButton = iframeContainer.querySelector(".close");
+  const close = () => {
+    console.log("closing");
+    iframeContainer.remove();
+  };
+  closeButton.addEventListener("click", () => close());
+
   iframeContainers.appendChild(iframeContainer);
 };
+// createIframeContainer("../display-text");
+// createIframeContainer("../display-wireframe");
+// createIframeContainer("../display-midi");
+// createIframeContainer("../display-prompt");
 createIframeContainer();
-createIframeContainer();
+window.createIframeContainer = createIframeContainer;
 
-BS.WindowServer.clientSensorConfigurationToDeviceGuardManager.add(
+const addIframeButton = document.getElementById("addIframe");
+addIframeButton.addEventListener("click", () => {
+  createIframeContainer();
+});
+
+BW.ServerManager.clientSensorConfigurationToDeviceGuardManager.add(
   ({ client, message, sensorType, sensorRate }) => {
     // console.log("allow sensorConfiguration?", { sensorType, sensorRate });
     return client.iframe.dataset.allowSensorData == "true";
@@ -220,10 +393,80 @@ BS.WindowServer.clientSensorConfigurationToDeviceGuardManager.add(
   },
 );
 
-BS.WindowServer.deviceSensorDataToClientGuardManager.add(
+BW.ServerManager.deviceSensorDataToClientGuardManager.add(
   ({ client, message, sensorType, sensorData }) => {
     // console.log("allow sensorData?", { sensorType, sensorData });
     return client.iframe.dataset.allowSensorData == "true";
     return true;
+  },
+);
+
+BW.ServerManager.clientDisplayContextCommandToDeviceGuardManager.add(
+  ({ client, message, displayContextCommand }) => {
+    // console.log("allow displayContextCommand?", displayContextCommand);
+    return true;
+  },
+);
+
+BW.ServerManager.clientVibrationConfigurationToDeviceGuardManager.add(
+  ({ client, message, vibrationConfiguration }) => {
+    console.log("allow vibrationConfiguration?", vibrationConfiguration);
+    return true;
+  },
+);
+
+BW.ServerManager.deviceFileToClientGuardManager.add(
+  ({ client, message, fileConfiguration }) => {
+    console.log("allow fileConfiguration?", fileConfiguration);
+    return true;
+  },
+);
+
+const generateSpriteSheet = (name, length) => {
+  /** @type {BW.DisplaySpriteSheet} */
+  const spriteSheet = {
+    name,
+    sprites: [],
+  };
+  for (let i = 0; i < length; i++) {
+    spriteSheet.sprites.push({
+      name: `test${i}`,
+      width: 100,
+      height: 200,
+      commands: [
+        { type: "drawRect", width: 100, height: 100, offsetX: 0, offsetY: 0 },
+      ],
+    });
+  }
+  displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+};
+// generateSpriteSheet("test", 50);
+// generateSpriteSheet("test2", 100);
+// generateSpriteSheet("test3", 200);
+
+let image = new Image();
+document.body.appendChild(image);
+BW.DeviceManager.addEventListener("deviceCameraImage", (event) => {
+  image.src = event.message.url;
+});
+
+// PUBWUB
+
+const abortController = new AbortController();
+BW.PubSubManager.subscribe(
+  "hello",
+  (event) => {
+    console.log("PUBWUB", event);
+    // abortController.abort();
+  },
+  { signal: abortController.signal },
+);
+window.abortController = abortController;
+
+window.allowPeerSubscription = true;
+BW.PubSubManager.peerSubscriptionGuardManager.add(
+  ({ peer, type, data, sendingPeer }) => {
+    console.log("allow peerSubscription?", peer, type, data, sendingPeer);
+    return window.allowPeerSubscription;
   },
 );

@@ -1,13 +1,17 @@
 import BaseServer, { BaseServerClient } from "../BaseServer.ts";
 import { WindowManagerServerClient } from "../../window/WindowManagerServer.ts";
-interface WindowServerClient extends BaseServerClient, WindowManagerServerClient {
+export interface WindowServerClient extends BaseServerClient, WindowManagerServerClient {
+    type: "window";
 }
 declare class WindowServer extends BaseServer<WindowServerClient> {
     #private;
+    static type: "window";
+    readonly type: "window";
     static readonly shared: WindowServer;
-    protected init(): void;
+    protected _init(): void;
     constructor();
-    protected sendToClient(client: WindowServerClient, message: ArrayBuffer): void;
+    _sendToClient(client: WindowServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
 }
+export { WindowServer };
 declare const _default: WindowServer;
 export default _default;

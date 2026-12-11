@@ -1,0 +1,181 @@
+<html class="wa-cloak">
+  <head>
+    <title>App Hub | BrilliantWear JavaScript SDK</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+
+    <meta name="theme-color" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+
+    <!-- Required: default theme + autoloader -->
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/themes/default.css"
+    />
+    <script
+      type="module"
+      src="https://ka-f.webawesome.com/webawesome@3.12.0/webawesome.loader.js"
+    ></script>
+
+    <!-- Recommended: utility classes ("CSS Utilities") -->
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/utilities.css"
+    />
+
+    <!-- Optional: CSS reset ("Native Styles") -->
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/native.css"
+    />
+
+    <script type="module">
+      import * as lit from "https://cdn.jsdelivr.net/gh/lit/dist@3.3.3/core/lit-core.min.js";
+      // with {
+      //   integrity: "sha256-9gf0cEddireQdUy3D3LNviOQxKV6tZ32zbNg7rcr2Hw=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("lit loaded", lit);
+      window.lit = lit;
+      window.dispatchEvent(new CustomEvent("lit-loaded", { detail: lit }));
+    </script>
+
+    <script type="module">
+      import * as litRouter from "https://cdn.jsdelivr.net/npm/@lit-labs/router/+esm";
+      // with {
+      //   integrity: "sha256-29vokUfSDA9f7ch0l1G7D5fogI+fnFXb9zeag/CU+S0=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRouter loaded", litRouter);
+      window.litRouter = litRouter;
+      window.dispatchEvent(
+        new CustomEvent("litRouter-loaded", { detail: litRouter }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litContext from "https://cdn.jsdelivr.net/npm/@lit/context@1.1.6/+esm";
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litContext loaded", litContext);
+      window.litContext = litContext;
+      window.dispatchEvent(
+        new CustomEvent("litContext-loaded", { detail: litContext }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litKeyed from "https://unpkg.com/lit@3/directives/keyed.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litKeyed loaded", litKeyed);
+      window.litKeyed = litKeyed;
+      window.dispatchEvent(
+        new CustomEvent("lit-keyed-loaded", { detail: litKeyed }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litStyleMap from "https://unpkg.com/lit@3/directives/style-map.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litStyleMap loaded", litStyleMap);
+      window.litStyleMap = litStyleMap;
+      window.dispatchEvent(
+        new CustomEvent("lit-style-map-loaded", { detail: litStyleMap }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litClassMap from "https://unpkg.com/lit@3/directives/class-map.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litClassMap loaded", litClassMap);
+      window.litClassMap = litClassMap;
+      window.dispatchEvent(
+        new CustomEvent("lit-class-map-loaded", { detail: litClassMap }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litRepeat from "https://unpkg.com/lit@3/directives/repeat.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRepeat loaded", litRepeat);
+      window.litRepeat = litRepeat;
+      window.dispatchEvent(
+        new CustomEvent("lit-repeat-loaded", { detail: litRepeat }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litRef from "https://unpkg.com/lit@3/directives/ref.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRef loaded", litRef);
+      window.litRef = litRef;
+      window.dispatchEvent(
+        new CustomEvent("lit-ref-loaded", { detail: litRef }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litSignals from "https://cdn.jsdelivr.net/npm/@lit-labs/signals/+esm";
+      // with {
+      //   integrity: "sha256-29vokUfSDA9f7ch0l1G7D5fogI+fnFXb9zeag/CU+S0=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litSignals loaded", litSignals);
+      window.litSignals = litSignals;
+      window.dispatchEvent(
+        new CustomEvent("litSignals-loaded", { detail: litSignals }),
+      );
+    </script>
+
+    <script type="module">
+      // import * as BW from "./src/brilliantwear/brilliantwear.module.min.js";
+      import * as BW from "../../build/brilliantwear.module.js";
+      // with {
+      //   integrity: "sha256-MhagQu/CuXLB/Mo0G08XBTgcGCsSjKwSPWV9Pxv7NSk=",
+      //   crossOriginStorage: "*",
+      // };
+      // console.log("BW loaded", BW);
+      window.BW = BW;
+      window.dispatchEvent(new CustomEvent("BW-loaded", { detail: BW }));
+    </script>
+
+    <script src="./src/utils/wa-zoomable-frame-utils.js" type="module"></script>
+
+    <script type="module" src="./src/lit/components/AppHub.js"></script>
+    <link rel="stylesheet" href="./src/lit/components/AppHub.css" />
+
+    <script type="importmap">
+      {
+        "imports": {
+          "@capacitor/core": "./src/utils/capacitor/core/index.js",
+          "@capgo/capacitor-bluetooth-low-energy": "./src/utils/capacitor/capacitor-bluetooth-low-energy/esm/index.js",
+          "@capacitor-community/bluetooth-le": "./src/utils/capacitor/bluetooth-le/esm/index.js"
+        }
+      }
+    </script>
+    <script type="module" src="./src/utils/capacitor/scanner.js"></script>
+  </head>
+
+  <body>
+    <bw-app-hub></bw-app-hub>
+  </body>
+</html>

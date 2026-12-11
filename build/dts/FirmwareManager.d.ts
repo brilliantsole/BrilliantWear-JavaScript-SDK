@@ -35,15 +35,16 @@ export interface FirmwareEventMessages {
 export type FirmwareEventDispatcher = EventDispatcher<Device, FirmwareEventType, FirmwareEventMessages>;
 declare class FirmwareManager {
     #private;
-    sendMessage: SendSmpMessageCallback;
+    sendMessages: SendSmpMessageCallback;
     constructor();
     eventDispatcher: FirmwareEventDispatcher;
     get addEventListenter(): <T extends "*" | "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>) => void, options?: import("./utils/EventDispatcher.ts").EventDispatcherOptions) => void;
     get removeEventListener(): <T extends "*" | "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>) => void) => void;
     get waitForEvent(): <T extends "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete">(type: T, options?: {
         immediate?: boolean;
+        signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "smp" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>>;
-    parseMessage(messageType: FirmwareMessageType, dataView: DataView<ArrayBuffer>): void;
+    parseMessage(messageType: FirmwareMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     uploadFirmware(file: FileLike): Promise<void>;
     get status(): "idle" | "uploading" | "uploaded" | "pending" | "testing" | "erasing";
     get images(): FirmwareImage[];

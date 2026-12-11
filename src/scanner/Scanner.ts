@@ -1,18 +1,9 @@
-import { createConsole } from "../utils/Console.ts";
-import NobleScanner from "./NobleScanner.ts";
+import { Client } from "../server/Client.ts";
 import BaseScanner from "./BaseScanner.ts";
-import NullScanner from "./NullScanner.ts";
+import { default as NullScanner } from "./NullScanner.ts";
+/** NODE_START */ import { default as NobleScanner } from "./NobleScanner.ts"; /** NODE_END */
 
-const _console = createConsole("Scanner", { log: false });
+export type ScannerLike = BaseScanner | Client;
 
-let scanner: BaseScanner;
-
-if (NobleScanner.isSupported) {
-  _console.log("using NobleScanner");
-  scanner = new NobleScanner() as BaseScanner;
-} else {
-  _console.log("Scanner not available");
-  scanner = new NullScanner() as BaseScanner;
-}
-
-export default scanner;
+export { NullScanner };
+/** NODE_START */ export { NobleScanner }; /** NODE_END */

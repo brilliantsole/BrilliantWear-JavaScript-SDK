@@ -1,37 +1,27 @@
-import BaseScanner, {
-  DiscoveredDevice,
-  ScannerEventMap,
-} from "./BaseScanner.ts";
+import BaseScanner, { ScannerEventMap } from "./BaseScanner.ts";
 import { createConsole } from "../utils/Console.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
-import {
-  serviceDataUUID,
-  serviceUUIDs,
-} from "../connection/bluetooth/bluetoothUUIDs.ts";
-import Device from "../Device.ts";
+import { serviceUUIDs } from "../connection/bluetooth/bluetoothUUIDs.ts";
 import NobleConnectionManager, {
   NoblePeripheral,
 } from "../connection/bluetooth/NobleConnectionManager.ts";
 
 const _console = createConsole("NobleScanner", { log: false });
 
-let isSupported = false;
 let filterManually = true;
 const filterServiceUuid = (serviceUUIDs[0] as string).replaceAll("-", "");
 
 let isLinux = false;
-/** NODE_START */
 import noble from "@stoprocent/noble";
-import { DeviceTypes } from "../InformationManager.ts";
-import DeviceManager from "../DeviceManager.ts";
-import { ClientConnectionType } from "../connection/BaseConnectionManager.ts";
-isSupported = true;
 import os from "os";
 const platform = os.platform();
 isLinux = platform == "linux";
 filterManually = isLinux;
 _console.log({ platform, filterManually, filterServiceUuid });
-/** NODE_END */
+
+import { ClientConnectionType } from "../connection/BaseConnectionManager.ts";
+import { DiscoveredDeviceMetadata } from "./DiscoveredDevice.ts";
+import { Singleton } from "../utils/TypeScriptUtils.ts";
 
 export const NobleStates = [
   "unknown",
@@ -43,28 +33,11 @@ export const NobleStates = [
 ] as const;
 export type NobleState = (typeof NobleStates)[number];
 
+@Singleton
 class NobleScanner extends BaseScanner {
-  static get isSupported() {
-    return isSupported;
-  }
+  static readonly shared: NobleScanner;
 
-  // SCANNING
-  #_isScanning = false;
-  get #isScanning() {
-    return this.#_isScanning;
-  }
-  set #isScanning(newIsScanning) {
-    _console.assertTypeWithError(newIsScanning, "boolean");
-    if (this.isScanning == newIsScanning) {
-      _console.log("duplicate isScanning assignment");
-      return;
-    }
-    this.#_isScanning = newIsScanning;
-    this.dispatchEvent("isScanning", { isScanning: this.isScanning });
-  }
-  get isScanning() {
-    return this.#isScanning;
-  }
+  readonly connectionType = "bluetooth";
 
   // NOBLE STATE
   #_nobleState: NobleState = "unknown";
@@ -79,9 +52,7 @@ class NobleScanner extends BaseScanner {
     }
     this.#_nobleState = newNobleState;
     _console.log({ newNobleState });
-    this.dispatchEvent("isScanningAvailable", {
-      isScanningAvailable: this.isScanningAvailable,
-    });
+    this._isScanningAvailable = this.#isScanningAvailable;
   }
 
   // NOBLE LISTENERS
@@ -93,11 +64,11 @@ class NobleScanner extends BaseScanner {
   };
   #onNobleScanStart() {
     _console.log("OnNobleScanStart");
-    this.#isScanning = true;
+    this._isScanning = true;
   }
   #onNobleScanStop() {
     _console.log("OnNobleScanStop");
-    this.#isScanning = false;
+    this._isScanning = false;
   }
   #onNobleStateChange(state: NobleState) {
     _console.log("onNobleStateChange", state);
@@ -139,53 +110,21 @@ class NobleScanner extends BaseScanner {
 
     _console.log("advertisement", noblePeripheral.advertisement);
 
-    let deviceType;
-    let ipAddress;
-    let isWifiSecure;
-    const { manufacturerData, serviceData } = noblePeripheral.advertisement;
-    if (manufacturerData) {
-      _console.log("manufacturerData", manufacturerData);
-      if (manufacturerData.byteLength >= 3) {
-        const deviceTypeEnum = manufacturerData.readUint8(2);
-        deviceType = DeviceTypes[deviceTypeEnum];
-        _console;
-      }
-      if (manufacturerData.byteLength >= 3 + 4) {
-        ipAddress = new Uint8Array(
-          manufacturerData.buffer.slice(3, 3 + 4),
-        ).join(".");
-        _console.log({ ipAddress });
-      }
-      if (manufacturerData.byteLength >= 3 + 4 + 1) {
-        isWifiSecure = manufacturerData.readUint8(3 + 4) != 0;
-        _console.log({ isWifiSecure });
-      }
-    }
-    if (serviceData) {
-      _console.log("serviceData", serviceData);
-      const deviceTypeServiceData = serviceData.find((serviceDatum) => {
-        return serviceDatum.uuid == serviceDataUUID;
-      });
-      _console.log("deviceTypeServiceData", deviceTypeServiceData);
-      if (deviceTypeServiceData) {
-        const deviceTypeEnum = deviceTypeServiceData.data.readUint8(0);
-        deviceType = DeviceTypes[deviceTypeEnum];
-      }
-    }
-    if (deviceType == undefined) {
-      _console.log("skipping device - no deviceType");
-      return;
-    }
+    const { manufacturerData } = noblePeripheral.advertisement;
+    _console.log("manufacturerData", manufacturerData);
+    const { deviceType, ipAddress, isWifiSecure } = this._parseManufacturerData(
+      new DataView(manufacturerData.buffer),
+    );
 
-    const discoveredDevice: DiscoveredDevice = {
+    const discoveredDeviceMetadata: DiscoveredDeviceMetadata = {
       name: noblePeripheral.advertisement.localName,
       bluetoothId: noblePeripheral.id,
-      deviceType,
+      deviceType: deviceType!,
       rssi: noblePeripheral.rssi,
       ipAddress,
       isWifiSecure,
     };
-    this.dispatchEvent("discoveredDevice", { discoveredDevice });
+    this._onDiscoveredDevice(discoveredDeviceMetadata);
   }
 
   // CONSTRUCTOR
@@ -196,7 +135,7 @@ class NobleScanner extends BaseScanner {
   }
 
   // AVAILABILITY
-  get isScanningAvailable() {
+  get #isScanningAvailable() {
     return this.#nobleState == "poweredOn";
   }
 
@@ -258,72 +197,24 @@ class NobleScanner extends BaseScanner {
   }
 
   // DEVICES
-  #devices: { [bluetoothId: string]: Device } = {};
-  get devices() {
-    return this.#devices;
-  }
   async connectToDevice(
-    deviceId: string,
+    bluetoothId: string,
     connectionType?: ClientConnectionType,
   ) {
-    super.connectToDevice(deviceId, connectionType);
-    this.#assertValidNoblePeripheralId(deviceId);
-    const noblePeripheral = this.#noblePeripherals[deviceId];
-    _console.log("connecting to discoveredDevice...", deviceId);
-
-    let device = DeviceManager.availableDevices
-      .filter((device) => device.connectionType == "noble")
-      .find((device) => device.bluetoothId == deviceId);
-    device = device ?? this.#devices[deviceId];
-
-    if (!device) {
-      _console.log("creating device for discoveredDevice...", deviceId);
-      device = this.#createDevice(noblePeripheral);
-      this.#devices[deviceId] = device;
-      const { ipAddress, isWifiSecure } =
-        this.discoveredDevices[device.bluetoothId!];
-      if (connectionType && connectionType != "noble" && ipAddress) {
-        await device.connect({ type: connectionType, ipAddress, isWifiSecure });
-      } else {
-        await device.connect();
-      }
-    } else {
-      const { ipAddress, isWifiSecure } =
-        this.discoveredDevices[device.bluetoothId!];
-      if (
-        connectionType &&
-        connectionType != "noble" &&
-        connectionType != device.connectionType &&
-        ipAddress
-      ) {
-        await device.connect({ type: connectionType, ipAddress, isWifiSecure });
-      } else {
-        await device.reconnect();
-      }
-    }
+    this.#assertValidNoblePeripheralId(bluetoothId);
+    await super.connectToDevice(bluetoothId, connectionType);
+  }
+  async disconnectFromDevice(bluetoothId: string) {
+    this.#assertValidNoblePeripheralId(bluetoothId);
+    await super.disconnectFromDevice(bluetoothId);
   }
 
-  async disconnectFromDevice(deviceId: string) {
-    super.disconnectFromDevice(deviceId);
-    this.#assertValidNoblePeripheralId(deviceId);
-
-    let device = DeviceManager.availableDevices
-      .filter((device) => device.connectionType == "noble")
-      .find((device) => device.bluetoothId == deviceId);
-    device = device ?? this.#devices[deviceId];
-
-    if (device) {
-      await device.disconnect();
-    }
-  }
-
-  #createDevice(noblePeripheral: NoblePeripheral) {
-    const device = new Device();
-    const nobleConnectionManager = new NobleConnectionManager();
-    nobleConnectionManager.noblePeripheral = noblePeripheral;
-    device.connectionManager = nobleConnectionManager;
-    return device;
+  _createConnectionManager(bluetoothId: string) {
+    const noblePeripheral = this.#noblePeripherals[bluetoothId];
+    const nobleConnectionManager = new NobleConnectionManager(noblePeripheral);
+    return nobleConnectionManager;
   }
 }
 
-export default NobleScanner;
+export { NobleScanner };
+export default NobleScanner.shared;

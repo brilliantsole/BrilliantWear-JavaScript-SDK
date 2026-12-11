@@ -1,6 +1,6 @@
 import { createConsole } from "../utils/Console.ts";
 import { concatenateArrayBuffers } from "../utils/ArrayBufferUtils.ts";
-import Device, { SendMessageCallback } from "../Device.ts";
+import Device, { SendMessagesCallback } from "../Device.ts";
 import autoBind from "auto-bind";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import {
@@ -67,7 +67,7 @@ export interface LedEventMessages {
   };
 }
 
-export type SendLedMessageCallback = SendMessageCallback<LedMessageType>;
+export type SendLedMessagesCallback = SendMessagesCallback<LedMessageType>;
 
 export type LedEventDispatcher = EventDispatcher<
   Device,
@@ -75,11 +75,11 @@ export type LedEventDispatcher = EventDispatcher<
   LedEventMessages
 >;
 
-interface LedColorConfiguration {
+export interface LedColorConfiguration {
   index: number;
   color: DisplayColorRGBOrString;
 }
-interface LedBrightnessConfiguration {
+export interface LedBrightnessConfiguration {
   index: number;
   brightness: number;
 }
@@ -91,7 +91,7 @@ class LedManager {
   constructor() {
     autoBind(this);
   }
-  sendMessage!: SendLedMessageCallback;
+  sendMessages!: SendLedMessagesCallback;
 
   eventDispatcher!: LedEventDispatcher;
   get #dispatchEvent() {
@@ -137,7 +137,7 @@ class LedManager {
       const ledTypeIndex = dataView.getUint8(offset++);
       const ledType: LedType = LedTypes[ledTypeIndex];
       _console.log({ ledTypeIndex, ledType });
-      _console.assertEnumWithError(ledType, LedTypes);
+      _console.assertEnumWithError(LedTypes, ledType);
 
       const maxColor: DisplayColorRGB = structuredClone(whiteColor);
       switch (ledType) {
@@ -284,7 +284,7 @@ class LedManager {
       }
     });
 
-    await this.sendMessage(
+    await this.sendMessages(
       [{ type: "setLeds", data: setLedsData }],
       sendImmediately,
     );
@@ -296,12 +296,16 @@ class LedManager {
   async clearLeds(sendImmediately?: boolean) {
     _console.log("clearLeds");
     this.#pendingColors = this.#leds.map(() => blackColor);
-    await this.sendMessage([{ type: "clearLeds" }], sendImmediately);
+    await this.sendMessages([{ type: "clearLeds" }], sendImmediately);
   }
 
   // MESSAGE
-  parseMessage(messageType: LedMessageType, dataView: DataView<ArrayBuffer>) {
-    _console.log({ messageType }, dataView);
+  parseMessage(
+    messageType: LedMessageType,
+    dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
+  ) {
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "getLedInformation":

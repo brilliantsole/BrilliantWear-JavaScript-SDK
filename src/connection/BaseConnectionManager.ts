@@ -18,32 +18,33 @@ import { MicrophoneMessageTypes } from "../MicrophoneManager.ts";
 import { DisplayMessageTypes } from "../DisplayManager.ts";
 import { LedMessageTypes } from "../led/LedManager.ts";
 import { createMessage } from "../server/ServerUtils.ts";
+import { TrackpadMessageTypes } from "../sensor/TrackpadSensorDataManager.ts";
 
 const _console = createConsole("BaseConnectionManager", { log: false });
 
 export const ConnectionTypes = [
-  "webBluetooth",
-  "noble",
+  "none",
+  "bluetooth",
   "client",
   "webSocket",
   "udp",
 ] as const;
 export type ConnectionType = (typeof ConnectionTypes)[number];
 
-export const ClientConnectionTypes = ["noble", "webSocket", "udp"] as const;
+export const ClientConnectionTypes = ["bluetooth", "webSocket", "udp"] as const;
 export type ClientConnectionType = (typeof ClientConnectionTypes)[number];
 interface BaseConnectOptions {
   type?: ConnectionType;
 }
-export interface WebBluetoothConnectOptions extends BaseConnectOptions {
-  type: "webBluetooth";
+export interface BluetoothConnectOptions extends BaseConnectOptions {
+  type: "bluetooth";
 }
 interface BaseWifiConnectOptions extends BaseConnectOptions {
   ipAddress: string;
 }
 export interface ClientConnectOptions extends BaseConnectOptions {
   type: "client";
-  subType?: "noble" | "webSocket" | "udp";
+  subType?: ClientConnectionType;
 }
 export interface WebSocketConnectOptions extends BaseWifiConnectOptions {
   type: "webSocket";
@@ -55,17 +56,18 @@ export interface UDPConnectOptions extends BaseWifiConnectOptions {
   receivePort?: number;
 }
 
-export interface NobleConnectOptions extends BaseConnectOptions {
-  type: "noble";
-}
-
-export type ConnectOptions = { reconnect?: boolean } & (
-  | WebBluetoothConnectOptions
+export type ConnectOptions = {
+  reconnect?: boolean;
+  signal?: AbortSignal;
+  useAvailableDevice?: boolean;
+} & (
+  | BluetoothConnectOptions
   | WebSocketConnectOptions
   | UDPConnectOptions
   | ClientConnectOptions
-  | NobleConnectOptions
 );
+
+export type ConnectionManagerConnectOptions = ConnectOptions;
 
 export const ConnectionStatuses = [
   "notConnected",
@@ -109,6 +111,7 @@ export const TxRxMessageTypes = [
   ...DisplayMessageTypes,
   ...SensorMetaDataMessageTypes,
   ...LedMessageTypes,
+  ...TrackpadMessageTypes,
 ] as const;
 export type TxRxMessageType = (typeof TxRxMessageTypes)[number];
 
@@ -138,9 +141,18 @@ export type MessageReceivedCallback = (
 ) => void;
 export type MessagesReceivedCallback = () => void;
 
+export type MessageSentCallback = (
+  message: TxMessage,
+  indirectly?: boolean,
+) => void;
+export type MessagesSentCallback = (
+  messages: TxMessage[],
+  indirectly?: boolean,
+) => void;
+
 abstract class BaseConnectionManager {
   static #AssertValidTxRxMessageType(messageType: TxRxMessageType) {
-    _console.assertEnumWithError(messageType, TxRxMessageTypes);
+    _console.assertEnumWithError(TxRxMessageTypes, messageType);
   }
 
   abstract get bluetoothId(): string;
@@ -149,15 +161,21 @@ abstract class BaseConnectionManager {
   onStatusUpdated?: ConnectionStatusCallback;
   onMessageReceived?: MessageReceivedCallback;
   onMessagesReceived?: MessagesReceivedCallback;
+  onMessageSent?: MessageSentCallback;
+  onMessagesSent?: MessagesSentCallback;
 
   protected get baseConstructor() {
     return this.constructor as typeof BaseConnectionManager;
   }
-  static get isSupported() {
-    return false;
+  #assertIsSubclass() {
+    _console.assertWithError(
+      this.constructor != BaseConnectionManager,
+      `${this.constructor.name} must be subclassed`,
+    );
   }
-  get isSupported() {
-    return this.baseConstructor.isSupported;
+
+  constructor() {
+    this.#assertIsSubclass();
   }
 
   get canUpdateFirmware() {
@@ -165,25 +183,14 @@ abstract class BaseConnectionManager {
   }
 
   static type: ConnectionType;
-  get type(): ConnectionType {
-    return this.baseConstructor.type;
-  }
-
-  /** @throws {Error} if not supported */
-  #assertIsSupported() {
-    _console.assertWithError(this.isSupported, `${this.type} is not supported`);
-  }
-
-  constructor() {
-    this.#assertIsSupported();
-  }
+  abstract readonly type: ConnectionType;
 
   #status: ConnectionStatus = "notConnected";
   get status() {
     return this.#status;
   }
   protected set status(newConnectionStatus) {
-    _console.assertEnumWithError(newConnectionStatus, ConnectionStatuses);
+    _console.assertEnumWithError(ConnectionStatuses, newConnectionStatus);
     if (this.#status == newConnectionStatus) {
       _console.log(
         `tried to assign same connection status "${newConnectionStatus}"`,
@@ -202,6 +209,8 @@ abstract class BaseConnectionManager {
 
     if (this.#status == "notConnected") {
       this.mtu = this.defaultMtu;
+      this._signal = undefined;
+      this._useAvailableDevce = undefined;
     }
   }
 
@@ -241,7 +250,21 @@ abstract class BaseConnectionManager {
     this.#assertIsNotDisconnecting();
   }
 
-  async connect() {
+  private _signal?: AbortSignal;
+  protected _checkSignalIfAborted(disconnectIfAborted = true) {
+    if (this._signal?.aborted) {
+      _console.log("signal was aborted - disconnecting", {
+        disconnectIfAborted,
+      });
+      if (disconnectIfAborted) {
+        this.disconnect();
+      }
+      return true;
+    }
+    return false;
+  }
+  protected _useAvailableDevce?: Boolean;
+  async connect(options?: ConnectionManagerConnectOptions) {
     if (this.isConnected) {
       _console.log("already connected");
       return false;
@@ -250,6 +273,8 @@ abstract class BaseConnectionManager {
       _console.log("already connecting");
       return false;
     }
+    this._signal = options?.signal;
+    this._useAvailableDevce = options?.useAvailableDevice;
     // this.assertIsNotConnected();
     // this.#assertIsNotConnecting();
     this.status = "connecting";
@@ -304,6 +329,7 @@ abstract class BaseConnectionManager {
   async sendTxMessages(
     messages: TxMessage[] | undefined,
     sendImmediately: boolean = true,
+    indirectly?: boolean,
   ) {
     this.assertIsConnectedAndNotDisconnecting();
 
@@ -327,44 +353,38 @@ abstract class BaseConnectionManager {
     }
     this.#isSendingMessages = true;
 
-    _console.log("sendTxMessages", this.#pendingMessages.slice());
-
-    const arrayBuffers = this.#pendingMessages.map((message) => {
-      if (false) {
-        BaseConnectionManager.#AssertValidTxRxMessageType(message.type);
-        const messageTypeEnum = TxRxMessageTypes.indexOf(message.type);
-        const dataLength = new DataView(new ArrayBuffer(2));
-        dataLength.setUint16(0, message.data?.byteLength || 0, true);
-        return concatenateArrayBuffers(
-          messageTypeEnum,
-          dataLength,
-          message.data,
+    const arrayBuffers: ArrayBuffer[] = [];
+    const pendingMessages = this.#pendingMessages.filter((message) => {
+      const arrayBuffer = createMessage(TxRxMessageTypes, true, message);
+      const isDivisble = message.type == "displayContextCommands";
+      _console.log({ message, isDivisble });
+      if (arrayBuffer.byteLength > this.#getMaxMessageSize(isDivisble)) {
+        _console.error(
+          `arrayBuffer is too big to send (max ${this.#getMaxMessageSize(isDivisble)}, got ${arrayBuffer.byteLength})`,
+          {
+            message,
+          },
         );
-      } else {
-        return createMessage(TxRxMessageTypes, true, message);
+        return false;
       }
+      arrayBuffers.push(arrayBuffer);
+      return true;
     });
     this.#pendingMessages.length = 0;
+    _console.log("sendTxMessages", pendingMessages);
 
     if (this.mtu) {
       while (arrayBuffers.length > 0) {
-        if (
-          arrayBuffers.every(
-            (arrayBuffer) => arrayBuffer.byteLength > this.mtu! - 3,
-          )
-        ) {
-          _console.error("every arrayBuffer is too big to send", arrayBuffers, {
-            mtu: this.mtu,
-          });
-          break;
-        }
         _console.log("remaining arrayBuffers.length", arrayBuffers.length);
         let arrayBufferByteLength = 0;
         let arrayBufferCount = 0;
         arrayBuffers.some((arrayBuffer) => {
-          if (arrayBufferByteLength + arrayBuffer.byteLength > this.mtu! - 3) {
+          if (
+            arrayBufferByteLength + arrayBuffer.byteLength >
+            this.#getMaxMessageSize(true)
+          ) {
             _console.log(
-              `stopping appending arrayBuffers ( length ${arrayBuffer.byteLength} too much)`,
+              `stopping appending arrayBuffers (length ${arrayBuffer.byteLength} too much)`,
             );
             return true;
           }
@@ -389,12 +409,26 @@ abstract class BaseConnectionManager {
 
     this.#isSendingMessages = false;
 
-    this.sendTxMessages(undefined, true);
+    pendingMessages.forEach((pendingMessage) => {
+      this.onMessageSent!(pendingMessage, indirectly);
+    });
+    this.onMessagesSent!(pendingMessages, indirectly);
+
+    this.sendTxMessages(undefined, true, indirectly);
   }
 
   protected defaultMtu = 23;
   //mtu?: number;
   mtu?: number = this.defaultMtu;
+  #getMaxMessageSize(isDivisible?: boolean) {
+    if (this.type == "client" && isDivisible) {
+      // @ts-expect-error
+      _console.assertTypeWithError(this.client!.clientMtu, "number");
+      // @ts-expect-error
+      return this.client!.mtu;
+    }
+    return this.mtu! - 3;
+  }
 
   async sendTxData(data: ArrayBuffer) {
     _console.log("sendTxData", data);

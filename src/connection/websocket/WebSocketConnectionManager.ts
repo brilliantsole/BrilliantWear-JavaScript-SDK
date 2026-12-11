@@ -13,7 +13,7 @@ import {
 import { parseMessage } from "../../utils/ParseUtils.ts";
 import { Timer } from "../../utils/Timer.ts";
 import BaseConnectionManager, {
-  ConnectionType,
+  ConnectionManagerConnectOptions,
 } from "../BaseConnectionManager.ts";
 import type * as ws from "ws";
 
@@ -64,12 +64,8 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     return true;
   }
 
-  static get isSupported() {
-    return true;
-  }
-  static get type(): ConnectionType {
-    return "webSocket";
-  }
+  static type = "webSocket" as const;
+  readonly type = WebSocketConnectionManager.type;
 
   // WEBSOCKET
   #webSocket?: WebSocket;
@@ -135,8 +131,8 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   }
 
   // CONNECTION
-  async connect() {
-    const canContinue = await super.connect();
+  async connect(options?: ConnectionManagerConnectOptions) {
+    const canContinue = await super.connect(options);
     if (!canContinue) {
       return false;
     }

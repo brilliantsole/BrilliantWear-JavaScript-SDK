@@ -4,7 +4,6 @@ import Device, {
 } from "../Device.ts";
 import {
   DisplayBitmapColorPair,
-  DisplayBrightness,
   DisplaySpriteColorPair,
   DisplayBitmap,
   DisplaySegment,
@@ -43,6 +42,7 @@ import {
   assertSpritePaletteSwap,
   assertSpriteSheetPalette,
   assertSpriteSheetPaletteSwap,
+  DisplayDrawCallback,
   DisplayManagerInterface,
   drawSpriteFromSpriteSheet,
   getSprite,
@@ -55,6 +55,8 @@ import {
   selectSpritePaletteSwap,
   selectSpriteSheetPalette,
   selectSpriteSheetPaletteSwap,
+  serializeColors,
+  serializeOpacities,
 } from "./DisplayManagerInterface.ts";
 import {
   assertValidColor,
@@ -98,7 +100,8 @@ import {
 import { wait } from "./Timer.ts";
 import {
   DisplayContextCommand,
-  parseContextCommands,
+  parseDisplayContextCommands,
+  serializeContextState,
 } from "./DisplayContextCommand.ts";
 import {
   assertValidSpriteLines,
@@ -109,10 +112,13 @@ import {
   DisplaySpriteSheetPalette,
   DisplaySpriteSheetPaletteSwap,
   getSpriteLinesMetrics,
+  parseSpriteSheet,
   serializeSpriteSheet,
   stringToSpriteLines,
   stringToSpriteLinesMetrics,
+  verifySpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
+import autoBind from "auto-bind";
 
 const _console = createConsole("DisplayCanvasHelper", { log: false });
 
@@ -133,6 +139,7 @@ export const DisplayCanvasHelperEventTypes = [
   "deviceSpriteSheetUploadProgress",
   "deviceSpriteSheetUploadComplete",
   "deviceUpdated",
+  "draw",
 ] as const;
 export type DisplayCanvasHelperEventType =
   (typeof DisplayCanvasHelperEventTypes)[number];
@@ -146,20 +153,20 @@ export interface DisplayCanvasHelperEventMessages {
     numberOfColors: number;
   };
   brightness: {
-    brightness: DisplayBrightness;
+    brightness: number;
   };
   color: {
     colorIndex: number;
-    colorRGB: DisplayColorRGB;
+    color: DisplayColorRGB;
     colorHex: string;
   };
   colorOpacity: {
     opacity: number;
     colorIndex: number;
   };
-  opacity: {
-    opacity: number;
-  };
+  // opacity: {
+  //   opacity: number;
+  // };
   resize: {
     width: number;
     height: number;
@@ -201,6 +208,8 @@ export interface DisplayCanvasHelperEventMessages {
   deviceUpdated: {
     device: Device;
   };
+
+  draw: {};
 }
 
 export type DisplayCanvasHelperEventDispatcherTypes = EventDispatcherTypes<
@@ -226,11 +235,63 @@ export type DisplayBoundingBox = {
   height: number;
 };
 
+function ForwardToDeviceIfClient(lastIndex: number) {
+  return function (
+    originalMethod: Function,
+    context: ClassMethodDecoratorContext,
+  ) {
+    return function (this: any, ...args: any[]) {
+      const device: Device | undefined = this.device;
+
+      if (
+        this.isDeviceClientConnectionType &&
+        this.device?.isConnected &&
+        !this.ignoreDevice &&
+        !this.isSettingDevice
+      ) {
+        const isSending = args[lastIndex] as boolean;
+        // _console.log("ForwardToDeviceIfClient", context, args, {
+        //   isSendingArgsIndex: lastIndex,
+        //   isSending,
+        // });
+
+        if (!isSending) {
+          // _console.log(
+          //   `forwarding "${context.name as string}" to device.displayManager`,
+          //   context,
+          // );
+
+          while (args.length <= lastIndex) {
+            args.push(undefined);
+          }
+
+          // @ts-expect-error
+          return device.displayManager[context.name as string](...args, this);
+        }
+      }
+
+      return originalMethod.apply(this, args);
+    };
+  };
+}
+
 class DisplayCanvasHelper implements DisplayManagerInterface {
+  // DISPLAY CANVAS HELPER MANAGER
+  private static OnDisplayCanvasHelper: (
+    displayCanvasHelper: DisplayCanvasHelper,
+  ) => void;
+
   constructor() {
+    autoBind(this);
+
     this.numberOfColors = 16;
     this.#bitmapContext = this.#bitmapCanvas.getContext("2d")!;
     this.#bitmapContext.imageSmoothingEnabled = false;
+
+    this.#initThisEventListeners();
+  }
+  #initThisEventListeners() {
+    DisplayCanvasHelper.OnDisplayCanvasHelper(this);
   }
 
   // EVENT DISPATCHER
@@ -253,8 +314,9 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   get removeEventListeners() {
     return this.#eventDispatcher.removeEventListeners;
   }
-  get removeAllEventListeners() {
-    return this.#eventDispatcher.removeAllEventListeners;
+  removeAllEventListeners() {
+    this.#eventDispatcher.removeAllEventListeners();
+    this.#initThisEventListeners();
   }
 
   // CANVAS
@@ -285,6 +347,21 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   #context!: CanvasRenderingContext2D;
   get context() {
     return this.#context;
+  }
+  @ForwardToDeviceIfClient(2)
+  async setContextState(
+    newState: PartialDisplayContextState,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    const contextCommands = serializeContextState(
+      this,
+      newState,
+      this.numberOfColors,
+      this.contextState,
+    );
+    _console.log("setContextState", newState, contextCommands, { isSending });
+    await this.runContextCommands(contextCommands, sendImmediately, isSending);
   }
 
   get width() {
@@ -317,7 +394,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#dispatchEvent("resize", { width: this.width, height: this.height });
 
-    await this.clear(sendImmediately, waitUntilReady);
+    await this.clear(sendImmediately, waitUntilReady, this.#isSettingDevice);
   }
 
   // CONTEXT STACK
@@ -327,7 +404,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (!this.context) {
       return;
     }
-    //_console.log("drawFrontDrawStack");
+    _console.log("drawFrontDrawStack", this.#frontDrawStack);
     this.#context.imageSmoothingEnabled = false;
 
     this.#save();
@@ -401,7 +478,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   get deviceDisplayManager() {
     return this.#device?.displayManager;
   }
+  get isDeviceClientConnectionType() {
+    return this.deviceDisplayManager?.isClientConnectionType;
+  }
   #isSettingDevice = false;
+  get isSettingDevice() {
+    return this.#isSettingDevice;
+  }
   set device(newDevice) {
     if (this.#isSettingDevice) {
       _console.error("already setting device");
@@ -426,20 +509,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       );
     }
 
-    _console.log("setting device", newDevice);
+    _console.log("setDevice", newDevice);
 
     this.#setIsReady(false);
     if (this.#device) {
+      this.#device.displayManager.displayCanvasHelper = undefined;
       removeEventListeners(this.device, this.#boundDeviceEventListeners);
     }
     this.#device = newDevice;
+    this.#device!.displayManager.displayCanvasHelper = this;
     addEventListeners(this.#device, this.#boundDeviceEventListeners);
     _console.log("assigned device", this.device);
     if (this.device) {
       this.#isSettingDevice = true;
       this.numberOfColors = this.device.numberOfDisplayColors!;
-      await this.#updateCanvas(true, true);
-      await this.#updateDevice();
+      await this.#updateCanvas(true, false);
+      await this.#updateDevice(true, true);
+    }
+    await this.draw();
+    _console.log("finished setting device", newDevice);
+    this.#isSettingDevice = false;
+
+    this.#setIsReady(this.device?.isDisplayReady ?? true);
+    await this.waitUntilReady();
+
+    if (this.device) {
       this.#dispatchEvent("deviceIsConnected", {
         device: this.device,
         isConnected: this.device!.isConnected,
@@ -451,17 +545,15 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         },
       );
     }
-    _console.log("finished setting device", newDevice);
-    this.#isSettingDevice = false;
-    this.#setIsReady(this.device?.isDisplayReady ?? true);
+
     this.#dispatchEvent("device", {
       device: this.device,
     });
   }
 
-  async flushContextCommands() {
+  async flushContextCommands(isSending?: boolean) {
     if (this.#device?.isConnected) {
-      await this.#device.flushDisplayContextCommands();
+      await this.#device.flushDisplayContextCommands(isSending);
     }
     this.#onSentContextCommands();
   }
@@ -498,6 +590,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   #onDeviceNotConnected(event: DeviceEventMap["notConnected"]) {
     _console.log("device not connected");
     this.#dispatchEvent("deviceNotConnected", { device: this.device! });
+    this.#setIsReady(true);
   }
   async #onDeviceDisplayReady(event: DeviceEventMap["displayReady"]) {
     _console.log("device display ready");
@@ -536,15 +629,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     const device = event.target;
     const { spriteSheet, spriteSheetName } = event.message;
+    _console.log(
+      "displaySpriteSheetUploadComplete",
+      spriteSheet,
+      spriteSheetName,
+    );
     this.#dispatchEvent("deviceSpriteSheetUploadComplete", {
       device,
       spriteSheet,
       spriteSheetName,
     });
   }
-  #onDeviceDisplayContextCommands(
+  async #onDeviceDisplayContextCommands(
     event: DeviceEventMap["displayContextCommands"],
   ) {
+    const { displayContextCommands } = event.message;
+    _console.log("onDeviceDisplayContextCommands", displayContextCommands);
     this.#onSentContextCommands();
   }
 
@@ -559,13 +659,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
   }
 
-  async #updateDevice(sendImmediately?: boolean) {
-    await this.#updateDeviceColors(false);
-    await this.#updateDeviceOpacity(false);
-    await this.#updateDeviceContextState(false);
-    await this.#updateDeviceBrightness(false);
-    await this.#updateDeviceSpriteSheets();
-    await this.#updateDeviceSelectedSpriteSheet(false);
+  async #updateDevice(sendImmediately?: boolean, updateSelf?: boolean) {
+    await this.#updateDeviceColors(false, updateSelf);
+    await this.#updateDeviceOpacity(false, updateSelf);
+    await this.#updateDeviceContextState(false, false, updateSelf);
+    await this.#updateDeviceBrightness(false, updateSelf);
+    await this.#updateDeviceDrawCallback(false); // favor the displayManager over the device
+    await this.#updateDeviceSpriteSheets(updateSelf);
+    await this.#updateDeviceSelectedSpriteSheet(false, false, updateSelf);
     _console.log("deviceUpdated");
     if (sendImmediately) {
       await this.flushContextCommands();
@@ -623,8 +724,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#pendingColors.forEach((colorHex, colorIndex) => {
       this.#colors[colorIndex] = colorHex;
-      const colorRGB = hexToRGB(colorHex);
-      this.#dispatchEvent("color", { colorIndex, colorHex, colorRGB });
+      const color = hexToRGB(colorHex);
+      this.#dispatchEvent("color", { colorIndex, colorHex, color });
     });
     this.#pendingColors.length = 0;
     _console.log("flushColors");
@@ -634,13 +735,34 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#colors.length = 0;
     this.#pendingColors.length = 0;
   }
-  async #updateDeviceColors(sendImmediately?: boolean) {
+  async #updateDeviceColors(sendImmediately?: boolean, updateSelf?: boolean) {
     if (!this.device?.isConnected) {
       return;
     }
-    for (const [index, color] of this.colors.entries()) {
-      _console.log("updating color", { index, color });
-      await this.device?.setDisplayColor(index, color, false);
+    for (const [colorIndex, color] of this.colors.entries()) {
+      _console.log("updating color", {
+        colorIndex,
+        color,
+        sendImmediately,
+        updateSelf,
+      });
+
+      if (updateSelf) {
+        await this.setColor(
+          colorIndex,
+          this.deviceDisplayManager!.colors[colorIndex],
+          false,
+          false,
+        );
+      } else {
+        await this.deviceDisplayManager!.setColor(
+          colorIndex,
+          color,
+          false,
+          false,
+          this,
+        );
+      }
     }
     if (sendImmediately) {
       await this.flushContextCommands();
@@ -673,15 +795,34 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#pendingOpacities.length = 0;
   }
 
-  async #updateDeviceOpacity(sendImmediately?: boolean) {
+  async #updateDeviceOpacity(
+    sendImmediately?: boolean,
+    updateSelf?: boolean,
+    isSending?: boolean,
+  ) {
     if (!this.device?.isConnected) {
       return;
     }
-    for (const [index, opacity] of this.#opacities.entries()) {
-      await this.device?.setDisplayColorOpacity(index, opacity, false);
+    for (const [colorIndex, opacity] of this.#opacities.entries()) {
+      if (updateSelf) {
+        await this.setColorOpacity(
+          colorIndex,
+          this.deviceDisplayManager!.opacities[colorIndex],
+          false,
+          false,
+        );
+      } else {
+        await this.deviceDisplayManager!.setColorOpacity(
+          colorIndex,
+          opacity,
+          false,
+          false,
+          this,
+        );
+      }
     }
     if (sendImmediately) {
-      await this.flushContextCommands();
+      await this.flushContextCommands(isSending);
     }
   }
 
@@ -690,12 +831,15 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   get contextState() {
     return this.#contextStateHelper.state;
   }
-  serializeContextState() {
-    return this.#contextStateHelper.serialize(this.numberOfColors);
+  serializeContextState(other?: PartialDisplayContextState) {
+    return this.#contextStateHelper.serialize(this, this.numberOfColors, other);
   }
   #onContextStateUpdate(differences: DisplayContextStateKey[]) {
+    if (differences.length == 0) {
+      return;
+    }
     this.#dispatchEvent("contextState", {
-      contextState: structuredClone(this.contextState),
+      contextState: this.contextState,
       differences,
     });
   }
@@ -707,27 +851,44 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       keepColorIndices,
       keepSpriteColorIndices,
     });
-    this.#contextStateHelper.reset(
+    const differences = this.#contextStateHelper.reset(
       this.numberOfColors,
       keepColorIndices,
       keepSpriteColorIndices,
     );
+    _console.log("resetContextState differences", differences);
+    return differences;
   }
-  async #updateDeviceContextState(sendImmediately?: boolean) {
+  async #updateDeviceContextState(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    updateSelf?: boolean,
+  ) {
     if (!this.device?.isConnected) {
       return;
     }
-    // _console.log("updateDeviceContextState");
-    await this.device?.setDisplayContextState(
-      this.contextState,
-      sendImmediately,
-    );
+    _console.log("updateDeviceContextState", { sendImmediately, updateSelf });
+
+    if (updateSelf) {
+      await this.setContextState(
+        this.deviceDisplayManager!.contextState,
+        sendImmediately,
+      );
+    } else {
+      await this.deviceDisplayManager?.setContextState(
+        this.contextState,
+        sendImmediately,
+        isSending,
+        this,
+      );
+    }
   }
 
+  @ForwardToDeviceIfClient(2)
   async show(
     sendImmediately = true,
-    waitUntilReady = false,
-    isParsing?: boolean,
+    waitUntilReady?: boolean,
+    isSending?: boolean,
   ) {
     _console.log("showDisplay", { sendImmediately, waitUntilReady });
 
@@ -740,7 +901,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.show(
         sendImmediately,
         waitUntilReady,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       await wait(this.#interval);
@@ -750,7 +912,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       this.#setIsReady(true);
     }
   }
-  #interval = 50; // can remove when working with better smart
+  #interval = 50; // can remove when working with better glasses
   get interval() {
     return this.#interval;
   }
@@ -768,20 +930,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       return;
     }
     this.#isReady = isReady;
-    console.log({ isReady: this.#isReady });
+    _console.log({ isReady: this.#isReady });
     if (this.#isReady) {
       this.#onSentContextCommands();
       this.#drawFrontDrawStack();
       this.#dispatchEvent("ready", {});
     }
   }
+  async waitUntilReady() {
+    if (this.isReady) {
+      return;
+    }
+    await this.waitForEvent("ready");
+  }
 
+  @ForwardToDeviceIfClient(2)
   async clear(
     sendImmediately = true,
-    waitUntilReady = false,
-    isParsing?: boolean,
+    waitUntilReady?: boolean,
+    isSending?: boolean,
   ) {
-    _console.log("clearDisplay", { sendImmediately, waitUntilReady });
+    _console.log("clearDisplay", {
+      sendImmediately,
+      waitUntilReady,
+      isSending,
+    });
 
     this.#frontDrawStack.length = 0;
     this.#rearDrawStack.length = 0;
@@ -795,47 +968,45 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#isDrawingBlankSprite = false;
 
-    if (true) {
-      if (this.device?.isConnected && !this.#ignoreDevice) {
-        await this.deviceDisplayManager!.clear(
-          sendImmediately,
-          waitUntilReady,
-          isParsing,
-        );
-      } else {
-        await wait(this.#interval);
-        if (this.device) {
-          return;
-        }
-        this.#setIsReady(true);
-      }
+    if (this.device?.isConnected && !this.#ignoreDevice) {
+      await this.deviceDisplayManager!.clear(
+        sendImmediately,
+        waitUntilReady,
+        isSending,
+        this,
+      );
     } else {
+      await wait(this.#interval);
+      if (this.device) {
+        return;
+      }
       this.#setIsReady(true);
     }
   }
 
+  @ForwardToDeviceIfClient(3)
   async setColor(
     colorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    let colorRGB: DisplayColorRGB;
+    this.assertValidColorIndex(colorIndex);
+
     if (typeof color == "string") {
-      colorRGB = stringToRGB(color);
+      color = stringToRGB(color);
     } else {
-      colorRGB = color;
+      color = color;
     }
-    const colorHex = rgbToHex(colorRGB);
+    assertValidColor(color);
+
+    const colorHex = rgbToHex(color);
     if (this.colors[colorIndex] == colorHex) {
-      // _console.log(`redundant color #${colorIndex} ${colorHex}`);
+      _console.log(`redundant color #${colorIndex} ${colorHex}`);
       return;
     }
 
-    // _console.log(`setting color #${colorIndex}`, color);
-    this.assertValidColorIndex(colorIndex);
-    assertValidColor(colorRGB);
-
+    _console.log(`setting color #${colorIndex}`, color);
     this.#setColor(colorIndex, colorHex);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
@@ -843,7 +1014,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         colorIndex,
         color,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -851,12 +1023,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       }
     }
   }
+  serializeColors(other?: string[]): DisplayContextCommand[] {
+    return serializeColors(this, other);
+  }
 
+  @ForwardToDeviceIfClient(3)
   async setColorOpacity(
     colorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidColorIndex(colorIndex);
     assertValidOpacity(opacity);
@@ -872,7 +1048,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         colorIndex,
         opacity,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -880,102 +1057,152 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       }
     }
   }
+  @ForwardToDeviceIfClient(2)
   async setOpacity(
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidOpacity(opacity);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setOpacity(
         opacity,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     }
     this.#opacities.forEach((_, colorIndex) => {
       this.#setColorOpacity(colorIndex, opacity);
     });
   }
+  serializeOpacities(other?: number[]): DisplayContextCommand[] {
+    return serializeOpacities(this, other);
+  }
 
   // CONTEXT COMMANDS
   #contextStack: DisplayContextState[] = [];
-  async #saveContext(sendImmediately?: boolean) {
-    this.#contextStack.push(structuredClone(this.contextState));
-    if (!this.#ignoreDevice) {
-      await this.#updateDeviceContextState(sendImmediately);
-    }
+  #saveContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("#saveContext", { sendImmediately, isSending });
+    const savedContext = structuredClone(this.contextState);
+    this.#contextStack.push(savedContext);
+    _console.log("#savedContext", savedContext, {
+      "#contextStack.length": this.#contextStack.length,
+    });
   }
-  async saveContext(sendImmediately?: boolean, isParsing?: boolean) {
-    //_console.log("saveContext");
-    if (true) {
-      await this.#saveContext(sendImmediately);
-    } else {
-      if (this.device?.isConnected && !this.#ignoreDevice) {
+  @ForwardToDeviceIfClient(1)
+  async saveContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("saveContext");
+    this.#saveContext(sendImmediately, isSending);
+
+    if (this.device?.isConnected && !this.#ignoreDevice) {
+      if (true) {
+        // we don't clear the context on save
+        // this.#updateDeviceContextState(sendImmediately, isSending);
+      } else {
         await this.deviceDisplayManager!.saveContext(
           sendImmediately,
-          isParsing,
+          isSending,
+          this,
         );
+      }
+    } else {
+      if (sendImmediately) {
+        this.#onSentContextCommands();
       }
     }
   }
-  async #restoreContext(sendImmediately?: boolean) {
-    const contextState = this.#contextStack.pop();
-    if (!contextState) {
+  #restoreContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("#restoreContext", { sendImmediately, isSending });
+
+    const restoredContext = this.#contextStack.pop();
+    if (!restoredContext) {
       _console.warn("#contextStack empty");
-      return;
+      return [];
     }
-    this.#contextStateHelper.update(contextState);
-    if (!this.#ignoreDevice) {
-      await this.#updateDeviceContextState(sendImmediately);
-    }
+    _console.log("#restoredContext", restoredContext, {
+      "#contextStack.length": this.#contextStack.length,
+    });
+    const differences = this.#contextStateHelper.update(restoredContext);
+    _console.log("restoreContext differences", differences);
+    return differences;
   }
-  async restoreContext(sendImmediately?: boolean, isParsing?: boolean) {
-    //_console.log("restoreContext");
-    if (true) {
-      await this.#restoreContext(sendImmediately);
-    } else {
-      if (this.device?.isConnected && !this.#ignoreDevice) {
+  @ForwardToDeviceIfClient(1)
+  async restoreContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("restoreContext", { sendImmediately, isSending });
+    const differences = this.#restoreContext(sendImmediately);
+
+    if (this.device?.isConnected && !this.#ignoreDevice) {
+      if (true) {
+        this.#updateDeviceContextState(sendImmediately, isSending);
+      } else {
         await this.deviceDisplayManager!.restoreContext(
           sendImmediately,
-          isParsing,
+          isSending,
+          this,
         );
       }
-    }
-  }
-  async #clearContext(sendImmediately?: boolean) {
-    this.#resetContextState(
-      true,
-      !this.#isDrawingSprite && !this.#isDrawingBlankSprite, // FIX?
-    );
-    if (false) {
-      if (!this.#ignoreDevice) {
-        await this.#updateDeviceContextState(sendImmediately);
+    } else {
+      if (sendImmediately) {
+        this.#onSentContextCommands();
       }
     }
+
+    this.#onContextStateUpdate(differences);
   }
-  async clearContext(sendImmediately?: boolean, isParsing?: boolean) {
-    //_console.log("clearContext");
-    await this.#clearContext(sendImmediately);
-    if (this.device?.isConnected && !this.#ignoreDevice) {
-      await this.deviceDisplayManager!.clearContext(sendImmediately, isParsing);
+  #clearContext(isSending?: boolean) {
+    _console.log("#clearContext", { isSending });
+    const differences = this.#resetContextState(
+      true,
+      this.#isDrawingSprite || this.#isDrawingBlankSprite, // FIX?
+    );
+    return differences;
+  }
+  @ForwardToDeviceIfClient(1)
+  async clearContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("clearContext", { sendImmediately, isSending });
+    const differences = this.#clearContext(isSending);
+    if (differences.length == 0) {
+      _console.log("no need to clear context - skipping");
+      return;
     }
+
+    if (this.device?.isConnected && !this.#ignoreDevice) {
+      if (false) {
+        this.#updateDeviceContextState(sendImmediately, isSending);
+      } else {
+        await this.deviceDisplayManager!.clearContext(
+          sendImmediately,
+          isSending,
+          this,
+        );
+      }
+    } else {
+      if (sendImmediately) {
+        this.#onSentContextCommands();
+      }
+    }
+
+    this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(2)
   async selectBackgroundColor(
     backgroundColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidColorIndex(backgroundColorIndex);
     const differences = this.#contextStateHelper.update({
       backgroundColorIndex,
     });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectBackgroundColor(
         backgroundColorIndex,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -984,12 +1211,17 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async selectFillColor(
     fillColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    _console.log("selectFillColor", { fillColorIndex, sendImmediately });
+    _console.log("selectFillColor", {
+      fillColorIndex,
+      sendImmediately,
+      isSending,
+    });
     this.assertValidColorIndex(fillColorIndex);
     const differences = this.#contextStateHelper.update({
       fillColorIndex,
@@ -999,7 +1231,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.selectFillColor(
         fillColorIndex,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1008,21 +1241,29 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async selectLineColor(
     lineColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidColorIndex(lineColorIndex);
     const differences = this.#contextStateHelper.update({
       lineColorIndex,
     });
 
+    _console.log("selectLineColor", {
+      lineColorIndex,
+      sendImmediately,
+      isSending,
+    });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectLineColor(
         lineColorIndex,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1031,11 +1272,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setIgnoreFill(
     ignoreFill: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
+    _console.log("setIgnoreFill", { ignoreFill, sendImmediately, isSending });
     const differences = this.#contextStateHelper.update({
       ignoreFill,
     });
@@ -1044,7 +1287,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setIgnoreFill(
         ignoreFill,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1053,19 +1297,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setIgnoreLine(
     ignoreLine: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const differences = this.#contextStateHelper.update({
       ignoreLine,
     });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setIgnoreLine(
         ignoreLine,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1074,19 +1321,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setFillBackground(
     fillBackground: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const differences = this.#contextStateHelper.update({
       fillBackground,
     });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setFillBackground(
         fillBackground,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1103,10 +1353,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       Math.max(this.width, this.height),
     );
   }
+  @ForwardToDeviceIfClient(2)
   async setLineWidth(
     lineWidth: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidLineWidth(lineWidth);
     const differences = this.#contextStateHelper.update({
@@ -1117,7 +1368,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setLineWidth(
         lineWidth,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1126,16 +1378,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
-
+  @ForwardToDeviceIfClient(3)
   async setAlignment(
     alignmentDirection: DisplayAlignmentDirection,
     alignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertEnumWithError(
-      alignmentDirection,
       DisplayAlignmentDirections,
+      alignmentDirection,
     );
     const alignmentCommand =
       DisplayAlignmentDirectionToCommandType[alignmentDirection];
@@ -1144,6 +1396,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       [alignmentKey]: alignment,
     });
+
     // _console.log({
     //   alignmentKey,
     //   alignment,
@@ -1156,7 +1409,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         alignmentDirection,
         alignment,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1168,28 +1422,29 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setHorizontalAlignment(
     horizontalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setAlignment(
       "horizontal",
       horizontalAlignment,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setVerticalAlignment(
     verticalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setAlignment(
       "vertical",
       verticalAlignment,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetAlignment(sendImmediately?: boolean, isParsing?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async resetAlignment(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       verticalAlignment: DefaultDisplayContextState.verticalAlignment,
       horizontalAlignment: DefaultDisplayContextState.horizontalAlignment,
@@ -1198,7 +1453,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetAlignment(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1208,15 +1464,17 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(3)
   async setRotation(
     rotation: number,
     isRadians: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     rotation = isRadians ? rotation : degToRad(rotation);
     rotation = normalizeRadians(rotation);
     // _console.log({ rotation });
+    isRadians = true;
 
     const differences = this.#contextStateHelper.update({
       rotation,
@@ -1225,9 +1483,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setRotation(
         rotation,
-        true,
+        isRadians,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1236,14 +1495,17 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
-  async clearRotation(sendImmediately?: boolean, isParsing?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async clearRotation(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       rotation: 0,
     });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearRotation(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1252,10 +1514,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setSegmentStartCap(
     segmentStartCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidSegmentCap(segmentStartCap);
     const differences = this.#contextStateHelper.update({
@@ -1267,7 +1530,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentStartCap(
         segmentStartCap,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1276,10 +1540,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setSegmentEndCap(
     segmentEndCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidSegmentCap(segmentEndCap);
     const differences = this.#contextStateHelper.update({
@@ -1291,7 +1556,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentEndCap(
         segmentEndCap,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1300,10 +1566,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setSegmentCap(
     segmentCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidSegmentCap(segmentCap);
     const differences = this.#contextStateHelper.update({
@@ -1316,7 +1583,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentCap(
         segmentCap,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1325,10 +1593,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setSegmentStartRadius(
     segmentStartRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const differences = this.#contextStateHelper.update({
       segmentStartRadius,
@@ -1339,7 +1608,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentStartRadius(
         segmentStartRadius,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1348,10 +1618,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(2)
   async setSegmentEndRadius(
     segmentEndRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const differences = this.#contextStateHelper.update({
       segmentEndRadius,
@@ -1362,7 +1633,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentEndRadius(
         segmentEndRadius,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1372,10 +1644,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
   // START
+  @ForwardToDeviceIfClient(2)
   async setSegmentRadius(
     segmentRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const differences = this.#contextStateHelper.update({
       segmentStartRadius: segmentRadius,
@@ -1387,7 +1660,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setSegmentRadius(
         segmentRadius,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1396,13 +1670,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToDeviceIfClient(3)
   async setCrop(
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    _console.assertEnumWithError(cropDirection, DisplayCropDirections);
+    _console.assertEnumWithError(DisplayCropDirections, cropDirection);
     crop = Math.max(0, crop);
     const cropKey = DisplayCropDirectionToStateKey[cropDirection];
     const differences = this.#contextStateHelper.update({
@@ -1414,7 +1689,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         cropDirection,
         crop,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1426,32 +1702,33 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setCropTop(
     cropTop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("top", cropTop, sendImmediately, isParsing);
+    await this.setCrop("top", cropTop, sendImmediately, isSending);
   }
   async setCropRight(
     cropRight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("right", cropRight, sendImmediately, isParsing);
+    await this.setCrop("right", cropRight, sendImmediately, isSending);
   }
   async setCropBottom(
     cropBottom: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("bottom", cropBottom, sendImmediately, isParsing);
+    await this.setCrop("bottom", cropBottom, sendImmediately, isSending);
   }
   async setCropLeft(
     cropLeft: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("left", cropLeft, sendImmediately, isParsing);
+    await this.setCrop("left", cropLeft, sendImmediately, isSending);
   }
-  async clearCrop(sendImmediately?: boolean, isParsing?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async clearCrop(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       cropTop: 0,
       cropRight: 0,
@@ -1460,7 +1737,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      await this.deviceDisplayManager!.clearCrop(sendImmediately, isParsing);
+      await this.deviceDisplayManager!.clearCrop(
+        sendImmediately,
+        isSending,
+        this,
+      );
     } else {
       if (sendImmediately) {
         this.#onSentContextCommands();
@@ -1469,13 +1750,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(3)
   async setRotationCrop(
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    _console.assertEnumWithError(cropDirection, DisplayCropDirections);
+    _console.assertEnumWithError(DisplayCropDirections, cropDirection);
     const cropCommand =
       DisplayRotationCropDirectionToCommandType[cropDirection];
     const cropKey = DisplayRotationCropDirectionToStateKey[cropDirection];
@@ -1489,7 +1771,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         cropDirection,
         crop,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1501,52 +1784,53 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setRotationCropTop(
     rotationCropTop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "top",
       rotationCropTop,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropRight(
     rotationCropRight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "right",
       rotationCropRight,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropBottom(
     rotationCropBottom: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "bottom",
       rotationCropBottom,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropLeft(
     rotationCropLeft: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "left",
       rotationCropLeft,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async clearRotationCrop(sendImmediately?: boolean, isParsing?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async clearRotationCrop(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       rotationCropTop: 0,
       rotationCropRight: 0,
@@ -1557,7 +1841,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearRotationCrop(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1573,11 +1858,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   get bitmapColors() {
     return this.bitmapColorIndices.map((colorIndex) => this.colors[colorIndex]);
   }
+  @ForwardToDeviceIfClient(3)
   async selectBitmapColor(
     bitmapColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidColorIndex(bitmapColorIndex);
     const bitmapColorIndices = this.contextState.bitmapColorIndices.slice();
@@ -1593,7 +1879,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         bitmapColorIndex,
         colorIndex,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1603,10 +1890,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(2)
   async selectBitmapColors(
     bitmapColorPairs: DisplayBitmapColorPair[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertRangeWithError(
       "bitmapColors",
@@ -1629,7 +1917,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.selectBitmapColors(
         bitmapColorPairs,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1643,34 +1932,35 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     bitmapColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColor(
       this.bitmapColorIndices[bitmapColorIndex],
       color,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setBitmapColorOpacity(
     bitmapColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColorOpacity(
       this.bitmapColorIndices[bitmapColorIndex],
       opacity,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
+  @ForwardToDeviceIfClient(3)
   async setBitmapScaleDirection(
     direction: DisplayScaleDirection,
     bitmapScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     bitmapScale = clamp(bitmapScale, minDisplayScale, maxDisplayScale);
     bitmapScale = roundScale(bitmapScale);
@@ -1695,7 +1985,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         direction,
         bitmapScale,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1704,46 +1995,45 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
-
   async setBitmapScaleX(
     bitmapScaleX: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "x",
       bitmapScaleX,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setBitmapScaleY(
     bitmapScaleY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "y",
       bitmapScaleY,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToDeviceIfClient(2)
   async setBitmapScale(
     bitmapScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "all",
       bitmapScale,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetBitmapScale(sendImmediately?: boolean, isParsing?: boolean) {
-    //return this.setBitmapScaleDirection("all", 1, sendImmediately);
-
+  @ForwardToDeviceIfClient(1)
+  async resetBitmapScale(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       bitmapScaleX: 1,
       bitmapScaleY: 1,
@@ -1752,7 +2042,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetBitmapScale(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1778,11 +2069,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       (colorIndex) => this.colors[colorIndex],
     );
   }
+  @ForwardToDeviceIfClient(3)
   async selectSpriteColor(
     spriteColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     this.assertValidColorIndex(spriteColorIndex);
     const spriteColorIndices = this.contextState.spriteColorIndices.slice();
@@ -1804,7 +2096,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         spriteColorIndex,
         colorIndex,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1814,10 +2107,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(2)
   async selectSpriteColors(
     spriteColorPairs: DisplaySpriteColorPair[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertRangeWithError(
       "spriteColors",
@@ -1846,7 +2140,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.selectSpriteColors(
         spriteColorPairs,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1860,30 +2155,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     spriteColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColor(
       this.spriteColorIndices[spriteColorIndex],
       color,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteColorOpacity(
     spriteColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColorOpacity(
       this.spriteColorIndices[spriteColorIndex],
       opacity,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
-  async resetSpriteColors(sendImmediately?: boolean, isParsing?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async resetSpriteColors(sendImmediately?: boolean, isSending?: boolean) {
     const spriteColorIndices = new Array(this.numberOfColors).fill(0);
     const differences = this.#contextStateHelper.update({
       spriteColorIndices,
@@ -1892,7 +2188,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetSpriteColors(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1902,11 +2199,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(3)
   async setSpriteScaleDirection(
     direction: DisplayScaleDirection,
     spriteScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     spriteScale = clamp(spriteScale, minDisplayScale, maxDisplayScale);
     spriteScale = roundScale(spriteScale);
@@ -1930,7 +2228,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         direction,
         spriteScale,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1943,42 +2242,41 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setSpriteScaleX(
     spriteScaleX: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "x",
       spriteScaleX,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteScaleY(
     spriteScaleY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "y",
       spriteScaleY,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteScale(
     spriteScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "all",
       spriteScale,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetSpriteScale(sendImmediately?: boolean, isParsing?: boolean) {
-    //return this.setSpriteScaleDirection("all", 1, sendImmediately);
-
+  @ForwardToDeviceIfClient(1)
+  async resetSpriteScale(sendImmediately?: boolean, isSending?: boolean) {
     const differences = this.#contextStateHelper.update({
       spriteScaleX: 1,
       spriteScaleY: 1,
@@ -1987,7 +2285,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetSpriteScale(
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -1997,10 +2296,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(2)
   async setSpritesLineHeight(
     spritesLineHeight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     spritesLineHeight = Math.round(spritesLineHeight);
     this.assertValidLineWidth(spritesLineHeight);
@@ -2008,11 +2308,19 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       spritesLineHeight,
     });
 
+    _console.log("setSpritesLineHeight", {
+      spritesLineHeight,
+      sendImmediately,
+      isSending,
+      differences,
+    });
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpritesLineHeight(
         spritesLineHeight,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2022,11 +2330,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  @ForwardToDeviceIfClient(3)
   async setSpritesDirectionGeneric(
     direction: DisplayDirection,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidDirection(direction);
     const stateKey: DisplayContextStateKey = isOrthogonal
@@ -2037,11 +2346,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      this.deviceDisplayManager!.setSpritesDirectionGeneric(
+      await this.deviceDisplayManager!.setSpritesDirectionGeneric(
         direction,
         isOrthogonal,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2053,33 +2363,34 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setSpritesDirection(
     spritesDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesDirectionGeneric(
       spritesDirection,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineDirection(
     spritesLineDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesDirectionGeneric(
       spritesLineDirection,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
+  @ForwardToDeviceIfClient(3)
   async setSpritesSpacingGeneric(
     spacing: number,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const stateKey: DisplayContextStateKey = isOrthogonal
       ? "spritesLineSpacing"
@@ -2089,11 +2400,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      this.deviceDisplayManager!.setSpritesSpacingGeneric(
+      await this.deviceDisplayManager!.setSpritesSpacingGeneric(
         spacing,
         isOrthogonal,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2105,33 +2417,34 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setSpritesSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesSpacingGeneric(
       spritesSpacing,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesSpacingGeneric(
       spritesSpacing,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
+  @ForwardToDeviceIfClient(3)
   async setSpritesAlignmentGeneric(
     alignment: DisplayAlignment,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidAlignment(alignment);
     const stateKey: DisplayContextStateKey = isOrthogonal
@@ -2142,11 +2455,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      this.deviceDisplayManager!.setSpritesAlignmentGeneric(
+      await this.deviceDisplayManager!.setSpritesAlignmentGeneric(
         alignment,
         isOrthogonal,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2158,25 +2472,25 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async setSpritesAlignment(
     spritesAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesAlignmentGeneric(
       spritesAlignment,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineAlignment(
     spritesLineAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesAlignmentGeneric(
       spritesLineAlignment,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
@@ -2210,13 +2524,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.context.fillRect(x, y, width, height);
     this.#restore();
   }
+  @ForwardToDeviceIfClient(5)
   async clearRect(
     x: number,
     y: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
@@ -2229,7 +2544,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         width,
         height,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2513,13 +2829,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#restore();
   }
+  @ForwardToDeviceIfClient(5)
   async drawRect(
     offsetX: number,
     offsetY: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
     //console.log("drawRect contextState", contextState);
@@ -2533,7 +2850,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         width,
         height,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2584,6 +2902,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#restore();
   }
+  @ForwardToDeviceIfClient(6)
   async drawRoundRect(
     offsetX: number,
     offsetY: number,
@@ -2591,7 +2910,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     height: number,
     borderRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
@@ -2612,7 +2931,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         height,
         borderRadius,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2644,12 +2964,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       contextState,
     );
   }
+  @ForwardToDeviceIfClient(4)
   async drawCircle(
     offsetX: number,
     offsetY: number,
     radius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
@@ -2661,7 +2982,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         offsetY,
         radius,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2687,13 +3009,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       contextState,
     );
   }
+  @ForwardToDeviceIfClient(5)
   async drawEllipse(
     offsetX: number,
     offsetY: number,
     radiusX: number,
     radiusY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
@@ -2712,7 +3035,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radiusX,
         radiusY,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2790,13 +3114,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#restore();
   }
+  @ForwardToDeviceIfClient(5)
   async drawRegularPolygon(
     offsetX: number,
     offsetY: number,
     radius: number,
     numberOfSides: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     if (numberOfSides < 3) {
       _console.error(`invalid numberOfSides ${numberOfSides}`);
@@ -2819,7 +3144,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radius,
         numberOfSides,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -2969,13 +3295,23 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#restore();
   }
-  async drawPolygon(points: Vector2[], sendImmediately?: boolean) {
+  @ForwardToDeviceIfClient(2)
+  async drawPolygon(
+    points: Vector2[],
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
       this.#drawPolygonToCanvas(0, 0, points, contextState),
     );
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      await this.deviceDisplayManager!.drawPolygon(points, sendImmediately);
+      await this.deviceDisplayManager!.drawPolygon(
+        points,
+        sendImmediately,
+        isSending,
+        this,
+      );
     }
   }
   #getWireframeBoundingBox(
@@ -3025,10 +3361,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#restore();
   }
+  @ForwardToDeviceIfClient(2)
   async drawWireframe(
     wireframe: DisplayWireframe,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     wireframe = trimWireframe(wireframe);
     if (wireframe.points.length == 0) {
@@ -3049,7 +3386,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.drawWireframe(
         wireframe,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3199,11 +3537,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     );
     this.#drawSegmentsToCanvas(curvePoints, contextState);
   }
+  @ForwardToDeviceIfClient(3)
   async drawCurve(
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidNumberOfControlPoints(curveType, controlPoints);
     const contextState = structuredClone(this.contextState);
@@ -3215,7 +3554,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         curveType,
         controlPoints,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3254,11 +3594,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     // _console.log({ curveType, controlPoints, curvePoints });
     this.#drawSegmentsToCanvas(curvePoints, contextState);
   }
+  @ForwardToDeviceIfClient(3)
   async drawCurves(
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
     const contextState = structuredClone(this.contextState);
@@ -3270,7 +3611,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         curveType,
         controlPoints,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3282,41 +3624,41 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async drawQuadraticBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.drawCurve(
       "quadratic",
       controlPoints,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async drawQuadraticBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.drawCurves(
       "quadratic",
       controlPoints,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
   async drawCubicBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.drawCurve("cubic", controlPoints, sendImmediately, isParsing);
+    await this.drawCurve("cubic", controlPoints, sendImmediately, isSending);
   }
   async drawCubicBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.drawCurves("cubic", controlPoints, sendImmediately, isParsing);
+    await this.drawCurves("cubic", controlPoints, sendImmediately, isSending);
   }
 
   #drawPathToCanvas(
@@ -3351,11 +3693,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       this.#drawSegmentsToCanvas(curvePoints, contextState);
     }
   }
+  @ForwardToDeviceIfClient(3)
   async _drawPath(
     isClosed: boolean,
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     assertValidPath(curves);
     const contextState = structuredClone(this.contextState);
@@ -3367,7 +3710,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         isClosed,
         curves,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3378,16 +3722,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async drawPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this._drawPath(false, curves, sendImmediately, isParsing);
+    await this._drawPath(false, curves, sendImmediately, isSending);
   }
   async drawClosedPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this._drawPath(true, curves, sendImmediately, isParsing);
+    await this._drawPath(true, curves, sendImmediately, isSending);
   }
 
   #getLocalSegmentBoundingBox(
@@ -3556,13 +3900,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#restore();
   }
+  @ForwardToDeviceIfClient(5)
   async drawSegment(
     startX: number,
     startY: number,
     endX: number,
     endY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     if (startX == endX && startY == endY) {
       _console.error(`cannot draw segment of length 0`);
@@ -3579,7 +3924,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         endX,
         endY,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3686,10 +4032,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#restore();
   }
+  @ForwardToDeviceIfClient(2)
   async drawSegments(
     points: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
     // _console.log({ points });
@@ -3701,7 +4048,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.drawSegments(
         points,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3730,6 +4078,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     );
   }
 
+  @ForwardToDeviceIfClient(7)
   async drawArc(
     offsetX: number,
     offsetY: number,
@@ -3738,9 +4087,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
+    isSending?: boolean,
   ) {
     startAngle = isRadians ? startAngle : degToRad(startAngle);
     angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
+    isRadians = true;
 
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
@@ -3750,7 +4101,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radius,
         startAngle,
         angleOffset,
-        true,
+        isRadians,
         contextState,
       ),
     );
@@ -3761,8 +4112,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radius,
         startAngle,
         angleOffset,
-        true,
+        isRadians,
         sendImmediately,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -3780,6 +4133,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isRadians: boolean,
     contextState: DisplayContextState,
   ) {
+    // _console.log("drawArcEllipseToCanvas");
+
     startAngle = isRadians ? startAngle : degToRad(startAngle);
     angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
     isRadians = true;
@@ -3851,6 +4206,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#restore();
   }
+  @ForwardToDeviceIfClient(8)
   async drawArcEllipse(
     offsetX: number,
     offsetY: number,
@@ -3860,7 +4216,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     startAngle = isRadians ? startAngle : degToRad(startAngle);
     angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
@@ -3875,7 +4231,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radiusY,
         startAngle,
         angleOffset,
-        true,
+        isRadians,
         contextState,
       ),
     );
@@ -3887,9 +4243,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         radiusY,
         startAngle,
         angleOffset,
-        true,
+        isRadians,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     }
   }
@@ -3979,15 +4336,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.assertValidNumberOfColors(bitmap.numberOfColors);
     assertValidBitmapPixels(bitmap);
   }
+  @ForwardToDeviceIfClient(4)
   async drawBitmap(
     offsetX: number,
     offsetY: number,
     bitmap: DisplayBitmap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
+    _console.log("drawBitmap", {
+      offsetX,
+      offsetY,
+      bitmap,
+      sendImmediately,
+      isSending,
+    });
     this.assertValidBitmap(bitmap);
-    // _console.log("drawBitmap", { offsetX, offsetY, bitmap, sendImmediately });
     const contextState = structuredClone(this.contextState);
     this.#rearDrawStack.push(() =>
       this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState),
@@ -3998,7 +4362,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         offsetY,
         bitmap,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     }
   }
@@ -4015,73 +4380,147 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   getSpriteSheetByIndex(index: number) {
     return getSpriteSheetByIndex(this, index);
   }
+
   async uploadSpriteSheet(spriteSheet: DisplaySpriteSheet) {
+    _console.log("uploadSpriteSheet", spriteSheet);
+    verifySpriteSheet(spriteSheet);
+    const isPending =
+      this.deviceDisplayManager?.pendingSpriteSheet == spriteSheet;
     spriteSheet = structuredClone(spriteSheet);
-    if (!this.#spriteSheets[spriteSheet.name]) {
-      this.#spriteSheetIndices[spriteSheet.name] = Object.keys(
-        this.#spriteSheets,
-      ).length;
+    if (isPending) {
+      _console.log("spriteSheet is already pending under device - won't copy");
+      this.deviceDisplayManager!.pendingSpriteSheet = spriteSheet;
     }
-    this.#spriteSheets[spriteSheet.name] = spriteSheet;
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      await this.deviceDisplayManager!.uploadSpriteSheet(spriteSheet);
+      await this.deviceDisplayManager!.uploadSpriteSheet(spriteSheet, this);
+      const spriteSheetIndex =
+        this.deviceDisplayManager!.spriteSheetIndices[spriteSheet.name];
+      _console.assertWithError(
+        spriteSheetIndex != undefined,
+        `no spriteSheetIndex found for spriteSheetName "${spriteSheet.name}"`,
+      );
+      this.#spriteSheets[spriteSheet.name] = spriteSheet;
+      this.#spriteSheetIndices[spriteSheet.name] = spriteSheetIndex;
+      _console.log(
+        `updated spriteSheetIndex #${this.#spriteSheetIndices[spriteSheet.name]} for spriteSheet "${spriteSheet.name}" after uploading to device`,
+      );
+
+      if (
+        spriteSheetIndex ==
+        // @ts-expect-error
+        this.deviceDisplayManager!._pendingSelectedSpriteSheetIndex
+      ) {
+        await this.selectSpriteSheet(spriteSheet.name, true, true);
+      }
+    } else {
+      this.#spriteSheets[spriteSheet.name] = spriteSheet;
+      _console.log(`added spriteSheet "${spriteSheet.name}" (no index)`);
     }
   }
   async uploadSpriteSheets(spriteSheets: DisplaySpriteSheet[]) {
+    _console.log("uploadSpriteSheets", spriteSheets);
     for (const spriteSheet of spriteSheets) {
       _console.log(`uploading spriteSheet "${spriteSheet.name}"...`);
       await this.uploadSpriteSheet(spriteSheet);
     }
+    _console.log("finished uploadSpriteSheets", spriteSheets);
   }
   assertLoadedSpriteSheet(spriteSheetName: string) {
     assertLoadedSpriteSheet(this, spriteSheetName);
   }
-  assertSelectedSpriteSheet(spriteSheetName: string) {
-    assertSelectedSpriteSheet(this, spriteSheetName);
+  @ForwardToDeviceIfClient(1)
+  assertSelectedSpriteSheet(spriteSheetName: string, isSending?: boolean) {
+    assertSelectedSpriteSheet(this, spriteSheetName, isSending);
   }
-  assertAnySelectedSpriteSheet() {
-    assertAnySelectedSpriteSheet(this);
+  @ForwardToDeviceIfClient(0)
+  assertAnySelectedSpriteSheet(isSending?: boolean) {
+    assertAnySelectedSpriteSheet(this, isSending);
   }
-  assertSprite(spriteName: string) {
-    return assertSprite(this, spriteName);
+  @ForwardToDeviceIfClient(1)
+  assertSprite(spriteName: string, isSending?: boolean) {
+    return assertSprite(this, spriteName, isSending);
   }
-  getSprite(spriteName: string): DisplaySprite | undefined {
-    return getSprite(this, spriteName);
+  @ForwardToDeviceIfClient(1)
+  getSprite(
+    spriteName: string,
+    isSending?: boolean,
+  ): DisplaySprite | undefined {
+    return getSprite(this, spriteName, isSending);
   }
+  @ForwardToDeviceIfClient(1)
   getSpriteSheetPalette(
     paletteName: string,
+    isSending?: boolean,
   ): DisplaySpriteSheetPalette | undefined {
-    return getSpriteSheetPalette(this, paletteName);
+    return getSpriteSheetPalette(this, paletteName, isSending);
   }
+  @ForwardToDeviceIfClient(1)
   getSpriteSheetPaletteSwap(
     paletteSwapName: string,
+    isSending?: boolean,
   ): DisplaySpriteSheetPaletteSwap | undefined {
-    return getSpriteSheetPaletteSwap(this, paletteSwapName);
+    return getSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
   }
+  @ForwardToDeviceIfClient(2)
   getSpritePaletteSwap(
     spriteName: string,
     paletteSwapName: string,
+    isSending?: boolean,
   ): DisplaySpritePaletteSwap | undefined {
-    return getSpritePaletteSwap(this, spriteName, paletteSwapName);
+    return getSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
   }
-  get selectedSpriteSheet() {
+  @ForwardToDeviceIfClient(0)
+  getSelectedSpriteSheet(isSending?: boolean) {
     if (this.contextState.spriteSheetName) {
       return this.#spriteSheets[this.contextState.spriteSheetName];
     }
   }
-  get selectedSpriteSheetName() {
-    return this.selectedSpriteSheet?.name;
+  @ForwardToDeviceIfClient(0)
+  getSelectedSpriteSheetIndex(isSending?: boolean) {
+    return this.#spriteSheetIndices[
+      this.getSelectedSpriteSheetName(isSending)!
+    ];
   }
-  async selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean) {
+  @ForwardToDeviceIfClient(0)
+  getSelectedSpriteSheetName(isSending?: boolean) {
+    return this.getSelectedSpriteSheet(isSending)?.name;
+  }
+  @ForwardToDeviceIfClient(2)
+  async selectSpriteSheet(
+    spriteSheetName: string,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    _console.log("selectSpriteSheet", {
+      spriteSheetName,
+      sendImmediately,
+      isSending,
+    });
     this.assertLoadedSpriteSheet(spriteSheetName);
     const differences = this.#contextStateHelper.update({
       spriteSheetName,
     });
 
+    if (
+      isSending &&
+      // @ts-expect-error
+      this.deviceDisplayManager!._pendingSelectedSpriteSheetIndex != undefined
+    ) {
+      _console.log(
+        // @ts-expect-error
+        `clearing _pendingSelectedSpriteSheetIndex #${this.deviceDisplayManager!._pendingSelectedSpriteSheetIndex}`,
+      );
+      // @ts-expect-error
+      this.deviceDisplayManager!._pendingSelectedSpriteSheetIndex = undefined;
+    }
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      this.deviceDisplayManager!.selectSpriteSheet(
+      await this.deviceDisplayManager!.selectSpriteSheet(
         spriteSheetName,
         sendImmediately,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -4094,7 +4533,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     command: DisplayContextCommand,
     contextState: DisplayContextState,
   ) {
-    _console.log("runSpriteCommand", command);
+    // _console.log("runSpriteCommand", command);
     if (command.type == "drawSprite") {
       const spriteSheet = this.spriteSheets[contextState.spriteSheetName!];
       const sprite = spriteSheet.sprites[command.spriteIndex];
@@ -4126,6 +4565,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     sprite: DisplaySprite,
     contextState: DisplayContextState,
   ) {
+    _console.log("drawSprite");
     //this.#setIgnoreDevice(true);
     this.#saveContextForSprite(offsetX, offsetY, sprite, contextState);
     this.#setIsDrawingSprite(true);
@@ -4137,19 +4577,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#restoreContextForSprite();
     this.#setIsDrawingSprite(false);
     //this.#setIgnoreDevice(false);
+    _console.log("finished drawSprite");
   }
+  @ForwardToDeviceIfClient(4)
   async drawSprite(
     offsetX: number,
     offsetY: number,
     spriteName: string,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
+    _console.log("drawSprite", { offsetX, offsetY, spriteName });
     _console.assertWithError(
-      this.selectedSpriteSheet,
+      this.getSelectedSpriteSheet(isSending),
       "no spriteSheet selected",
     );
-    const sprite = this.selectedSpriteSheet?.sprites.find(
+    const sprite = this.getSelectedSpriteSheet(isSending)?.sprites.find(
       (sprite) => sprite.name == spriteName,
     );
     _console.assertWithError(sprite, `sprite "${spriteName}" not found`);
@@ -4165,7 +4608,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         offsetY,
         spriteName,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -4179,7 +4623,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     spriteLines: DisplaySpriteLines,
     contextState: DisplayContextState,
   ) {
-    // _console.log({ offsetX, offsetY, spriteLines });
+    _console.log("#drawSpritesToCanvas", spriteLines);
 
     const { expandedSpritesLines, lineBreadths, localSize, size } =
       getSpriteLinesMetrics(spriteLines, this.#spriteSheets, contextState);
@@ -4217,6 +4661,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#setIsDrawingSprite(true);
 
     this.#saveContext();
+
     this.clearCrop();
     this.clearRotation();
     this.clearRotationCrop();
@@ -4399,13 +4844,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#setIsDrawingSprite(false);
     //this.#setIgnoreDevice(false);
+
+    _console.log("finished #drawSpritesToCanvas");
   }
+  @ForwardToDeviceIfClient(4)
   async drawSprites(
     offsetX: number,
     offsetY: number,
     spriteLines: DisplaySpriteLines,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertWithError(
       this.contextState.spritesLineHeight > 0,
@@ -4422,7 +4870,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         offsetY,
         spriteLines,
         sendImmediately,
-        isParsing,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -4437,7 +4886,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     spriteSheet: DisplaySpriteSheet,
     paletteName?: string,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return drawSpriteFromSpriteSheet(
       this,
@@ -4447,9 +4896,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       spriteSheet,
       paletteName,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToDeviceIfClient(7)
   async drawSpritesString(
     offsetX: number,
     offsetY: number,
@@ -4458,27 +4908,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
+    _console.log("drawSpritesString", { offsetX, offsetY, string, isSending });
     const spriteLines = this.stringToSpriteLines(
       string,
       requireAll,
       maxLineBreadth,
       separators,
+      isSending,
     );
     await this.drawSprites(
       offsetX,
       offsetY,
       spriteLines,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToDeviceIfClient(4)
   stringToSpriteLines(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
+    isSending?: boolean,
   ): DisplaySpriteLines {
     return stringToSpriteLines(
       string,
@@ -4489,11 +4943,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       separators,
     );
   }
+  @ForwardToDeviceIfClient(4)
   stringToSpriteLinesMetrics(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
+    isSending?: boolean,
   ) {
     return stringToSpriteLinesMetrics(
       string,
@@ -4506,19 +4962,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   }
 
   // BRIGHTNESS
-  #brightness: DisplayBrightness = "medium";
+  #brightness: number = 50;
   get brightness() {
     return this.#brightness;
   }
-  #brightnessOpacities: Record<DisplayBrightness, number> = {
-    veryLow: 0.5,
-    low: 0.7,
-    medium: 0.9,
-    high: 0.95,
-    veryHigh: 1,
-  };
   get #brightnessOpacity() {
-    return this.#brightnessOpacities[this.brightness];
+    return this.brightness / 100;
   }
   #didSetBrightness = false;
   #flushBrightness() {
@@ -4529,10 +4978,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#didSetBrightness = false;
     return true;
   }
-  async setBrightness(
-    newBrightness: DisplayBrightness,
-    sendImmediately?: boolean,
-  ) {
+  async setBrightness(newBrightness: number, sendImmediately?: boolean) {
     if (this.#brightness == newBrightness) {
       // _console.log(`redundant brightness ${newBrightness}`);
       return;
@@ -4543,6 +4989,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       await this.deviceDisplayManager!.setBrightness(
         newBrightness,
         sendImmediately,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -4553,36 +5000,105 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#dispatchEvent("brightness", { brightness: this.brightness });
   }
   async #resetBrightness() {
-    await this.setBrightness("medium");
+    await this.setBrightness(50);
   }
-  async #updateDeviceBrightness(sendImmediately?: boolean) {
+  async #updateDeviceDrawCallback(updateSelf?: boolean) {
+    if (!this.device?.isConnected) {
+      return;
+    }
+    _console.log("#updateDeviceDrawCallback", { updateSelf });
+    if (updateSelf) {
+      this.setDrawCallback(this.deviceDisplayManager!.drawCallback);
+    } else {
+      this.deviceDisplayManager!.setDrawCallback(this.drawCallback);
+    }
+  }
+  async #updateDeviceBrightness(
+    sendImmediately?: boolean,
+    updateSelf?: boolean,
+  ) {
     if (!this.device?.isConnected) {
       return;
     }
     // _console.log("updateDeviceBrightness");
-    await this.device?.setDisplayBrightness(this.brightness, sendImmediately);
+    if (updateSelf) {
+      await this.setBrightness(
+        this.deviceDisplayManager!.brightness,
+        sendImmediately,
+      );
+    } else {
+      await this.deviceDisplayManager!.setBrightness(
+        this.brightness,
+        sendImmediately,
+        this,
+      );
+    }
   }
-  async #updateDeviceSpriteSheets() {
+  async #updateDeviceSpriteSheets(updateSelf?: boolean) {
     if (!this.device?.isConnected) {
       return;
     }
-    const sortedSpriteSheets = Object.values(this.spriteSheets).sort(
-      (a, b) =>
-        this.spriteSheetIndices[a.name] - this.spriteSheetIndices[b.name],
-    );
+    _console.log("updateDeviceSpriteSheets", { updateSelf });
+
+    const directDeviceSpriteSheets: DisplaySpriteSheet[] = [];
+    if (updateSelf) {
+      Object.values(this.deviceDisplayManager!.spriteSheets).forEach(
+        (spriteSheet) => {
+          const spriteSheetIndex =
+            this.deviceDisplayManager!.spriteSheetIndices[spriteSheet.name];
+          this.#spriteSheets[spriteSheet.name] = spriteSheet;
+          this.#spriteSheetIndices[spriteSheet.name] = spriteSheetIndex;
+          this.spriteSheetIndices[spriteSheet.name];
+          _console.log(
+            `updated spriteSheetIndex #${this.#spriteSheetIndices[spriteSheet.name]} for spriteSheet "${spriteSheet.name}" after adding directly from device`,
+          );
+          directDeviceSpriteSheets.push(spriteSheet);
+        },
+      );
+      _console.log("directDeviceSpriteSheets", directDeviceSpriteSheets);
+    }
+
+    const sortedSpriteSheets = Object.values(this.spriteSheets)
+      .sort(
+        (a, b) =>
+          this.spriteSheetIndices[a.name] - this.spriteSheetIndices[b.name],
+      )
+      .filter((spriteSheet) => {
+        const alreadyIncluded = directDeviceSpriteSheets.includes(spriteSheet);
+        if (alreadyIncluded) {
+          _console.log(
+            `spriteSheet "${spriteSheet.name} already included in device - skipping"`,
+            spriteSheet,
+          );
+        }
+        return !alreadyIncluded;
+      });
+    _console.log("sortedSpriteSheets", sortedSpriteSheets);
+
     await this.uploadSpriteSheets(sortedSpriteSheets);
   }
-  async #updateDeviceSelectedSpriteSheet(sendImmediately?: boolean) {
+  async #updateDeviceSelectedSpriteSheet(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    updateSelf?: boolean,
+  ) {
     if (!this.device?.isConnected) {
       return;
     }
-    if (!this.selectedSpriteSheetName) {
+    if (!this.getSelectedSpriteSheetName(isSending)) {
       return;
     }
-    _console.log("updateDeviceSelectedSpriteSheet");
-    await this.device?.selectDisplaySpriteSheet(
-      this.selectedSpriteSheetName,
+    _console.log("updateDeviceSelectedSpriteSheet", {
       sendImmediately,
+      isSending,
+      updateSelf,
+    });
+
+    await this.deviceDisplayManager?.selectSpriteSheet(
+      this.getSelectedSpriteSheetName(isSending)!,
+      sendImmediately,
+      isSending,
+      this,
     );
   }
 
@@ -4590,34 +5106,39 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   async runContextCommand(
     command: DisplayContextCommand,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    return runDisplayContextCommand(this, command, sendImmediately, isParsing);
+    return runDisplayContextCommand(this, command, sendImmediately, isSending);
   }
   async runContextCommands(
     commands: DisplayContextCommand[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return runDisplayContextCommands(
       this,
       commands,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async parseContextCommands(
     dataView: DataView,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.log("parseContextCommands", dataView, {
       sendImmediately,
-      isParsing,
+      isSending,
     });
 
-    const contextCommands = parseContextCommands(this, dataView);
-    await this.runContextCommands(contextCommands, sendImmediately, isParsing);
+    const parsedContextCommands = parseDisplayContextCommands(this, dataView);
+    _console.log("parsedContextCommands", parsedContextCommands);
+    await this.runContextCommands(
+      parsedContextCommands,
+      sendImmediately,
+      isSending,
+    );
   }
 
   get #contextScale() {
@@ -4693,6 +5214,9 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       this.#_ignoreDevice = ignoreDevice;
     });
   }
+  get ignoreDevice() {
+    return this.#ignoreDevice;
+  }
   get #ignoreDevice() {
     if (this.#_ignoreDevice) {
       return true;
@@ -4728,9 +5252,9 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       );
     }
 
+    _console.log("#saveContextForSprite", contextState);
     this.#spriteContextStack.push(contextState);
     this.#resetContextState(true, true);
-    //_console.log("_saveContextForSprite", this.contextState);
   }
   #restoreContextForSprite() {
     this.#resetCanvasContextTransform();
@@ -4740,7 +5264,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       _console.warn("#spriteContextStack empty");
       return;
     }
-    //_console.log("_restoreContextForSprite", contextState);
+    _console.log("#restoreContextForSprite", contextState);
     this.#contextStateHelper.update(contextState);
   }
 
@@ -4804,20 +5328,26 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
   // SPRITE SHEET PALETTES
 
-  assertSpriteSheetPalette(paletteName: string) {
-    assertSpriteSheetPalette(this, paletteName);
+  assertSpriteSheetPalette(paletteName: string, isSending?: boolean) {
+    assertSpriteSheetPalette(this, paletteName, isSending);
   }
-  assertSpriteSheetPaletteSwap(paletteSwapName: string) {
-    assertSpriteSheetPaletteSwap(this, paletteSwapName);
+  assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean) {
+    assertSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
   }
-  assertSpritePaletteSwap(spriteName: string, paletteSwapName: string) {
-    assertSpritePaletteSwap(this, spriteName, paletteSwapName);
+  assertSpritePaletteSwap(
+    spriteName: string,
+    paletteSwapName: string,
+    isSending?: boolean,
+  ) {
+    assertSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
   }
+  @ForwardToDeviceIfClient(4)
   async selectSpriteSheetPalette(
     paletteName: string,
     offset?: number,
     indicesOnly?: boolean,
     sendImmediately?: boolean,
+    isSending?: boolean,
   ) {
     await selectSpriteSheetPalette(
       this,
@@ -4825,25 +5355,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       offset,
       indicesOnly,
       sendImmediately,
+      isSending,
     );
   }
+  @ForwardToDeviceIfClient(3)
   async selectSpriteSheetPaletteSwap(
     paletteSwapName: string,
     offset?: number,
     sendImmediately?: boolean,
+    isSending?: boolean,
   ) {
     await selectSpriteSheetPaletteSwap(
       this,
       paletteSwapName,
       offset,
       sendImmediately,
+      isSending,
     );
   }
+  @ForwardToDeviceIfClient(4)
   async selectSpritePaletteSwap(
     spriteName: string,
     paletteSwapName: string,
     offset?: number,
     sendImmediately?: boolean,
+    isSending?: boolean,
   ) {
     await selectSpritePaletteSwap(
       this,
@@ -4851,6 +5387,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       paletteSwapName,
       offset,
       sendImmediately,
+      isSending,
     );
   }
 
@@ -4904,8 +5441,18 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     return resizeAndQuantizeImage(image, width, height, numberOfColors, colors);
   }
 
-  serializeSpriteSheet(spriteSheet: DisplaySpriteSheet): ArrayBuffer {
-    return serializeSpriteSheet(this, spriteSheet);
+  serializeSpriteSheet(
+    spriteSheet: DisplaySpriteSheet,
+    includeHeader?: boolean,
+  ): ArrayBuffer {
+    return serializeSpriteSheet(this, spriteSheet, includeHeader);
+  }
+  parseSpriteSheet(
+    dataView: DataView<ArrayBuffer>,
+    name?: string,
+    includesHeader?: boolean,
+  ) {
+    return parseSpriteSheet(this, dataView, name, includesHeader);
   }
 
   #startSprite(
@@ -4952,12 +5499,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   }
   #isDrawingBlankSprite = false;
   #blankSpriteColorIndices?: number[];
+  @ForwardToDeviceIfClient(5)
   async startSprite(
     offsetX: number,
     offsetY: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
+    isSending?: boolean,
   ) {
     _console.assertWithError(
       !this.#isDrawingBlankSprite,
@@ -4975,6 +5524,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         width,
         height,
         sendImmediately,
+        isSending,
+        this,
       );
     } else {
       if (sendImmediately) {
@@ -4988,7 +5539,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#setIsDrawingSprite(false);
     this.#setIgnoreDevice(false);
   }
-  async endSprite(sendImmediately?: boolean) {
+  @ForwardToDeviceIfClient(1)
+  async endSprite(sendImmediately?: boolean, isSending?: boolean) {
     _console.assertWithError(
       this.#isDrawingBlankSprite,
       `not drawing blank sprite`,
@@ -4998,11 +5550,61 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#endSprite();
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
-      await this.deviceDisplayManager!.endSprite(sendImmediately);
+      await this.deviceDisplayManager!.endSprite(
+        sendImmediately,
+        isSending,
+        this,
+      );
     } else {
       if (sendImmediately) {
         this.#onSentContextCommands();
       }
+    }
+  }
+
+  // DRAW
+  #isDrawing = false;
+  get isDrawing() {
+    return this.#isDrawing;
+  }
+  #isWaitingToDraw = false;
+  get isWaitingToDraw() {
+    return this.#isWaitingToDraw;
+  }
+
+  #drawCallback?: DisplayDrawCallback;
+  get drawCallback() {
+    return this.#drawCallback;
+  }
+  setDrawCallback(drawCallback?: DisplayDrawCallback) {
+    _console.log("setDraw", drawCallback);
+    this.#drawCallback = drawCallback;
+  }
+
+  async draw() {
+    if (this.#isDrawing) {
+      _console.log("already drawing - flagging isWaitingToDraw");
+      this.#isWaitingToDraw = true;
+      return;
+    }
+    this.#isWaitingToDraw = false;
+    this.#isDrawing = true;
+
+    _console.log("draw");
+    this.#dispatchEvent("draw", {});
+
+    if (this.#drawCallback) {
+      await this.#drawCallback(this);
+    } else {
+      _console.log("no drawCallback defined");
+    }
+    await this.show(true, true);
+    _console.log("finished draw");
+
+    this.#isDrawing = false;
+    if (this.#isWaitingToDraw) {
+      _console.log("drawing again due to flagged isWaitingToDraw");
+      this.draw();
     }
   }
 }

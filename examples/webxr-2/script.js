@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 window.BS = BS;
 
 let runModelInBrowser = false;
@@ -133,7 +133,7 @@ for (let i = 0; i < 2; i++) {
     if (device.type != "generic") {
       return;
     }
-    device.sendTfliteConfiguration(kickConfiguration);
+    device.uploadTfliteModel(kickConfiguration);
   });
 
   // FILE TRANSFER

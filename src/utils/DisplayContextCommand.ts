@@ -14,9 +14,9 @@ import {
 } from "../DisplayManager.ts";
 import {
   concatenateArrayBuffers,
-  UInt8ByteBuffer,
+  valueToUInt8ArrayBuffer,
 } from "./ArrayBufferUtils.ts";
-import { rgbToHex, stringToRGB } from "./ColorUtils.ts";
+import { stringToRGB } from "./ColorUtils.ts";
 import { createConsole } from "./Console.ts";
 import {
   drawBitmapHeaderLength,
@@ -24,12 +24,15 @@ import {
   parseBitmap,
 } from "./DisplayBitmapUtils.ts";
 import {
+  DefaultDisplayContextState,
+  diffContextState,
   DisplayAlignment,
   DisplayAlignments,
   DisplayDirection,
   DisplayDirections,
   DisplaySegmentCap,
   DisplaySegmentCaps,
+  PartialDisplayContextState,
 } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import {
@@ -46,7 +49,6 @@ import {
   assertValidPath,
   assertValidSegmentCap,
   assertValidWireframe,
-  DisplayColorRGB,
   formatRotation,
   formatScale,
   maxDisplayScale,
@@ -60,8 +62,15 @@ import {
   parsePoints,
   getNumberOfConrolPoints,
 } from "./DisplayUtils.ts";
-import { clamp, degToRad, normalizeRadians, Vector2 } from "./MathUtils.ts";
+import {
+  clamp,
+  degToRad,
+  normalizeRadians,
+  twoPi,
+  Vector2,
+} from "./MathUtils.ts";
 import { deepEqual } from "./ObjectUtils.ts";
+import { enumToArrayBuffer } from "./ParseUtils.ts";
 
 const _console = createConsole("DisplayContextCommand", { log: false });
 
@@ -259,6 +268,15 @@ export const DisplaySpriteContextCommandTypes = [
 ] as const satisfies readonly DisplayContextCommandType[];
 export type DisplaySpriteContextCommandType =
   (typeof DisplaySpriteContextCommandTypes)[number];
+
+export const ShowDisplayContextCommandTypes = [
+  "show",
+  "clear",
+  "setColor",
+  "setColorOpacity",
+] as const satisfies readonly DisplayContextCommandType[];
+export type ShowDisplayContextCommandType =
+  (typeof ShowDisplayContextCommandTypes)[number];
 
 export interface BaseDisplayContextCommand {
   type: DisplayContextCommandType | "runDisplayContextCommands";
@@ -592,7 +610,6 @@ export interface SelectDisplaySpriteSheetCommand extends BaseDisplayContextComma
 export interface DrawDisplaySpriteCommand extends BaseOffsetPositionDisplayContextCommand {
   type: "drawSprite";
   spriteIndex: number;
-  use2Bytes: boolean;
 }
 
 export interface DrawDisplaySpritesCommand extends BaseOffsetPositionDisplayContextCommand {
@@ -670,7 +687,7 @@ export type DisplayContextCommand =
   | SelectDisplayFillBackgroundCommand
   | StartDisplaySpriteCommand;
 
-export function serializeContextCommand(
+export function serializeDisplayContextCommandData(
   displayManager: DisplayManagerInterface,
   command: DisplayContextCommand,
 ) {
@@ -693,28 +710,20 @@ export function serializeContextCommand(
       break;
     case "setColor":
       {
-        const { color, colorIndex } = command;
-
-        let colorRGB: DisplayColorRGB;
-        if (typeof color == "string") {
-          colorRGB = stringToRGB(color);
-        } else {
-          colorRGB = color;
-        }
-        const colorHex = rgbToHex(colorRGB);
-        if (displayManager.colors[colorIndex] == colorHex) {
-          _console.log(`redundant color #${colorIndex} ${colorHex}`);
-          return;
-        }
-
-        //_console.log(`setting color #${colorIndex}`, colorRGB);
+        let { color, colorIndex } = command;
         displayManager.assertValidColorIndex(colorIndex);
-        assertValidColor(colorRGB);
+
+        if (typeof color == "string") {
+          color = stringToRGB(color);
+        }
+        //_console.log(`setting color #${colorIndex}`, color);
+        displayManager.assertValidColorIndex(colorIndex);
+        assertValidColor(color);
         dataView = new DataView(new ArrayBuffer(4));
         dataView.setUint8(0, colorIndex);
-        dataView.setUint8(1, colorRGB.r);
-        dataView.setUint8(2, colorRGB.g);
-        dataView.setUint8(3, colorRGB.b);
+        dataView.setUint8(1, color.r);
+        dataView.setUint8(2, color.g);
+        dataView.setUint8(3, color.b);
       }
       break;
     case "setColorOpacity":
@@ -722,13 +731,6 @@ export function serializeContextCommand(
         const { colorIndex, opacity } = command;
         displayManager.assertValidColorIndex(colorIndex);
         assertValidOpacity(opacity);
-        if (
-          Math.floor(255 * displayManager.opacities[colorIndex]) ==
-          Math.floor(255 * opacity)
-        ) {
-          _console.log(`redundant opacity #${colorIndex} ${opacity}`);
-          return;
-        }
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint8(0, colorIndex);
         dataView.setUint8(1, Math.round(opacity * 255));
@@ -1268,7 +1270,7 @@ export function serializeContextCommand(
         const typesDataView = new DataView(
           new ArrayBuffer(Math.ceil(curves.length / displayCurveTypesPerByte)),
         );
-        // _console.log({ "curves.length": curves.length, typesDataView });
+        _console.log({ numberOfCurves: curves.length, typesDataView });
         const controlPointsDataViews: DataView[] = [];
 
         // [pointDataType, numberOfCurves, numberOfPoints, ...curveTypes, ...points]
@@ -1278,8 +1280,8 @@ export function serializeContextCommand(
           allControlPoints.push(...curve.controlPoints);
         });
         const pointDataType = getPointDataType(allControlPoints);
-        const numberOfControlPoints = allControlPoints.length;
-        //_console.log({ numberOfControlPoints });
+        const allControlPointsLength = allControlPoints.length;
+        _console.log({ pointDataType, allControlPointsLength });
 
         curves.forEach((curve, index) => {
           const { type, controlPoints } = curve;
@@ -1308,7 +1310,8 @@ export function serializeContextCommand(
           DisplayPointDataTypes.indexOf(pointDataType),
         );
         headerDataView.setUint8(1, curves.length);
-        headerDataView.setUint8(2, numberOfControlPoints);
+        headerDataView.setUint8(2, allControlPointsLength);
+
         dataView = new DataView(
           concatenateArrayBuffers(
             headerDataView,
@@ -1344,7 +1347,7 @@ export function serializeContextCommand(
         startAngle = normalizeRadians(startAngle);
 
         angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
-        angleOffset = normalizeRadians(angleOffset);
+        angleOffset = clamp(angleOffset, -twoPi, twoPi);
 
         isRadians = true;
 
@@ -1376,7 +1379,7 @@ export function serializeContextCommand(
         startAngle = normalizeRadians(startAngle);
 
         angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
-        angleOffset = normalizeRadians(angleOffset);
+        angleOffset = clamp(angleOffset, -twoPi, twoPi);
 
         isRadians = true;
 
@@ -1386,7 +1389,11 @@ export function serializeContextCommand(
         dataView.setUint16(4, radiusX, true);
         dataView.setUint16(6, radiusY, true);
         dataView.setUint16(8, formatRotation(startAngle, isRadians), true);
-        dataView.setUint16(10, angleOffset, true);
+        dataView.setUint16(
+          10,
+          formatRotation(angleOffset, isRadians, true),
+          true,
+        );
       }
       break;
     case "drawBitmap":
@@ -1415,19 +1422,14 @@ export function serializeContextCommand(
       break;
     case "drawSprite":
       {
-        const { offsetX, offsetY, spriteIndex, use2Bytes } = command;
-        dataView = new DataView(new ArrayBuffer(2 * 2 + (use2Bytes ? 2 : 1)));
+        const { offsetX, offsetY, spriteIndex } = command;
+        dataView = new DataView(new ArrayBuffer(2 * 2 + 1));
         let offset = 0;
         dataView.setInt16(offset, offsetX, true);
         offset += 2;
         dataView.setInt16(offset, offsetY, true);
         offset += 2;
-        if (use2Bytes) {
-          dataView.setUint16(offset, spriteIndex, true);
-          offset += 2;
-        } else {
-          dataView.setUint8(offset++, spriteIndex!);
-        }
+        dataView.setUint8(offset++, spriteIndex!);
       }
       break;
     case "drawSprites":
@@ -1437,21 +1439,12 @@ export function serializeContextCommand(
         spriteSerializedLines.forEach((spriteLines) => {
           const subLineArrayBuffers: ArrayBuffer[] = [];
           spriteLines.forEach((subSpriteLine) => {
-            const { spriteSheetIndex, spriteIndices, use2Bytes } =
-              subSpriteLine;
+            const { spriteSheetIndex, spriteIndices } = subSpriteLine;
             const subLineSpriteIndicesDataView = new DataView(
-              new ArrayBuffer(spriteIndices.length * (use2Bytes ? 2 : 1)),
+              new ArrayBuffer(spriteIndices.length * 1),
             );
             spriteIndices.forEach((spriteIndex, i) => {
-              if (use2Bytes) {
-                subLineSpriteIndicesDataView.setUint16(
-                  i * 2,
-                  spriteIndex,
-                  true,
-                );
-              } else {
-                subLineSpriteIndicesDataView.setUint8(i, spriteIndex);
-              }
+              subLineSpriteIndicesDataView.setUint8(i, spriteIndex);
             });
             const subLineHeaderDataView = new DataView(new ArrayBuffer(2));
             subLineHeaderDataView.setUint8(0, spriteSheetIndex);
@@ -1514,29 +1507,41 @@ export function serializeContextCommand(
         dataView.setUint16(6, height, true);
       }
       break;
+    default:
+      // @ts-expect-error
+      throw Error(`uncaught command.type ${command!.type}`);
+      break;
   }
 
   return dataView;
 }
-export function serializeContextCommands(
+export function serializeDisplayContextCommand(
+  displayManager: DisplayManagerInterface,
+  command: DisplayContextCommand,
+) {
+  if (command.hide) {
+    return;
+  }
+
+  _console.assertEnumWithError(DisplayContextCommandTypes, command.type);
+
+  const serializedContextCommand = serializeDisplayContextCommandData(
+    displayManager,
+    command,
+  );
+
+  return concatenateArrayBuffers(
+    enumToArrayBuffer(DisplayContextCommandTypes, command.type),
+    serializedContextCommand,
+  );
+}
+export function serializeDisplayContextCommands(
   displayManager: DisplayManagerInterface,
   commands: DisplayContextCommand[],
 ) {
-  const serializedContextCommandArray = commands
-    .filter((command) => !command.hide)
-    .map((command) => {
-      const displayContextCommandEnum = DisplayContextCommandTypes.indexOf(
-        command.type,
-      );
-      const serializedContextCommand = serializeContextCommand(
-        displayManager,
-        command,
-      );
-      return concatenateArrayBuffers(
-        UInt8ByteBuffer(displayContextCommandEnum),
-        serializedContextCommand,
-      );
-    });
+  const serializedContextCommandArray = commands.map((command) =>
+    serializeDisplayContextCommand(displayManager, command),
+  );
   const serializedContextCommands = concatenateArrayBuffers(
     serializedContextCommandArray,
   );
@@ -1549,7 +1554,7 @@ export function serializeContextCommands(
   return serializedContextCommands;
 }
 
-export function parseContextCommands(
+export function parseDisplayContextCommands(
   displayManager: DisplayManagerInterface,
   dataView: DataView,
 ) {
@@ -1564,6 +1569,7 @@ export function parseContextCommands(
       `invalid commandTypeIndex ${commandTypeIndex}`,
     );
     let command: DisplayContextCommand | undefined;
+    _console.log(`parsing "${type}" (${offset}/${dataView.byteLength})`);
 
     switch (type) {
       case "show":
@@ -1650,7 +1656,7 @@ export function parseContextCommands(
         {
           const horizontalAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(horizontalAlignment, DisplayAlignments);
+          _console.assertEnumWithError(DisplayAlignments, horizontalAlignment);
           command = { type, horizontalAlignment };
         }
         break;
@@ -1658,7 +1664,7 @@ export function parseContextCommands(
         {
           const verticalAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(verticalAlignment, DisplayAlignments);
+          _console.assertEnumWithError(DisplayAlignments, verticalAlignment);
           command = { type, verticalAlignment };
         }
         break;
@@ -1677,21 +1683,21 @@ export function parseContextCommands(
         {
           const segmentStartCap =
             DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(segmentStartCap, DisplaySegmentCaps);
+          _console.assertEnumWithError(DisplaySegmentCaps, segmentStartCap);
           command = { type, segmentStartCap };
         }
         break;
       case "setSegmentEndCap":
         {
           const segmentEndCap = DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(segmentEndCap, DisplaySegmentCaps);
+          _console.assertEnumWithError(DisplaySegmentCaps, segmentEndCap);
           command = { type, segmentEndCap };
         }
         break;
       case "setSegmentCap":
         {
           const segmentCap = DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(segmentCap, DisplaySegmentCaps);
+          _console.assertEnumWithError(DisplaySegmentCaps, segmentCap);
           command = { type, segmentCap };
         }
         break;
@@ -1863,7 +1869,7 @@ export function parseContextCommands(
         {
           const spritesDirection =
             DisplayDirections[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(spritesDirection, DisplayDirections);
+          _console.assertEnumWithError(DisplayDirections, spritesDirection);
           command = { type, spritesDirection };
         }
         break;
@@ -1871,7 +1877,7 @@ export function parseContextCommands(
         {
           const spritesLineDirection =
             DisplayDirections[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(spritesLineDirection, DisplayDirections);
+          _console.assertEnumWithError(DisplayDirections, spritesLineDirection);
           command = { type, spritesLineDirection };
         }
         break;
@@ -1893,7 +1899,7 @@ export function parseContextCommands(
         {
           const spritesAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(spritesAlignment, DisplayAlignments);
+          _console.assertEnumWithError(DisplayAlignments, spritesAlignment);
           command = { type, spritesAlignment };
         }
         break;
@@ -1901,7 +1907,7 @@ export function parseContextCommands(
         {
           const spritesLineAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(spritesLineAlignment, DisplayAlignments);
+          _console.assertEnumWithError(DisplayAlignments, spritesLineAlignment);
           command = { type, spritesLineAlignment };
         }
         break;
@@ -2043,28 +2049,37 @@ export function parseContextCommands(
           const curves: DisplayBezierCurve[] = [];
           const pointDataType =
             DisplayPointDataTypes[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(pointDataType, DisplayPointDataTypes);
+          _console.log({ pointDataType });
+          _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
           const numberOfCurves = dataView.getUint8(offset++);
-          const curveTypeDataLength = Math.ceil(
+          _console.log({ numberOfCurves });
+          const typesDataViewByteLength = Math.ceil(
             numberOfCurves / displayCurveTypesPerByte,
           );
-          const totalNumberOfControlPoints = dataView.getUint8(offset++);
+          _console.log({ typesDataViewByteLength });
+          const allControlPointsLength = dataView.getUint8(offset++);
+          _console.log({ allControlPointsLength });
+
           const pathDataLength =
-            curveTypeDataLength +
-            totalNumberOfControlPoints *
-              displayPointDataTypeToSize[pointDataType];
+            typesDataViewByteLength +
+            allControlPointsLength * displayPointDataTypeToSize[pointDataType];
           _console.assertWithError(
-            offset + pathDataLength > dataView.byteLength,
+            offset + pathDataLength <= dataView.byteLength,
             `offset + pathDataLength ${offset + pathDataLength} exceeds dataView.byteLength ${dataView.byteLength}`,
           );
+          _console.log({ pathDataLength });
 
           const curveTypeDataOffset = offset;
-          offset += curveTypeDataLength;
+          offset += typesDataViewByteLength;
 
-          for (let index = 0; index < numberOfCurves; index++) {
-            const typeByteIndex = Math.floor(index / displayCurveTypesPerByte);
+          for (let curveIndex = 0; curveIndex < numberOfCurves; curveIndex++) {
+            _console.log({ curveIndex });
+            const typeByteIndex = Math.floor(
+              curveIndex / displayCurveTypesPerByte,
+            );
             const typeBitShift =
-              (index % displayCurveTypesPerByte) * displayCurveTypeBitWidth;
+              (curveIndex % displayCurveTypesPerByte) *
+              displayCurveTypeBitWidth;
             const typeValue = dataView.getUint8(
               curveTypeDataOffset + typeByteIndex,
             );
@@ -2072,12 +2087,21 @@ export function parseContextCommands(
               (typeValue >> typeBitShift) &
               ((1 << displayCurveTypeBitWidth) - 1);
             const type = DisplayBezierCurveTypes[typeIndex];
+            let numberOfPoints = getNumberOfConrolPoints(type);
+            if (curveIndex > 0) {
+              numberOfPoints--;
+            }
+            _console.log({ type, numberOfPoints });
 
             const { points: controlPoints, offset: newOffset } = parsePoints(
               dataView,
               offset,
+              true,
+              pointDataType,
+              numberOfPoints,
             );
             offset = newOffset;
+            _console.log({ type, curveIndex }, controlPoints);
             curves.push({ type, controlPoints });
           }
 
@@ -2125,6 +2149,7 @@ export function parseContextCommands(
           const angleOffset = parseRotation(
             dataView.getInt16(offset, true),
             isRadians,
+            true,
           );
           offset += 2;
 
@@ -2162,6 +2187,7 @@ export function parseContextCommands(
           const angleOffset = parseRotation(
             dataView.getInt16(offset, true),
             isRadians,
+            true,
           );
           offset += 2;
 
@@ -2201,21 +2227,10 @@ export function parseContextCommands(
           const offsetY = dataView.getInt16(offset, true);
           offset += 2;
 
-          _console.assertWithError(
-            displayManager.selectedSpriteSheet,
-            "displayManager doesn't have a selected spriteSheet",
-          );
-          const use2Bytes =
-            displayManager.selectedSpriteSheet!.sprites.length > 255;
           let spriteIndex: number;
-          if (use2Bytes) {
-            spriteIndex = dataView.getUint16(offset, true);
-            offset += 2;
-          } else {
-            spriteIndex = dataView.getUint8(offset++);
-          }
+          spriteIndex = dataView.getUint8(offset++);
 
-          command = { type, offsetX, offsetY, spriteIndex, use2Bytes };
+          command = { type, offsetX, offsetY, spriteIndex };
         }
         break;
       case "drawSprites":
@@ -2243,29 +2258,15 @@ export function parseContextCommands(
               const spriteSheetIndex = dataView.getUint8(offset++);
               const spriteCount = dataView.getUint8(offset++);
 
-              const spriteSheet =
-                displayManager.getSpriteSheetByIndex(spriteSheetIndex);
-              _console.assertWithError(
-                spriteSheet,
-                `no spriteSheet found for spriteSheetIndex ${spriteSheetIndex}`,
-              );
-
-              const use2Bytes = spriteSheet!.sprites.length > 255;
-
               const spriteIndices: number[] = [];
               for (let i = 0; i < spriteCount; i++) {
-                spriteIndices.push(
-                  use2Bytes
-                    ? dataView.getUint16(offset, true)
-                    : dataView.getUint8(offset),
-                );
-                offset += use2Bytes ? 2 : 1;
+                spriteIndices.push(dataView.getUint8(offset));
+                offset += 1;
               }
 
               spriteLine.push({
                 spriteSheetIndex,
                 spriteIndices,
-                use2Bytes,
               });
             }
 
@@ -2553,4 +2554,314 @@ export function trimContextCommands(commands: DisplayContextCommand[]) {
 
   _console.log("trimmedCommands", trimmedCommands);
   return trimmedCommands;
+}
+
+export function serializeContextState(
+  displayManager: DisplayManagerInterface,
+  state: PartialDisplayContextState,
+  numberOfColors: number,
+  other?: PartialDisplayContextState,
+) {
+  if (!other) {
+    other = structuredClone(DefaultDisplayContextState);
+    other.spriteColorIndices = new Array(numberOfColors).fill(0);
+    other.bitmapColorIndices = new Array(numberOfColors).fill(0);
+  }
+  const contextCommands: DisplayContextCommand[] = [];
+  const differences = diffContextState(state, other);
+  _console.log("serialize displayContextState", other, differences);
+  differences.forEach((difference) => {
+    if (state[difference] == undefined) {
+      return;
+    }
+    switch (difference) {
+      case "backgroundColorIndex":
+        contextCommands.push({
+          type: "selectBackgroundColor",
+          backgroundColorIndex: state[difference],
+        });
+        break;
+      case "fillBackground":
+        contextCommands.push({
+          type: "setFillBackground",
+          fillBackground: state[difference],
+        });
+        break;
+      case "ignoreFill":
+        contextCommands.push({
+          type: "setIgnoreFill",
+          ignoreFill: state[difference],
+        });
+        break;
+      case "ignoreLine":
+        contextCommands.push({
+          type: "setIgnoreLine",
+          ignoreLine: state[difference],
+        });
+        break;
+      case "fillColorIndex":
+        contextCommands.push({
+          type: "selectFillColor",
+          fillColorIndex: state[difference],
+        });
+        break;
+      case "lineColorIndex":
+        contextCommands.push({
+          type: "selectLineColor",
+          lineColorIndex: state[difference],
+        });
+        break;
+      case "lineWidth":
+        contextCommands.push({
+          type: "setLineWidth",
+          lineWidth: state[difference],
+        });
+        break;
+      case "horizontalAlignment":
+        contextCommands.push({
+          type: "setHorizontalAlignment",
+          horizontalAlignment: state[difference],
+        });
+        break;
+      case "verticalAlignment":
+        contextCommands.push({
+          type: "setVerticalAlignment",
+          verticalAlignment: state[difference],
+        });
+        break;
+      case "rotation":
+        contextCommands.push({
+          type: "setRotation",
+          rotation: state[difference],
+        });
+        break;
+      case "segmentStartCap":
+        if (
+          differences.includes("segmentEndCap") &&
+          state.segmentStartCap == state.segmentEndCap
+        ) {
+          contextCommands.push({
+            type: "setSegmentCap",
+            segmentCap: state[difference],
+          });
+        } else {
+          contextCommands.push({
+            type: "setSegmentStartCap",
+            segmentStartCap: state[difference],
+          });
+        }
+        break;
+      case "segmentEndCap":
+        if (
+          !differences.includes("segmentStartCap") ||
+          state.segmentStartCap != state.segmentEndCap
+        ) {
+          contextCommands.push({
+            type: "setSegmentEndCap",
+            segmentEndCap: state[difference],
+          });
+        }
+        break;
+      case "segmentStartRadius":
+        if (
+          differences.includes("segmentEndRadius") &&
+          state.segmentStartRadius == state.segmentEndRadius
+        ) {
+          contextCommands.push({
+            type: "setSegmentRadius",
+            segmentRadius: state[difference],
+          });
+        } else {
+          contextCommands.push({
+            type: "setSegmentStartRadius",
+            segmentStartRadius: state[difference],
+          });
+        }
+        break;
+      case "segmentEndRadius":
+        if (
+          !differences.includes("segmentStartRadius") ||
+          state.segmentStartRadius != state.segmentEndRadius
+        ) {
+          contextCommands.push({
+            type: "setSegmentEndRadius",
+            segmentEndRadius: state[difference],
+          });
+        }
+        break;
+      case "cropTop":
+        contextCommands.push({
+          type: "setCropTop",
+          cropTop: state[difference],
+        });
+        break;
+      case "cropRight":
+        contextCommands.push({
+          type: "setCropRight",
+          cropRight: state[difference],
+        });
+        break;
+      case "cropBottom":
+        contextCommands.push({
+          type: "setCropBottom",
+          cropBottom: state[difference],
+        });
+        break;
+      case "cropLeft":
+        contextCommands.push({
+          type: "setCropLeft",
+          cropLeft: state[difference],
+        });
+        break;
+      case "rotationCropTop":
+        contextCommands.push({
+          type: "setRotationCropTop",
+          rotationCropTop: state[difference],
+        });
+        break;
+      case "rotationCropRight":
+        contextCommands.push({
+          type: "setRotationCropRight",
+          rotationCropRight: state[difference],
+        });
+        break;
+      case "rotationCropBottom":
+        contextCommands.push({
+          type: "setRotationCropBottom",
+          rotationCropBottom: state[difference],
+        });
+        break;
+      case "rotationCropLeft":
+        contextCommands.push({
+          type: "setRotationCropLeft",
+          rotationCropLeft: state[difference],
+        });
+        break;
+      case "bitmapColorIndices":
+        const bitmapColorPairs: DisplayBitmapColorPair[] = [];
+        state.bitmapColorIndices!.forEach((colorIndex, bitmapColorIndex) => {
+          bitmapColorPairs.push({ bitmapColorIndex, colorIndex });
+        });
+        contextCommands.push({
+          type: "selectBitmapColors",
+          bitmapColorPairs,
+        });
+        break;
+      case "bitmapScaleX":
+        if (
+          differences.includes("bitmapScaleY") &&
+          state.bitmapScaleX == state.bitmapScaleY
+        ) {
+          contextCommands.push({
+            type: "setBitmapScale",
+            bitmapScale: state[difference],
+          });
+        } else {
+          contextCommands.push({
+            type: "setBitmapScaleX",
+            bitmapScaleX: state[difference],
+          });
+        }
+        break;
+      case "bitmapScaleY":
+        if (
+          !differences.includes("bitmapScaleX") ||
+          state.bitmapScaleX != state.bitmapScaleY
+        ) {
+          contextCommands.push({
+            type: "setBitmapScaleY",
+            bitmapScaleY: state[difference],
+          });
+        }
+        break;
+      case "spriteColorIndices":
+        const spriteColorPairs: DisplaySpriteColorPair[] = [];
+        state.spriteColorIndices!.forEach((colorIndex, spriteColorIndex) => {
+          spriteColorPairs.push({ spriteColorIndex, colorIndex });
+        });
+        contextCommands.push({
+          type: "selectSpriteColors",
+          spriteColorPairs,
+        });
+        break;
+      case "spriteScaleX":
+        if (
+          differences.includes("spriteScaleY") &&
+          state.spriteScaleX == state.spriteScaleY
+        ) {
+          contextCommands.push({
+            type: "setSpriteScale",
+            spriteScale: state[difference],
+          });
+        } else {
+          contextCommands.push({
+            type: "setSpriteScaleX",
+            spriteScaleX: state[difference],
+          });
+        }
+        break;
+      case "spriteScaleY":
+        if (
+          !differences.includes("spriteScaleX") ||
+          state.spriteScaleX != state.spriteScaleY
+        ) {
+          contextCommands.push({
+            type: "setSpriteScaleY",
+            spriteScaleY: state[difference],
+          });
+        }
+        break;
+      case "spritesLineHeight":
+        contextCommands.push({
+          type: "setSpritesLineHeight",
+          spritesLineHeight: state[difference],
+        });
+        break;
+      case "spritesDirection":
+        contextCommands.push({
+          type: "setSpritesDirection",
+          spritesDirection: state[difference],
+        });
+        break;
+      case "spritesLineDirection":
+        contextCommands.push({
+          type: "setSpritesLineDirection",
+          spritesLineDirection: state[difference],
+        });
+        break;
+      case "spritesSpacing":
+        contextCommands.push({
+          type: "setSpritesSpacing",
+          spritesSpacing: state[difference],
+        });
+        break;
+      case "spritesLineSpacing":
+        contextCommands.push({
+          type: "setSpritesLineSpacing",
+          spritesLineSpacing: state[difference],
+        });
+        break;
+      case "spritesAlignment":
+        contextCommands.push({
+          type: "setSpritesAlignment",
+          spritesAlignment: state[difference],
+        });
+        break;
+      case "spritesLineAlignment":
+        contextCommands.push({
+          type: "setSpritesLineAlignment",
+          spritesLineAlignment: state[difference],
+        });
+        break;
+      case "spriteSheetName":
+        contextCommands.push({
+          type: "selectSpriteSheet",
+          spriteSheetIndex:
+            displayManager.spriteSheetIndices[state[difference]],
+        });
+        break;
+    }
+  });
+  _console.log("serialized displayContextState", contextCommands);
+  return contextCommands;
 }

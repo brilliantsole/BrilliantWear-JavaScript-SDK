@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 window.BS = BS;
 console.log(BS);
 
@@ -166,7 +166,8 @@ onCurrentDevice((device) => {
         device.disconnect();
         return;
       }
-      device.sendTfliteConfiguration(punchConfiguration);
+      console.log("sending tflite");
+      device.uploadTfliteModel(punchConfiguration);
     },
     { immediate: true },
   );

@@ -1,13 +1,16 @@
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import { createConsole } from "./utils/Console.ts";
 import { isInBrowser, isInNode } from "./utils/environment.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
-import { parseMessage } from "./utils/ParseUtils.ts";
+import { enumToArrayBuffer, parseMessage } from "./utils/ParseUtils.ts";
+import { concatenateArrayBuffers } from "./utils/ArrayBufferUtils.ts";
 import {
-  concatenateArrayBuffers,
-  UInt8ByteBuffer,
-} from "./utils/ArrayBufferUtils.ts";
+  BaseExtendedFileConfiguration,
+  BaseFileConfiguration,
+  emptyHeaderDataView,
+  OnParseFileCallback,
+} from "./FileTransferManager.ts";
 
 /** NODE_START */
 import sharp from "sharp";
@@ -34,6 +37,7 @@ export const CameraStatuses = [
   "focusing",
   "takingPicture",
   "asleep",
+  "disabled",
 ] as const;
 export type CameraStatus = (typeof CameraStatuses)[number];
 
@@ -106,9 +110,11 @@ export type CameraEventType = (typeof CameraEventTypes)[number];
 export interface CameraImage {
   blob: Blob;
   url: string;
+  _url?: string;
   arrayBuffer: ArrayBuffer;
   timestamp: number;
   latency: number;
+  isFile?: boolean;
 }
 export interface CameraImageFrame extends CameraImage {
   duration: number;
@@ -130,6 +136,7 @@ export interface CameraEventMessages {
     configuration: CameraConfiguration;
     blob: Blob;
     url: string;
+    _url?: string;
   };
   autoPicture: {
     autoPicture: boolean;
@@ -143,14 +150,27 @@ export type CameraEventDispatcher = EventDispatcher<
   CameraEventType,
   CameraEventMessages
 >;
-export type SendCameraMessageCallback = SendMessageCallback<CameraMessageType>;
+export type SendCameraMessagesCallback =
+  SendMessagesCallback<CameraMessageType>;
+
+export interface BaseCameraImageFileConfiguration extends BaseFileConfiguration {
+  fileType: "cameraImage";
+  cameraImage: CameraImage;
+}
+
+export type CameraImageFileConfiguration = BaseFileConfiguration &
+  BaseCameraImageFileConfiguration;
+
+export type ExtendedCameraImageFileConfiguration =
+  BaseExtendedFileConfiguration & BaseCameraImageFileConfiguration;
 
 class CameraManager {
   constructor() {
     autoBind(this);
   }
 
-  sendMessage!: SendCameraMessageCallback;
+  sendMessages!: SendCameraMessagesCallback;
+  onParseFile!: OnParseFileCallback;
 
   eventDispatcher!: CameraEventDispatcher;
   get #dispatchEvent() {
@@ -165,7 +185,7 @@ class CameraManager {
     const messages = RequiredCameraMessageTypes.map((messageType) => ({
       type: messageType,
     }));
-    this.sendMessage(messages, sendImmediately);
+    this.sendMessages(messages, sendImmediately);
   }
 
   // CAMERA STATUS
@@ -180,7 +200,7 @@ class CameraManager {
   }
   #latestTakingPictureTimestamp = 0;
   #updateCameraStatus(newCameraStatus: CameraStatus) {
-    _console.assertEnumWithError(newCameraStatus, CameraStatuses);
+    _console.assertEnumWithError(CameraStatuses, newCameraStatus);
     if (newCameraStatus == this.#cameraStatus) {
       _console.log(`redundant cameraStatus ${newCameraStatus}`);
       return;
@@ -208,18 +228,17 @@ class CameraManager {
 
   // CAMERA COMMAND
   async #sendCameraCommand(command: CameraCommand, sendImmediately?: boolean) {
-    _console.assertEnumWithError(command, CameraCommands);
+    _console.assertEnumWithError(CameraCommands, command);
     _console.log(`sending camera command "${command}"`);
 
     const promise = this.waitForEvent("cameraStatus");
     _console.log(`setting command "${command}"`);
-    const commandEnum = CameraCommands.indexOf(command);
 
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "cameraCommand",
-          data: UInt8ByteBuffer(commandEnum),
+          data: enumToArrayBuffer(CameraCommands, command),
         },
       ],
       sendImmediately,
@@ -239,25 +258,32 @@ class CameraManager {
       `camera is not awake - currently ${this.#cameraStatus}`,
     );
   }
-  async focus() {
-    this.#assertIsAwake();
-    await this.#sendCameraCommand("focus");
+  #assertIsNotDisabled() {
+    _console.assertWithError(
+      this.#cameraStatus != "disabled",
+      `camera is not awake - currently ${this.#cameraStatus}`,
+    );
   }
-  async takePicture() {
+  async focus(sendImmediately?: boolean) {
     this.#assertIsAwake();
-    await this.#sendCameraCommand("takePicture");
+    await this.#sendCameraCommand("focus", sendImmediately);
   }
-  async stop() {
+  async takePicture(sendImmediately?: boolean) {
     this.#assertIsAwake();
-    await this.#sendCameraCommand("stop");
+    // this.#assertIsNotDisabled();
+    await this.#sendCameraCommand("takePicture", sendImmediately);
   }
-  async sleep() {
+  async stop(sendImmediately?: boolean) {
     this.#assertIsAwake();
-    await this.#sendCameraCommand("sleep");
+    await this.#sendCameraCommand("stop", sendImmediately);
   }
-  async wake() {
+  async sleep(sendImmediately?: boolean) {
+    this.#assertIsAwake();
+    await this.#sendCameraCommand("sleep", sendImmediately);
+  }
+  async wake(sendImmediately?: boolean) {
     this.#assertIsAsleep();
-    await this.#sendCameraCommand("wake");
+    await this.#sendCameraCommand("wake", sendImmediately);
   }
 
   // CAMERA DATA
@@ -272,13 +298,13 @@ class CameraManager {
     this.#sensorRate = newSensorRate;
     _console.log({ sensorRate: this.sensorRate });
   }
-  #parseCameraData(dataView: DataView<ArrayBuffer>) {
-    _console.log("parsing camera data", dataView);
+  #parseCameraData(dataView: DataView<ArrayBuffer>, isFile?: boolean) {
+    _console.log("parsing camera data", dataView, { isFile });
     parseMessage(
       dataView,
       CameraDataTypes,
       this.#onCameraData.bind(this),
-      null,
+      { isFile },
       true,
     );
   }
@@ -291,7 +317,7 @@ class CameraManager {
     clearTimeout(this.#buildImageTimeout);
     this.#buildImageTimeout = undefined;
   }
-  #setBuildImageTimeout() {
+  #setBuildImageTimeout(isFile?: boolean) {
     this.#clearBuildImageTimeout();
     if (this.sensorRate == 0) {
       return;
@@ -308,15 +334,17 @@ class CameraManager {
         now: _now,
         span: _now - now,
       });
-      this.#buildImage();
+      this.#buildImage(isFile);
       this.#buildImageTimeout = undefined;
     }, timeoutInterval);
   }
   #onCameraData(
     cameraDataType: CameraDataType,
     dataView: DataView<ArrayBuffer>,
+    context = { isFile: false },
   ) {
-    _console.log({ cameraDataType, dataView });
+    const { isFile } = context;
+    _console.log("#onCameraData", { cameraDataType, dataView, isFile });
     this.#clearBuildImageTimeout();
     switch (cameraDataType) {
       case "headerSize":
@@ -357,10 +385,10 @@ class CameraManager {
         if (this.#imageProgress == 1) {
           _console.log("finished getting image data");
           if (this.#headerProgress == 1 && this.#footerProgress == 1) {
-            this.#buildImage();
+            this.#buildImage(isFile);
           }
         } else {
-          this.#setBuildImageTimeout();
+          this.#setBuildImageTimeout(isFile);
         }
         break;
       case "footerSize":
@@ -381,7 +409,7 @@ class CameraManager {
         if (this.#footerProgress == 1) {
           _console.log("finished getting footer data");
           if (this.#imageProgress == 1) {
-            this.#buildImage();
+            this.#buildImage(isFile);
           }
         }
         break;
@@ -401,8 +429,8 @@ class CameraManager {
   #footerProgress: number = 0;
 
   #didBuildImage: boolean = false;
-  #buildImage() {
-    _console.log("building image...");
+  #buildImage(isFile?: boolean) {
+    _console.log("building image...", { isFile });
     const now = Date.now();
     const timestamp = this.#latestTakingPictureTimestamp;
     //_console.log({ now, timestamp });
@@ -414,18 +442,21 @@ class CameraManager {
     _console.log({ imageData });
     this.#didBuildImage = true;
 
-    let blob = new Blob([imageData], { type: "image/jpg" });
+    const blob = new Blob([imageData], { type: "image/jpg" });
     _console.log("created blob", blob);
 
-    const url = URL.createObjectURL(blob);
-    _console.log("created url", url);
-
     const cameraImage: CameraImage = {
-      url,
+      get url() {
+        if (!this._url) {
+          this._url = URL.createObjectURL(this.blob);
+        }
+        return this._url;
+      },
       blob,
       timestamp,
       latency: now - timestamp,
       arrayBuffer: imageData,
+      isFile,
     };
 
     this.#dispatchEvent("cameraImage", cameraImage);
@@ -494,7 +525,7 @@ class CameraManager {
       return concatenateArrayBuffers(footerDataView, this.#footerData);
     }
   }
-  buildCameraData() {
+  buildCameraMetaData() {
     const cameraData = [
       this.#buildHeaderCameraData(),
       this.#buildFooterCameraData(),
@@ -609,7 +640,7 @@ class CameraManager {
     _console.log({ setCameraConfigurationData });
 
     const promise = this.waitForEvent("getCameraConfiguration");
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "setCameraConfiguration",
@@ -643,8 +674,8 @@ class CameraManager {
     cameraConfigurationType: CameraConfigurationType,
   ) {
     _console.assertEnumWithError(
-      cameraConfigurationType,
       CameraConfigurationTypes,
+      cameraConfigurationType,
     );
   }
   static AssertValidCameraConfigurationTypeEnum(
@@ -774,12 +805,16 @@ class CameraManager {
             const blob = new Blob(this.#recordingChunks, {
               type: this.#recordingMediaRecorder?.mimeType,
             });
-            const url = URL.createObjectURL(blob);
             this.#dispatchEvent("cameraRecording", {
               imageFrames,
               configuration: structuredClone(this.cameraConfiguration),
               blob,
-              url,
+              get url() {
+                if (!this._url) {
+                  this._url = URL.createObjectURL(this.blob);
+                }
+                return this._url;
+              },
             });
             this.#recordingCanvasStream
               ?.getVideoTracks()
@@ -844,13 +879,17 @@ class CameraManager {
           const videoData = await fs.readFile(filename);
 
           const blob = new Blob([videoData], { type: "video/mp4" });
-          const url = URL.createObjectURL(blob);
 
           this.#dispatchEvent("cameraRecording", {
             imageFrames,
             configuration: structuredClone(this.cameraConfiguration),
             blob,
-            url,
+            get url() {
+              if (!this._url) {
+                this._url = URL.createObjectURL(this.blob);
+              }
+              return this._url;
+            },
           });
           await fs.unlink(filename);
         }
@@ -889,8 +928,9 @@ class CameraManager {
   parseMessage(
     messageType: CameraMessageType,
     dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
   ) {
-    _console.log({ messageType, dataView });
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "cameraStatus":
@@ -902,6 +942,8 @@ class CameraManager {
         break;
       case "cameraData":
         this.#parseCameraData(dataView);
+        break;
+      case "cameraCommand":
         break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
@@ -921,6 +963,24 @@ class CameraManager {
     if (this.isRecording) {
       this.stopRecording();
     }
+  }
+
+  async onFileConfiguration(
+    fileConfiguration: ExtendedCameraImageFileConfiguration,
+  ) {
+    _console.log("onFileConfiguration", fileConfiguration);
+    const dataView = new DataView(
+      fileConfiguration.buffer.slice(emptyHeaderDataView.byteLength),
+    );
+    this.#parseCameraData(dataView, true);
+    const { message: cameraImage } = await this.waitForEvent("cameraImage", {
+      immediate: true,
+    });
+    this.onParseFile({ fileType: "cameraImage", cameraImage });
+  }
+
+  get isDisabled() {
+    return this.cameraStatus == "disabled";
   }
 }
 

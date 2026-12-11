@@ -3,16 +3,17 @@ import MagicString from "magic-string";
 import replace from "@rollup/plugin-replace";
 import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
-import babel from "@rollup/plugin-babel";
 import typescript from "@rollup/plugin-typescript";
 import { dts } from "rollup-plugin-dts";
 import copy from "rollup-plugin-copy";
 import cleanup from "rollup-plugin-cleanup";
+import { visualizer } from "rollup-plugin-visualizer";
 
 const production = !process.env.ROLLUP_WATCH;
 
-const name = "BS";
-const input = "src/BS.ts";
+const name = "BW";
+const fullName = "brilliantwear";
+const input = "src/index.ts";
 
 function header() {
   return {
@@ -32,10 +33,23 @@ function header() {
   };
 }
 
-/** @param {"node" | "browser" | "ls"} context  */
+/** @param {"node" | "browser"} context  */
 function removeLines(context) {
   const isInBrowser = context == "browser";
   const isInNode = context == "node";
+
+  /**
+   *
+   * @param {string} string
+   * @param {boolean | () => boolean} exception
+   * @returns
+   */
+  const remove = (string, exception) => {
+    exception = typeof exception == "function" ? exception() : exception;
+    return {
+      [string]: exception ? string : "",
+    };
+  };
 
   return replace({
     preventAssignment: true,
@@ -45,6 +59,12 @@ function removeLines(context) {
       "/** BROWSER_END */": isInBrowser ? "" : "BROWSER_END */",
       "/** NODE_START */": isInNode ? "" : "/** NODE_START",
       "/** NODE_END */": isInNode ? "" : "NODE_END */",
+      ...remove("typeof WebSocketServer, typeof UDPServer", isInNode),
+      ...remove("typeof WindowServer", isInBrowser),
+      ...remove(
+        "typeof NobleConnectionManager, typeof UDPConnectionManager",
+        isInNode,
+      ),
     },
   });
 }
@@ -53,7 +73,7 @@ function replaceEnvironment() {
   return replace({
     preventAssignment: true,
     values: {
-      __BRILLIANTSOLE__ENVIRONMENT__: JSON.stringify("__BRILLIANTSOLE__PROD__"),
+      __BRILLIANTWEAR__ENVIRONMENT__: JSON.stringify("__BRILLIANTWEAR__PROD__"),
     },
   });
 }
@@ -86,7 +106,7 @@ const nodeExternal = [
   "dgram",
   "rgbquant",
   "opentype.js",
-  "woff2-encoder",
+  "woff2-encoder/decompress",
   "svgson",
   "svg-pathdata",
   "simplify-js",
@@ -96,14 +116,13 @@ const nodeExternal = [
   "sharp",
   "fs/promises",
   "child_process",
-  "three",
   "@tensorflow/tfjs",
 ];
 
 const defaultOutput = {
   sourcemap: true,
   sourcemapPathTransform: (relativeSourcePath, sourcemapPath) => {
-    return relativeSourcePath.replace("../src/", "../brilliantsole/");
+    return relativeSourcePath.replace("../src/", `../${fullName}/`);
   },
 };
 
@@ -123,6 +142,7 @@ const onwarn = (warning) => {
 
 /** @type {RollupOptions} */
 const defaultBuild = {
+  treeshake: true,
   watch: {
     clearScreen: false,
   },
@@ -149,18 +169,22 @@ const defaultBuild = {
 const builds = [
   {
     input,
-    plugins: [..._browserPlugins, ..._plugins],
+    plugins: [
+      ..._browserPlugins,
+      ..._plugins,
+      //  visualizer()
+    ],
     output: [
       {
         ...defaultOutput,
         format: "esm",
-        file: "build/brilliantsole.module.js",
+        file: `build/${fullName}.module.js`,
       },
     ],
     ...defaultBuild,
   },
   {
-    input: "./build/dts/BS.d.ts",
+    input: "./build/dts/index.d.ts",
     output: [{ file: "build/index.d.ts", format: "es" }],
     plugins: [
       removeLines("browser"),
@@ -170,12 +194,12 @@ const builds = [
           {
             src: "build/index.d.ts",
             dest: "build",
-            rename: "brilliantsole.module.d.ts",
+            rename: `${fullName}.module.d.ts`,
           },
           {
             src: "build/index.d.ts",
             dest: "build",
-            rename: "brilliantsole.module.min.d.ts",
+            rename: `${fullName}.module.min.d.ts`,
           },
         ],
       }),
@@ -191,13 +215,13 @@ const builds = [
       {
         ...defaultOutput,
         format: "esm",
-        file: "build/brilliantsole.node.module.js",
+        file: `build/${fullName}.node.module.js`,
       },
     ],
     ...defaultBuild,
   },
   {
-    input: "./build/dts/BS.d.ts",
+    input: "./build/dts/index.d.ts",
     output: [{ file: "build/index.node.d.ts", format: "es" }],
     external: nodeExternal,
     plugins: [
@@ -208,7 +232,7 @@ const builds = [
           {
             src: "build/index.node.d.ts",
             dest: "build",
-            rename: "brilliantsole.node.module.d.ts",
+            rename: `${fullName}.node.module.d.ts`,
           },
         ],
       }),
@@ -226,7 +250,7 @@ const productionOnlyBuilds = [
       {
         ...defaultOutput,
         format: "esm",
-        file: "build/brilliantsole.module.min.js",
+        file: `build/${fullName}.module.min.js`,
       },
     ],
     ...defaultBuild,
@@ -239,7 +263,7 @@ const productionOnlyBuilds = [
         name,
         ...defaultOutput,
         format: "umd",
-        file: "build/brilliantsole.js",
+        file: `build/${fullName}.js`,
         indent: "\t",
       },
     ],
@@ -253,7 +277,7 @@ const productionOnlyBuilds = [
         ...defaultOutput,
         format: "umd",
         name,
-        file: "build/brilliantsole.min.js",
+        file: `build/${fullName}.min.js`,
       },
     ],
     ...defaultBuild,
@@ -268,7 +292,7 @@ const productionOnlyBuilds = [
         ...defaultOutput,
         format: "cjs",
         name,
-        file: "build/brilliantsole.cjs",
+        file: `build/${fullName}.cjs`,
       },
     ],
     ...defaultBuild,

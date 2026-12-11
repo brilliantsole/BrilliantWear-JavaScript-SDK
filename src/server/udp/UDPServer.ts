@@ -14,7 +14,6 @@ import BaseServer, {
 } from "../BaseServer.ts";
 import {
   createUDPServerMessage,
-  pongUDPClientTimeout,
   removeUDPClientTimeout,
   udpPongMessage,
   UDPServerMessageType,
@@ -28,7 +27,8 @@ import type * as dgram from "dgram";
 
 const _console = createConsole("UDPServer", { log: false });
 
-interface UDPServerClient extends dgram.RemoteInfo, BaseServerClient {
+export interface UDPServerClient extends dgram.RemoteInfo, BaseServerClient {
+  type: "udp";
   receivePort?: number;
   isAlive?: boolean;
   removeSelfTimer: Timer;
@@ -38,6 +38,9 @@ interface UDPServerClient extends dgram.RemoteInfo, BaseServerClient {
 export interface UDPServerClientContext extends BaseServerClientContext<UDPServerClient> {}
 
 class UDPServer extends BaseServer<UDPServerClient> {
+  static type = "udp" as const;
+  readonly type = UDPServer.type;
+
   #getClientByRemoteInfo(
     remoteInfo: dgram.RemoteInfo,
     createIfNotFound = false,
@@ -48,6 +51,7 @@ class UDPServer extends BaseServer<UDPServerClient> {
     );
     if (!client && createIfNotFound) {
       client = {
+        type: "udp",
         ...remoteInfo,
         isAlive: true,
         removeSelfTimer: new Timer(() => {
@@ -58,7 +62,7 @@ class UDPServer extends BaseServer<UDPServerClient> {
       };
       _console.log("created new client", client);
 
-      this.dispatchEvent("clientConnected", { client });
+      this._onClientConnected(client);
     }
     return client;
   }
@@ -134,40 +138,44 @@ class UDPServer extends BaseServer<UDPServerClient> {
     const dataView = new DataView(
       dataToArrayBuffer(message),
     ) as DataView<ArrayBuffer>;
-    this.#onClientData(client, dataView);
+    this.#parseUDPClientMessage(client, dataView);
   }
 
   // PARSING
-  #onClientData(client: UDPServerClient, dataView: DataView<ArrayBuffer>) {
-    _console.log(
-      `parsing ${dataView.byteLength} bytes from ${this.#clientToString(
-        client,
-      )}`,
-      dataView.buffer,
-    );
-    let responseMessages: ArrayBuffer[] = [];
-    const context: UDPServerClientContext = { responseMessages, client };
+  #parseUDPClientMessage(
+    client: UDPServerClient,
+    dataView: DataView<ArrayBuffer>,
+  ) {
+    _console.log("parseWebSocketClientMessage", client, dataView);
+
+    const clientContext: UDPServerClientContext = {
+      responseMessages: [],
+      client,
+      localBroadcastMessages: [],
+      broadcastMessages: [],
+    };
 
     parseMessage(
       dataView,
       UDPServerMessageTypes,
       this.#onClientMessage.bind(this),
-      context,
+      clientContext,
       true,
     );
 
-    responseMessages = responseMessages.filter(Boolean);
-
-    const response = concatenateArrayBuffers(responseMessages);
-    _console.log(`responding with ${response.byteLength} bytes...`, response);
-    this.#sendToClient(client, response);
+    this.sendClientContext(clientContext);
   }
   #onClientMessage(
     messageType: UDPServerMessageType,
     dataView: DataView<ArrayBuffer>,
     context: UDPServerClientContext,
   ) {
-    const { client, responseMessages } = context;
+    const {
+      client,
+      responseMessages,
+      broadcastMessages,
+      localBroadcastMessages,
+    } = context;
 
     _console.log(
       `received "${messageType}" message from ${client.address}:${client.port}`,
@@ -183,14 +191,34 @@ class UDPServer extends BaseServer<UDPServerClient> {
         responseMessages.push(this.#parseRemoteReceivePort(dataView, client));
         break;
       case "serverMessage":
-        const responseMessage = this.parseClientMessage(client, dataView);
-        if (responseMessage) {
-          responseMessages.push(
-            createUDPServerMessage({
-              type: "serverMessage",
-              data: responseMessage,
-            }),
-          );
+        const _clientContext = this.parseClientMessage(client, dataView);
+        if (_clientContext) {
+          if (_clientContext.responseMessages.length > 0) {
+            responseMessages.push(
+              createUDPServerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.responseMessages),
+              }),
+            );
+          }
+          if (_clientContext.broadcastMessages.length > 0) {
+            broadcastMessages.push(
+              createUDPServerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.broadcastMessages),
+              }),
+            );
+          }
+          if (_clientContext.localBroadcastMessages.length > 0) {
+            localBroadcastMessages.push(
+              createUDPServerMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(
+                  _clientContext.localBroadcastMessages,
+                ),
+              }),
+            );
+          }
         }
         break;
 
@@ -224,25 +252,25 @@ class UDPServer extends BaseServer<UDPServerClient> {
   }
 
   // CLIENT MESSAGING
-  #sendToClient(client: UDPServerClient, message: ArrayBuffer) {
-    if (message.byteLength == 0) {
+  #sendToClient(client: UDPServerClient, arrayBuffer: ArrayBuffer) {
+    if (arrayBuffer.byteLength == 0) {
       _console.log("no response to send");
-      return;
+      return false;
     }
 
     if (client.receivePort == undefined) {
       _console.log("client has no defined receivePort");
-      return;
+      return false;
     }
 
     _console.log(
-      `sending ${message.byteLength} bytes to ${this.#clientToString(
+      `sending ${arrayBuffer.byteLength} bytes to ${this.#clientToString(
         client,
       )}...`,
     );
     try {
       this.#socket!.send(
-        new Uint8Array(message),
+        new Uint8Array(arrayBuffer),
         client.receivePort,
         client.address,
         (error, bytes) => {
@@ -256,20 +284,35 @@ class UDPServer extends BaseServer<UDPServerClient> {
       );
     } catch (error) {
       _console.error("serious error sending data", error);
+      return false;
     }
+    return true;
   }
-  protected sendToClient(client: UDPServerClient, message: ArrayBuffer) {
-    this.#sendToClient(
+  _sendToClient(
+    client: UDPServerClient,
+    arrayBuffer: ArrayBuffer,
+    isWrapped?: boolean,
+  ) {
+    if (!super._sendToClient(client, arrayBuffer, isWrapped)) {
+      return false;
+    }
+    const didSend = this.#sendToClient(
       client,
-      createUDPServerMessage({ type: "serverMessage", data: message }),
+      isWrapped
+        ? arrayBuffer
+        : createUDPServerMessage({ type: "serverMessage", data: arrayBuffer }),
     );
+    if (didSend) {
+      this._onSendToClient(client);
+    }
+    return didSend;
   }
 
   // REMOVE CLIENT
   #removeClient(client: UDPServerClient) {
     _console.log(`removing client ${this.#clientToString(client)}...`);
     client.removeSelfTimer.stop();
-    this.dispatchEvent("clientDisconnected", { client });
+    this._onClientNotConnected(client);
   }
 }
 

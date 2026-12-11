@@ -1,6 +1,6 @@
 <html>
   <head>
-    <title>Basic | BrilliantSole JavaScript SDK</title>
+    <title>Basic | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
     <script type="module" src="./script.js"></script>
@@ -45,6 +45,15 @@
       font-weight: bolder;
     }
 
+    #displayCanvas {
+      background-color: black;
+      margin-bottom: 1rem;
+    }
+    #displayCanvasContainer {
+      height: 100px;
+      display: flex;
+    }
+
     #cameraImage {
       min-height: 300px;
     }
@@ -72,7 +81,7 @@
       <a href="../../">home</a>
     </nav>
 
-    <h1>Basic | BrilliantSole JavaScript SDK</h1>
+    <h1>Basic | BrilliantWear JavaScript SDK</h1>
 
     <div>
       <h2>available devices</h2>
@@ -191,6 +200,10 @@
             <input type="color" value="#000000" />
           </label>
         </template>
+      </div>
+
+      <div id="displayCanvasContainer">
+        <canvas id="displayCanvas" width="640" height="400"></canvas>
       </div>
 
       <div id="displayColorOpacities">

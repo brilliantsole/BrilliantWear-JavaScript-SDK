@@ -1,17 +1,16 @@
 import { createConsole } from "../utils/Console.ts";
-import { isInBrowser } from "../utils/environment.ts";
 import BaseConnectionManager, {
-  ConnectionType,
   ConnectionMessageType,
   ClientConnectionType,
+  ConnectionManagerConnectOptions,
 } from "./BaseConnectionManager.ts";
 import { DeviceEventTypes } from "../Device.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
 import { DeviceEventType } from "../Device.ts";
 import { ClientDeviceMessage } from "../server/ServerUtils.ts";
-import BaseClient from "../server/BaseClient.ts";
-import { DiscoveredDevice } from "../BS.ts";
+import { Client } from "../server/Client.ts";
+import { DiscoveredDevice } from "../index.ts";
 
 const _console = createConsole("ClientConnectionManager", { log: false });
 
@@ -29,12 +28,8 @@ const ClientDeviceInformationMessageTypes: ConnectionMessageType[] = [
 ];
 
 class ClientConnectionManager extends BaseConnectionManager {
-  static get isSupported() {
-    return isInBrowser;
-  }
-  static get type(): ConnectionType {
-    return "client";
-  }
+  static type = "client" as const;
+  readonly type = ClientConnectionManager.type;
 
   subType?: ClientConnectionType;
 
@@ -43,7 +38,7 @@ class ClientConnectionManager extends BaseConnectionManager {
     return false;
   }
 
-  client!: BaseClient;
+  client!: Client;
   discoveredDevice!: DiscoveredDevice;
 
   #bluetoothId!: string;
@@ -67,7 +62,7 @@ class ClientConnectionManager extends BaseConnectionManager {
     _console.assertTypeWithError(newIsConnected, "boolean");
     if (this.#isConnected == newIsConnected) {
       _console.log("redundant newIsConnected assignment", newIsConnected);
-      return;
+      // return;
     }
     this.#isConnected = newIsConnected;
 
@@ -86,8 +81,8 @@ class ClientConnectionManager extends BaseConnectionManager {
     return this.client.isConnected;
   }
 
-  async connect() {
-    const canContinue = await super.connect();
+  async connect(options?: ConnectionManagerConnectOptions) {
+    const canContinue = await super.connect(options);
     if (!canContinue) {
       return false;
     }

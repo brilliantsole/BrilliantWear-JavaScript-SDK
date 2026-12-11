@@ -1,0 +1,183 @@
+<html class="wa-cloak">
+  <head>
+    <title>Layers | BrilliantWear JavaScript SDK</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/themes/default.css"
+    />
+    <script
+      type="module"
+      src="https://ka-f.webawesome.com/webawesome@3.12.0/webawesome.loader.js"
+    ></script>
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/utilities.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/native.css"
+    />
+
+    <script type="module">
+      import * as lit from "https://cdn.jsdelivr.net/gh/lit/dist@3.3.3/core/lit-core.min.js";
+      // with {
+      //   integrity: "sha256-9gf0cEddireQdUy3D3LNviOQxKV6tZ32zbNg7rcr2Hw=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("lit loaded", lit);
+      window.lit = lit;
+      window.dispatchEvent(new CustomEvent("lit-loaded", { detail: lit }));
+    </script>
+
+    <script type="module">
+      import * as litRouter from "https://cdn.jsdelivr.net/npm/@lit-labs/router/+esm";
+      // with {
+      //   integrity: "sha256-29vokUfSDA9f7ch0l1G7D5fogI+fnFXb9zeag/CU+S0=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRouter loaded", litRouter);
+      window.litRouter = litRouter;
+      window.dispatchEvent(
+        new CustomEvent("litRouter-loaded", { detail: litRouter }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litContext from "https://cdn.jsdelivr.net/npm/@lit/context@1.1.6/+esm";
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litContext loaded", litContext);
+      window.litContext = litContext;
+      window.dispatchEvent(
+        new CustomEvent("litContext-loaded", { detail: litContext }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litKeyed from "https://unpkg.com/lit@3/directives/keyed.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litKeyed loaded", litKeyed);
+      window.litKeyed = litKeyed;
+      window.dispatchEvent(
+        new CustomEvent("lit-keyed-loaded", { detail: litKeyed }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litStyleMap from "https://unpkg.com/lit@3/directives/style-map.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litStyleMap loaded", litStyleMap);
+      window.litStyleMap = litStyleMap;
+      window.dispatchEvent(
+        new CustomEvent("lit-style-map-loaded", { detail: litStyleMap }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litClassMap from "https://unpkg.com/lit@3/directives/class-map.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litClassMap loaded", litClassMap);
+      window.litClassMap = litClassMap;
+      window.dispatchEvent(
+        new CustomEvent("lit-class-map-loaded", { detail: litClassMap }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litRepeat from "https://unpkg.com/lit@3/directives/repeat.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRepeat loaded", litRepeat);
+      window.litRepeat = litRepeat;
+      window.dispatchEvent(
+        new CustomEvent("lit-repeat-loaded", { detail: litRepeat }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litRef from "https://unpkg.com/lit@3/directives/ref.js?module"; // FIX
+      // with {
+      //   integrity: "sha256-eK3/5RBY+Loru6HNC4BBBnPvZ1FnJsyTy/s2Cs48ldc=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litRef loaded", litRef);
+      window.litRef = litRef;
+      window.dispatchEvent(
+        new CustomEvent("lit-ref-loaded", { detail: litRef }),
+      );
+    </script>
+
+    <script type="module">
+      import * as litSignals from "https://cdn.jsdelivr.net/npm/@lit-labs/signals/+esm";
+      // with {
+      //   integrity: "sha256-29vokUfSDA9f7ch0l1G7D5fogI+fnFXb9zeag/CU+S0=",
+      //   crossOriginStorage: "*",
+      // };
+      console.log("litSignals loaded", litSignals);
+      window.litSignals = litSignals;
+      window.dispatchEvent(
+        new CustomEvent("litSignals-loaded", { detail: litSignals }),
+      );
+    </script>
+
+    <script type="module">
+      // import * as BW from "./src/brilliantwear/brilliantwear.module.min.js";
+      import * as BW from "../../../../build/brilliantwear.module.js";
+      // with {
+      //   integrity: "sha256-MhagQu/CuXLB/Mo0G08XBTgcGCsSjKwSPWV9Pxv7NSk=",
+      //   crossOriginStorage: "*",
+      // };
+      // console.log("BW loaded", BW);
+      window.BW = BW;
+      window.dispatchEvent(new CustomEvent("BW-loaded", { detail: BW }));
+    </script>
+
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    html,
+    body {
+      overflow-x: hidden;
+      @supports (-webkit-touch-callout: none) {
+        overscroll-behavior: none;
+      }
+    }
+  </style>
+  <body>
+    <wa-page>
+      <header slot="header">
+        <h1>My App</h1>
+      </header>
+
+      <main>
+        <h2>Hello Web Awesome</h2>
+        <wa-button variant="brand">Click me</wa-button>
+        <wa-input
+          label="Nickname"
+          hint="What would you like people to call you?"
+        ></wa-input>
+      </main>
+
+      <footer slot="footer">Footer content</footer>
+    </wa-page>
+  </body>
+</html>

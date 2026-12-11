@@ -1,6 +1,6 @@
 <html>
   <head>
-    <title>3D | BrilliantSole JavaScript SDK</title>
+    <title>3D | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
     <!-- <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script> -->
@@ -32,7 +32,7 @@
       <a href="../../">home</a>
     </nav>
 
-    <h1>3D (generic) | BrilliantSole JavaScript SDK</h1>
+    <h1>3D (generic) | BrilliantWear JavaScript SDK</h1>
 
     <div>
       <button id="toggleConnection">connect</button>
@@ -85,6 +85,10 @@
           id="glassesModel"
           src="../../assets/3d/glasses.glb"
         ></a-asset-item>
+        <!-- <a-asset-item
+          id="glassesModel"
+          src="../../assets/3d/ring.glb"
+        ></a-asset-item> -->
       </a-assets>
       <a-light type="directional" position="2 2 -2" target=".target"></a-light>
       <a-light type="directional" position="-2 2 2" target=".target"></a-light>
@@ -109,7 +113,7 @@
       "
       ></a-camera>
 
-      <a-sky color="black"></a-sky>
+      <a-sky color="grey"></a-sky>
 
       <a-entity class="target">
         <a-entity class="rotation">
@@ -134,6 +138,56 @@
               visible="false"
               data-type="glasses"
             ></a-entity>
+            <a-entity visible="false" data-type="rightRing">
+              <a-torus
+                rotation="0 90 0"
+                radius="0.030"
+                radius-tubular="0.002"
+                color="tan"
+                scale="1 1 2.5"
+              ></a-torus>
+              <a-cylinder
+                class="touchpad"
+                color="black"
+                material="side: double; shader: flat;"
+                open-ended="true"
+                height="0.015"
+                radius="0.035"
+                theta-length="70"
+                rotation="-10 0 90"
+              ></a-cylinder>
+              <a-sphere
+                class="mic"
+                color="black"
+                radius="0.003"
+                position="0 0.032 -0.007"
+              ></a-sphere>
+            </a-entity>
+            <a-entity visible="false" data-type="leftRing">
+              <a-torus
+                rotation="0 90 0"
+                radius="0.030"
+                radius-tubular="0.002"
+                color="tan"
+                scale="1 1 2.5"
+              ></a-torus>
+              <a-cylinder
+                class="touchpad"
+                color="black"
+                material="side: double; shader: flat;"
+                open-ended="true"
+                height="0.015"
+                radius="0.035"
+                theta-length="70"
+                rotation="-10 0 90"
+              ></a-cylinder>
+              <a-sphere
+                class="mic"
+                color="black"
+                radius="0.003"
+                position="0 0.032 -0.007"
+              ></a-sphere>
+            </a-entity>
             <a-entity
               gltf-model="#rightHandModel"
               visible="false"

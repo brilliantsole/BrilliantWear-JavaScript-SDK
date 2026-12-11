@@ -1,4 +1,8 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
+
+// BS.setConsoleLevelFlagsForType("WindowManagerClient", { log: true });
+// BS.setConsoleLevelFlagsForType("BaseClient", { log: true });
+// BS.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: false });
 
 /** @typedef {(device: BS.Device)=>void} DeviceCallback */
 /** @typedef {(device: BS.Device)=>boolean} DeviceFilterCallback */
@@ -143,12 +147,27 @@ const displayCanvasHelper = new BS.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
-displayCanvasHelper.setFillBackground(true, true);
-displayCanvasHelper.selectBackgroundColor(2, true);
-displayCanvasHelper.selectSpriteColor(0, 2, true);
 
 deviceStores.glasses.addListener((device) => {
   displayCanvasHelper.device = device;
+});
+
+let textColor = "white";
+const textColorIndex = 1;
+let backgroundColor = "black";
+const backgroundColorIndex = 2;
+displayCanvasHelper.addEventListener("color", (event) => {
+  const { colorHex, colorIndex } = event.message;
+  switch (colorIndex) {
+    case textColorIndex:
+      // textColor = colorHex;
+      console.log({ textColor });
+      break;
+    case backgroundColorIndex:
+      // backgroundColor = colorHex;
+      console.log({ backgroundColor });
+      break;
+  }
 });
 
 // BRIGHTNESS
@@ -159,9 +178,9 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+// BS.DisplayBrightnesses.forEach((displayBrightness) => {
+//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
+// });
 setDisplayBrightnessSelect.addEventListener("input", () => {
   displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
 });
@@ -181,6 +200,7 @@ const setDisplayColor = BS.ThrottleUtils.throttle(
   100,
   true,
 );
+
 /** @type {HTMLInputElement[]} */
 const displayColorInputs = [];
 /** @type {HTMLInputElement[]} */
@@ -271,11 +291,21 @@ const draw = async () => {
   }
 
   if (isDrawing) {
-    //console.warn("busy drawing");
+    // console.warn("busy drawing");
     isWaitingToRedraw = true;
     return;
   }
   isDrawing = true;
+
+  console.log({ textColor, textColorIndex });
+  displayCanvasHelper.setColor(textColorIndex, textColor);
+  displayCanvasHelper.selectFillColor(textColorIndex);
+
+  console.log({ backgroundColorIndex, backgroundColor });
+  displayCanvasHelper.setColor(backgroundColorIndex, backgroundColor);
+  displayCanvasHelper.selectBackgroundColor(backgroundColorIndex);
+  displayCanvasHelper.setFillBackground(true);
+  displayCanvasHelper.selectSpriteColor(0, 2);
 
   const text = textarea.value;
   console.log(`drawing "${text}"`);
@@ -306,7 +336,7 @@ const draw = async () => {
         },
       );
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
-      await displayCanvasHelper.uploadSpriteSheet(nonEnglishSpriteSheet);
+      displayCanvasHelper.uploadSpriteSheet(nonEnglishSpriteSheet);
       nonEnglishSpriteSheets[nonEnglishSpriteSheetIndex++] = {
         spriteSheet: nonEnglishSpriteSheet,
         characters: newNonEnglishCharacters,
@@ -331,33 +361,29 @@ const draw = async () => {
     spritesLineAlignment,
   } = drawSpriteParams;
 
-  await displayCanvasHelper.setSpritesLineAlignment(spritesLineAlignment);
-  await displayCanvasHelper.setSpritesDirection(spritesDirection);
-  await displayCanvasHelper.setSpritesLineDirection(spritesLineDirection);
-  await displayCanvasHelper.setVerticalAlignment(verticalAlignment);
-  await displayCanvasHelper.setHorizontalAlignment(horizontalAlignment);
-  await displayCanvasHelper.setSpriteScaleX(scaleX);
-  await displayCanvasHelper.setSpriteScaleY(scaleY);
-  await displayCanvasHelper.setRotation(rotation);
-  await displayCanvasHelper.setSpritesSpacing(spritesSpacing);
-  await displayCanvasHelper.setSpritesLineSpacing(spritesLineSpacing);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  await displayCanvasHelper.selectSpriteColor(1, selectedColorIndex);
+  displayCanvasHelper.setSpritesLineAlignment(spritesLineAlignment);
+  displayCanvasHelper.setSpritesDirection(spritesDirection);
+  displayCanvasHelper.setSpritesLineDirection(spritesLineDirection);
+  displayCanvasHelper.setVerticalAlignment(verticalAlignment);
+  displayCanvasHelper.setHorizontalAlignment(horizontalAlignment);
+  displayCanvasHelper.setSpriteScaleX(scaleX);
+  displayCanvasHelper.setSpriteScaleY(scaleY);
+  displayCanvasHelper.setRotation(rotation);
+  displayCanvasHelper.setSpritesSpacing(spritesSpacing);
+  displayCanvasHelper.setSpritesLineSpacing(spritesLineSpacing);
+  console.log("spritesLineHeight", spritesLineHeight);
+  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  displayCanvasHelper.selectSpriteColor(1, selectedColorIndex);
+
   if (true) {
-    await displayCanvasHelper.drawSpritesString(
-      x,
-      y,
-      text,
-      false,
-      drawMaxBreadth,
-    );
+    displayCanvasHelper.drawSpritesString(x, y, text, false, drawMaxBreadth);
   } else {
     if (text.length > 0) {
-      await displayCanvasHelper.selectSpriteSheet("english");
-      await displayCanvasHelper.drawSprite(x, y, text[0]);
+      displayCanvasHelper.selectSpriteSheet("english");
+      displayCanvasHelper.drawSprite(x, y, text[0]);
     }
   }
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 

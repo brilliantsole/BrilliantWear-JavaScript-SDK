@@ -1,6 +1,5 @@
 import { createConsole } from "../utils/Console.ts";
-import { Quaternion as TQuaternion, Euler as TEuler } from "three";
-import { radToDeg } from "../utils/MathUtils.ts";
+import { quaternionToEulerYXZ, radToDeg } from "../utils/MathUtils.ts";
 
 const _console = createConsole("MotionSensorDataManager", { log: false });
 
@@ -30,7 +29,7 @@ export const ContinuousMotionTypes = [
   "gameRotation",
   "rotation",
   "orientation",
-] as const;
+] as const satisfies readonly MotionSensorType[];
 export type ContinuousMotionType = (typeof ContinuousMotionTypes)[number];
 
 import { Vector3, Quaternion, Euler } from "../utils/MathUtils.ts";
@@ -64,6 +63,8 @@ export const DeviceOrientations = [
   "landscapeLeft",
   "portraitUpsideDown",
   "landscapeRight",
+  "faceUp",
+  "faceDown",
   "unknown",
 ] as const;
 export type DeviceOrientation = (typeof DeviceOrientations)[number];
@@ -114,16 +115,12 @@ class MotionSensorDataManager {
     _console.log({ quaternion });
     return quaternion;
   }
-  #euler = new TEuler(0, 0, 0, "YXZ");
-  #quaternion = new TQuaternion();
   quaternionToEuler(quaternion: Quaternion, absolute?: boolean): Euler {
-    this.#quaternion.copy(quaternion);
-    this.#euler.setFromQuaternion(this.#quaternion);
-    const { x, y, z } = this.#euler;
+    const { heading, pitch, roll } = quaternionToEulerYXZ(quaternion);
     return {
-      heading: radToDeg(y),
-      pitch: radToDeg(x),
-      roll: radToDeg(z),
+      heading: radToDeg(heading),
+      pitch: radToDeg(pitch),
+      roll: radToDeg(roll),
       absolute,
     };
   }
@@ -131,7 +128,7 @@ class MotionSensorDataManager {
   parseEuler(
     dataView: DataView<ArrayBuffer>,
     scalar: number,
-    absolute?: boolean
+    absolute?: boolean,
   ): Euler {
     let [heading, pitch, roll] = [
       dataView.getInt16(0, true),

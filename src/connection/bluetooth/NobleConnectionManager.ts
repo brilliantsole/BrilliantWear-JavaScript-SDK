@@ -1,6 +1,5 @@
 import { dataToArrayBuffer } from "../../utils/ArrayBufferUtils.ts";
 import { createConsole } from "../../utils/Console.ts";
-import { isInNode } from "../../utils/environment.ts";
 import {
   addEventListeners,
   removeEventListeners,
@@ -19,25 +18,22 @@ const _console = createConsole("NobleConnectionManager", { log: false });
 
 let filterUUIDs = true;
 
-/** NODE_START */
 import * as noble from "@stoprocent/noble";
 import os from "os";
 const isLinux = os.platform() == "linux";
 filterUUIDs = !isLinux;
-/** NODE_END */
 
-/** NODE_START */
 noble.withBindings("default", {
   extended: true,
   userChannel: true,
-}); /** NODE_END */
+});
 
 import {
   BluetoothCharacteristicName,
   BluetoothServiceName,
 } from "./bluetoothUUIDs.ts";
-import { ConnectionType } from "../BaseConnectionManager.ts";
-import NobleScanner from "../../scanner/NobleScanner.ts";
+import { NobleScanner } from "../../scanner/NobleScanner.ts";
+import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
 
 interface HasConnectionManager {
   connectionManager: NobleConnectionManager | undefined;
@@ -64,19 +60,17 @@ class NobleConnectionManager extends BluetoothConnectionManager {
     return this.#characteristics.has("smp");
   }
 
-  static get isSupported() {
-    return isInNode;
-  }
-  static get type(): ConnectionType {
-    return "noble";
-  }
-
   get isConnected() {
     return this.#noblePeripheral?.state == "connected";
   }
 
-  async connect() {
-    const canConnect = await super.connect();
+  constructor(noblePeripheral?: NoblePeripheral) {
+    super();
+    this.noblePeripheral = noblePeripheral;
+  }
+
+  async connect(options?: ConnectionManagerConnectOptions) {
+    const canConnect = await super.connect(options);
     _console.log({ canConnect });
     if (!canConnect) {
       return false;

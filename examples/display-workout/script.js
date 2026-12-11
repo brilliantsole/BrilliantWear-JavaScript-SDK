@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 
 // DEVICE
 const device = new BS.Device();
@@ -52,9 +52,9 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+// BS.DisplayBrightnesses.forEach((displayBrightness) => {
+//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
+// });
 setDisplayBrightnessSelect.addEventListener("input", () => {
   displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
 });
@@ -104,10 +104,6 @@ setupColors();
 const getTextColorIndex = () => 1;
 const getTempoColorIndex = () => 2;
 const getGraphColorIndex = () => 3;
-displayCanvasHelper.setColor(getTextColorIndex(), "white");
-displayCanvasHelper.setColor(getTempoColorIndex(), "white");
-displayCanvasHelper.setColor(getGraphColorIndex(), "red");
-displayCanvasHelper.flushContextCommands();
 
 // DRAW
 let isDrawing = false;
@@ -124,10 +120,12 @@ displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
 let didLoad = false;
 const draw = async () => {
   if (isUploading) {
+    isWaitingToRedraw = true;
     return;
   }
   if (!didLoad) {
     console.log("hasn't loaded yet");
+    isWaitingToRedraw = true;
     return;
   }
 
@@ -140,23 +138,27 @@ const draw = async () => {
 
   console.log("drawing...");
 
-  {
-    await displayCanvasHelper.setSegmentCap("round");
+  displayCanvasHelper.setColor(getTextColorIndex(), "white");
+  displayCanvasHelper.setColor(getTempoColorIndex(), "white");
+  displayCanvasHelper.setColor(getGraphColorIndex(), "red");
+  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
 
-    await displayCanvasHelper.saveContext();
-    await displayCanvasHelper.selectFillColor(getTempoColorIndex());
-    await displayCanvasHelper.setSegmentRadius(3);
-    await displayCanvasHelper.drawSegments(tempoPoints);
-    await displayCanvasHelper.restoreContext();
+  {
+    displayCanvasHelper.setSegmentCap("round");
+
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.selectFillColor(getTempoColorIndex());
+    displayCanvasHelper.setSegmentRadius(3);
+    displayCanvasHelper.drawSegments(tempoPoints);
+    displayCanvasHelper.restoreContext();
   }
 
-  // TODO - draw graph
   if (false) {
-    await displayCanvasHelper.saveContext();
-    await displayCanvasHelper.selectFillColor(getGraphColorIndex());
-    await displayCanvasHelper.setSegmentRadius(2);
-    await displayCanvasHelper.drawSegments(graphPoints);
-    await displayCanvasHelper.restoreContext();
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.selectFillColor(getGraphColorIndex());
+    displayCanvasHelper.setSegmentRadius(2);
+    displayCanvasHelper.drawSegments(graphPoints);
+    displayCanvasHelper.restoreContext();
   }
 
   if (didCalibrate && isSensorDataEnabled) {
@@ -170,16 +172,16 @@ const draw = async () => {
 
     ({ x, y } = tempoCurveParams.transform({ x, y }));
 
-    await displayCanvasHelper.saveContext();
-    await displayCanvasHelper.selectFillColor(getGraphColorIndex());
-    await displayCanvasHelper.drawCircle(x, y, 20);
-    await displayCanvasHelper.restoreContext();
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.selectFillColor(getGraphColorIndex());
+    displayCanvasHelper.drawCircle(x, y, 20);
+    displayCanvasHelper.restoreContext();
   }
 
-  await displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
-  await displayCanvasHelper.saveContext();
-  await displayCanvasHelper.setHorizontalAlignment("start");
-  await displayCanvasHelper.setVerticalAlignment("start");
+  displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
+  displayCanvasHelper.saveContext();
+  displayCanvasHelper.setHorizontalAlignment("start");
+  displayCanvasHelper.setVerticalAlignment("start");
   let string = "";
   switch (state) {
     case "idle":
@@ -206,19 +208,23 @@ const draw = async () => {
       }
       break;
   }
-  await displayCanvasHelper.drawSpritesString(0, 0, string);
-  await displayCanvasHelper.restoreContext();
+  displayCanvasHelper.drawSpritesString(0, 0, string);
+  displayCanvasHelper.restoreContext();
 
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 
 displayCanvasHelper.addEventListener("ready", () => {
   isDrawing = false;
+  console.log("ready", { isWaitingToRedraw });
   if (isWaitingToRedraw) {
     isWaitingToRedraw = false;
     draw();
   }
+});
+displayCanvasHelper.addEventListener("deviceConnected", () => {
+  draw();
 });
 
 // PROGRESS
@@ -331,7 +337,18 @@ toggleSenseSensorDataInput.addEventListener("input", () => {
 const toggleSenseSensorData = () => {
   setSenseSensorData(!isSensorDataEnabled);
 };
-const setSenseSensorData = (enable) => {
+
+const setSenseSensorData = async (enable) => {
+  const device = senseDevice?.isConnected
+    ? senseDevice
+    : BS.DeviceManager.connectedDevices.find(
+        (device) =>
+          device.sensorTypes.includes("gameRotation") &&
+          !device.isDisplayAvailable,
+      );
+  if (!device) {
+    return;
+  }
   if (enable) {
     /** @type {BS.SensorConfiguration} */
     const newSensorConfiguration = {};
@@ -339,10 +356,13 @@ const setSenseSensorData = (enable) => {
       newSensorConfiguration[sensorType] = sensorRate;
     });
     console.log("newSensorConfiguration", newSensorConfiguration);
-    senseDevice.setSensorConfiguration(newSensorConfiguration);
+    await device.setSensorConfiguration(newSensorConfiguration);
   } else {
-    senseDevice.clearSensorConfiguration();
+    await device.clearSensorConfiguration();
   }
+  setIsSensorDataEnabled(
+    device.sensorConfiguration[requiredSensorTypes[0]] > 0,
+  );
 };
 
 let isSensorDataEnabled = false;
@@ -455,7 +475,7 @@ window.tempoCurveParams = tempoCurveParams;
 
 /** @type {BS.Vector2[]} */
 const tempoPoints = [];
-const tempoYValues = [1, 1, 0, 0];
+const tempoYValues = [0, 1, 1, 0];
 const updateTempoPoints = () => {
   tempoSum = tempo.reduce((sum, value) => sum + value, 0);
   console.log({ tempoSum });
@@ -481,7 +501,7 @@ const updateTempoPoints = () => {
 };
 window.updateTempoPoints = updateTempoPoints;
 
-setTempo([2, 1, 2, 1]);
+setTempo([1, 2, 1, 2]);
 
 // STATE
 
@@ -768,10 +788,17 @@ const onQuaternion = (_quaternion) => {
   }
 };
 
-senseDevice.addEventListener("gameRotation", (event) => {
+// senseDevice.addEventListener("gameRotation", (event) => {
+//   onQuaternion(event.message.gameRotation);
+// });
+// senseDevice.addEventListener("rotation", (event) => {
+//   onQuaternion(event.message.rotation);
+// });
+
+BS.DeviceManager.addEventListener("deviceGameRotation", (event) => {
   onQuaternion(event.message.gameRotation);
 });
-senseDevice.addEventListener("rotation", (event) => {
+BS.DeviceManager.addEventListener("deviceRotation", (event) => {
   onQuaternion(event.message.rotation);
 });
 
@@ -1043,7 +1070,6 @@ const selectFont = async (newFontName) => {
   spritesLineHeight = BS.getFontMaxHeight(selectedFont, fontSize);
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
   await draw();
 };
 

@@ -6,10 +6,20 @@ import { arrayWithoutDuplicates } from "./utils/ArrayUtils.ts";
 import { SensorRateStep } from "./sensor/SensorConfigurationManager.ts";
 import { parseTimestamp } from "./utils/MathUtils.ts";
 import { SensorType } from "./sensor/SensorDataManager.ts";
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import autoBind from "auto-bind";
-import { FileConfiguration as BaseFileConfiguration } from "./FileTransferManager.ts";
-import { UInt8ByteBuffer } from "./utils/ArrayBufferUtils.ts";
+import {
+  BaseExtendedFileConfiguration,
+  BaseFileConfiguration,
+  OnParseFileCallback,
+  SendFileCallback,
+} from "./FileTransferManager.ts";
+import {
+  concatenateArrayBuffers,
+  getFileBuffer,
+  valueToUInt8ArrayBuffer,
+} from "./utils/ArrayBufferUtils.ts";
+import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
 
 const _console = createConsole("TfliteManager", { log: false });
 
@@ -76,10 +86,12 @@ export type TfliteEventDispatcher = EventDispatcher<
   TfliteEventType,
   TfliteEventMessages
 >;
-export type SendTfliteMessageCallback = SendMessageCallback<TfliteMessageType>;
+export type SendTfliteMessagesCallback =
+  SendMessagesCallback<TfliteMessageType>;
 
 export const TfliteSensorTypes = [
   "pressure",
+  "acceleration",
   "linearAcceleration",
   "gyroscope",
   "magnetometer",
@@ -88,8 +100,8 @@ export const TfliteSensorTypes = [
 ] as const satisfies readonly SensorType[];
 export type TfliteSensorType = (typeof TfliteSensorTypes)[number];
 
-export interface TfliteFileConfiguration extends BaseFileConfiguration {
-  type: "tflite";
+export interface BaseTfliteFileConfiguration {
+  fileType: "tflite";
   name: string;
   sensorTypes: TfliteSensorType[];
   task: TfliteTask;
@@ -99,20 +111,131 @@ export interface TfliteFileConfiguration extends BaseFileConfiguration {
   classes?: string[];
 }
 
+export type TfliteFileConfiguration = BaseFileConfiguration &
+  BaseTfliteFileConfiguration;
+
+export type ExtendedTfliteFileConfiguration = BaseExtendedFileConfiguration &
+  BaseTfliteFileConfiguration;
+
+export function serializeTfliteFileHeader(
+  fileConfiguration: TfliteFileConfiguration,
+) {
+  _console.log("serializeTfliteFileHeader", fileConfiguration);
+  const { classes } = fileConfiguration;
+  if (!classes || classes.length == 0) {
+    return;
+  }
+
+  const encodedClasses = classes.map((_class) => textEncoder.encode(_class));
+  _console.log("encodedClasses", encodedClasses);
+
+  // [headerLength, numberOfClasses, classNameOffsets, ...classNames]
+
+  let headerLength = 0;
+  headerLength += 2; // headerLength
+  headerLength += 1; // numberOfClasses
+  headerLength += 2 * classes.length; // nameOffsets
+  headerLength += encodedClasses.reduce(
+    (encodedClassLength, encodedClass) =>
+      encodedClassLength + encodedClass.byteLength,
+    0,
+  ); // classesLength
+  _console.log({ headerLength });
+  const headerDataView = new DataView(new ArrayBuffer(headerLength));
+  _console.log("created headerDataView", headerDataView);
+
+  let offset = 0;
+  headerDataView.setUint16(offset, headerLength, true);
+  offset += 2;
+
+  headerDataView.setUint8(offset++, classes.length);
+
+  let classOffset = offset + 2 * classes.length;
+  for (const encodedClass of encodedClasses) {
+    _console.log("encodedClass", encodedClass);
+    headerDataView.setUint16(offset, classOffset, true);
+    offset += 2;
+    _console.log("before", { classOffset });
+    for (const value of encodedClass) {
+      headerDataView.setUint8(classOffset++, value);
+    }
+    _console.log("after", { classOffset });
+  }
+
+  _console.log("serialized headerDataView", headerDataView);
+
+  return headerDataView;
+}
+export function parseTfliteFileHeader(
+  fileConfiguration: ExtendedTfliteFileConfiguration,
+) {
+  fileConfiguration;
+  _console.log("parseTfliteFileHeader", fileConfiguration);
+  const dataView = new DataView(fileConfiguration.buffer);
+  let offset = 0;
+
+  const headerLength = dataView.getUint16(offset, true);
+  offset += 2;
+
+  if (headerLength == 2) {
+    console.log("tfliteFile doesn't contain any metadata");
+    return;
+  }
+
+  const numberOfClasses = dataView.getUint8(offset++);
+  _console.log({ numberOfClasses });
+
+  const classes: string[] = [];
+
+  for (
+    let classNameIndex = 0;
+    classNameIndex < numberOfClasses;
+    classNameIndex++
+  ) {
+    const isLast = classNameIndex == numberOfClasses - 1;
+
+    _console.log("parsing", { classNameIndex, isLast });
+
+    const classNameOffset = dataView.getUint16(offset, true);
+    _console.log({ classNameOffset });
+    offset += 2;
+
+    const nextClassOffset = isLast
+      ? headerLength
+      : dataView.getUint16(offset, true);
+    const classNameLength = nextClassOffset - classNameOffset;
+    _console.log({ nextClassOffset, classNameLength });
+
+    const _class = textDecoder.decode(
+      dataView.buffer.slice(classNameOffset, classNameOffset + classNameLength),
+    );
+    _console.log({ _class });
+
+    classes.push(_class);
+  }
+  _console.log("classes", classes);
+
+  offset = headerLength;
+
+  Object.assign(fileConfiguration, { classes });
+}
+
 class TfliteManager {
   constructor() {
     autoBind(this);
   }
 
-  sendMessage!: SendTfliteMessageCallback;
+  sendMessages!: SendTfliteMessagesCallback;
+  sendFile!: SendFileCallback;
+  onParseFile!: OnParseFileCallback;
 
   #assertValidTask(task: TfliteTask) {
-    _console.assertEnumWithError(task, TfliteTasks);
+    _console.assertEnumWithError(TfliteTasks, task);
   }
   #assertValidTaskEnum(taskEnum: number) {
     _console.assertWithError(
       taskEnum in TfliteTasks,
-      `invalid taskEnum ${taskEnum}`
+      `invalid taskEnum ${taskEnum}`,
     );
   }
 
@@ -165,9 +288,9 @@ class TfliteManager {
     const promise = this.waitForEvent("getTfliteName");
 
     const setNameData = textEncoder.encode(newName);
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setTfliteName", data: setNameData.buffer }],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -198,10 +321,14 @@ class TfliteManager {
 
     const promise = this.waitForEvent("getTfliteTask");
 
-    const taskEnum = TfliteTasks.indexOf(newTask);
-    this.sendMessage(
-      [{ type: "setTfliteTask", data: UInt8ByteBuffer(taskEnum) }],
-      sendImmediately
+    this.sendMessages(
+      [
+        {
+          type: "setTfliteTask",
+          data: enumToArrayBuffer(TfliteTasks, newTask),
+        },
+      ],
+      sendImmediately,
     );
 
     await promise;
@@ -228,7 +355,7 @@ class TfliteManager {
     newSampleRate -= newSampleRate % SensorRateStep;
     _console.assertWithError(
       newSampleRate >= SensorRateStep,
-      `sampleRate must be multiple of ${SensorRateStep} greater than 0 (got ${newSampleRate})`
+      `sampleRate must be multiple of ${SensorRateStep} greater than 0 (got ${newSampleRate})`,
     );
     if (this.#sampleRate == newSampleRate) {
       _console.log(`redundant sampleRate assignment ${newSampleRate}`);
@@ -239,9 +366,9 @@ class TfliteManager {
 
     const dataView = new DataView(new ArrayBuffer(2));
     dataView.setUint16(0, newSampleRate, true);
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setTfliteSampleRate", data: dataView.buffer }],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -252,7 +379,7 @@ class TfliteManager {
     const tfliteSensorType = sensorType as TfliteSensorType;
     _console.assertWithError(
       TfliteSensorTypes.includes(tfliteSensorType),
-      `invalid tflite sensorType "${sensorType}"`
+      `invalid tflite sensorType "${sensorType}"`,
     );
   }
 
@@ -287,7 +414,7 @@ class TfliteManager {
   }
   async setSensorTypes(
     newSensorTypes: SensorType[],
-    sendImmediately?: boolean
+    sendImmediately?: boolean,
   ) {
     newSensorTypes.forEach((sensorType) => {
       TfliteManager.AssertValidSensorType(sensorType);
@@ -307,14 +434,14 @@ class TfliteManager {
       .map((sensorType) => SensorTypes.indexOf(sensorType))
       .sort();
     _console.log(newSensorTypes, newSensorTypeEnums);
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "setTfliteSensorTypes",
           data: Uint8Array.from(newSensorTypeEnums).buffer,
         },
       ],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -332,7 +459,30 @@ class TfliteManager {
   #updateIsReady(isReady: boolean) {
     _console.log({ isReady });
     this.#isReady = isReady;
-    this.#dispatchEvent("tfliteIsReady", { tfliteIsReady: isReady });
+    this.onIsReady();
+  }
+  onFileConfiguration(fileConfiguration: ExtendedTfliteFileConfiguration) {
+    _console.log("onFileConfiguration", fileConfiguration);
+    parseTfliteFileHeader(fileConfiguration);
+    if (fileConfiguration.classes) {
+      this.setClasses(fileConfiguration.classes);
+    }
+    this.onIsReady();
+  }
+  onIsReady() {
+    _console.log("onIsReady");
+    this.#dispatchEvent("tfliteIsReady", { tfliteIsReady: this.isReady });
+    if (this.isReady) {
+      this.onParseFile({
+        fileType: "tflite",
+        name: this.name,
+        sampleRate: this.sampleRate,
+        sensorTypes: this.sensorTypes.slice(),
+        captureDelay: this.captureDelay,
+        task: this.task,
+        classes: this.classes,
+      });
+    }
   }
   #assertIsReady() {
     _console.assertWithError(this.isReady, `tflite is not ready`);
@@ -365,9 +515,9 @@ class TfliteManager {
 
     const dataView = new DataView(new ArrayBuffer(2));
     dataView.setUint16(0, newCaptureDelay, true);
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setTfliteCaptureDelay", data: dataView.buffer }],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -391,7 +541,7 @@ class TfliteManager {
     _console.assertTypeWithError(newThreshold, "number");
     _console.assertWithError(
       newThreshold >= 0,
-      `threshold must be positive (got ${newThreshold})`
+      `threshold must be positive (got ${newThreshold})`,
     );
     if (this.#threshold == newThreshold) {
       _console.log(`redundant threshold assignment ${newThreshold}`);
@@ -402,9 +552,9 @@ class TfliteManager {
 
     const dataView = new DataView(new ArrayBuffer(4));
     dataView.setFloat32(0, newThreshold, true);
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setTfliteThreshold", data: dataView.buffer }],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -428,7 +578,7 @@ class TfliteManager {
   }
   async setInferencingEnabled(
     newInferencingEnabled: boolean,
-    sendImmediately: boolean = true
+    sendImmediately: boolean = true,
   ) {
     _console.assertTypeWithError(newInferencingEnabled, "boolean");
     if (!newInferencingEnabled && !this.isReady) {
@@ -437,22 +587,22 @@ class TfliteManager {
     this.#assertIsReady();
     if (this.#inferencingEnabled == newInferencingEnabled) {
       _console.log(
-        `redundant inferencingEnabled assignment ${newInferencingEnabled}`
+        `redundant inferencingEnabled assignment ${newInferencingEnabled}`,
       );
       return;
     }
 
     const promise = this.waitForEvent("getTfliteInferencingEnabled");
 
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "setTfliteInferencingEnabled",
 
-          data: UInt8ByteBuffer(Number(newInferencingEnabled)),
+          data: valueToUInt8ArrayBuffer(Number(newInferencingEnabled)),
         },
       ],
-      sendImmediately
+      sendImmediately,
     );
 
     await promise;
@@ -524,9 +674,10 @@ class TfliteManager {
 
   parseMessage(
     messageType: TfliteMessageType,
-    dataView: DataView<ArrayBuffer>
+    dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
   ) {
-    _console.log({ messageType });
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "getTfliteName":
@@ -572,9 +723,9 @@ class TfliteManager {
   get configuration() {
     return this.#configuration;
   }
-  sendConfiguration(
+  async #sendConfiguration(
     configuration: TfliteFileConfiguration,
-    sendImmediately?: boolean
+    sendImmediately?: boolean,
   ) {
     if (configuration == this.#configuration) {
       _console.log("redundant tflite configuration assignment");
@@ -594,17 +745,21 @@ class TfliteManager {
       sensorTypes,
       classes,
     } = this.configuration;
+
     this.setClasses(classes);
-    this.setTask(task, false);
-    if (captureDelay != undefined) {
-      this.setCaptureDelay(captureDelay, false);
-    }
-    this.setSampleRate(sampleRate, false);
-    if (threshold != undefined) {
-      this.setThreshold(threshold, false);
-    }
-    this.setSensorTypes(sensorTypes, false);
-    this.setName(name, sendImmediately);
+
+    const promises = [
+      this.setTask(task, false),
+      captureDelay != undefined
+        ? this.setCaptureDelay(captureDelay, false)
+        : null,
+      this.setSampleRate(sampleRate, false),
+      threshold != undefined ? this.setThreshold(threshold, false) : null,
+      this.setSensorTypes(sensorTypes, false),
+      this.setName(name, sendImmediately),
+    ].filter(Boolean);
+
+    await Promise.all(promises);
   }
 
   clear() {
@@ -636,7 +791,21 @@ class TfliteManager {
     const messages = RequiredTfliteMessageTypes.map((messageType) => ({
       type: messageType,
     }));
-    this.sendMessage(messages, false);
+    this.sendMessages(messages, false);
+  }
+
+  async uploadModel(configuration: TfliteFileConfiguration) {
+    configuration.fileType = "tflite";
+    _console.log("uploadModel", configuration);
+    // if (!configuration.classes && this.classes) {
+    //   configuration.classes = this.classes.slice();
+    // }
+    this.#sendConfiguration(configuration, false);
+    const header = serializeTfliteFileHeader(configuration);
+    const includesHeader = Boolean(header);
+    const fileBufferWithoutHeader = await getFileBuffer(configuration.file);
+    const fileBuffer = concatenateArrayBuffers(header, fileBufferWithoutHeader);
+    this.sendFile(configuration.fileType, fileBuffer, includesHeader);
   }
 }
 

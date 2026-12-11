@@ -1,4 +1,10 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
+window.BS = BS;
+
+// BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+// BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BS.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
+// BS.setConsoleLevelFlagsForType("Device", { log: true });
 
 BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
 BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
@@ -22,6 +28,7 @@ const createDeviceStore = (deviceFilter) => {
 
   /** @param {BS.Device} device */
   const onDevice = (device, replaceCurrentDevice = false) => {
+    console.log("onDevice", device, { replaceCurrentDevice });
     if (currentDevice?.isConnected) {
       if (!replaceCurrentDevice) {
         return;
@@ -36,6 +43,7 @@ const createDeviceStore = (deviceFilter) => {
 
   BS.DeviceManager.addEventListener("deviceConnected", (event) => {
     const { device } = event.message;
+    console.log("deviceConnected", device);
     if (deviceFilter(device) && !currentDevice?.isConnected) {
       onDevice(device);
     }
@@ -154,7 +162,6 @@ const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
 const displayCanvasHelper = new BS.DisplayCanvasHelper();
-displayCanvasHelper.setSegmentRadius(2, true);
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
@@ -171,9 +178,9 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+// BS.DisplayBrightnesses.forEach((displayBrightness) => {
+//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
+// });
 setDisplayBrightnessSelect.addEventListener("input", () => {
   displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
 });
@@ -223,11 +230,6 @@ setupColors();
 const intersectingColorIndex = 2;
 const draggingColorIndex = 3;
 const boxColorIndex = 4;
-displayCanvasHelper.setColor(1, "white");
-displayCanvasHelper.setColor(intersectingColorIndex, "lightgreen");
-displayCanvasHelper.setColor(draggingColorIndex, "green");
-displayCanvasHelper.setColor(boxColorIndex, "#00BFFF");
-displayCanvasHelper.flushContextCommands();
 // DRAW
 let isDrawing = false;
 let isWaitingToRedraw = false;
@@ -260,6 +262,14 @@ const draw = async () => {
   }
   isDrawing = true;
 
+  displayCanvasHelper.setColor(1, "white");
+  displayCanvasHelper.setColor(intersectingColorIndex, "lightgreen");
+  displayCanvasHelper.setColor(draggingColorIndex, "green");
+  displayCanvasHelper.setColor(boxColorIndex, "#00BFFF");
+  displayCanvasHelper.selectFillColor(1);
+  displayCanvasHelper.setSegmentRadius(2);
+  displayCanvasHelper.resetAlignment();
+
   switch (mode) {
     case "scene":
       await drawScene(scene);
@@ -268,15 +278,15 @@ const draw = async () => {
       await drawScene(punchScene);
       break;
     case "glove":
-      await displayCanvasHelper.selectFillColor(1, false);
+      displayCanvasHelper.selectFillColor(1);
+      // displayCanvasHelper.setSegmentRadius(2);
       await drawScene(gloveScene, (entity) => entity.nodeName == "A-PLANE");
-      await displayCanvasHelper.selectFillColor(
+      displayCanvasHelper.selectFillColor(
         draggingEntity
           ? draggingColorIndex
           : intersecting
             ? intersectingColorIndex
             : boxColorIndex,
-        false,
       );
       await drawScene(gloveScene, (entity) => entity.nodeName == "A-BOX");
       await drawGloveCursor();
@@ -292,7 +302,7 @@ const draw = async () => {
       break;
   }
 
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 
@@ -370,11 +380,11 @@ const drawScene = async (scene, filterCallback) => {
       ],
     };
     await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-    await displayCanvasHelper.selectSpriteSheet("scene");
-    await displayCanvasHelper.selectSpriteColor(1, 1, false);
-    await displayCanvasHelper.drawSprite(640 / 2, 400 / 2, "wireframe", false);
+    displayCanvasHelper.selectSpriteSheet("scene");
+    displayCanvasHelper.selectSpriteColor(1, 1);
+    displayCanvasHelper.drawSprite(640 / 2, 400 / 2, "wireframe");
   } else {
-    await displayCanvasHelper.drawWireframe(wireframe, false);
+    displayCanvasHelper.drawWireframe(wireframe);
   }
 };
 window.drawScene = drawScene;
@@ -591,7 +601,6 @@ glovesIframe.addEventListener("load", () => {
   gloveWindow.onIntersection = onIntersection;
   gloveIframe = glovesIframe.contentWindow.iframe;
 
-  glovesIframe.contentWindow.setIsCursorEnabled(true);
   window.glovesScene = gloveScene;
   window.gloveIframe = gloveIframe;
   gloveIframe.parentElement.style.width = displayCanvasHelper.width;
@@ -600,6 +609,8 @@ glovesIframe.addEventListener("load", () => {
   gloveIframe.style.width = "100%";
   gloveIframe.style.height = "100%";
   gloveIframe.scrollIntoView();
+
+  // glovesIframe.contentWindow.setIsCursorEnabled(true);
 });
 
 window.movementScalar = 1;
@@ -616,11 +627,11 @@ const drawGloveCursor = async () => {
   } else if (intersecting) {
     lineColorIndex = intersectingColorIndex;
   }
-  await displayCanvasHelper.selectLineColor(lineColorIndex, false);
-  await displayCanvasHelper.selectFillColor(1, false);
+  await displayCanvasHelper.selectLineColor(lineColorIndex);
+  await displayCanvasHelper.selectFillColor(1);
   if (fillCircle) {
   } else {
-    await displayCanvasHelper.setIgnoreFill(true, false);
+    await displayCanvasHelper.setIgnoreFill(true);
   }
 
   interpolatedGloveCursorPosition.lerpVectors(
@@ -696,15 +707,15 @@ const drawGloveCursor = async () => {
     radiusY *= bounceScalarY;
   }
 
-  await displayCanvasHelper.setLineWidth(4, false);
+  await displayCanvasHelper.setLineWidth(4);
   if (!isBouncing) {
     radiusX *= scaleX;
     radiusY *= scaleY;
-    await displayCanvasHelper.setRotation(rotation, true, false);
+    await displayCanvasHelper.setRotation(rotation, true);
   }
-  await displayCanvasHelper.drawEllipse(x, y, radiusX, radiusY, false);
+  await displayCanvasHelper.drawEllipse(x, y, radiusX, radiusY);
 
-  await displayCanvasHelper.restoreContext(false);
+  await displayCanvasHelper.restoreContext();
 };
 
 // CAMERA
@@ -1019,7 +1030,7 @@ const drawHand = async () => {
     HAND_CONNECTIONS.forEach(([startIndex, endIndex]) => {
       wireframe.edges.push({ startIndex, endIndex });
     });
-    await displayCanvasHelper.drawWireframe(wireframe, false);
+    await displayCanvasHelper.drawWireframe(wireframe);
   }
 };
 
@@ -1211,7 +1222,7 @@ const drawFace = async () => {
     wireframe.edges.pop();
 
     console.log("face wireframe", wireframe);
-    await displayCanvasHelper.drawWireframe(wireframe, false);
+    await displayCanvasHelper.drawWireframe(wireframe);
   }
 };
 
@@ -1262,7 +1273,7 @@ const drawPose = async () => {
     PoseLandmarker.POSE_CONNECTIONS.forEach(({ start, end }) => {
       wireframe.edges.push({ startIndex: start, endIndex: end });
     });
-    await displayCanvasHelper.drawWireframe(wireframe, false);
+    await displayCanvasHelper.drawWireframe(wireframe);
   }
 };
 
@@ -1322,7 +1333,7 @@ const setMode = (newMode) => {
 };
 scene.addEventListener("loaded", () => {
   setTimeout(() => {
-    setMode("glove");
+    setMode("punch");
   });
 });
 
@@ -1345,7 +1356,9 @@ const setAutoDraw = (newAutoDraw) => {
 };
 
 displayCanvasHelper.addEventListener("deviceConnected", () => {
+  console.log("device - gonna draw");
   setAutoDraw(true);
+  draw();
 });
 
 displayCanvasHelper.addEventListener("ready", () => {

@@ -1,5 +1,9 @@
-import Device, { SendMessageCallback } from "./Device.ts";
-import { UInt8ByteBuffer } from "./utils/ArrayBufferUtils.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
+import {
+  BaseExtendedFileConfiguration,
+  BaseFileConfiguration,
+} from "./FileTransferManager.ts";
+import { valueToUInt8ArrayBuffer } from "./utils/ArrayBufferUtils.ts";
 import { createConsole } from "./utils/Console.ts";
 import { isInNode } from "./utils/environment.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
@@ -7,6 +11,24 @@ import { textDecoder, textEncoder } from "./utils/Text.ts";
 import autoBind from "auto-bind";
 
 const _console = createConsole("WifiManager", { log: false });
+
+export interface BaseWifiServerKeyFileConfiguration {
+  fileType: "wifiServerKey";
+}
+export type WifiServerKeyFileConfiguration = BaseFileConfiguration &
+  BaseWifiServerKeyFileConfiguration;
+
+export type ExtendedWifiServerKeyFileConfiguration =
+  BaseExtendedFileConfiguration & BaseWifiServerKeyFileConfiguration;
+
+export interface BaseWifiServerCertFileConfiguration {
+  fileType: "wifiServerCert";
+}
+export type WifiServerCertFileConfiguration = BaseFileConfiguration &
+  BaseWifiServerCertFileConfiguration;
+
+export type ExtendedWifiServerCertFileConfiguration =
+  BaseExtendedFileConfiguration & BaseWifiServerCertFileConfiguration;
 
 export const MinWifiSSIDLength = 1;
 export const MaxWifiSSIDLength = 32;
@@ -54,14 +76,14 @@ export type WifiEventDispatcher = EventDispatcher<
   WifiEventType,
   WifiEventMessages
 >;
-export type SendWifiMessageCallback = SendMessageCallback<WifiMessageType>;
+export type SendWifiMessagesCallback = SendMessagesCallback<WifiMessageType>;
 
 class WifiManager {
   constructor() {
     autoBind(this);
   }
 
-  sendMessage!: SendWifiMessageCallback;
+  sendMessages!: SendWifiMessagesCallback;
 
   eventDispatcher!: WifiEventDispatcher;
   get #dispatchEvent() {
@@ -76,7 +98,7 @@ class WifiManager {
     const messages = RequiredWifiMessageTypes.map((messageType) => ({
       type: messageType,
     }));
-    this.sendMessage(messages, false);
+    this.sendMessages(messages, false);
   }
 
   // PROPERTIES
@@ -122,7 +144,7 @@ class WifiManager {
         "wifiSSID",
         newWifiSSID.length,
         MinWifiSSIDLength,
-        MaxWifiSSIDLength
+        MaxWifiSSIDLength,
       );
     }
 
@@ -130,7 +152,7 @@ class WifiManager {
     _console.log({ setWifiSSIDData });
 
     const promise = this.waitForEvent("getWifiSSID");
-    this.sendMessage([{ type: "setWifiSSID", data: setWifiSSIDData.buffer }]);
+    this.sendMessages([{ type: "setWifiSSID", data: setWifiSSIDData.buffer }]);
     await promise;
   }
 
@@ -160,7 +182,7 @@ class WifiManager {
         "wifiPassword",
         newWifiPassword.length,
         MinWifiPasswordLength,
-        MaxWifiPasswordLength
+        MaxWifiPasswordLength,
       );
     }
 
@@ -168,7 +190,7 @@ class WifiManager {
     _console.log({ setWifiPasswordData });
 
     const promise = this.waitForEvent("getWifiPassword");
-    this.sendMessage([
+    this.sendMessages([
       { type: "setWifiPassword", data: setWifiPasswordData.buffer },
     ]);
     await promise;
@@ -188,28 +210,28 @@ class WifiManager {
   }
   async setWifiConnectionEnabled(
     newWifiConnectionEnabled: boolean,
-    sendImmediately: boolean = true
+    sendImmediately: boolean = true,
   ) {
     this.#assertWifiIsAvailable();
     _console.assertTypeWithError(newWifiConnectionEnabled, "boolean");
     if (this.#wifiConnectionEnabled == newWifiConnectionEnabled) {
       _console.log(
-        `redundant wifiConnectionEnabled assignment ${newWifiConnectionEnabled}`
+        `redundant wifiConnectionEnabled assignment ${newWifiConnectionEnabled}`,
       );
       return;
     }
 
     const promise = this.waitForEvent("getWifiConnectionEnabled");
 
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "setWifiConnectionEnabled",
 
-          data: UInt8ByteBuffer(Number(newWifiConnectionEnabled)),
+          data: valueToUInt8ArrayBuffer(Number(newWifiConnectionEnabled)),
         },
       ],
-      sendImmediately
+      sendImmediately,
     );
     await promise;
   }
@@ -266,8 +288,12 @@ class WifiManager {
   }
 
   // MESSAGE
-  parseMessage(messageType: WifiMessageType, dataView: DataView<ArrayBuffer>) {
-    _console.log({ messageType });
+  parseMessage(
+    messageType: WifiMessageType,
+    dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
+  ) {
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "isWifiAvailable":

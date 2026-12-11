@@ -1,5 +1,5 @@
 import { DisplayBezierCurve, DisplayBitmap, DisplayBitmapColorPair, DisplaySpriteColorPair, DisplayWireframe } from "../DisplayManager.ts";
-import { DisplayAlignment, DisplayDirection, DisplaySegmentCap } from "./DisplayContextState.ts";
+import { DisplayAlignment, DisplayDirection, DisplaySegmentCap, PartialDisplayContextState } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import { DisplaySpriteSerializedLines } from "./DisplaySpriteSheetUtils.ts";
 import { DisplayColorRGBOrString } from "./DisplayUtils.ts";
@@ -8,6 +8,8 @@ export declare const DisplayContextCommandTypes: readonly ["show", "clear", "set
 export type DisplayContextCommandType = (typeof DisplayContextCommandTypes)[number];
 export declare const DisplaySpriteContextCommandTypes: readonly ["selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setLineWidth", "setRotation", "clearRotation", "setVerticalAlignment", "setHorizontalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawSegment", "drawSegments", "drawArc", "drawArcEllipse", "drawBitmap", "drawSprite"];
 export type DisplaySpriteContextCommandType = (typeof DisplaySpriteContextCommandTypes)[number];
+export declare const ShowDisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity"];
+export type ShowDisplayContextCommandType = (typeof ShowDisplayContextCommandTypes)[number];
 export interface BaseDisplayContextCommand {
     type: DisplayContextCommandType | "runDisplayContextCommands";
     hide?: boolean;
@@ -289,7 +291,6 @@ export interface SelectDisplaySpriteSheetCommand extends BaseDisplayContextComma
 export interface DrawDisplaySpriteCommand extends BaseOffsetPositionDisplayContextCommand {
     type: "drawSprite";
     spriteIndex: number;
-    use2Bytes: boolean;
 }
 export interface DrawDisplaySpritesCommand extends BaseOffsetPositionDisplayContextCommand {
     type: "drawSprites";
@@ -299,9 +300,10 @@ export interface StartDisplaySpriteCommand extends BaseDisplayCenterRectCommand 
     type: "startSprite";
 }
 export type DisplayContextCommand = SimpleDisplayCommand | SetDisplayColorCommand | SetDisplayColorOpacityCommand | SetDisplayOpacityCommand | SelectDisplayBackgroundColorCommand | SelectDisplayFillColorCommand | SelectDisplayLineColorCommand | SetDisplayLineWidthCommand | SetDisplayRotationCommand | SetDisplaySegmentStartCapCommand | SetDisplaySegmentEndCapCommand | SetDisplaySegmentCapCommand | SetDisplaySegmentStartRadiusCommand | SetDisplaySegmentEndRadiusCommand | SetDisplaySegmentRadiusCommand | SetDisplayCropTopCommand | SetDisplayCropRightCommand | SetDisplayCropBottomCommand | SetDisplayCropLeftCommand | SetDisplayRotationCropTopCommand | SetDisplayRotationCropRightCommand | SetDisplayRotationCropBottomCommand | SetDisplayRotationCropLeftCommand | SelectDisplayBitmapColorIndexCommand | SelectDisplayBitmapColorIndicesCommand | SetDisplayBitmapScaleXCommand | SetDisplayBitmapScaleYCommand | SetDisplayBitmapScaleCommand | SelectDisplaySpriteColorIndexCommand | SelectDisplaySpriteColorIndicesCommand | SetDisplaySpriteScaleXCommand | SetDisplaySpriteScaleYCommand | SetDisplaySpriteScaleCommand | ClearDisplayRectCommand | DrawDisplayRectCommand | DrawDisplayRoundedRectCommand | DrawDisplayCircleCommand | DrawDisplayEllipseCommand | DrawDisplayRegularPolygonCommand | DrawDisplayPolygonCommand | DrawDisplaySegmentCommand | DrawDisplaySegmentsCommand | DrawDisplayArcCommand | DrawDisplayArcEllipseCommand | DrawDisplayBitmapCommand | DrawDisplaySpriteCommand | DrawDisplaySpritesCommand | SelectDisplaySpriteSheetCommand | SetDisplayHorizontalAlignmentCommand | SetDisplayVerticalAlignmentCommand | SetDisplaySpritesDirectionCommand | SetDisplaySpritesLineDirectionCommand | SetDisplaySpritesSpacingCommand | SetDisplaySpritesLineSpacingCommand | SetDisplaySpritesAlignmentCommand | SetDisplaySpritesLineAlignmentCommand | SetDisplaySpritesLineHeightCommand | DrawDisplayWireframeCommand | DrawDisplayBezierCurveCommand | DrawDisplayPathCommand | SelectDisplayIgnoreFillCommand | SelectDisplayIgnoreLineCommand | SelectDisplayFillBackgroundCommand | StartDisplaySpriteCommand;
-export declare function serializeContextCommand(displayManager: DisplayManagerInterface, command: DisplayContextCommand): DataView<ArrayBuffer> | undefined;
-export declare function serializeContextCommands(displayManager: DisplayManagerInterface, commands: DisplayContextCommand[]): ArrayBuffer;
-export declare function parseContextCommands(displayManager: DisplayManagerInterface, dataView: DataView): DisplayContextCommand[];
+export declare function serializeDisplayContextCommandData(displayManager: DisplayManagerInterface, command: DisplayContextCommand): DataView<ArrayBuffer> | undefined;
+export declare function serializeDisplayContextCommand(displayManager: DisplayManagerInterface, command: DisplayContextCommand): ArrayBuffer | undefined;
+export declare function serializeDisplayContextCommands(displayManager: DisplayManagerInterface, commands: DisplayContextCommand[]): ArrayBuffer;
+export declare function parseDisplayContextCommands(displayManager: DisplayManagerInterface, dataView: DataView): DisplayContextCommand[];
 declare const SpritesDisplayContextCommandTypes: readonly ["selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "setSpritesLineHeight", "setSpritesDirection", "setSpritesLineDirection", "setSpritesSpacing", "setSpritesLineSpacing", "setSpritesAlignment", "setSpritesLineAlignment", "selectSpriteSheet"];
 export type SpritesDisplayContextCommandType = (typeof SpritesDisplayContextCommandTypes)[number];
 declare const PathDrawDisplayContextCommandTypes: readonly ["drawSegment", "drawSegments", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawWireframe"];
@@ -311,4 +313,5 @@ export type PathStateDisplayContextCommandType = (typeof PathStateDisplayContext
 declare const BitmapDisplayContextCommandTypes: readonly ["selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale"];
 export type BitmapDisplayContextCommandType = (typeof BitmapDisplayContextCommandTypes)[number];
 export declare function trimContextCommands(commands: DisplayContextCommand[]): DisplayContextCommand[];
+export declare function serializeContextState(displayManager: DisplayManagerInterface, state: PartialDisplayContextState, numberOfColors: number, other?: PartialDisplayContextState): DisplayContextCommand[];
 export {};

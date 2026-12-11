@@ -1,9 +1,13 @@
-import { ConnectionStatus } from "./connection/BaseConnectionManager.ts";
+import {
+  ConnectionStatus,
+  ConnectionType,
+} from "./connection/BaseConnectionManager.ts";
 import WebBluetoothConnectionManager from "./connection/bluetooth/WebBluetoothConnectionManager.ts";
 import { DeviceType } from "./InformationManager.ts";
 import { createConsole } from "./utils/Console.ts";
 import { isInBluefy, isInBrowser } from "./utils/environment.ts";
 import { addEventListeners } from "./utils/EventUtils.ts";
+import { wait } from "./utils/Timer.ts";
 
 import Device, {
   BoundDeviceEventListeners,
@@ -23,12 +27,16 @@ import {
   ExtendInterfaceValues,
   IfAny,
   KeyOf,
+  Singleton,
 } from "./utils/TypeScriptUtils.ts";
+import { serviceUUIDs } from "./connection/bluetooth/bluetoothUUIDs.ts";
 
 const _console = createConsole("DeviceManager", { log: false });
 
 export interface LocalStorageDeviceInformation {
   type: DeviceType;
+  id: string;
+  name: string;
   bluetoothId: string;
   ipAddress?: string;
   isWifiSecure?: boolean;
@@ -63,6 +71,7 @@ export type WildcardDeviceEventType = typeof wildcardDeviceEventType;
 
 const BaseDeviceManagerEventTypes = [
   "availableDevice",
+  "unavailableDevice",
   "availableDevices",
   "connectedDevices",
   wildcardDeviceEventType,
@@ -74,13 +83,14 @@ export type WildcardDeviceEventMessage<BaseMessage> = {
     (K extends keyof DeviceEventMessages
       ? IfAny<DeviceEventMessages[K], {}, DeviceEventMessages[K]>
       : {}) & {
-      deviceType: K;
+      deviceEventType: K;
       device: Device;
     };
 }[DeviceEventType];
 
 interface BaseDeviceManagerEventMessages {
-  availableDevice: { availableDevice: Device };
+  availableDevice: { device: Device };
+  unavailableDevice: { device: Device };
   availableDevices: { availableDevices: Device[] };
   connectedDevices: { connectedDevices: Device[] };
   [wildcardDeviceEventType]: WildcardDeviceEventMessage<BaseDeviceManagerDeviceEventMessage>;
@@ -110,19 +120,16 @@ export type DeviceManagerEventDispatcher =
 export type BoundDeviceManagerEventListeners =
   DeviceManagerEventDisptcherTypes["BoundEventListeners"];
 
+@Singleton
 class DeviceManager {
-  static readonly shared = new DeviceManager();
+  static readonly shared: DeviceManager;
 
   constructor() {
-    if (DeviceManager.shared && this != DeviceManager.shared) {
-      throw Error("DeviceManager is a singleton - use DeviceManager.shared");
-    }
-
     // @ts-expect-error
-    Device.OnDevice = this.onDevice.bind(this);
+    Device.OnDevice = this._onDevice.bind(this);
     // @ts-expect-error
     Device.OnDeviceConnectionStatusUpdated =
-      this.onDeviceConnectionStatusUpdated.bind(this);
+      this._onDeviceConnectionStatusUpdated.bind(this);
 
     if (this.canUseLocalStorage) {
       this.useLocalStorage = true;
@@ -132,12 +139,12 @@ class DeviceManager {
   // DEVICE LISTENERS
   #boundDeviceEventListeners: BoundDeviceEventListeners = {
     getType: this.#onDeviceType.bind(this),
+    getName: this.#onDeviceName.bind(this),
     notConnected: this.#onDeviceNotConnected.bind(this),
     connected: this.#onDeviceConnected.bind(this),
     [wildcardEventType]: this.#onDeviceEvent.bind(this),
   };
-  /** @private */
-  onDevice(device: Device) {
+  private _onDevice(device: Device) {
     addEventListeners(device, this.#boundDeviceEventListeners);
   }
 
@@ -146,10 +153,14 @@ class DeviceManager {
       this.#updateLocalStorageConfigurationForDevice(deviceEvent.target);
     }
   }
+  #onDeviceName(deviceEvent: DeviceEventMap["getName"]) {
+    if (this.#useLocalStorage) {
+      this.#updateLocalStorageConfigurationForDevice(deviceEvent.target);
+    }
+  }
 
   // CONNECTION STATUS
-  /** @private */
-  onDeviceConnectionStatusUpdated(
+  _onDeviceConnectionStatusUpdated(
     device: Device,
     connectionStatus: ConnectionStatus,
   ) {
@@ -158,9 +169,7 @@ class DeviceManager {
       !device.canReconnect &&
       this.#availableDevices.includes(device)
     ) {
-      const deviceIndex = this.#availableDevices.indexOf(device);
-      this.#availableDevices.splice(deviceIndex, 1);
-      this.#dispatchAvailableDevices();
+      this.#removeAvailableDevice(device);
     }
   }
 
@@ -200,7 +209,7 @@ class DeviceManager {
     );
     _console.assertWithError(window.localStorage, "localStorage not found");
   }
-  #localStorageKey = "BS.Device";
+  #localStorageKey = "BW.Device";
   #SaveToLocalStorage() {
     this.#assertLocalStorage();
     localStorage.setItem(
@@ -233,8 +242,8 @@ class DeviceManager {
   }
 
   #updateLocalStorageConfigurationForDevice(device: Device) {
-    if (device.connectionType != "webBluetooth") {
-      _console.log("localStorage is only for webBluetooth devices");
+    if (device.connectionType != "bluetooth" && isInBrowser) {
+      _console.log("localStorage is only for bluetooth devices");
       return;
     }
     this.#assertLocalStorage();
@@ -249,6 +258,8 @@ class DeviceManager {
     }
     this.#localStorageConfiguration!.devices[deviceInformationIndex].type =
       device.type;
+    this.#localStorageConfiguration!.devices[deviceInformationIndex].name =
+      device.name;
     this.#SaveToLocalStorage();
   }
 
@@ -257,10 +268,23 @@ class DeviceManager {
   get availableDevices() {
     return this.#availableDevices;
   }
+  getAvailableDeviceByBluetoothId(
+    bluetoothId: string,
+    connectionType?: ConnectionType,
+  ) {
+    return this.availableDevices.find((device) => {
+      if (connectionType && device.connectionType != connectionType) {
+        return false;
+      }
+      return device.bluetoothId == bluetoothId;
+    });
+  }
 
+  bluetoothDeviceMap: Record<string, Device> = {};
   get canGetDevices() {
     return isInBrowser && navigator.bluetooth?.getDevices;
   }
+  #getDevicesTimeout = 1500;
   /**
    * retrieves devices already connected via web bluetooth in other tabs/windows
    *
@@ -311,10 +335,65 @@ class DeviceManager {
 
     _console.log({ bluetoothDevices });
 
+    if (
+      bluetoothDevices[0] &&
+      typeof bluetoothDevices[0].watchAdvertisements == "function"
+    ) {
+      const waitAbortController = new AbortController();
+      const bluetoothDeviceAdvertisementEvents: Map<
+        BluetoothDevice,
+        BluetoothAdvertisingEvent
+      > = new Map();
+      const bluetoothDeviceAdvertisementAbortController = new AbortController();
+      bluetoothDevices.forEach(async (bluetoothDevice) => {
+        bluetoothDevice.addEventListener(
+          "advertisementreceived",
+          (event) => {
+            const isDevice = event.uuids.includes(serviceUUIDs[0]);
+            _console.log("advertisement received", bluetoothDevice, event, {
+              isDevice,
+            });
+
+            bluetoothDeviceAdvertisementEvents.set(bluetoothDevice, event);
+            if (
+              bluetoothDeviceAdvertisementEvents.size == bluetoothDevices.length
+            ) {
+              _console.log("all devices found - aborting early");
+              waitAbortController.abort();
+            }
+          },
+          {
+            once: true,
+            signal: bluetoothDeviceAdvertisementAbortController.signal,
+          },
+        );
+        await bluetoothDevice.watchAdvertisements({
+          signal: bluetoothDeviceAdvertisementAbortController.signal,
+        });
+      });
+
+      _console.log(
+        `waiting for advertisements for ${this.#getDevicesTimeout}ms`,
+      );
+      await wait(this.#getDevicesTimeout, waitAbortController.signal);
+      _console.log(`done waiting for advertisements`);
+      bluetoothDeviceAdvertisementAbortController.abort();
+
+      bluetoothDevices = bluetoothDevices.filter((bluetoothDevice) => {
+        return bluetoothDeviceAdvertisementEvents.has(bluetoothDevice);
+      });
+    }
+
+    let didUpdateAvailableDevices = false;
+
     bluetoothDevices.forEach((bluetoothDevice) => {
       if (!bluetoothDevice.gatt) {
         return;
       }
+      if (this.bluetoothDeviceMap[bluetoothDevice.id]) {
+        return;
+      }
+
       let deviceInformation = configuration.devices.find(
         (deviceInformation) =>
           bluetoothDevice.id == deviceInformation.bluetoothId,
@@ -324,11 +403,11 @@ class DeviceManager {
       }
 
       let existingConnectedDevice = this.connectedDevices
-        .filter((device) => device.connectionType == "webBluetooth")
+        .filter((device) => device.connectionType == "bluetooth")
         .find((device) => device.bluetoothId == bluetoothDevice.id);
 
       const existingAvailableDevice = this.availableDevices
-        .filter((device) => device.connectionType == "webBluetooth")
+        .filter((device) => device.connectionType == "bluetooth")
         .find((device) => device.bluetoothId == bluetoothDevice.id);
       if (existingAvailableDevice) {
         if (
@@ -337,15 +416,21 @@ class DeviceManager {
             existingAvailableDevice.bluetoothId &&
           existingConnectedDevice != existingAvailableDevice
         ) {
+          _console.log("replacing available device with connected device", {
+            existingAvailableDevice,
+            existingConnectedDevice,
+          });
           this.availableDevices[
             this.#availableDevices.indexOf(existingAvailableDevice)
           ] = existingConnectedDevice;
+          didUpdateAvailableDevices = true;
         }
         return;
       }
 
       if (existingConnectedDevice) {
-        this.#pushAvailableDevice(existingConnectedDevice);
+        this.#pushAvailableDevice(existingConnectedDevice, false);
+        didUpdateAvailableDevices = true;
         return;
       }
 
@@ -353,13 +438,20 @@ class DeviceManager {
       const connectionManager = new WebBluetoothConnectionManager();
       connectionManager.device = bluetoothDevice;
       if (bluetoothDevice.name) {
-        device._informationManager.updateName(bluetoothDevice.name);
+        // @ts-expect-error
+        device._informationManager.updateName(
+          deviceInformation.name ?? bluetoothDevice.name,
+        );
       }
+      // @ts-expect-error
       device._informationManager.updateType(deviceInformation.type);
       device.connectionManager = connectionManager;
-      this.#pushAvailableDevice(device);
+      this.#pushAvailableDevice(device, false);
+      didUpdateAvailableDevices = true;
     });
-    this.#dispatchAvailableDevices();
+    if (didUpdateAvailableDevices) {
+      this.#dispatchAvailableDevices();
+    }
     return this.availableDevices;
   }
 
@@ -382,6 +474,9 @@ class DeviceManager {
   get removeEventListeners() {
     return this.#eventDispatcher.removeEventListeners;
   }
+  get waitForEvent() {
+    return this.#eventDispatcher.waitForEvent;
+  }
   // removeAllEventListeners() {
   //   this.#eventDispatcher.removeAllEventListeners();
   // }
@@ -399,17 +494,25 @@ class DeviceManager {
       if (!this.#connectedDevices.includes(device)) {
         _console.log("adding device", device);
         this.#connectedDevices.push(device);
-        if (this.useLocalStorage && device.connectionType == "webBluetooth") {
+        if (
+          this.useLocalStorage &&
+          device.connectionType == "bluetooth" &&
+          isInBrowser
+        ) {
           const deviceInformation: LocalStorageDeviceInformation = {
+            name: device.name,
             type: device.type,
             bluetoothId: device.bluetoothId!,
+            id: device.id,
             ipAddress: device.ipAddress,
             isWifiSecure: device.isWifiSecure,
           };
           const deviceInformationIndex =
             this.#localStorageConfiguration!.devices.findIndex(
               (_deviceInformation) =>
-                _deviceInformation.bluetoothId == deviceInformation.bluetoothId,
+                _deviceInformation.bluetoothId ==
+                  deviceInformation.bluetoothId ||
+                _deviceInformation.id == deviceInformation.id,
             );
           if (deviceInformationIndex == -1) {
             this.#localStorageConfiguration!.devices.push(deviceInformation);
@@ -425,12 +528,7 @@ class DeviceManager {
       }
     } else {
       if (this.#connectedDevices.includes(device)) {
-        _console.log("removing device", device);
-        this.#connectedDevices.splice(
-          this.#connectedDevices.indexOf(device),
-          1,
-        );
-        this.#dispatchConnectedDevices();
+        this.#removeConnectedDevice(device);
       } else {
         _console.log("device already not included");
       }
@@ -444,33 +542,34 @@ class DeviceManager {
       );
       _console.log({ existingAvailableDevice });
       if (existingAvailableDevice) {
-        this.availableDevices[
-          this.availableDevices.indexOf(existingAvailableDevice)
+        this.#availableDevices[
+          this.#availableDevices.indexOf(existingAvailableDevice)
         ] = device;
+        this.#dispatchEvent("availableDevice", { device });
       } else {
-        this.#pushAvailableDevice(device);
+        this.#pushAvailableDevice(device, false);
       }
       this.#dispatchAvailableDevices();
     }
     this._checkDeviceAvailability(device);
   }
   #onDeviceEvent(deviceEvent: DeviceEventMap[WildcardEventType]) {
-    const { type: deviceType, target: device, message } = deviceEvent;
+    const { type: deviceEventType, target: device, message } = deviceEvent;
 
     this.#dispatchEvent(wildcardDeviceEventType, {
       ...message,
       device,
-      deviceType,
+      deviceEventType,
     });
 
-    getDeviceManagerDeviceEventTypes(deviceType as DeviceEventType).forEach(
-      (_type) => {
-        this.#dispatchEvent(_type, {
-          ...message,
-          device,
-        });
-      },
-    );
+    getDeviceManagerDeviceEventTypes(
+      deviceEventType as DeviceEventType,
+    ).forEach((eventType) => {
+      this.#dispatchEvent(eventType, {
+        ...message,
+        device,
+      });
+    });
   }
 
   private _checkDeviceAvailability(device: Device) {
@@ -479,22 +578,62 @@ class DeviceManager {
       !device.isAvailable &&
       this.#availableDevices.includes(device)
     ) {
-      _console.log("removing device from availableDevices...");
-      this.#availableDevices.splice(this.#availableDevices.indexOf(device), 1);
-      this.#dispatchAvailableDevices();
+      this.#removeAvailableDevice(device);
     }
   }
 
-  #pushAvailableDevice(availableDevice: Device) {
-    _console.log({ availableDevice });
-    this.availableDevices.push(availableDevice);
-    this.#dispatchEvent("availableDevice", { availableDevice });
+  #pushAvailableDevice(device: Device, dispatchAvailableDevices = true) {
+    if (this.#availableDevices.includes(device)) {
+      return;
+    }
+    if (device.bluetoothId) {
+      this.bluetoothDeviceMap[device.bluetoothId] = device;
+    }
+    _console.log("#pushAvailableDevice", device);
+    this.#availableDevices.push(device);
+    this.#dispatchEvent("availableDevice", { device });
+    if (dispatchAvailableDevices) {
+      this.#dispatchAvailableDevices();
+    }
+  }
+  #removeAvailableDevice(device: Device, dispatchAvailableDevices = true) {
+    if (!this.#availableDevices.includes(device)) {
+      return;
+    }
+    _console.log("#removeAvailableDevice", device);
+    const deviceIndex = this.#availableDevices.indexOf(device);
+    this.#availableDevices.splice(deviceIndex, 1);
+    this.#dispatchEvent("unavailableDevice", { device });
+    if (dispatchAvailableDevices) {
+      this.#dispatchAvailableDevices();
+    }
   }
   #dispatchAvailableDevices() {
     _console.log({ availableDevices: this.availableDevices });
     this.#dispatchEvent("availableDevices", {
       availableDevices: this.availableDevices,
     });
+  }
+
+  #pushConnectedDevice(device: Device, dispatchConnectedDevices = true) {
+    if (this.#connectedDevices.includes(device)) {
+      return;
+    }
+    _console.log("#pushConnectedDevice", device);
+    this.#connectedDevices.push(device);
+    if (dispatchConnectedDevices) {
+      this.#dispatchConnectedDevices();
+    }
+  }
+  #removeConnectedDevice(device: Device, dispatchConnectedDevices = true) {
+    if (!this.#connectedDevices.includes(device)) {
+      return;
+    }
+    _console.log("#removeConnectedDevice", device);
+    this.#connectedDevices.splice(this.#connectedDevices.indexOf(device), 1);
+    if (dispatchConnectedDevices) {
+      this.#dispatchConnectedDevices();
+    }
   }
   #dispatchConnectedDevices() {
     _console.log({ connectedDevices: this.connectedDevices });

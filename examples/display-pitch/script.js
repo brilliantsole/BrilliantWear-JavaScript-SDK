@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 
 // DEVICE
 const device = new BS.Device();
@@ -51,9 +51,9 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+// BS.DisplayBrightnesses.forEach((displayBrightness) => {
+//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
+// });
 setDisplayBrightnessSelect.addEventListener("input", () => {
   displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
 });
@@ -106,12 +106,6 @@ const getTextColorIndex = () => 2;
 const getGoodColorIndex = () => 3;
 const getMediumColorIndex = () => 4;
 const getBadColorIndex = () => 5;
-displayCanvasHelper.setColor(getBackgroundColorIndex(), "#4f4f4f");
-displayCanvasHelper.setColor(getTextColorIndex(), "white");
-displayCanvasHelper.setColor(getGoodColorIndex(), "#00ff00");
-displayCanvasHelper.setColor(getMediumColorIndex(), "orange");
-displayCanvasHelper.setColor(getBadColorIndex(), "#ff4747");
-displayCanvasHelper.flushContextCommands();
 
 // DRAW
 let isDrawing = false;
@@ -159,7 +153,13 @@ const draw = async (overrideIsMicrophoneLoaded = false) => {
 
   isDrawing = true;
 
-  //console.log("draw");
+  console.log("drawing...");
+
+  displayCanvasHelper.setColor(getBackgroundColorIndex(), "#4f4f4f");
+  displayCanvasHelper.setColor(getTextColorIndex(), "white");
+  displayCanvasHelper.setColor(getGoodColorIndex(), "#00ff00");
+  displayCanvasHelper.setColor(getMediumColorIndex(), "orange");
+  displayCanvasHelper.setColor(getBadColorIndex(), "#ff4747");
 
   let spriteColorIndex;
   if (pitchOffsetAbs <= pitchOffsetThresholds.good) {
@@ -169,35 +169,31 @@ const draw = async (overrideIsMicrophoneLoaded = false) => {
   } else {
     spriteColorIndex = getBadColorIndex();
   }
-  await displayCanvasHelper.selectSpriteColor(0, getBackgroundColorIndex());
-  await displayCanvasHelper.selectSpriteColor(1, spriteColorIndex);
-  await displayCanvasHelper.selectBackgroundColor(getBackgroundColorIndex());
-  await displayCanvasHelper.setFillBackground(true);
-  await displayCanvasHelper.startSprite(
+  displayCanvasHelper.selectSpriteColor(0, getBackgroundColorIndex());
+  displayCanvasHelper.selectSpriteColor(1, spriteColorIndex);
+  displayCanvasHelper.selectBackgroundColor(getBackgroundColorIndex());
+  displayCanvasHelper.setFillBackground(true);
+  displayCanvasHelper.startSprite(
     drawOffset.x * displayCanvasHelper.width,
     drawOffset.y * displayCanvasHelper.height,
     drawSize.width,
     drawSize.height,
   );
-  await displayCanvasHelper.setIgnoreFill(true);
-  await displayCanvasHelper.setLineWidth(drawLineWidth);
-  await displayCanvasHelper.drawArc(
+  displayCanvasHelper.setIgnoreFill(true);
+  displayCanvasHelper.setLineWidth(drawLineWidth);
+  displayCanvasHelper.drawArc(
     0,
     0,
     drawSize.width / 2 - drawLineWidth,
     -90,
     normalizedPitchOffset * 145,
   );
-  await displayCanvasHelper.setSpriteScale(fontScale);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  await displayCanvasHelper.drawSpritesString(
-    0,
-    0,
-    frequency.toNote().slice(0, -1),
-  );
-  await displayCanvasHelper.endSprite();
+  displayCanvasHelper.setSpriteScale(fontScale);
+  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  displayCanvasHelper.drawSpritesString(0, 0, frequency.toNote().slice(0, -1));
+  displayCanvasHelper.endSprite();
 
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 displayCanvasHelper.addEventListener("ready", () => {

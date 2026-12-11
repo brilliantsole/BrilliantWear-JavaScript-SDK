@@ -1,8 +1,6 @@
 import {
   DisplayBezierCurve,
   DisplayBezierCurveType,
-  DisplayBrightness,
-  DisplayBrightnesses,
   DisplayPixelDepth,
   DisplayPixelDepths,
   DisplayPointDataType,
@@ -26,9 +24,11 @@ import {
   DisplaySegmentCaps,
 } from "./DisplayContextState.ts";
 import {
+  clamp,
   getVector2Distance,
   Int16Max,
   Int16Min,
+  twoPi,
   Uint16Max,
   Vector2,
 } from "./MathUtils.ts";
@@ -44,14 +44,23 @@ export function formatRotation(
   if (isRadians) {
     const rotationRad = rotation;
     _console.log({ rotationRad });
-    rotation %= 2 * Math.PI;
-    rotation /= 2 * Math.PI;
+    if (isSigned) {
+      rotation = clamp(rotation, -twoPi, twoPi);
+    } else {
+      rotation %= twoPi;
+    }
+    rotation /= twoPi;
   } else {
     const rotationDeg = rotation;
     _console.log({ rotationDeg });
-    rotation %= 360;
+    if (isSigned) {
+      rotation = clamp(rotation, -360, 360);
+    } else {
+      rotation %= 360;
+    }
     rotation /= 360;
   }
+
   if (isSigned) {
     rotation *= (rotation > 0 ? Int16Max - 1 : -Int16Min) - 1;
   } else {
@@ -108,13 +117,7 @@ export function roundScale(scale: number) {
 }
 
 export function assertValidSegmentCap(segmentCap: DisplaySegmentCap) {
-  _console.assertEnumWithError(segmentCap, DisplaySegmentCaps);
-}
-
-export function assertValidDisplayBrightness(
-  displayBrightness: DisplayBrightness,
-) {
-  _console.assertEnumWithError(displayBrightness, DisplayBrightnesses);
+  _console.assertEnumWithError(DisplaySegmentCaps, segmentCap);
 }
 
 export function assertValidColorValue(name: string, value: number) {
@@ -292,17 +295,17 @@ export type DisplayColorYCbCr = {
 };
 
 export function assertValidAlignment(alignment: DisplayAlignment) {
-  _console.assertEnumWithError(alignment, DisplayAlignments);
+  _console.assertEnumWithError(DisplayAlignments, alignment);
 }
 
 export function assertValidDirection(direction: DisplayDirection) {
-  _console.assertEnumWithError(direction, DisplayDirections);
+  _console.assertEnumWithError(DisplayDirections, direction);
 }
 
 export function assertValidAlignmentDirection(
   direction: DisplayAlignmentDirection,
 ) {
-  _console.assertEnumWithError(direction, DisplayAlignmentDirections);
+  _console.assertEnumWithError(DisplayAlignmentDirections, direction);
 }
 
 export const displayCurveTypeToNumberOfControlPoints: Record<
@@ -577,7 +580,8 @@ export function serializePoints(
   isPath = false,
 ) {
   pointDataType = pointDataType || getPointDataType(points);
-  _console.assertEnumWithError(pointDataType, DisplayPointDataTypes);
+  _console.log("serializePoints", points, { pointDataType, isPath });
+  _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
   const pointDataSize = displayPointDataTypeToSize[pointDataType];
   let dataViewLength = points.length * pointDataSize;
   if (!isPath) {
@@ -617,15 +621,29 @@ export function serializePoints(
   return dataView;
 }
 
-export function parsePoints(dataView: DataView, offset: number) {
+export function parsePoints(
+  dataView: DataView,
+  offset: number,
+  isPath?: boolean,
+  pointDataType?: DisplayPointDataType,
+  numberOfPoints?: number,
+) {
+  _console.log("parsePoints", dataView, {
+    offset,
+    isPath,
+    pointDataType,
+    numberOfPoints,
+  });
   const points: Vector2[] = [];
-  const pointDataType = DisplayPointDataTypes[dataView.getUint8(offset++)];
-  _console.assertEnumWithError(pointDataType, DisplayPointDataTypes);
-  const numberOfPoints = dataView.getUint8(offset++);
-  _console.assertWithError(
-    numberOfPoints >= 3,
-    `numberOfPoints ${numberOfPoints} must be at least 3`,
-  );
+  if (pointDataType == undefined) {
+    pointDataType = DisplayPointDataTypes[dataView.getUint8(offset++)];
+  }
+  _console.log({ pointDataType });
+  _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+  if (numberOfPoints == undefined) {
+    numberOfPoints = dataView.getUint8(offset++);
+  }
+  _console.log({ numberOfPoints });
 
   for (let i = 0; i < numberOfPoints; i++) {
     let x, y: number;
@@ -652,5 +670,6 @@ export function parsePoints(dataView: DataView, offset: number) {
     points.push({ x, y });
   }
 
+  _console.log("parsedPoints", points, { offset });
   return { points, offset };
 }

@@ -1,9 +1,14 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 
 // DEVICE
 const device = new BS.Device();
 window.device = device;
 window.BS = BS;
+
+BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+BS.setConsoleLevelFlagsForType("BaseServer", { log: false });
+// BS.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
 
 // CONNECT
 
@@ -45,11 +50,6 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 displayCanvasHelper.addEventListener("deviceConnected", async () => {
   await draw();
 });
-
-BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: true });
 
 // BRIGHTNESS
 /** @type {HTMLSelectElement} */
@@ -109,10 +109,6 @@ displayCanvasHelper.addEventListener("color", (event) => {
   displayColorInputs[colorIndex].value = colorHex;
 });
 setupColors();
-displayCanvasHelper.setColor(1, "white");
-displayCanvasHelper.setColor(2, "turquoise");
-displayCanvasHelper.setColor(3, "red");
-displayCanvasHelper.flushContextCommands();
 
 // DRAW
 let isDrawing = false;
@@ -163,6 +159,11 @@ const draw = async () => {
     isWaitingToRedraw = true;
     return;
   }
+  if (!displayCanvasHelper.spriteSheets["english"]) {
+    console.log("no english yet");
+    isWaitingToRedraw = true;
+    return;
+  }
 
   if (isDrawing) {
     //console.warn("busy drawing");
@@ -173,9 +174,19 @@ const draw = async () => {
 
   console.log("drawing...");
 
-  if (mapData) {
-    await displayCanvasHelper.saveContext(false);
+  displayCanvasHelper.setColor(1, "white");
+  displayCanvasHelper.setColor(2, "turquoise");
+  displayCanvasHelper.setColor(3, "red");
+  displayCanvasHelper.setFillBackground(false);
+  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  displayCanvasHelper.selectSpriteSheet(fontSpriteSheet.name);
+  displayCanvasHelper.setVerticalAlignment("center");
+  displayCanvasHelper.setHorizontalAlignment("center");
+  displayCanvasHelper.selectFillColor(1);
+  displayCanvasHelper.resetSpriteScale();
+  displayCanvasHelper.clearRotation();
 
+  if (mapData) {
     // console.log("drawing map...");
     const x = mapLocation.isRelative
       ? displayCanvasHelper.width * mapLocation.x
@@ -190,28 +201,22 @@ const draw = async () => {
       ? displayCanvasHelper.height * mapSize.height
       : mapSize.height;
     //console.log({ x, y, width, height });
-    await displayCanvasHelper.saveContext(false);
-    await displayCanvasHelper.setIgnoreFill(true, false);
-    await displayCanvasHelper.setLineWidth(3, false);
-    await displayCanvasHelper.drawRoundRect(
-      x,
-      y,
-      width + 10,
-      height + 10,
-      10,
-      false,
-    );
-    await displayCanvasHelper.restoreContext(false);
+
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.setIgnoreFill(false);
+    displayCanvasHelper.setLineWidth(3);
+    displayCanvasHelper.drawRoundRect(x, y, width + 10, height + 10, 10, false);
+    displayCanvasHelper.restoreContext();
 
     if (!drawSpriteAsIs) {
-      await displayCanvasHelper.selectSpriteColor(1, 1, false);
-      await displayCanvasHelper.selectSpriteColor(2, 2, false);
-      await displayCanvasHelper.selectSpriteColor(3, 3, false);
-      await displayCanvasHelper.startSprite(x, y, width, height, false);
+      displayCanvasHelper.selectSpriteColor(1, 1);
+      displayCanvasHelper.selectSpriteColor(2, 2);
+      displayCanvasHelper.selectSpriteColor(3, 3);
+      displayCanvasHelper.startSprite(x, y, width, height);
     }
-    await displayCanvasHelper.selectSpriteSheet("map", false);
-    await displayCanvasHelper.setSpriteScale(scale, false);
-    await displayCanvasHelper.setRotation(heading, false, false);
+    displayCanvasHelper.selectSpriteSheet("map");
+    displayCanvasHelper.setSpriteScale(scale);
+    displayCanvasHelper.setRotation(heading, false);
     if (!drawSpriteAsIs) {
       const [x, y] = project(latitude, longitude);
       const [cx, cy] = project(latestMapDataLatitude, latestMapDataLongitude);
@@ -221,41 +226,34 @@ const draw = async () => {
       const offsetX = dx * Math.cos(headingRad) - dy * Math.sin(headingRad);
       const offsetY = dx * Math.sin(headingRad) + dy * Math.cos(headingRad);
       // console.log({ dx, dy });
-      await displayCanvasHelper.drawSprite(
+      displayCanvasHelper.drawSprite(
         -offsetX + cursorOffset.x,
         -offsetY + cursorOffset.y,
         "map",
-        false,
       );
-      await displayCanvasHelper.saveContext(false);
-      await displayCanvasHelper.setLineWidth(0, false);
-      await displayCanvasHelper.selectFillColor(3, false);
-      await displayCanvasHelper.drawCircle(
-        cursorOffset.x,
-        cursorOffset.y,
-        10,
-        false,
-      );
-      await displayCanvasHelper.restoreContext(false);
+      displayCanvasHelper.saveContext();
+      displayCanvasHelper.setLineWidth(0);
+      displayCanvasHelper.selectFillColor(3);
+      displayCanvasHelper.drawCircle(cursorOffset.x, cursorOffset.y, 10);
+      displayCanvasHelper.restoreContext();
     } else {
-      await displayCanvasHelper.selectSpriteColor(1, 1, false);
-      await displayCanvasHelper.selectSpriteColor(2, 2, false);
-      await displayCanvasHelper.selectSpriteColor(3, 3, false);
-      await displayCanvasHelper.drawSprite(x, y, "map", false);
+      displayCanvasHelper.selectSpriteColor(1, 1);
+      displayCanvasHelper.selectSpriteColor(2, 2);
+      displayCanvasHelper.selectSpriteColor(3, 3);
+      displayCanvasHelper.drawSprite(x, y, "map");
     }
     if (!drawSpriteAsIs) {
-      await displayCanvasHelper.endSprite(false);
+      displayCanvasHelper.endSprite();
     }
-    await displayCanvasHelper.restoreContext(false);
-    await displayCanvasHelper.resetSpriteColors(false);
+    displayCanvasHelper.resetSpriteColors();
   }
 
   {
-    await displayCanvasHelper.saveContext(false);
-    await displayCanvasHelper.selectSpriteColor(1, 1, false);
-    await displayCanvasHelper.selectSpriteSheet("english", false);
-    await displayCanvasHelper.setVerticalAlignment("center", false);
-    await displayCanvasHelper.setHorizontalAlignment("center", false);
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.selectSpriteColor(1, 1);
+    displayCanvasHelper.selectSpriteSheet("english");
+    displayCanvasHelper.setVerticalAlignment("center");
+    displayCanvasHelper.setHorizontalAlignment("center");
     const _heading = (heading + 45) % 360;
     const sign =
       headingSigns.find((headingSign) => {
@@ -272,18 +270,14 @@ const draw = async () => {
     const sinInterpolation = Math.sin(interpolation * Math.PI);
     // console.log({ sinInterpolation });
     const y = sinInterpolation * -30;
-    await displayCanvasHelper.setRotation(
+    displayCanvasHelper.setRotation(
       Math.sign(interpolation - 0.5) * (1 - sinInterpolation) * 20,
       false,
-      false,
     );
-    await displayCanvasHelper.setSpriteScale(
-      0.5 + 0.5 * sinInterpolation,
-      false,
-    );
-    await displayCanvasHelper.drawSprite(x, y + 80, sign, false);
+    displayCanvasHelper.setSpriteScale(0.5 + 0.5 * sinInterpolation);
+    displayCanvasHelper.drawSprite(x, y + 80, sign);
 
-    await displayCanvasHelper.restoreContext(false);
+    displayCanvasHelper.restoreContext();
   }
 
   if (selectedPlace || (previouslySelectedPlace && isAnimatingPlace)) {
@@ -292,13 +286,13 @@ const draw = async () => {
     const { tags } = place;
     const { name, opening_hours: openingHours } = tags;
     // console.log("place", tags.name);
-    await displayCanvasHelper.saveContext(false);
-    await displayCanvasHelper.selectSpriteSheet("english", false);
-    await displayCanvasHelper.selectSpriteColor(1, 1, false);
-    await displayCanvasHelper.setVerticalAlignment("end", false);
-    await displayCanvasHelper.setHorizontalAlignment("center", false);
-    await displayCanvasHelper.setSpriteScale(1, false);
-    await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight, false);
+    displayCanvasHelper.saveContext();
+    displayCanvasHelper.selectSpriteSheet("english");
+    displayCanvasHelper.selectSpriteColor(1, 1);
+    displayCanvasHelper.setVerticalAlignment("end");
+    displayCanvasHelper.setHorizontalAlignment("center");
+    displayCanvasHelper.setSpriteScale(1);
+    displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
     let text = name;
     if (openingHours) {
       const oh = new opening_hours(
@@ -332,22 +326,24 @@ const draw = async () => {
     }
 
     if (selectedPlace || isAnimatingPlace) {
-      await displayCanvasHelper.drawSpritesString(
+      displayCanvasHelper.clearRotation();
+      displayCanvasHelper.drawSpritesString(
         displayCanvasHelper.width / 2,
         y,
         text,
-        false,
       );
     }
-    await displayCanvasHelper.restoreContext(false);
+
+    displayCanvasHelper.restoreContext();
   }
 
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 
 displayCanvasHelper.addEventListener("ready", () => {
   isDrawing = false;
+  console.log("ready", { isWaitingToRedraw, isAnimatingPlace });
   if (isWaitingToRedraw || isAnimatingPlace) {
     isWaitingToRedraw = false;
     draw();
@@ -1374,6 +1370,8 @@ selectFontSelect.addEventListener("input", async () => {
 /** @type {BS.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
+/** @type {BS.DisplaySpriteSheet} */
+let fontSpriteSheet;
 const selectFont = async (newFontName) => {
   const newFont = fonts[newFontName][0];
   selectedFont = newFont;
@@ -1386,9 +1384,9 @@ const selectFont = async (newFontName) => {
   const spriteSheet = fontSpriteSheets[newFontName];
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  fontSpriteSheet = spriteSheet;
   spritesLineHeight = BS.getFontMaxHeight(selectedFont, fontSize);
   //console.log({ spritesLineHeight }, selectedFont, fontSize);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
 };
 
 await loadFontUrl("https://fonts.googleapis.com/css2?family=Roboto");

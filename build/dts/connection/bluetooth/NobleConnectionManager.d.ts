@@ -1,9 +1,8 @@
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-/** NODE_START */
 import * as noble from "@stoprocent/noble";
 import { BluetoothCharacteristicName, BluetoothServiceName } from "./bluetoothUUIDs.ts";
-import { ConnectionType } from "../BaseConnectionManager.ts";
-import NobleScanner from "../../scanner/NobleScanner.ts";
+import { NobleScanner } from "../../scanner/NobleScanner.ts";
+import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
 interface HasConnectionManager {
     connectionManager: NobleConnectionManager | undefined;
 }
@@ -21,10 +20,9 @@ declare class NobleConnectionManager extends BluetoothConnectionManager {
     #private;
     get bluetoothId(): string;
     get canUpdateFirmware(): boolean;
-    static get isSupported(): boolean;
-    static get type(): ConnectionType;
     get isConnected(): boolean;
-    connect(): Promise<boolean>;
+    constructor(noblePeripheral?: NoblePeripheral);
+    connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
     disconnect(): Promise<boolean>;
     writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
     get canReconnect(): boolean;

@@ -4,12 +4,11 @@ export declare const ContinuousLightSensorTypes: readonly ["light"];
 export type ContinuousLightSensorType = (typeof ContinuousLightSensorTypes)[number];
 export interface LightSensorDataEventMessages {
     light: {
+        /** lux */
         light: number;
     };
 }
 declare class LightSensorDataManager {
-    parseData(dataView: DataView<ArrayBuffer>, scalar: number): {
-        light: number;
-    };
+    parseData(dataView: DataView<ArrayBuffer>, scalar: number): number;
 }
 export default LightSensorDataManager;

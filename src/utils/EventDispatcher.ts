@@ -114,11 +114,17 @@ export type EventDispatcherTypes<
 export type EventDispatcherOptions = {
   once?: boolean;
   immediate?: boolean;
+  signal?: AbortSignal;
+};
+export const DefaultEventDispatcherOptions: EventDispatcherOptions = {
+  once: false,
+  immediate: false,
 };
 
-export type EventDispatcherListener = {
+export type EventDispatcherListenerObject = {
   listener: Function;
   shouldRemove?: boolean;
+  signalAbortController?: AbortController;
 } & EventDispatcherOptions;
 
 class EventDispatcher<
@@ -127,7 +133,7 @@ class EventDispatcher<
   EventMessages extends Partial<Record<EventType, any>>,
 > {
   #listeners: Partial<
-    Record<EventType | WildcardEventType, EventDispatcherListener[]>
+    Record<EventType | WildcardEventType, EventDispatcherListenerObject[]>
   > = {};
   #latestEvents: Partial<{
     [K in EventType]: {
@@ -136,6 +142,13 @@ class EventDispatcher<
       message: EventMessages[K];
     };
   }> = {};
+  get latestEvents() {
+    return this.#latestEvents;
+  }
+
+  getLatestMessage<K extends EventType>(type: K): EventMessages[K] | undefined {
+    return this.#latestEvents[type]?.message;
+  }
 
   #target!: Target;
   #validEventTypes!: readonly EventType[];
@@ -165,7 +178,7 @@ class EventDispatcher<
     );
   }
 
-  #updateEventListeners<T extends EventType | WildcardEventType>(type: T) {
+  #updateListeners<T extends EventType | WildcardEventType>(type: T) {
     if (!this.#listeners[type]) return;
     this.#listeners[type] = this.#listeners[type]!.filter(
       (listenerObj) => !listenerObj.shouldRemove,
@@ -177,7 +190,9 @@ class EventDispatcher<
     listener: (
       event: ListenerEvent<Target, EventType, EventMessages, T>,
     ) => void,
-    options: EventDispatcherOptions = { once: false, immediate: false },
+    options: EventDispatcherOptions = structuredClone(
+      DefaultEventDispatcherOptions,
+    ),
   ): void {
     if (!this.#isValidListenerType(type)) {
       throw new Error(`Invalid event type: ${type}`);
@@ -195,19 +210,37 @@ class EventDispatcher<
         listenerObject.listener === listener &&
         listenerObject.once === options.once &&
         listenerObject.immediate === options.immediate
+        // && listenerObject.signal == options.signal
       );
     });
     if (alreadyAdded) {
       _console.log("already added listener");
       return;
     }
-    const listenerObj: EventDispatcherListener = {
+    let signalAbortController: AbortController | undefined;
+    if (options.signal) {
+      signalAbortController = new AbortController();
+      _console.log(`listening to "abort" signal`);
+      options.signal.addEventListener(
+        "abort",
+        () => {
+          _console.log(
+            `removing "${type}" listener after receiving "abort" signal`,
+          );
+          this.removeEventListener(type, listener);
+        },
+        { once: true, signal: signalAbortController.signal },
+      );
+    }
+    const listenerObject: EventDispatcherListenerObject = {
       listener,
       once: options.once,
       immediate: options.immediate,
+      signal: options.signal,
+      signalAbortController,
     };
-    _console.log(`adding "${type}" listener`, listenerObj);
-    this.#listeners[type]!.push(listenerObj);
+    _console.log(`adding "${type}" listener`, listenerObject);
+    this.#listeners[type]!.push(listenerObject);
 
     _console.log(
       `currently have ${this.#listeners[type]!.length} "${type}" listeners`,
@@ -218,12 +251,12 @@ class EventDispatcher<
 
       if (latestEvent) {
         this.#invokeListener(
-          listenerObj,
+          listenerObject,
           latestEvent.type,
           latestEvent.message,
         );
 
-        this.#updateEventListeners(type);
+        this.#updateListeners(type);
       }
     }
   }
@@ -241,15 +274,20 @@ class EventDispatcher<
     if (!this.#listeners[type]) return;
 
     _console.log(`removing "${type}" listener...`, listener);
+    let foundListener = false;
     this.#listeners[type]!.forEach((listenerObj) => {
       const isListenerToRemove = listenerObj.listener === listener;
       if (isListenerToRemove) {
-        _console.log(`flagging "${type}" listener`, listener);
+        _console.log(`flagging "${type}" listener for removal`, listener);
         listenerObj.shouldRemove = true;
+        listenerObj?.signalAbortController?.abort();
+        foundListener = true;
       }
     });
 
-    this.#updateEventListeners(type);
+    if (foundListener) {
+      this.#updateListeners(type);
+    }
   }
 
   removeEventListeners<T extends EventType | WildcardEventType>(type: T): void {
@@ -283,20 +321,20 @@ class EventDispatcher<
     this.#dispatchEvent(type, message, true);
   }
   #invokeListener<T extends EventType>(
-    listenerObj: EventDispatcherListener,
+    listenerObject: EventDispatcherListenerObject,
     type: T,
     message: EventMessages[T],
   ) {
-    _console.log(`dispatching "${type}" listener`, listenerObj);
+    _console.log(`dispatching "${type}" listener`, listenerObject);
     try {
-      listenerObj.listener({ type, target: this.#target, message });
+      listenerObject.listener({ type, target: this.#target, message });
     } catch (error) {
-      console.error(error);
+      _console.error(error);
     }
 
-    if (listenerObj.once) {
-      _console.log(`flagging "${type}" listener`, listenerObj);
-      listenerObj.shouldRemove = true;
+    if (listenerObject.once) {
+      _console.log(`flagging "${type}" listener`, listenerObject);
+      listenerObject.shouldRemove = true;
     }
   }
   #dispatchEvent<T extends EventType>(
@@ -322,17 +360,18 @@ class EventDispatcher<
       this.#invokeListener(listenerObj, type, message);
     });
 
-    this.#updateEventListeners(type);
+    this.#updateListeners(type);
   }
 
   waitForEvent<T extends EventType>(
     type: T,
-    options: { immediate?: boolean } = {},
+    options: { immediate?: boolean; signal?: AbortSignal } = {},
   ): Promise<ListenerEvent<Target, EventType, EventMessages, T>> {
     return new Promise((resolve) => {
       this.addEventListener(type, resolve, {
         once: true,
         immediate: options.immediate,
+        signal: options.signal,
       });
     });
   }

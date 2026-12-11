@@ -1,4 +1,4 @@
-import { sliceDataView } from "./ArrayBufferUtils.ts";
+import { sliceDataView, valueToUInt8ArrayBuffer } from "./ArrayBufferUtils.ts";
 import { createConsole } from "./Console.ts";
 import { textDecoder } from "./Text.ts";
 
@@ -63,4 +63,55 @@ export function parseMessage<MessageType extends string>(
     const isLast = byteOffset >= dataView.byteLength;
     callback(messageType, _dataView, context, isLast);
   }
+}
+
+export function enumToArrayBuffer<T extends string | number>(
+  enumeration: readonly T[],
+  value: T,
+) {
+  _console.assertEnumWithError(enumeration, value);
+  const valueEnum = enumeration.indexOf(value);
+  return valueToUInt8ArrayBuffer(valueEnum);
+}
+export function enumToDataView<T extends string | number>(
+  enumeration: readonly T[],
+  value: T,
+) {
+  return new DataView(enumToArrayBuffer(enumeration, value));
+}
+
+export function valueToUInt16DataView(value: number, littleEndian?: boolean) {
+  const dataView = new DataView(new ArrayBuffer(2));
+  dataView.setUint16(0, value, littleEndian);
+  return dataView;
+}
+
+export function valueToUInt16ArrayBuffer(
+  value: number,
+  littleEndian?: boolean,
+) {
+  return valueToUInt16DataView(value, littleEndian).buffer;
+}
+
+export function valueToInt16DataView(value: number, littleEndian?: boolean) {
+  const dataView = new DataView(new ArrayBuffer(2));
+  dataView.setInt16(0, value, littleEndian);
+  return dataView;
+}
+
+export function valueToInt16ArrayBuffer(value: number, littleEndian?: boolean) {
+  return valueToInt16DataView(value, littleEndian).buffer;
+}
+
+export function valueToUInt32DataView(value: number, littleEndian?: boolean) {
+  const dataView = new DataView(new ArrayBuffer(4));
+  dataView.setUint32(0, value, littleEndian);
+  return dataView;
+}
+
+export function valueToUInt32ArrayBuffer(
+  value: number,
+  littleEndian?: boolean,
+) {
+  return valueToUInt32DataView(value, littleEndian).buffer;
 }

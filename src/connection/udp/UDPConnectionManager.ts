@@ -13,7 +13,7 @@ import {
 import { parseMessage } from "../../utils/ParseUtils.ts";
 import { Timer } from "../../utils/Timer.ts";
 import BaseConnectionManager, {
-  ConnectionType,
+  ConnectionManagerConnectOptions,
 } from "../BaseConnectionManager.ts";
 
 import * as dgram from "dgram";
@@ -67,12 +67,9 @@ class UDPConnectionManager extends BaseConnectionManager {
   get isAvailable() {
     return true;
   }
-  static get isSupported() {
-    return isInNode;
-  }
-  static get type(): ConnectionType {
-    return "udp";
-  }
+
+  static type = "udp" as const;
+  readonly type = UDPConnectionManager.type;
 
   // IP ADDRESS
   #ipAddress!: string;
@@ -240,11 +237,12 @@ class UDPConnectionManager extends BaseConnectionManager {
   }
 
   // CONNECTION
-  async connect() {
-    const canContinue = await super.connect();
+  async connect(options?: ConnectionManagerConnectOptions) {
+    const canContinue = await super.connect(options);
     if (!canContinue) {
       return false;
     }
+    _console.log("connect", options);
     this.#setupSocket();
     return true;
   }

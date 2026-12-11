@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 
 // DEVICE
 const device = new BS.Device();
@@ -51,9 +51,9 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+// BS.DisplayBrightnesses.forEach((displayBrightness) => {
+//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
+// });
 setDisplayBrightnessSelect.addEventListener("input", () => {
   displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
 });
@@ -102,9 +102,7 @@ displayCanvasHelper.addEventListener("color", (event) => {
 });
 setupColors();
 const getTextColorIndex = () => 1;
-displayCanvasHelper.setColor(getTextColorIndex(), "white");
 const cursorColor = "#009900";
-displayCanvasHelper.flushContextCommands();
 
 // DRAW
 let isDrawing = false;
@@ -135,15 +133,17 @@ const draw = async () => {
   }
   isDrawing = true;
 
-  await displayCanvasHelper.setVerticalAlignment("start");
-  await displayCanvasHelper.setHorizontalAlignment("start");
+  displayCanvasHelper.setColor(getTextColorIndex(), "white");
+
+  displayCanvasHelper.setVerticalAlignment("start");
+  displayCanvasHelper.setHorizontalAlignment("start");
   if (showCursor) {
     for (let i = 0; i < displayCanvasHelper.numberOfColors; i++) {
-      await displayCanvasHelper.selectSpriteColor(i, i);
+      displayCanvasHelper.selectSpriteColor(i, i);
     }
   } else {
     for (let i = 0; i < 2; i++) {
-      await displayCanvasHelper.selectSpriteColor(i, i);
+      displayCanvasHelper.selectSpriteColor(i, i);
     }
   }
 
@@ -163,12 +163,12 @@ const draw = async () => {
     const height = spriteSheet.sprites[0].height;
 
     console.log({ spriteX, spriteY });
-    await displayCanvasHelper.startSprite(spriteX, spriteY, osmdWidth, height);
+    displayCanvasHelper.startSprite(spriteX, spriteY, osmdWidth, height);
 
     let y = -height / 2;
 
-    await displayCanvasHelper.setVerticalAlignment("start");
-    await displayCanvasHelper.setHorizontalAlignment("start");
+    displayCanvasHelper.setVerticalAlignment("start");
+    displayCanvasHelper.setHorizontalAlignment("start");
 
     let cursorsToDraw = cursors.filter(
       (cursor) => cursor.systemIndex == systemIndex,
@@ -205,30 +205,25 @@ const draw = async () => {
       //   offsetY,
       // });
       //console.log({ drawnCursorIndex, colorIndex: 2 + drawnCursorIndex });
-      await displayCanvasHelper.selectFillColor(colorIndex);
-      await displayCanvasHelper.drawRect(
-        x + offsetX,
-        y + offsetY,
-        width,
-        height,
-      );
+      displayCanvasHelper.selectFillColor(colorIndex);
+      displayCanvasHelper.drawRect(x + offsetX, y + offsetY, width, height);
     }
 
-    await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-    await displayCanvasHelper.drawSprite(x, y, "svg");
+    displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+    displayCanvasHelper.drawSprite(x, y, "svg");
     spriteY += height;
 
-    await displayCanvasHelper.endSprite();
+    displayCanvasHelper.endSprite();
   }
 
   latestDrawTime = Date.now();
   if (currentCursor && drawnCursors.includes(currentCursor)) {
-    await displayCanvasHelper.setColor(
+    displayCanvasHelper.setColor(
       drawnCursors.indexOf(currentCursor),
       cursorColor,
     );
   }
-  await displayCanvasHelper.show();
+  displayCanvasHelper.show();
 };
 window.draw = draw;
 let latestDrawTime = 0;
@@ -1335,7 +1330,7 @@ fetch("./kickStompTap.tflite")
 
 insoleDevice.addEventListener("connected", () => {
   if (insoleDevice.isInsole) {
-    insoleDevice.sendTfliteConfiguration(tfliteConfiguration);
+    insoleDevice.uploadTfliteModel(tfliteConfiguration);
   } else {
     console.error(`expected insole, got ${insoleDevice.type}`);
     insoleDevice.disconnect();

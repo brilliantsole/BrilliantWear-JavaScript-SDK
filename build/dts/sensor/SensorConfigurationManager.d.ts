@@ -1,6 +1,6 @@
 import { SensorType } from "./SensorDataManager.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
-import Device, { SendMessageCallback } from "../Device.ts";
+import Device, { SendMessagesCallback } from "../Device.ts";
 export type SensorConfiguration = {
     [sensorType in SensorType]?: number;
 };
@@ -16,21 +16,23 @@ export interface SensorConfigurationEventMessages {
     };
 }
 export type SensorConfigurationEventDispatcher = EventDispatcher<Device, SensorConfigurationEventType, SensorConfigurationEventMessages>;
-export type SendSensorConfigurationMessageCallback = SendMessageCallback<SensorConfigurationMessageType>;
+export type SendSensorConfigurationMessagesCallback = SendMessagesCallback<SensorConfigurationMessageType>;
 export declare function parseSensorConfiguration(dataView: DataView<ArrayBuffer>, callback?: (sensorType: SensorType, sensorRate: number, context?: any) => boolean, context?: any): SensorConfiguration;
 export declare function assertValidSensorRate(sensorRate: number): void;
 export declare function serializeSensorConfiguration(sensorConfiguration: SensorConfiguration, availableSensorTypes?: SensorType[]): DataView<ArrayBuffer>;
 declare class SensorConfigurationManager {
     #private;
     constructor();
-    sendMessage: SendSensorConfigurationMessageCallback;
+    sendMessages: SendSensorConfigurationMessagesCallback;
     eventDispatcher: SensorConfigurationEventDispatcher;
     get addEventListener(): <T extends "*" | "getSensorConfiguration" | "setSensorConfiguration">(type: T, listener: (event: import("../utils/EventDispatcher.ts").ListenerEvent<Device, "getSensorConfiguration" | "setSensorConfiguration", SensorConfigurationEventMessages, T>) => void, options?: import("../utils/EventDispatcher.ts").EventDispatcherOptions) => void;
     get waitForEvent(): <T extends "getSensorConfiguration" | "setSensorConfiguration">(type: T, options?: {
         immediate?: boolean;
+        signal?: AbortSignal;
     }) => Promise<import("../utils/EventDispatcher.ts").ListenerEvent<Device, "getSensorConfiguration" | "setSensorConfiguration", SensorConfigurationEventMessages, T>>;
-    get availableSensorTypes(): ("acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "activity" | "stepCounter" | "stepDetector" | "deviceOrientation" | "tapDetector" | "barometer" | "buttons" | "touches" | "camera" | "microphone" | "light" | "pressure")[];
+    get availableSensorTypes(): ("pressure" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "activity" | "stepCounter" | "stepDetector" | "deviceOrientation" | "tapDetector" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "barometer" | "buttons" | "touches" | "switches" | "microphone" | "light" | "temperature" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "camera")[];
     hasSensorType(sensorType: SensorType): boolean;
+    hasSensorTypes(sensorTypes: SensorType[]): boolean;
     get configuration(): SensorConfiguration;
     clear(): void;
     setConfiguration(newSensorConfiguration: SensorConfiguration, clearRest?: boolean, sendImmediately?: boolean): Promise<void>;
@@ -38,6 +40,6 @@ declare class SensorConfigurationManager {
     static get ZeroSensorConfiguration(): SensorConfiguration;
     get zeroSensorConfiguration(): SensorConfiguration;
     clearSensorConfiguration(): Promise<void>;
-    parseMessage(messageType: SensorConfigurationMessageType, dataView: DataView<ArrayBuffer>): void;
+    parseMessage(messageType: SensorConfigurationMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
 }
 export default SensorConfigurationManager;

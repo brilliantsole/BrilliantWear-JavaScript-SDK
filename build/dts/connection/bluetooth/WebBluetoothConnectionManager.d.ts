@@ -1,18 +1,22 @@
+import { BluetoothCharacteristicName, BluetoothServiceName } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-import { BluetoothCharacteristicName } from "./bluetoothUUIDs.ts";
-import { ConnectionType } from "../BaseConnectionManager.ts";
-/** BROWSER_END */
+import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
+export interface BluetoothService extends BluetoothRemoteGATTService {
+    name?: BluetoothServiceName;
+}
+export interface BluetoothCharacteristic extends BluetoothRemoteGATTCharacteristic {
+    name?: BluetoothCharacteristicName;
+}
 declare class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     #private;
     get bluetoothId(): string;
     get canUpdateFirmware(): boolean;
-    static get isSupported(): boolean;
-    static get type(): ConnectionType;
     get device(): BluetoothDevice | undefined;
     set device(newDevice: BluetoothDevice | undefined);
     get server(): BluetoothRemoteGATTServer | undefined;
     get isConnected(): boolean;
-    connect(): Promise<boolean>;
+    get deviceMap(): Map<BluetoothDevice, WebBluetoothConnectionManager>;
+    connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
     disconnect(): Promise<boolean>;
     writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
     get canReconnect(): boolean;

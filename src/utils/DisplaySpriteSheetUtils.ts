@@ -8,11 +8,12 @@ import { createConsole } from "./Console.ts";
 import { quantizeCanvas } from "./DisplayBitmapUtils.ts";
 import {
   DisplayContextCommand,
-  serializeContextCommands,
+  parseDisplayContextCommands,
+  serializeDisplayContextCommands,
 } from "./DisplayContextCommand.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import opentype, { type Glyph, type Font } from "opentype.js";
-import { decompress } from "woff2-encoder";
+import decompress from "woff2-encoder/decompress";
 import RangeHelper from "./RangeHelper.ts";
 import { Vector2 } from "./MathUtils.ts";
 import { simplifyCurves } from "./PathUtils.ts";
@@ -22,6 +23,7 @@ import {
 } from "./DisplayContextState.ts";
 import { classifySubpath } from "./SvgUtils.ts";
 import { removeRedundantCharacters, removeSubstrings } from "./stringUtils.ts";
+import { textDecoder, textEncoder } from "./Text.ts";
 
 const _console = createConsole("DisplaySpriteSheetUtils", { log: false });
 
@@ -35,7 +37,6 @@ export type DisplaySpriteLines = DisplaySpriteLine[];
 export type DisplaySpriteSerializedSubLine = {
   spriteSheetIndex: number;
   spriteIndices: number[];
-  use2Bytes: boolean;
 };
 export type DisplaySpriteSerializedLine = DisplaySpriteSerializedSubLine[];
 export type DisplaySpriteSerializedLines = DisplaySpriteSerializedLine[];
@@ -70,10 +71,10 @@ export type DisplaySpriteSheet = {
   sprites: DisplaySprite[];
 };
 
-export const spriteHeaderLength = 3 * 2; // width, height, commandsLength
+export const spriteHeaderLength = 2 * 2; // width, height
 export function calculateSpriteSheetHeaderLength(numberOfSprites: number) {
   // numberOfSprites, spriteOffsets, spriteHeader
-  return 2 + numberOfSprites * 2 + numberOfSprites * spriteHeaderLength;
+  return 1 + numberOfSprites * 2 + numberOfSprites * spriteHeaderLength;
 }
 export function getCurvesPoints(curves: DisplayBezierCurve[]) {
   const curvePoints: Vector2[] = [];
@@ -88,40 +89,95 @@ export function getCurvesPoints(curves: DisplayBezierCurve[]) {
 export function serializeSpriteSheet(
   displayManager: DisplayManagerInterface,
   spriteSheet: DisplaySpriteSheet,
+  includeHeader = false,
 ) {
   const { name, sprites } = spriteSheet;
-  _console.log(`serializing ${name} spriteSheet`, spriteSheet);
+  _console.log(`serializing ${name} spriteSheet`, spriteSheet, {
+    includeHeader,
+  });
+
+  let headerDataView: DataView | undefined;
+  if (includeHeader) {
+    // [headerLength, nameLength, name, numberOfSpriteNames, nameOffsets, ...names]
+
+    const encodedName = textEncoder.encode(name);
+    _console.log("encodedName", encodedName, { name });
+    const encodedSpriteNames = sprites.map((sprite) =>
+      textEncoder.encode(sprite.name),
+    );
+    _console.log("encodedSpriteNames", encodedSpriteNames);
+
+    let headerLength = 0;
+    headerLength += 2; // headerLength
+    headerLength += 2; // nameLength
+    headerLength += encodedName.byteLength; // name
+    headerLength += 1; // numberOfSprites
+    headerLength += 2 * sprites.length; // nameOffsets
+    headerLength += encodedSpriteNames.reduce(
+      (encodedSpriteNamesLength, encodedSpriteName) =>
+        encodedSpriteNamesLength + encodedSpriteName.byteLength,
+      0,
+    ); // namesLength
+    _console.log({ headerLength });
+    headerDataView = new DataView(new ArrayBuffer(headerLength));
+    _console.log("created headerDataView", headerDataView);
+
+    let offset = 0;
+    headerDataView.setUint16(offset, headerLength, true);
+    offset += 2;
+    headerDataView.setUint16(offset, encodedName.byteLength, true);
+    offset += 2;
+    for (const value of encodedName) {
+      headerDataView.setUint8(offset++, value);
+    }
+
+    headerDataView.setUint8(offset++, sprites.length);
+
+    let spriteNamesOffset = offset + 2 * sprites.length;
+    for (const encodedSpriteName of encodedSpriteNames) {
+      _console.log("encodedSpriteName", encodedSpriteName);
+      headerDataView.setUint16(offset, spriteNamesOffset, true);
+      offset += 2;
+      _console.log("before", { spriteNamesOffset });
+      for (const value of encodedSpriteName) {
+        headerDataView.setUint8(spriteNamesOffset++, value);
+      }
+      _console.log("after", { spriteNamesOffset });
+    }
+
+    _console.log("serialized headerDataView", headerDataView);
+  }
 
   const numberOfSprites = sprites.length;
-  const numberOfSpritesDataView = new DataView(new ArrayBuffer(2));
-  numberOfSpritesDataView.setUint16(0, numberOfSprites, true);
+  const numberOfSpritesDataView = new DataView(new ArrayBuffer(1));
+  numberOfSpritesDataView.setUint8(0, numberOfSprites);
 
-  const spritePayloads = sprites.map((sprite, index) => {
-    const commandsData = serializeContextCommands(
+  const spritePayloads = sprites.map((sprite, spriteIndex) => {
+    const commandsData = serializeDisplayContextCommands(
       displayManager,
       sprite.commands,
     );
     const dataView = new DataView(new ArrayBuffer(spriteHeaderLength));
     dataView.setUint16(0, sprite.width, true);
     dataView.setUint16(2, sprite.height, true);
-    dataView.setUint16(4, commandsData.byteLength, true);
     const serializedSprite = concatenateArrayBuffers(dataView, commandsData);
-    _console.log("serializedSprite", sprite, serializedSprite);
+    _console.log("serializedSprite", sprite, serializedSprite, { spriteIndex });
     return serializedSprite;
   });
   const spriteOffsetsDataView = new DataView(
     new ArrayBuffer(sprites.length * 2),
   );
-  let offset =
+  let spriteOffset =
     numberOfSpritesDataView.byteLength + spriteOffsetsDataView.byteLength;
-  spritePayloads.forEach((spritePayload, index) => {
-    //_console.log("spritePayloads", index, offset, spritePayload);
-    spriteOffsetsDataView.setUint16(index * 2, offset, true);
-    offset += spritePayload.byteLength;
+  spritePayloads.forEach((spritePayload, spriteIndex) => {
+    _console.log("spriteOffsets", { spriteIndex, spriteOffset }, spritePayload);
+    spriteOffsetsDataView.setUint16(spriteIndex * 2, spriteOffset, true);
+    spriteOffset += spritePayload.byteLength;
   });
 
-  // [numberOfSprites, ...spriteOffsets, ...[width, height, commands]]
+  // [numberOfSprites, ...spriteOffsets, ...[width, height, ...commands]]
   const serializedSpriteSheet = concatenateArrayBuffers(
+    headerDataView,
     numberOfSpritesDataView,
     spriteOffsetsDataView,
     spritePayloads,
@@ -131,8 +187,144 @@ export function serializeSpriteSheet(
   return serializedSpriteSheet;
 }
 
-export function parseSpriteSheet(dataView: DataView<ArrayBuffer>) {
-  // FILL
+export function parseSpriteSheet(
+  displayManager: DisplayManagerInterface,
+  dataView: DataView<ArrayBuffer>,
+  name?: string,
+  includesHeader = true,
+): DisplaySpriteSheet {
+  _console.assertWithError(
+    includesHeader || name != undefined,
+    "name not defined and header is not included",
+  );
+
+  _console.log("parseSpriteSheet", dataView, { name, includesHeader });
+
+  const spriteNames: string[] = [];
+  const sprites: DisplaySprite[] = [];
+
+  let offset = 0;
+  if (includesHeader) {
+    // [headerLength, name, numberOfSpriteNames, nameOffsets, ...[nameLength, name]]
+
+    const headerLength = dataView.getUint16(offset, true);
+    offset += 2;
+    _console.log({ headerLength });
+    if (headerLength == 2) {
+      _console.log("spriteSheet doesn't contain any metadata");
+    } else {
+      const nameLength = dataView.getUint16(offset, true);
+      offset += 2;
+      _console.log({ nameLength });
+      name = textDecoder.decode(
+        dataView.buffer.slice(offset, offset + nameLength),
+      );
+      _console.log({ name });
+      offset += nameLength;
+
+      const numberOfSpriteNames = dataView.getUint8(offset++);
+      _console.log({ numberOfSpriteNames });
+
+      for (
+        let spriteNameIndex = 0;
+        spriteNameIndex < numberOfSpriteNames;
+        spriteNameIndex++
+      ) {
+        const isLast = spriteNameIndex == numberOfSpriteNames - 1;
+
+        _console.log("parsing", { spriteNameIndex, isLast });
+
+        const spriteNameOffset = dataView.getUint16(offset, true);
+        _console.log({ spriteNameOffset });
+        offset += 2;
+
+        const nextSpriteNameOffset = isLast
+          ? headerLength
+          : dataView.getUint16(offset, true);
+        const spriteNameLength = nextSpriteNameOffset - spriteNameOffset;
+        _console.log({ nextSpriteNameOffset, spriteNameLength });
+
+        const spriteName = textDecoder.decode(
+          dataView.buffer.slice(
+            spriteNameOffset,
+            spriteNameOffset + spriteNameLength,
+          ),
+        );
+        _console.log({ spriteName });
+
+        spriteNames.push(spriteName);
+      }
+      _console.log("spriteNames", spriteNames);
+
+      offset = headerLength;
+    }
+  }
+
+  const baseOffset = offset;
+  // [numberOfSprites, ...spriteOffsets, ...[width, height, commands]]
+  const numberOfSprites = dataView.getUint8(offset++);
+  _console.log({ numberOfSprites, offset });
+
+  for (let spriteIndex = 0; spriteIndex < numberOfSprites; spriteIndex++) {
+    const isLast = spriteIndex == numberOfSprites - 1;
+
+    _console.log("parsing", { spriteIndex, offset, isLast });
+    const spriteOffset = dataView.getUint16(offset, true) + baseOffset;
+    _console.log({ spriteOffset });
+    offset += 2;
+
+    let spriteDataViewOffset = 0;
+    const width = dataView.getUint16(spriteOffset + spriteDataViewOffset, true);
+    spriteDataViewOffset += 2;
+    const height = dataView.getUint16(
+      spriteOffset + spriteDataViewOffset,
+      true,
+    );
+    spriteDataViewOffset += 2;
+    _console.log({
+      width,
+      height,
+    });
+
+    const nextSpriteOffset = isLast
+      ? dataView.byteLength
+      : dataView.getUint16(offset, true) + baseOffset;
+    const commandsDataByteLength =
+      nextSpriteOffset - spriteOffset - spriteHeaderLength;
+    _console.log({ nextSpriteOffset, commandsDataByteLength });
+
+    const commandsDataView = new DataView(
+      dataView.buffer.slice(
+        spriteOffset + spriteDataViewOffset,
+        spriteOffset + spriteDataViewOffset + commandsDataByteLength,
+      ),
+    );
+    _console.log("commandsDataView", commandsDataView);
+
+    const commands = parseDisplayContextCommands(
+      displayManager,
+      commandsDataView,
+    );
+    _console.log("commands", commands);
+
+    const sprite: DisplaySprite = {
+      name: spriteNames[spriteIndex] ?? spriteIndex.toString(),
+      width,
+      height,
+      commands,
+    };
+    sprites.push(sprite);
+  }
+
+  _console.assertTypeWithError(name, "string");
+  name = name!;
+
+  const spriteSheet: DisplaySpriteSheet = {
+    name,
+    sprites,
+  };
+  _console.log("parsedSpriteSheet", spriteSheet);
+  return spriteSheet;
 }
 
 export type FontToSpriteSheetOptions = {
@@ -1130,7 +1322,6 @@ export function spriteLinesToSerializedLines(
       const serializedSubLine: DisplaySpriteSerializedSubLine = {
         spriteSheetIndex,
         spriteIndices: [],
-        use2Bytes: spriteSheet.sprites.length > 255,
       };
       spriteSubLine.spriteNames.forEach((spriteName) => {
         let spriteIndex = spriteSheet.sprites.findIndex(
@@ -1149,4 +1340,13 @@ export function spriteLinesToSerializedLines(
   });
   _console.log("spriteSerializedLines", spriteSerializedLines);
   return spriteSerializedLines;
+}
+
+export function verifySpriteSheet(spriteSheet: DisplaySpriteSheet) {
+  _console.assertRangeWithError(
+    "spriteSheet.sprites.length",
+    spriteSheet.sprites.length,
+    1,
+    255,
+  );
 }

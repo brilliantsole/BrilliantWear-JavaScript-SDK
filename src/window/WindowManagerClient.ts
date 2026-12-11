@@ -18,6 +18,8 @@ import {
 
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { MessageLike } from "../server/ServerUtils.ts";
+import { Singleton } from "../utils/TypeScriptUtils.ts";
+import { Timer } from "../utils/Timer.ts";
 
 const _console = createConsole("WindowManagerClient", { log: false });
 
@@ -61,6 +63,7 @@ export type WindowManagerClientEventDispatcher =
 export type BoundWindowManagerClientEventListeners =
   WindowManagerClientEventDispatcherTypes["BoundEventListeners"];
 
+@Singleton
 class WindowManagerClient {
   // EVENT DISPATCHER
   #eventDispatcher: WindowManagerClientEventDispatcher = new EventDispatcher(
@@ -86,15 +89,9 @@ class WindowManagerClient {
     return this.#eventDispatcher.removeAllEventListeners;
   }
 
-  static readonly shared = new WindowManagerClient();
+  static readonly shared: WindowManagerClient;
 
   constructor() {
-    if (WindowManagerClient.shared && this != WindowManagerClient.shared) {
-      throw Error(
-        "WindowManagerClient is a singleton - use WindowManagerClient.shared",
-      );
-    }
-
     addEventListeners(window, this.#boundWindowEventListeners);
 
     this.connect();
@@ -116,7 +113,7 @@ class WindowManagerClient {
     if (event.source != window.parent) {
       return;
     }
-    // _console.log("onWindowMessage", event);
+    _console.log("onWindowMessage", event);
 
     const arrayBuffer: ArrayBuffer | undefined =
       event.data[windowManagerMessageKey];
@@ -188,6 +185,7 @@ class WindowManagerClient {
     messageType: WindowManagerMessageType,
     dataView: DataView<ArrayBuffer>,
   ) {
+    _console.log("#onWindowManagerMessage", { messageType }, dataView);
     switch (messageType) {
       case "ping":
         this.#pong();
@@ -225,6 +223,7 @@ class WindowManagerClient {
     switch (newConnectionStatus) {
       case "connected":
       case "notConnected":
+        this.#connectPingTimer.stop();
         this.#dispatchEvent("isConnected", { isConnected: this.isConnected });
         break;
     }
@@ -248,15 +247,44 @@ class WindowManagerClient {
 
   // connection is automatic for now
   connect() {
-    this.#ping();
+    _console.log("connect");
+    if (this.#connectionStatus == "connecting") {
+      _console.log("already connecting");
+      return;
+    }
+    this.connectionStatus = "connecting";
+    this.#numberOfConnectPingAttempts = 0;
+    this.#connectPingTimer.start();
   }
-  disconnect(): void {
+  disconnect() {
+    _console.log("disconnect");
+    if (this.#connectionStatus == "connecting") {
+      this.#connectPingTimer.stop();
+      this.connectionStatus = "notConnected";
+    }
+  }
+  #connectPingTimerInterval = 1000;
+  #connectPingTimer = new Timer(() => {
+    this.#connectPing();
+  }, this.#connectPingTimerInterval);
+  #maxNumberOfConnectPingAttempts = 3;
+  #numberOfConnectPingAttempts = 0;
+  #connectPing() {
+    _console.log("#connectPing");
+    this.#numberOfConnectPingAttempts++;
+    if (
+      this.#numberOfConnectPingAttempts <= this.#maxNumberOfConnectPingAttempts
+    ) {
+      this.#ping();
+    } else {
+      _console.log("pinged too many times - stopping");
+      this.disconnect();
+    }
+  }
+  reconnect() {
     throw new Error("Method not implemented.");
   }
-  reconnect(): void {
-    throw new Error("Method not implemented.");
-  }
-  toggleConnection(): void {
+  toggleConnection() {
     throw new Error("Method not implemented.");
   }
 
@@ -286,9 +314,12 @@ class WindowManagerClient {
 
   // PING
   #ping() {
+    _console.log("#ping");
     this.#sendMessage(windowManagerPingMessage);
   }
+
   #pong() {
+    _console.log("#pong");
     this.#sendMessage(windowManagerPongMessage);
   }
 }

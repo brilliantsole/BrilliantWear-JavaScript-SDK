@@ -1,8 +1,8 @@
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
-import Device, { SendMessageCallback } from "./Device.ts";
-import { UInt8ByteBuffer } from "./utils/ArrayBufferUtils.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import { createConsole } from "./utils/Console.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
+import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
 import { textDecoder, textEncoder } from "./utils/Text.ts";
 import autoBind from "auto-bind";
 
@@ -15,6 +15,8 @@ export const DeviceTypes = [
   "rightGlove",
   "glasses",
   "generic",
+  "leftRing",
+  "rightRing",
 ] as const;
 export type DeviceType = (typeof DeviceTypes)[number];
 
@@ -56,15 +58,15 @@ export type InformationEventDispatcher = EventDispatcher<
   InformationEventType,
   InformationEventMessages
 >;
-export type SendInformationMessageCallback =
-  SendMessageCallback<InformationMessageType>;
+export type SendInformationMessagesCallback =
+  SendMessagesCallback<InformationMessageType>;
 
 class InformationManager {
   constructor() {
     autoBind(this);
   }
 
-  sendMessage!: SendInformationMessageCallback;
+  sendMessages!: SendInformationMessagesCallback;
 
   eventDispatcher!: InformationEventDispatcher;
   get #dispatchEvent() {
@@ -94,7 +96,7 @@ class InformationManager {
   async getBatteryCurrent() {
     _console.log("getting battery current...");
     const promise = this.waitForEvent("getBatteryCurrent");
-    this.sendMessage([{ type: "getBatteryCurrent" }]);
+    this.sendMessages([{ type: "getBatteryCurrent" }]);
     await promise;
   }
   #updateBatteryCurrent(updatedBatteryCurrent: number) {
@@ -140,7 +142,7 @@ class InformationManager {
     _console.log({ setNameData });
 
     const promise = this.waitForEvent("getName");
-    this.sendMessage([{ type: "setName", data: setNameData.buffer }]);
+    this.sendMessages([{ type: "setName", data: setNameData.buffer }]);
     await promise;
   }
 
@@ -153,7 +155,7 @@ class InformationManager {
     return DeviceTypes.indexOf(this.type);
   }
   #assertValidDeviceType(type: DeviceType) {
-    _console.assertEnumWithError(type, DeviceTypes);
+    _console.assertEnumWithError(DeviceTypes, type);
   }
   #assertValidDeviceTypeEnum(typeEnum: number) {
     _console.assertTypeWithError(typeEnum, "number");
@@ -173,19 +175,13 @@ class InformationManager {
 
     this.#dispatchEvent("getType", { type: this.#type });
   }
-  async #setTypeEnum(newTypeEnum: number) {
-    this.#assertValidDeviceTypeEnum(newTypeEnum);
-
-    const setTypeData = UInt8ByteBuffer(newTypeEnum);
-    _console.log({ setTypeData });
-    const promise = this.waitForEvent("getType");
-    this.sendMessage([{ type: "setType", data: setTypeData }]);
-    await promise;
-  }
   async setType(newType: DeviceType) {
     this.#assertValidDeviceType(newType);
-    const newTypeEnum = DeviceTypes.indexOf(newType);
-    this.#setTypeEnum(newTypeEnum);
+    const promise = this.waitForEvent("getType");
+    this.sendMessages([
+      { type: "setType", data: enumToArrayBuffer(DeviceTypes, newType) },
+    ]);
+    await promise;
   }
 
   get isInsole() {
@@ -217,6 +213,16 @@ class InformationManager {
     }
   }
 
+  get isRing() {
+    switch (this.type) {
+      case "leftRing":
+      case "rightRing":
+        return true;
+      default:
+        return false;
+    }
+  }
+
   get isGeneric() {
     switch (this.type) {
       case "generic":
@@ -230,9 +236,11 @@ class InformationManager {
     switch (this.type) {
       case "leftInsole":
       case "leftGlove":
+      case "leftRing":
         return "left";
       case "rightInsole":
       case "rightGlove":
+      case "rightRing":
         return "right";
       default:
         return "left";
@@ -280,7 +288,7 @@ class InformationManager {
     const dataView = new DataView(new ArrayBuffer(8));
     dataView.setBigUint64(0, BigInt(now), true);
     const promise = this.waitForEvent("getCurrentTime");
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setCurrentTime", data: dataView.buffer }],
       sendImmediately,
     );
@@ -291,8 +299,9 @@ class InformationManager {
   parseMessage(
     messageType: InformationMessageType,
     dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
   ) {
-    _console.log({ messageType });
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "isCharging":
@@ -326,6 +335,7 @@ class InformationManager {
       case "getMtu":
         let mtu = dataView.getUint16(0, true);
         if (
+          this.connectionType != "client" &&
           this.connectionType != "webSocket" &&
           this.connectionType != "udp"
         ) {

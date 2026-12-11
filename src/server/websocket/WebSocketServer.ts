@@ -28,14 +28,18 @@ import type * as ws from "ws";
 import { parseMessage } from "../../utils/ParseUtils.ts";
 /** NODE_END */
 
-interface WebSocketServerClient extends ws.WebSocket, BaseServerClient {
+export interface WebSocketServerClient extends ws.WebSocket, BaseServerClient {
   isAlive: boolean;
   pingClientTimer?: Timer;
+  type: "webSocket";
 }
 
 export interface WebSocketServerClientContext extends BaseServerClientContext<WebSocketServerClient> {}
 
 class WebSocketServer extends BaseServer<WebSocketServerClient> {
+  static type = "webSocket" as const;
+  readonly type = WebSocketServer.type;
+
   // WEBSOCKET SERVER
 
   #server?: ws.WebSocketServer;
@@ -82,7 +86,7 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
     );
     client.pingClientTimer.start();
     addEventListeners(client, this.#boundWebSocketClientListeners);
-    this.dispatchEvent("clientConnected", { client });
+    this._onClientConnected(client);
   }
   #onWebSocketServerError(error: Error) {
     _console.error(error);
@@ -121,7 +125,7 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
     const client = event.target as WebSocketServerClient;
     client.pingClientTimer!.stop();
     removeEventListeners(client, this.#boundWebSocketClientListeners);
-    this.dispatchEvent("clientDisconnected", { client });
+    this._onClientNotConnected(client);
   }
   #onWebSocketClientError(event: ws.ErrorEvent) {
     _console.error("client.error", event.message);
@@ -132,23 +136,24 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
     client: WebSocketServerClient,
     dataView: DataView<ArrayBuffer>,
   ) {
-    let responseMessages: ArrayBuffer[] = [];
+    _console.log("parseWebSocketClientMessage", client, dataView);
 
-    const context: WebSocketServerClientContext = { responseMessages, client };
+    const clientContext: WebSocketServerClientContext = {
+      responseMessages: [],
+      client,
+      localBroadcastMessages: [],
+      broadcastMessages: [],
+    };
 
     parseMessage(
       dataView,
       WebSocketMessageTypes,
       this.#onClientMessage.bind(this),
-      context,
+      clientContext,
       true,
     );
 
-    responseMessages = responseMessages.filter(Boolean);
-
-    const responseMessage = concatenateArrayBuffers(responseMessages);
-    _console.log(`sending ${responseMessage.byteLength} bytes to client...`);
-    this.#sendToClient(client, responseMessage);
+    this.sendClientContext(clientContext);
   }
 
   #onClientMessage(
@@ -156,7 +161,12 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
     dataView: DataView<ArrayBuffer>,
     context: WebSocketServerClientContext,
   ) {
-    const { responseMessages, client } = context;
+    const {
+      responseMessages,
+      client,
+      broadcastMessages,
+      localBroadcastMessages,
+    } = context;
 
     _console.log("onClientMessage", { messageType });
 
@@ -167,14 +177,34 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
       case "pong":
         break;
       case "serverMessage":
-        const responseMessage = this.parseClientMessage(client, dataView);
-        if (responseMessage) {
-          responseMessages.push(
-            createWebSocketMessage({
-              type: "serverMessage",
-              data: responseMessage,
-            }),
-          );
+        const _clientContext = this.parseClientMessage(client, dataView);
+        if (_clientContext) {
+          if (_clientContext.responseMessages.length > 0) {
+            responseMessages.push(
+              createWebSocketMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.responseMessages),
+              }),
+            );
+          }
+          if (_clientContext.broadcastMessages.length > 0) {
+            broadcastMessages.push(
+              createWebSocketMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(_clientContext.broadcastMessages),
+              }),
+            );
+          }
+          if (_clientContext.localBroadcastMessages.length > 0) {
+            localBroadcastMessages.push(
+              createWebSocketMessage({
+                type: "serverMessage",
+                data: concatenateArrayBuffers(
+                  _clientContext.localBroadcastMessages,
+                ),
+              }),
+            );
+          }
         }
         break;
       default:
@@ -184,25 +214,40 @@ class WebSocketServer extends BaseServer<WebSocketServerClient> {
   }
 
   // CLIENT MESSAGING
-  #sendToClient(client: WebSocketServerClient, message: ArrayBuffer) {
-    if (message.byteLength == 0) {
+  #sendToClient(client: WebSocketServerClient, arrayBuffer: ArrayBuffer) {
+    if (arrayBuffer.byteLength == 0) {
       _console.log("nothing to send back");
-      return;
+      return false;
     }
 
-    _console.log(`sending ${message.byteLength} bytes to client`);
+    _console.log(`sending ${arrayBuffer.byteLength} bytes to client`);
 
     try {
-      client.send(message);
+      client.send(arrayBuffer);
     } catch (error) {
       _console.log("error sending message", error);
+      return false;
     }
+    return true;
   }
-  protected sendToClient(client: WebSocketServerClient, message: ArrayBuffer) {
-    this.#sendToClient(
+  _sendToClient(
+    client: WebSocketServerClient,
+    arrayBuffer: ArrayBuffer,
+    isWrapped?: boolean,
+  ) {
+    if (!super._sendToClient(client, arrayBuffer, isWrapped)) {
+      return false;
+    }
+    const didSend = this.#sendToClient(
       client,
-      createWebSocketMessage({ type: "serverMessage", data: message }),
+      isWrapped
+        ? arrayBuffer
+        : createWebSocketMessage({ type: "serverMessage", data: arrayBuffer }),
     );
+    if (didSend) {
+      this._onSendToClient(client);
+    }
+    return didSend;
   }
 
   // PING

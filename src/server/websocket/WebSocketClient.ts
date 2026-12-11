@@ -25,6 +25,9 @@ import { parseMessage } from "../../utils/ParseUtils.ts";
 const _console = createConsole("WebSocketClient", { log: false });
 
 class WebSocketClient extends BaseClient {
+  static type = "webSocket" as const;
+  readonly type = WebSocketClient.type;
+
   // WEBSOCKET
   #webSocket?: WebSocket;
   get webSocket() {
@@ -57,33 +60,52 @@ class WebSocketClient extends BaseClient {
     return this.#readyState == WebSocket.CLOSED;
   }
 
+  url: URL | undefined;
+
   connect(
     url: string | URL = `${
       location.protocol.includes("https") ? "wss" : "ws"
     }://${location.host}`,
   ) {
+    _console.log("connect", { url });
+
     if (this.webSocket) {
       this.assertDisconnection();
     }
     this._connectionStatus = "connecting";
-
     this.webSocket = new WebSocket(url);
   }
 
   disconnect() {
-    this.assertConnection();
-    if (this.reconnectOnDisconnection) {
-      this.reconnectOnDisconnection = false;
-      this.webSocket!.addEventListener(
-        "close",
-        () => {
-          this.reconnectOnDisconnection = true;
-        },
-        { once: true },
-      );
+    _console.log("disconnect", { connectionStatus: this.connectionStatus });
+    switch (this.connectionStatus) {
+      case "connecting":
+      case "connected":
+        break;
+      default:
+        return;
     }
-    this._connectionStatus = "disconnecting";
-    this.webSocket!.close();
+
+    if (this.isWaitingToReattemptConnection) {
+      this.#clearReconnectTimeout();
+    }
+
+    if (this.webSocket && this.webSocket.readyState != WebSocket.CLOSED) {
+      if (this.reconnectOnDisconnection) {
+        this.reconnectOnDisconnection = false;
+        this.webSocket.addEventListener(
+          "close",
+          () => {
+            this.reconnectOnDisconnection = true;
+          },
+          { once: true },
+        );
+      }
+      this._connectionStatus = "disconnecting";
+      this.webSocket.close();
+    } else {
+      this._connectionStatus = "notConnected";
+    }
   }
 
   reconnect() {
@@ -92,7 +114,10 @@ class WebSocketClient extends BaseClient {
   }
 
   toggleConnection(url?: ServerURL) {
-    if (this.isConnected) {
+    _console.log("toggleConnection", url, {
+      connectionStatus: this.connectionStatus,
+    });
+    if (this.isConnected || this.connectionStatus == "connecting") {
       this.disconnect();
     } else if (url && this.webSocket?.url == url) {
       this.reconnect();
@@ -108,7 +133,8 @@ class WebSocketClient extends BaseClient {
     this.#pingTimer.restart();
   }
 
-  sendServerMessage(...messages: ServerMessageOrMessageType[]) {
+  sendToServer(...messages: ServerMessageOrMessageType[]) {
+    _console.log("sendToServer", messages);
     this.#sendMessage(
       createWebSocketMessage({
         type: "serverMessage",
@@ -131,6 +157,7 @@ class WebSocketClient extends BaseClient {
     _console.log("webSocket.open", event);
     this.#pingTimer.start();
     //this._connectionStatus = "connected";
+    this.url = new URL(this.webSocket!.url);
     this._sendRequiredMessages();
   }
   async #onWebSocketMessage(event: ws.MessageEvent) {
@@ -141,20 +168,46 @@ class WebSocketClient extends BaseClient {
     const dataView = new DataView(arrayBuffer);
     this.#parseWebSocketMessage(dataView);
   }
+  #reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
+  #clearReconnectTimeout() {
+    _console.log("#clearReconnectTimeout");
+    if (this.#reconnectTimeout != undefined) {
+      clearTimeout(this.#reconnectTimeout);
+      this.#reconnectTimeout = undefined;
+    }
+    this._isWaitingToReattemptConnection = false;
+  }
   #onWebSocketClose(event: ws.CloseEvent) {
     _console.log("webSocket.close", event);
-
-    this._connectionStatus = "notConnected";
-
-    this.#pingTimer.stop();
-    if (this.reconnectOnDisconnection) {
-      setTimeout(() => {
-        this.reconnect();
-      }, webSocketReconnectTimeout);
-    }
+    this.#onWebSocketClosed(event);
   }
   #onWebSocketError(event: ws.ErrorEvent) {
     _console.error("webSocket.error", event);
+    this.#onWebSocketClosed(event);
+  }
+
+  #onWebSocketClosed(event: ws.CloseEvent | ws.ErrorEvent) {
+    _console.log("onWebSocketClosed", event, {
+      connectionStatus: this.connectionStatus,
+    });
+
+    if (this._connectionStatus == "notConnected") {
+      return;
+    }
+
+    this.#pingTimer.stop();
+    if (this.reconnectOnDisconnection) {
+      this.#clearReconnectTimeout();
+      this._isWaitingToReattemptConnection = true;
+      this.#reconnectTimeout = setTimeout(() => {
+        this._isWaitingToReattemptConnection = false;
+        if (this.reconnectOnDisconnection) {
+          this.reconnect();
+        }
+      }, webSocketReconnectTimeout);
+    }
+
+    this._connectionStatus = "notConnected";
   }
 
   // PARSING

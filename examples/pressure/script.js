@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantsole.module.js";
+import * as BS from "../../build/brilliantwear.module.js";
 window.BS = BS;
 console.log({ BS });
 //BS.setAllConsoleLevelFlags({ log: true });
@@ -68,7 +68,6 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
   const { availableDevices } = event.message;
   onAvailableDevices(availableDevices);
 });
-getDevices();
 
 // ADD DEVICE
 

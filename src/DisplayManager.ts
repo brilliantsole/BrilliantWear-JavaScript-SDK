@@ -1,7 +1,7 @@
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import {
   concatenateArrayBuffers,
-  UInt8ByteBuffer,
+  valueToUInt8ArrayBuffer,
 } from "./utils/ArrayBufferUtils.ts";
 import { createConsole } from "./utils/Console.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
@@ -15,8 +15,6 @@ import {
 import { rgbToHex, stringToRGB } from "./utils/ColorUtils.ts";
 import DisplayContextStateHelper from "./utils/DisplayContextStateHelper.ts";
 import {
-  assertValidColor,
-  assertValidDisplayBrightness,
   assertValidSegmentCap,
   DisplayScaleDirection,
   DisplayBitmapScaleDirectionToCommandType,
@@ -29,7 +27,6 @@ import {
   DisplayRotationCropDirectionToStateKey,
   maxDisplayScale,
   roundScale,
-  DisplaySpriteScaleDirectionToCommandType,
   minDisplayScale,
   assertValidAlignment,
   DisplayAlignmentDirectionToCommandType,
@@ -67,9 +64,10 @@ import {
 import {
   DisplayContextCommand,
   DisplayContextCommandType,
-  DisplayContextCommandTypes,
-  parseContextCommands,
-  serializeContextCommand,
+  parseDisplayContextCommands,
+  serializeContextState,
+  serializeDisplayContextCommand,
+  serializeDisplayContextCommandData,
 } from "./utils/DisplayContextCommand.ts";
 import {
   assertAnySelectedSpriteSheet,
@@ -79,6 +77,7 @@ import {
   assertSpritePaletteSwap,
   assertSpriteSheetPalette,
   assertSpriteSheetPaletteSwap,
+  DisplayDrawCallback,
   DisplayManagerInterface,
   drawSpriteFromSpriteSheet,
   getSprite,
@@ -91,8 +90,15 @@ import {
   selectSpritePaletteSwap,
   selectSpriteSheetPalette,
   selectSpriteSheetPaletteSwap,
+  serializeColors,
+  serializeOpacities,
 } from "./utils/DisplayManagerInterface.ts";
-import { SendFileCallback } from "./FileTransferManager.ts";
+import {
+  BaseExtendedFileConfiguration,
+  BaseFileConfiguration,
+  OnParseFileCallback,
+  SendFileCallback,
+} from "./FileTransferManager.ts";
 import { textDecoder, textEncoder } from "./utils/Text.ts";
 import {
   DisplaySprite,
@@ -106,8 +112,12 @@ import {
   stringToSpriteLinesMetrics,
   spriteLinesToSerializedLines,
   getSpriteLinesMetrics,
+  parseSpriteSheet,
+  verifySpriteSheet,
 } from "./utils/DisplaySpriteSheetUtils.ts";
 import { wait } from "./utils/Timer.ts";
+import { default as DisplayCanvasHelper } from "./utils/DisplayCanvasHelper.ts";
+import { ConnectionType } from "./connection/BaseConnectionManager.ts";
 
 const _console = createConsole("DisplayManager", { log: false });
 
@@ -139,15 +149,6 @@ export type DisplayType = (typeof DisplayTypes)[number];
 export const DisplayPixelDepths = ["1", "2", "4"] as const;
 export type DisplayPixelDepth = (typeof DisplayPixelDepths)[number];
 
-export const DisplayBrightnesses = [
-  "veryLow",
-  "low",
-  "medium",
-  "high",
-  "veryHigh",
-] as const;
-export type DisplayBrightness = (typeof DisplayBrightnesses)[number];
-
 export const DisplayMessageTypes = [
   "isDisplayAvailable",
   "displayStatus",
@@ -157,9 +158,9 @@ export const DisplayMessageTypes = [
   "setDisplayBrightness",
   "displayContextCommands",
   "displayReady",
-  "getSpriteSheetName",
-  "setSpriteSheetName",
-  "spriteSheetIndex",
+  "getDisplaySpriteSheetName",
+  "setDisplaySpriteSheetName",
+  "displaySpriteSheetIndex",
 ] as const;
 export type DisplayMessageType = (typeof DisplayMessageTypes)[number];
 
@@ -234,7 +235,6 @@ export const DisplayInformationValues = {
 };
 
 export const RequiredDisplayMessageTypes: DisplayMessageType[] = [
-  // "displayReady",
   "displayInformation",
   "displayStatus",
   "getDisplayBrightness",
@@ -249,6 +249,7 @@ export const DisplayEventTypes = [
   "displaySpriteSheetUploadStart",
   "displaySpriteSheetUploadProgress",
   "displaySpriteSheetUploadComplete",
+  "displayDraw",
 ] as const;
 export type DisplayEventType = (typeof DisplayEventTypes)[number];
 
@@ -262,7 +263,7 @@ export interface DisplayEventMessages {
     displayInformation: DisplayInformation;
   };
   getDisplayBrightness: {
-    displayBrightness: DisplayBrightness;
+    displayBrightness: number;
   };
   displayContextState: {
     displayContextState: DisplayContextState;
@@ -270,7 +271,7 @@ export interface DisplayEventMessages {
   };
   displayColor: {
     colorIndex: number;
-    colorRGB: DisplayColorRGB;
+    color: DisplayColorRGB;
     colorHex: string;
   };
   displayColorOpacity: {
@@ -281,7 +282,7 @@ export interface DisplayEventMessages {
     opacity: number;
   };
   displayReady: {};
-  getSpriteSheetName: {
+  getDisplaySpriteSheetName: {
     spriteSheetName: string;
   };
 
@@ -298,7 +299,10 @@ export interface DisplayEventMessages {
     spriteSheetName: string;
     spriteSheet: DisplaySpriteSheet;
   };
-  displayContextCommands: {};
+  displayDraw: {};
+  displayContextCommands: {
+    displayContextCommands: DisplayContextCommand[];
+  };
 }
 
 export type DisplayEventDispatcher = EventDispatcher<
@@ -306,8 +310,8 @@ export type DisplayEventDispatcher = EventDispatcher<
   DisplayEventType,
   DisplayEventMessages
 >;
-export type SendDisplayMessageCallback =
-  SendMessageCallback<DisplayMessageType>;
+export type SendDisplayMessagesCallback =
+  SendMessagesCallback<DisplayMessageType>;
 
 export const MinSpriteSheetNameLength = 1;
 export const MaxSpriteSheetNameLength = 30;
@@ -319,12 +323,45 @@ export type DisplayBitmap = {
   pixels: number[];
 };
 
+export interface BaseDisplaySpriteSheetFileConfiguration {
+  fileType: "spriteSheet";
+  spriteSheetIndex?: number;
+  spriteSheet: DisplaySpriteSheet;
+}
+
+export type DisplaySpriteSheetFileConfiguration = BaseFileConfiguration &
+  BaseDisplaySpriteSheetFileConfiguration;
+
+export type ExtendedDisplaySpriteSheetFileConfiguration =
+  BaseExtendedFileConfiguration & BaseDisplaySpriteSheetFileConfiguration;
+
+function ForwardToHelper(
+  originalMethod: Function,
+  context: ClassMethodDecoratorContext,
+) {
+  return function (this: any, ...args: any[]) {
+    const helper = this.displayCanvasHelper;
+
+    if (helper && helper !== args[args.length - 1]) {
+      return helper[context.name as string](...args);
+    }
+
+    return originalMethod.apply(this, args);
+  };
+}
+
 class DisplayManager implements DisplayManagerInterface {
-  constructor() {
+  constructor(device: Device) {
     autoBind(this);
+    this.#device = device;
   }
 
-  sendMessage!: SendDisplayMessageCallback;
+  #device!: Device;
+  get device() {
+    return this.#device;
+  }
+
+  sendMessages!: SendDisplayMessagesCallback;
 
   eventDispatcher!: DisplayEventDispatcher;
   get #dispatchEvent() {
@@ -339,7 +376,7 @@ class DisplayManager implements DisplayManagerInterface {
     const messages = RequiredDisplayMessageTypes.map((messageType) => ({
       type: messageType,
     }));
-    this.sendMessage(messages, false);
+    this.sendMessages(messages, false);
   }
 
   // IS DISPLAY AVAILABLE
@@ -363,44 +400,74 @@ class DisplayManager implements DisplayManagerInterface {
 
   // DISPLAY CONTEXT STATE
   #contextStateHelper = new DisplayContextStateHelper();
+  #pendingContextStateHelper = new DisplayContextStateHelper();
+  #getContextStateHelper(isSending?: boolean) {
+    const pending = this.#shouldWait(isSending);
+    return pending ? this.#pendingContextStateHelper : this.#contextStateHelper;
+  }
   get contextState() {
     return this.#contextStateHelper.state;
+  }
+  get pendingContextState() {
+    return this.#pendingContextStateHelper.state;
+  }
+  #getContextState(isSending?: boolean) {
+    return this.#getContextStateHelper(isSending).state;
   }
   #resetContextState(
     keepColorIndices?: boolean,
     keepSpriteColorIndices?: boolean,
+    isSending?: boolean,
   ) {
     _console.log("resetContextState", {
       keepColorIndices,
       keepSpriteColorIndices,
+      isSending,
     });
-    this.#contextStateHelper.reset(
+    const contextStateHelper = this.#getContextStateHelper(isSending);
+    const differences = contextStateHelper.reset(
       this.numberOfColors,
       keepColorIndices,
       keepSpriteColorIndices,
     );
+    if (!this.#shouldWait(isSending)) {
+      this.#onContextStateUpdate(differences);
+    }
+    return differences;
   }
   #onContextStateUpdate(differences: DisplayContextStateKey[]) {
+    if (differences.length == 0) {
+      return;
+    }
+    _console.log("onContextStateUpdate", differences);
+
     this.#dispatchEvent("displayContextState", {
-      displayContextState: structuredClone(this.contextState),
+      displayContextState: this.contextState,
       differences,
     });
   }
-  serializeContextState() {
-    return this.#contextStateHelper.serialize(this.numberOfColors);
+  serializeContextState(other?: PartialDisplayContextState) {
+    return this.#contextStateHelper.serialize(this, this.numberOfColors, other);
   }
+  @ForwardToHelper
   async setContextState(
     newState: PartialDisplayContextState,
     sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const contextCommands = this.#contextStateHelper.serialize(
-      this.numberOfColors,
+    const contextState = this.#getContextState(isSending);
+    const contextCommands = serializeContextState(
+      this,
       newState,
+      this.numberOfColors,
+      contextState,
     );
-    if (contextCommands.length == 0) {
-      return;
-    }
-    await this.runContextCommands(contextCommands, sendImmediately);
+    _console.log("setContextState", newState, contextCommands, {
+      sendImmediately,
+      isSending,
+    });
+    await this.runContextCommands(contextCommands, sendImmediately, isSending);
   }
 
   // DISPLAY STATUS
@@ -417,7 +484,7 @@ class DisplayManager implements DisplayManagerInterface {
     this.#updateDisplayStatus(newDisplayStatus);
   }
   #updateDisplayStatus(newDisplayStatus: DisplayStatus) {
-    _console.assertEnumWithError(newDisplayStatus, DisplayStatuses);
+    _console.assertEnumWithError(DisplayStatuses, newDisplayStatus);
     if (newDisplayStatus == this.#displayStatus) {
       _console.log(`redundant displayStatus ${newDisplayStatus}`);
       return;
@@ -436,18 +503,18 @@ class DisplayManager implements DisplayManagerInterface {
     command: DisplayCommand,
     sendImmediately?: boolean,
   ) {
-    _console.assertEnumWithError(command, DisplayCommands);
+    _console.assertEnumWithError(DisplayCommands, command);
     _console.log(`sending display command "${command}"`);
 
     const promise = this.waitForEvent("displayStatus");
     _console.log(`setting command "${command}"`);
     const commandEnum = DisplayCommands.indexOf(command);
 
-    this.sendMessage(
+    this.sendMessages(
       [
         {
           type: "displayCommand",
-          data: UInt8ByteBuffer(commandEnum),
+          data: valueToUInt8ArrayBuffer(commandEnum),
         },
       ],
       sendImmediately,
@@ -546,7 +613,7 @@ class DisplayManager implements DisplayManagerInterface {
             const values = DisplayInformationValues[displayInformationType];
             let rawValue = dataView.getUint8(byteOffset++);
             const value = values[rawValue];
-            _console.assertEnumWithError(value, values);
+            _console.assertEnumWithError(values, value);
             // @ts-expect-error
             parsedDisplayInformation[displayInformationType] = value;
           }
@@ -571,21 +638,21 @@ class DisplayManager implements DisplayManagerInterface {
     this.contextState.spriteColorIndices = new Array(this.numberOfColors).fill(
       0,
     );
+    this.#pendingContextStateHelper.update(this.contextState);
+
     this.#dispatchEvent("displayInformation", {
       displayInformation: this.#displayInformation,
     });
   }
 
   // DISPLAY BRIGHTNESS
-  #brightness!: DisplayBrightness;
+  #brightness!: number;
   get brightness() {
     return this.#brightness;
   }
 
   #parseDisplayBrightness(dataView: DataView<ArrayBuffer>) {
-    const newDisplayBrightnessEnum = dataView.getUint8(0);
-    const newDisplayBrightness = DisplayBrightnesses[newDisplayBrightnessEnum];
-    assertValidDisplayBrightness(newDisplayBrightness);
+    const newDisplayBrightness = dataView.getUint8(0);
 
     this.#brightness = newDisplayBrightness;
     _console.log({ displayBrightness: this.#brightness });
@@ -593,23 +660,22 @@ class DisplayManager implements DisplayManagerInterface {
       displayBrightness: this.#brightness,
     });
   }
-
+  @ForwardToHelper
   async setBrightness(
-    newDisplayBrightness: DisplayBrightness,
+    newDisplayBrightness: number,
     sendImmediately?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.#assertDisplayIsAvailable();
-    assertValidDisplayBrightness(newDisplayBrightness);
     if (this.brightness == newDisplayBrightness) {
       _console.log(`redundant displayBrightness ${newDisplayBrightness}`);
       return;
     }
-    const newDisplayBrightnessEnum =
-      DisplayBrightnesses.indexOf(newDisplayBrightness);
-    const newDisplayBrightnessData = UInt8ByteBuffer(newDisplayBrightnessEnum);
+    const newDisplayBrightnessData =
+      valueToUInt8ArrayBuffer(newDisplayBrightness);
 
     const promise = this.waitForEvent("getDisplayBrightness");
-    this.sendMessage(
+    this.sendMessages(
       [{ type: "setDisplayBrightness", data: newDisplayBrightnessData }],
       sendImmediately,
     );
@@ -617,107 +683,228 @@ class DisplayManager implements DisplayManagerInterface {
   }
 
   // DISPLAY CONTEXT
-  #assertValidDisplayContextCommandType(
-    displayContextCommand: DisplayContextCommandType,
-  ) {
-    _console.assertEnumWithError(
-      displayContextCommand,
-      DisplayContextCommandTypes,
-    );
-  }
-
-  get #maxCommandDataLength() {
+  getMaxCommandDataLength(single?: boolean) {
+    if (this.isClientConnectionType && !single) {
+      _console.assertTypeWithError(this.clientMtu, "number");
+      return this.clientMtu! - 4; // FIX - "single" implies main header?
+    }
     return this.mtu - 7;
   }
   #contextCommandBuffers: ArrayBuffer[] = [];
+  #contextCommandBufferCommands: DisplayContextCommand[] = [];
+  #contextCommands: DisplayContextCommand[] = [];
   async #sendContextCommand(
-    contextCommandType: DisplayContextCommandType,
-    arrayBuffer?: ArrayBufferLike,
+    contextCommand: DisplayContextCommand,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    if (isParsing) {
-      _console.log("isParsing - skipping");
-      return;
+    // _console.log("sendContextCommand", contextCommand, {
+    //   sendImmediately,
+    //   isSending,
+    // });
+
+    let promise: Promise<void> | undefined;
+
+    if (!isSending) {
+      const serializedContextCommand = serializeDisplayContextCommand(
+        this,
+        contextCommand,
+      );
+      if (!serializedContextCommand) {
+        return;
+      }
+
+      if (
+        serializedContextCommand.byteLength > this.getMaxCommandDataLength(true)
+      ) {
+        _console.error(
+          `serializedContextCommand ${serializedContextCommand.byteLength} too large (max ${this.getMaxCommandDataLength(
+            true,
+          )})`,
+        );
+        return;
+      }
+
+      const newLength = this.#contextCommandBuffers.reduce(
+        (sum, buffer) => sum + buffer.byteLength,
+        serializedContextCommand.byteLength,
+      );
+      if (
+        newLength > this.getMaxCommandDataLength() &&
+        !this.#isSendingContextCommands
+      ) {
+        _console.log("displayContextCommandBuffers too full - sending now");
+        promise = this.#sendContextCommands(isSending);
+      }
+      this.#contextCommandBuffers.push(serializedContextCommand);
+      this.#contextCommandBufferCommands.push(contextCommand);
     }
-    this.#assertValidDisplayContextCommandType(contextCommandType);
-    _console.log(
-      "sendContextCommand",
-      { displayContextCommand: contextCommandType, sendImmediately },
-      arrayBuffer,
-    );
-    const displayContextCommandEnum =
-      DisplayContextCommandTypes.indexOf(contextCommandType);
-    const _arrayBuffer = concatenateArrayBuffers(
-      UInt8ByteBuffer(displayContextCommandEnum),
-      arrayBuffer,
-    );
-    const newLength = this.#contextCommandBuffers.reduce(
-      (sum, buffer) => sum + buffer.byteLength,
-      _arrayBuffer.byteLength,
-    );
-    if (newLength > this.#maxCommandDataLength) {
-      _console.log("displayContextCommandBuffers too full - sending now");
-      await this.#sendContextCommands();
+
+    if (!this.#shouldWait(isSending)) {
+      this.#contextCommands.push(contextCommand);
     }
-    this.#contextCommandBuffers.push(_arrayBuffer);
+
+    if (promise) {
+      await promise;
+    }
     if (sendImmediately) {
-      await this.#sendContextCommands();
+      await this.#sendContextCommands(isSending);
     }
   }
-  async #sendContextCommands() {
-    if (this.#contextCommandBuffers.length == 0) {
-      return;
+  #isSendingContextCommands = false;
+  #sendContextCommandsWhenDone = false;
+  async #sendContextCommands(isSending?: boolean) {
+    _console.log("sendContextCommands", { isSending });
+
+    let numberOfCommands = 0;
+    if (!isSending) {
+      if (this.#isSendingContextCommands) {
+        _console.log("already sending contextCommands");
+        this.#sendContextCommandsWhenDone = true;
+        return;
+      }
+
+      if (this.#contextCommandBuffers.length == 0) {
+        _console.log("no contextCommandBuffers to send");
+        return;
+      }
+      this.#isSendingContextCommands = true;
+
+      numberOfCommands = 0;
+      let totalBufferLength = 0;
+      const didntSendAllContextCommandBuffers =
+        this.#contextCommandBuffers.some((contextCommandBuffer) => {
+          const newTotalBufferLength =
+            totalBufferLength + contextCommandBuffer.byteLength;
+          if (newTotalBufferLength > this.getMaxCommandDataLength()) {
+            return true;
+          }
+          totalBufferLength = newTotalBufferLength;
+          numberOfCommands++;
+        });
+      this.#sendContextCommandsWhenDone =
+        this.#sendContextCommandsWhenDone || didntSendAllContextCommandBuffers;
+
+      _console.log({ numberOfCommands, didntSendAllContextCommandBuffers });
+
+      const contextCommandBuffers = this.#contextCommandBuffers.splice(
+        0,
+        numberOfCommands,
+      );
+      const contextCommandBufferCommands =
+        this.#contextCommandBufferCommands.splice(0, numberOfCommands);
+
+      if (contextCommandBuffers.length > 0) {
+        const data = concatenateArrayBuffers(contextCommandBuffers);
+        _console.log(
+          "sending displayContextCommands buffers",
+          contextCommandBuffers.slice(),
+          data,
+          contextCommandBufferCommands,
+        );
+        await this.sendMessages(
+          [{ type: "displayContextCommands", data }],
+          true,
+        );
+      }
+
+      this.#isSendingContextCommands = false;
+    } else {
+      numberOfCommands = this.#contextCommands.length;
     }
-    const data = concatenateArrayBuffers(this.#contextCommandBuffers);
-    _console.log(
-      `sending displayContextCommands`,
-      this.#contextCommandBuffers.slice(),
-      data,
+
+    if (!this.#shouldWait(isSending)) {
+      if (this.#contextCommands.length > 0) {
+        const displayContextCommands = this.#contextCommands.splice(
+          0,
+          numberOfCommands,
+        );
+        _console.log("dispatching contextCommands", displayContextCommands);
+        this.#dispatchEvent("displayContextCommands", {
+          displayContextCommands,
+        });
+      }
+    }
+
+    if (this.isClientConnectionType && isSending) {
+      this.#pendingContextStateHelper.update(this.contextState);
+      this.#pendingContextStack = structuredClone(this.#contextStack);
+      _console.log("updated pendingContextStateHelper and pendingContextStack");
+    }
+
+    if (!isSending) {
+      if (this.#sendContextCommandsWhenDone) {
+        this.#sendContextCommandsWhenDone = false;
+        _console.log(
+          `${this.#contextCommandBuffers.length} followup contextCommands`,
+          this.#contextCommandBufferCommands,
+        );
+        await this.#sendContextCommands(isSending);
+      }
+    }
+  }
+  async flushContextCommands(isSending?: boolean) {
+    _console.log("flushContextCommands", { isSending });
+    await this.#sendContextCommands(isSending);
+  }
+  async #show(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "show" },
+      sendImmediately,
+      isSending,
     );
-    this.#contextCommandBuffers.length = 0;
-    await this.sendMessage([{ type: "displayContextCommands", data }], true);
-    this.#dispatchEvent("displayContextCommands", {});
   }
-  async flushContextCommands() {
-    await this.#sendContextCommands();
-  }
+  @ForwardToHelper
   async show(
     sendImmediately = true,
     waitUntilReady = false,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.log("showDisplay", { sendImmediately, waitUntilReady, isParsing });
+    _console.log("showDisplay", { sendImmediately, waitUntilReady, isSending });
 
     let promise: Promise<DisplayEventMessages["displayReady"]> | undefined;
     if (waitUntilReady) {
       promise = this.waitForEvent("displayReady");
     }
 
+    if (this.#shouldWait(isSending)) {
+      await this.#show(sendImmediately, isSending);
+      if (waitUntilReady) {
+        await promise;
+      }
+      return;
+    }
+
     this.#isReady = false;
     this.#lastShowRequestTime = Date.now();
-    await this.#sendContextCommand(
-      "show",
-      undefined,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#show(sendImmediately, isSending);
 
-    if (isParsing) {
-      await this.#onDisplayReady();
+    if (isSending) {
+      // await this.#onDisplayReady();
+      this.#isReady = true;
     } else if (waitUntilReady) {
       await promise;
     }
   }
+  async #clear(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "clear" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async clear(
     sendImmediately = true,
     waitUntilReady = false,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     _console.log("clearDisplay", {
       sendImmediately,
       waitUntilReady,
-      isParsing,
+      isSending,
     });
 
     let promise: Promise<DisplayEventMessages["displayReady"]> | undefined;
@@ -725,17 +912,21 @@ class DisplayManager implements DisplayManagerInterface {
       promise = this.waitForEvent("displayReady");
     }
 
+    if (this.#shouldWait(isSending)) {
+      await this.#clear(sendImmediately, isSending);
+      if (waitUntilReady) {
+        await promise;
+      }
+      return;
+    }
+
     this.#isReady = false;
     this.#lastShowRequestTime = Date.now();
-    await this.#sendContextCommand(
-      "clear",
-      undefined,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#clear(sendImmediately, isSending);
 
-    if (isParsing) {
-      await this.#onDisplayReady();
+    if (isSending) {
+      // await this.#onDisplayReady();
+      this.#isReady = true;
     } else if (waitUntilReady) {
       await promise;
     }
@@ -753,308 +944,468 @@ class DisplayManager implements DisplayManagerInterface {
   get colors() {
     return this.#colors;
   }
+  async #setColor(
+    colorIndex: number,
+    color: DisplayColorRGBOrString,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setColor", color, colorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setColor(
     colorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    let colorRGB: DisplayColorRGB;
+    _console.log("setColor", { color, colorIndex, sendImmediately, isSending });
     if (typeof color == "string") {
-      colorRGB = stringToRGB(color);
+      color = stringToRGB(color);
     } else {
-      colorRGB = color;
+      color = color;
     }
-    const colorHex = rgbToHex(colorRGB);
+
+    if (this.#shouldWait(isSending)) {
+      await this.#setColor(colorIndex, color, sendImmediately, isSending);
+      return;
+    }
+
+    const colorHex = rgbToHex(color);
     if (this.colors[colorIndex] == colorHex) {
       _console.log(`redundant color #${colorIndex} ${colorHex}`);
       return;
     }
 
-    //_console.log(`setting color #${colorIndex}`, colorRGB);
-    this.assertValidColorIndex(colorIndex);
-    assertValidColor(colorRGB);
-    const dataView = new DataView(new ArrayBuffer(4));
-    dataView.setUint8(0, colorIndex);
-    dataView.setUint8(1, colorRGB.r);
-    dataView.setUint8(2, colorRGB.g);
-    dataView.setUint8(3, colorRGB.b);
-    await this.#sendContextCommand(
-      "setColor",
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#setColor(colorIndex, color, sendImmediately, isSending);
+
     this.colors[colorIndex] = colorHex;
     this.#dispatchEvent("displayColor", {
       colorIndex,
-      colorRGB,
+      color,
       colorHex,
     });
+  }
+  serializeColors(other?: string[]): DisplayContextCommand[] {
+    return serializeColors(this, other);
   }
   #opacities: number[] = [];
   get opacities() {
     return this.#opacities;
   }
+  serializeOpacities(other?: number[]): DisplayContextCommand[] {
+    return serializeOpacities(this, other);
+  }
+  async #setColorOpacity(
+    colorIndex: number,
+    opacity: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setColorOpacity", colorIndex, opacity },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setColorOpacity(
     colorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "setColorOpacity";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      colorIndex,
-      opacity,
-    });
-    if (!dataView) {
+    if (this.#shouldWait(isSending)) {
+      await this.#setColorOpacity(
+        colorIndex,
+        opacity,
+        sendImmediately,
+        isSending,
+      );
       return;
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+
+    if (
+      Math.floor(255 * this.#opacities[colorIndex]) == Math.floor(255 * opacity)
+    ) {
+      // _console.log(`redundant opacity #${colorIndex} ${opacity}`);
+      return;
+    }
+
+    await this.#setColorOpacity(
+      colorIndex,
+      opacity,
       sendImmediately,
-      isParsing,
+      isSending,
     );
+
     this.#opacities[colorIndex] = opacity;
     this.#dispatchEvent("displayColorOpacity", { colorIndex, opacity });
   }
+  async #setOpacity(
+    opacity: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setOpacity", opacity },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setOpacity(
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "setOpacity";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      opacity,
-    });
-    if (!dataView) {
+    if (this.#shouldWait(isSending)) {
+      await this.#setOpacity(opacity, sendImmediately, isSending);
       return;
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    if (this.opacities.every((_opacity) => opacity == _opacity)) {
+      // _console.log(`redundant opacity ${opacity}`);
+      return;
+    }
+    await this.#setOpacity(opacity, sendImmediately, isSending);
+
     this.#opacities.fill(opacity);
     this.#dispatchEvent("displayOpacity", { opacity });
   }
 
   #contextStack: DisplayContextState[] = [];
-  async #saveContext(sendImmediately?: boolean) {
-    this.#contextStack.push(structuredClone(this.contextState));
+  #pendingContextStack: DisplayContextState[] = [];
+  #getContextStack(isSending?: boolean) {
+    const pending = this.#shouldWait(isSending);
+    return pending ? this.#pendingContextStack : this.#contextStack;
   }
-  async saveContext(sendImmediately?: boolean) {
-    if (true) {
-      await this.#saveContext(sendImmediately);
+  async #saveContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("#saveContext", { sendImmediately, isSending });
+    const contextStateHelper = this.#getContextStateHelper(isSending);
+    const contextStack = this.#getContextStack(isSending);
+    const savedContext = structuredClone(contextStateHelper.state);
+    contextStack.push(savedContext);
+    _console.log("#savedContext", savedContext, {
+      "contextStack.length": contextStack.length,
+    });
+    // nothing to send - we don't clear the context on save
+  }
+  @ForwardToHelper
+  async saveContext(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("saveContext", { sendImmediately, isSending });
+    await this.#saveContext(sendImmediately, isSending);
+
+    if (this.#shouldWait(isSending)) {
+      if (false) {
+        await this.#sendContextCommand(
+          { type: "saveContext" },
+          sendImmediately,
+          isSending,
+        );
+      }
     } else {
-      await this.#sendContextCommand("saveContext", undefined, sendImmediately);
+      //
     }
   }
-  async #restoreContext(sendImmediately?: boolean) {
-    const contextState = this.#contextStack.pop();
-    if (!contextState) {
+  async #restoreContext(sendImmediately?: boolean, isSending?: boolean) {
+    _console.log("#restoreContext", { sendImmediately, isSending });
+
+    const contextStateHelper = this.#getContextStateHelper(isSending);
+    const contextStack = this.#getContextStack(isSending);
+
+    const restoredContext = contextStack.pop();
+    if (!restoredContext) {
       _console.warn("#contextStack empty");
-      return;
+      return [];
     }
-    await this.setContextState(contextState, sendImmediately);
-  }
-  async restoreContext(sendImmediately?: boolean) {
-    if (false) {
-      await this.#restoreContext(sendImmediately);
+
+    _console.log("#restoredContext", restoredContext, {
+      "contextStack.length": contextStack.length,
+    });
+
+    if (this.#shouldWait(isSending)) {
+      await this.setContextState(restoredContext, sendImmediately, isSending);
     } else {
-      await this.#sendContextCommand(
-        "restoreContext",
-        undefined,
-        sendImmediately,
+      const differences = contextStateHelper.update(restoredContext);
+      _console.log(
+        "restoreContext differences",
+        differences,
+        structuredClone(contextStateHelper.state),
       );
+      if (!this.#shouldWait(isSending)) {
+        this.#onContextStateUpdate(differences);
+      }
+      return differences;
     }
   }
-  async #clearContext(sendImmediately?: boolean) {
-    const contextState = this.#contextStack.pop();
-    if (!contextState) {
-      _console.warn("#contextStack empty");
-      return;
+  @ForwardToHelper
+  async restoreContext(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("restoreContext", { sendImmediately, isSending });
+    await this.#restoreContext(sendImmediately, isSending);
+
+    if (this.#shouldWait(isSending)) {
+      if (false) {
+        await this.#sendContextCommand(
+          { type: "restoreContext" },
+          sendImmediately,
+          isSending,
+        );
+      }
+    } else {
+      //
     }
-    // FILL
-    await this.setContextState(contextState, sendImmediately);
   }
-  async clearContext(sendImmediately?: boolean, isParsing?: boolean) {
-    await this.#clearContext(sendImmediately);
+  #clearContext(isSending?: boolean) {
+    _console.log("#clearContext", { isSending });
+    const differences = this.#resetContextState(
+      true,
+      this.#isDrawingBlankSprite,
+      isSending,
+    );
+    return differences;
+  }
+  @ForwardToHelper
+  async clearContext(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("clearContext", { sendImmediately, isSending });
+    this.#clearContext(isSending);
+
     await this.#sendContextCommand(
-      "clearContext",
-      undefined,
+      { type: "clearContext" },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
+  async #selectFillColor(
+    fillColorIndex: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectFillColor", fillColorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectFillColor(
     fillColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidColorIndex(fillColorIndex);
-    const differences = this.#contextStateHelper.update({
-      fillColorIndex,
-    });
+    const partialState: PartialDisplayContextState = { fillColorIndex };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectFillColor(fillColorIndex, sendImmediately, isSending);
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
+      _console.log("redundant fillColor");
       return;
     }
-    const commandType: DisplayContextCommandType = "selectFillColor";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      fillColorIndex,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#selectFillColor(fillColorIndex, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
+  async #selectBackgroundColor(
+    backgroundColorIndex: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectBackgroundColor", backgroundColorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectBackgroundColor(
     backgroundColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidColorIndex(backgroundColorIndex);
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       backgroundColorIndex,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectBackgroundColor(
+        backgroundColorIndex,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectBackgroundColor";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+    await this.#selectBackgroundColor(
       backgroundColorIndex,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
+  async #selectLineColor(
+    lineColorIndex: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectLineColor", lineColorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectLineColor(
     lineColorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidColorIndex(lineColorIndex);
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       lineColorIndex,
+    };
+    _console.log("selectLineColor", {
+      lineColorIndex,
+      sendImmediately,
+      isSending,
     });
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectLineColor(lineColorIndex, sendImmediately, isSending);
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectLineColor";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      lineColorIndex,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#selectLineColor(lineColorIndex, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
+  async #setIgnoreFill(
+    ignoreFill: boolean,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setIgnoreFill", ignoreFill },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setIgnoreFill(
     ignoreFill: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
-      ignoreFill,
-    });
+    const partialState: PartialDisplayContextState = { ignoreFill };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setIgnoreFill(ignoreFill, sendImmediately, isSending);
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setIgnoreFill";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      ignoreFill,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#setIgnoreFill(ignoreFill, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
+  async #setIgnoreLine(
+    ignoreLine: boolean,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setIgnoreLine", ignoreLine },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setIgnoreLine(
     ignoreLine: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
-      ignoreLine,
-    });
+    const partialState: PartialDisplayContextState = { ignoreLine };
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      this.#setIgnoreLine(ignoreLine, sendImmediately, isSending);
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setIgnoreLine";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      ignoreLine,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    this.#setIgnoreLine(ignoreLine, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
+  async #setFillBackground(
+    fillBackground: boolean,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setFillBackground", fillBackground },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setFillBackground(
     fillBackground: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
-      fillBackground,
-    });
+    const partialState: PartialDisplayContextState = { fillBackground };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setFillBackground(fillBackground, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setFillBackground";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      fillBackground,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setFillBackground(fillBackground, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
   assertValidLineWidth(lineWidth: number) {
@@ -1065,555 +1416,775 @@ class DisplayManager implements DisplayManagerInterface {
       Math.max(this.width, this.height),
     );
   }
+  async #setLineWidth(
+    lineWidth: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setLineWidth", lineWidth },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setLineWidth(
     lineWidth: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidLineWidth(lineWidth);
-    const differences = this.#contextStateHelper.update({
-      lineWidth,
-    });
+    const partialState: PartialDisplayContextState = { lineWidth };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setLineWidth(lineWidth, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setLineWidth";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      lineWidth,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setLineWidth(lineWidth, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
 
-  async setAlignment(
+  async #setAlignment(
     alignmentDirection: DisplayAlignmentDirection,
     alignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    assertValidAlignmentDirection(alignmentDirection);
     const alignmentCommand =
       DisplayAlignmentDirectionToCommandType[alignmentDirection];
     const alignmentKey =
       DisplayAlignmentDirectionToStateKey[alignmentDirection];
-    const differences = this.#contextStateHelper.update({
+
+    await this.#sendContextCommand(
+      // @ts-expect-error
+      { type: alignmentCommand, [alignmentKey]: alignment },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
+  async setAlignment(
+    alignmentDirection: DisplayAlignmentDirection,
+    alignment: DisplayAlignment,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    assertValidAlignmentDirection(alignmentDirection);
+
+    const alignmentKey =
+      DisplayAlignmentDirectionToStateKey[alignmentDirection];
+    const partialState: PartialDisplayContextState = {
       [alignmentKey]: alignment,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setAlignment(
+        alignmentDirection,
+        alignment,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     _console.log({ alignmentKey, alignment, differences });
+
     if (differences.length == 0) {
       return;
     }
-    // @ts-ignore
-    const dataView = serializeContextCommand(this, {
-      type: alignmentCommand,
-      [alignmentKey]: alignment,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      alignmentCommand,
-      dataView.buffer,
+
+    await this.#setAlignment(
+      alignmentDirection,
+      alignment,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
+
   async setHorizontalAlignment(
     horizontalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setAlignment(
       "horizontal",
       horizontalAlignment,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setVerticalAlignment(
     verticalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setAlignment(
       "vertical",
       verticalAlignment,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetAlignment(sendImmediately?: boolean, isParsing?: boolean) {
-    const differences = this.#contextStateHelper.update({
+  async #resetAlignment(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "resetAlignment" },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
+  async resetAlignment(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = {
       verticalAlignment: DefaultDisplayContextState.verticalAlignment,
       horizontalAlignment: DefaultDisplayContextState.horizontalAlignment,
-    });
+    };
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#resetAlignment(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "resetAlignment";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#resetAlignment(sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
 
+  async #setRotation(
+    rotation: number,
+    isRadians?: boolean,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setRotation", rotation, isRadians },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
   async setRotation(
     rotation: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     rotation = isRadians ? rotation : degToRad(rotation);
     rotation = normalizeRadians(rotation);
     isRadians = true;
-    const differences = this.#contextStateHelper.update({
-      rotation,
-    });
+
+    const partialState: PartialDisplayContextState = { rotation };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setRotation(rotation, isRadians, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setRotation";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      rotation,
-      isRadians,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
 
+    await this.#setRotation(rotation, isRadians, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
-  async clearRotation(sendImmediately?: boolean, isParsing?: boolean) {
-    const differences = this.#contextStateHelper.update({
-      rotation: 0,
-    });
+  async #clearRotation(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "clearRotation" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async clearRotation(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = { rotation: 0 };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#clearRotation(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "clearRotation";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#clearRotation(sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
-
+  async #setSegmentStartCap(
+    segmentStartCap: DisplaySegmentCap,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentStartCap", segmentStartCap },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSegmentStartCap(
     segmentStartCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidSegmentCap(segmentStartCap);
-    const differences = this.#contextStateHelper.update({
-      segmentStartCap,
-    });
+    const partialState: PartialDisplayContextState = { segmentStartCap };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentStartCap(
+        segmentStartCap,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentStartCap";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      segmentStartCap,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setSegmentStartCap(segmentStartCap, sendImmediately, isSending);
+
     this.#onContextStateUpdate(differences);
   }
+
+  async #setSegmentEndCap(
+    segmentEndCap: DisplaySegmentCap,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentEndCap", segmentEndCap },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSegmentEndCap(
     segmentEndCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidSegmentCap(segmentEndCap);
-    const differences = this.#contextStateHelper.update({
-      segmentEndCap,
-    });
+    const partialState: PartialDisplayContextState = { segmentEndCap };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentEndCap(segmentEndCap, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentEndCap";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      segmentEndCap,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setSegmentEndCap(segmentEndCap, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
+  async #setSegmentCap(
+    segmentCap: DisplaySegmentCap,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentCap", segmentCap },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSegmentCap(
     segmentCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidSegmentCap(segmentCap);
-    const differences = this.#contextStateHelper.update({
+
+    const partialState: PartialDisplayContextState = {
       segmentStartCap: segmentCap,
       segmentEndCap: segmentCap,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentCap(segmentCap, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentCap";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      segmentCap,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setSegmentCap(segmentCap, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
-
+  async #setSegmentStartRadius(
+    segmentStartRadius: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentStartRadius", segmentStartRadius },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSegmentStartRadius(
     segmentStartRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
-      segmentStartRadius,
-    });
+    const partialState: PartialDisplayContextState = { segmentStartRadius };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentStartRadius(
+        segmentStartRadius,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
+
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentStartRadius";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#setSegmentStartRadius(
       segmentStartRadius,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
+
     this.#onContextStateUpdate(differences);
   }
+  async #setSegmentEndRadius(
+    segmentEndRadius: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentEndRadius", segmentEndRadius },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSegmentEndRadius(
     segmentEndRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
-      segmentEndRadius,
-    });
+    const partialState: PartialDisplayContextState = { segmentEndRadius };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentEndRadius(
+        segmentEndRadius,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentEndRadius";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#setSegmentEndRadius(
       segmentEndRadius,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
+
     this.#onContextStateUpdate(differences);
   }
+  async #setSegmentRadius(
+    segmentRadius: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSegmentRadius", segmentRadius },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
   async setSegmentRadius(
     segmentRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       segmentStartRadius: segmentRadius,
       segmentEndRadius: segmentRadius,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSegmentRadius(segmentRadius, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSegmentRadius";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      segmentRadius,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setSegmentRadius(segmentRadius, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
 
+  async #setCrop(
+    cropDirection: DisplayCropDirection,
+    crop: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    const cropCommand = DisplayCropDirectionToCommandType[cropDirection];
+    const cropKey = DisplayCropDirectionToStateKey[cropDirection];
+
+    await this.#sendContextCommand(
+      // @ts-expect-error
+      { type: cropCommand, [cropKey]: crop },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setCrop(
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.assertEnumWithError(cropDirection, DisplayCropDirections);
+    _console.assertEnumWithError(DisplayCropDirections, cropDirection);
     crop = Math.max(0, crop);
-    const cropCommand = DisplayCropDirectionToCommandType[cropDirection];
+
     const cropKey = DisplayCropDirectionToStateKey[cropDirection];
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       [cropKey]: crop,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setCrop(cropDirection, crop, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    // @ts-ignore
-    const dataView = serializeContextCommand(this, {
-      type: cropCommand,
-      [cropKey]: crop,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      cropCommand,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#setCrop(cropDirection, crop, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
   async setCropTop(
     cropTop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("top", cropTop, sendImmediately, isParsing);
+    await this.setCrop("top", cropTop, sendImmediately, isSending);
   }
   async setCropRight(
     cropRight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("right", cropRight, sendImmediately, isParsing);
+    await this.setCrop("right", cropRight, sendImmediately, isSending);
   }
   async setCropBottom(
     cropBottom: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("bottom", cropBottom, sendImmediately, isParsing);
+    await this.setCrop("bottom", cropBottom, sendImmediately, isSending);
   }
   async setCropLeft(
     cropLeft: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    await this.setCrop("left", cropLeft, sendImmediately, isParsing);
+    await this.setCrop("left", cropLeft, sendImmediately, isSending);
   }
-  async clearCrop(sendImmediately?: boolean, isParsing?: boolean) {
-    const differences = this.#contextStateHelper.update({
+
+  async #clearCrop(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "clearCrop" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async clearCrop(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = {
       cropTop: 0,
       cropRight: 0,
       cropBottom: 0,
       cropLeft: 0,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#clearCrop(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "clearCrop";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#clearCrop(sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
 
+  async #setRotationCrop(
+    cropDirection: DisplayCropDirection,
+    crop: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    const cropCommand =
+      DisplayRotationCropDirectionToCommandType[cropDirection];
+    const cropKey = DisplayRotationCropDirectionToStateKey[cropDirection];
+
+    await this.#sendContextCommand(
+      // @ts-expect-error
+      { type: cropCommand, [cropKey]: crop },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setRotationCrop(
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.assertEnumWithError(cropDirection, DisplayCropDirections);
-    const cropCommand =
-      DisplayRotationCropDirectionToCommandType[cropDirection];
+    _console.assertEnumWithError(DisplayCropDirections, cropDirection);
+
     const cropKey = DisplayRotationCropDirectionToStateKey[cropDirection];
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       [cropKey]: crop,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setRotationCrop(
+        cropDirection,
+        crop,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    // @ts-ignore
-    const dataView = serializeContextCommand(this, {
-      type: cropCommand,
-      [cropKey]: crop,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      cropCommand,
-      dataView.buffer,
+
+    await this.#setRotationCrop(
+      cropDirection,
+      crop,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
   async setRotationCropTop(
     rotationCropTop: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await this.setRotationCrop(
       "top",
       rotationCropTop,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropRight(
     rotationCropRight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "right",
       rotationCropRight,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropBottom(
     rotationCropBottom: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "bottom",
       rotationCropBottom,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setRotationCropLeft(
     rotationCropLeft: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setRotationCrop(
       "left",
       rotationCropLeft,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async clearRotationCrop(sendImmediately?: boolean, isParsing?: boolean) {
-    const differences = this.#contextStateHelper.update({
+  async #clearRotationCrop(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "clearRotationCrop" },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
+  async clearRotationCrop(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = {
       rotationCropTop: 0,
       rotationCropRight: 0,
       rotationCropBottom: 0,
       rotationCropLeft: 0,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#clearRotationCrop(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "clearRotationCrop";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#clearRotationCrop(sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
-
+  async #selectBitmapColor(
+    bitmapColorIndex: number,
+    colorIndex: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectBitmapColor", bitmapColorIndex, colorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectBitmapColor(
     bitmapColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidColorIndex(bitmapColorIndex);
     this.assertValidColorIndex(colorIndex);
-    const bitmapColorIndices = this.contextState.bitmapColorIndices.slice();
+
+    const contextState = this.#getContextState(isSending);
+
+    const bitmapColorIndices = contextState.bitmapColorIndices.slice();
     bitmapColorIndices[bitmapColorIndex] = colorIndex;
-    const differences = this.#contextStateHelper.update({
+
+    const partialState: PartialDisplayContextState = {
       bitmapColorIndices,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectBitmapColor(
+        bitmapColorIndex,
+        colorIndex,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectBitmapColor";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#selectBitmapColor(
       bitmapColorIndex,
       colorIndex,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
@@ -1623,10 +2194,24 @@ class DisplayManager implements DisplayManagerInterface {
   get bitmapColors() {
     return this.bitmapColorIndices.map((colorIndex) => this.colors[colorIndex]);
   }
+  async #selectBitmapColors(
+    bitmapColorPairs: DisplayBitmapColorPair[],
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectBitmapColors", bitmapColorPairs },
+      sendImmediately,
+      isSending,
+    );
+  }
+
+  @ForwardToHelper
   async selectBitmapColors(
     bitmapColorPairs: DisplayBitmapColorPair[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     _console.assertRangeWithError(
       "bitmapColors",
@@ -1634,32 +2219,39 @@ class DisplayManager implements DisplayManagerInterface {
       1,
       this.numberOfColors,
     );
-    const bitmapColorIndices = this.contextState.bitmapColorIndices.slice();
+
+    const contextState = this.#getContextState(isSending);
+
+    const bitmapColorIndices = contextState.bitmapColorIndices.slice();
     bitmapColorPairs.forEach(({ bitmapColorIndex, colorIndex }) => {
       this.assertValidColorIndex(bitmapColorIndex);
       this.assertValidColorIndex(colorIndex);
       bitmapColorIndices[bitmapColorIndex] = colorIndex;
     });
 
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       bitmapColorIndices,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectBitmapColors(
+        bitmapColorPairs,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectBitmapColors";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#selectBitmapColors(
       bitmapColorPairs,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
@@ -1667,162 +2259,199 @@ class DisplayManager implements DisplayManagerInterface {
     bitmapColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColor(
       this.bitmapColorIndices[bitmapColorIndex],
       color,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setBitmapColorOpacity(
     bitmapColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColorOpacity(
       this.bitmapColorIndices[bitmapColorIndex],
       opacity,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+
+  @ForwardToHelper
   async setBitmapScaleDirection(
     direction: DisplayScaleDirection,
     bitmapScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     bitmapScale = clamp(bitmapScale, minDisplayScale, maxDisplayScale);
     bitmapScale = roundScale(bitmapScale);
     const commandType = DisplayBitmapScaleDirectionToCommandType[direction];
     _console.log({ [commandType]: bitmapScale });
-    const newState: PartialDisplayContextState = {};
+    const partialState: PartialDisplayContextState = {};
     let command: DisplayContextCommand;
     switch (direction) {
       case "all":
-        newState.bitmapScaleX = bitmapScale;
-        newState.bitmapScaleY = bitmapScale;
+        partialState.bitmapScaleX = bitmapScale;
+        partialState.bitmapScaleY = bitmapScale;
         command = { type: "setBitmapScale", bitmapScale };
         break;
       case "x":
-        newState.bitmapScaleX = bitmapScale;
+        partialState.bitmapScaleX = bitmapScale;
         command = { type: "setBitmapScaleX", bitmapScaleX: bitmapScale };
         break;
       case "y":
-        newState.bitmapScaleY = bitmapScale;
+        partialState.bitmapScaleY = bitmapScale;
         command = { type: "setBitmapScaleY", bitmapScaleY: bitmapScale };
         break;
     }
-    const differences = this.#contextStateHelper.update(newState);
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(command, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const dataView = serializeContextCommand(this, command);
+    const dataView = serializeDisplayContextCommandData(this, command);
     if (!dataView) {
       return;
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#sendContextCommand(command, sendImmediately, isSending);
 
     this.#onContextStateUpdate(differences);
   }
   async setBitmapScaleX(
     bitmapScaleX: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "x",
       bitmapScaleX,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setBitmapScaleY(
     bitmapScaleY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "y",
       bitmapScaleY,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setBitmapScale(
     bitmapScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setBitmapScaleDirection(
       "all",
       bitmapScale,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetBitmapScale(sendImmediately?: boolean, isParsing?: boolean) {
-    //return this.setBitmapScaleDirection("all", 1, sendImmediately);
 
-    const differences = this.#contextStateHelper.update({
+  async #resetBitmapScale(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "resetBitmapScale" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async resetBitmapScale(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = {
       bitmapScaleX: 1,
       bitmapScaleY: 1,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#resetBitmapScale(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "resetBitmapScale";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#resetBitmapScale(sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
 
+  async #selectSpriteColor(
+    spriteColorIndex: number,
+    colorIndex: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectSpriteColor", spriteColorIndex, colorIndex },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectSpriteColor(
     spriteColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidColorIndex(spriteColorIndex);
     this.assertValidColorIndex(colorIndex);
-    const spriteColorIndices = this.contextState.spriteColorIndices.slice();
+
+    const contextState = this.#getContextState(isSending);
+    const spriteColorIndices = contextState.spriteColorIndices.slice();
     spriteColorIndices[spriteColorIndex] = colorIndex;
-    const differences = this.#contextStateHelper.update({
-      spriteColorIndices,
-    });
+
+    const partialState: PartialDisplayContextState = { spriteColorIndices };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectSpriteColor(
+        spriteColorIndex,
+        colorIndex,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectSpriteColor";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#selectSpriteColor(
       spriteColorIndex,
       colorIndex,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
+
     this.#onContextStateUpdate(differences);
   }
   get spriteColorIndices() {
@@ -1831,10 +2460,24 @@ class DisplayManager implements DisplayManagerInterface {
   get spriteColors() {
     return this.spriteColorIndices.map((colorIndex) => this.colors[colorIndex]);
   }
+
+  async #selectSpriteColors(
+    spriteColorPairs: DisplaySpriteColorPair[],
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "selectSpriteColors", spriteColorPairs },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async selectSpriteColors(
     spriteColorPairs: DisplaySpriteColorPair[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     _console.assertRangeWithError(
       "spriteColors",
@@ -1842,32 +2485,39 @@ class DisplayManager implements DisplayManagerInterface {
       1,
       this.numberOfColors,
     );
-    const spriteColorIndices = this.contextState.spriteColorIndices.slice();
+
+    const contextState = this.#getContextState(isSending);
+
+    const spriteColorIndices = contextState.spriteColorIndices.slice();
     spriteColorPairs.forEach(({ spriteColorIndex, colorIndex }) => {
       this.assertValidColorIndex(spriteColorIndex);
       this.assertValidColorIndex(colorIndex);
       spriteColorIndices[spriteColorIndex] = colorIndex;
     });
 
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       spriteColorIndices,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#selectSpriteColors(
+        spriteColorPairs,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "selectSpriteColors";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#selectSpriteColors(
       spriteColorPairs,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
@@ -1875,188 +2525,241 @@ class DisplayManager implements DisplayManagerInterface {
     spriteColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setColor(
       this.spriteColorIndices[spriteColorIndex],
       color,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteColorOpacity(
     spriteColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    return this.setColorOpacity(
+    await this.setColorOpacity(
       this.spriteColorIndices[spriteColorIndex],
       opacity,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
-  async resetSpriteColors(sendImmediately?: boolean, isParsing?: boolean) {
+  async #resetSpriteColors(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "resetSpriteColors" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async resetSpriteColors(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
     const spriteColorIndices = new Array(this.numberOfColors).fill(0);
+
+    const partialState: PartialDisplayContextState = { spriteColorIndices };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#resetSpriteColors(sendImmediately, isSending);
+      return;
+    }
+
     const differences = this.#contextStateHelper.update({
       spriteColorIndices,
     });
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "resetSpriteColors";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+    await this.#resetSpriteColors(sendImmediately, isSending);
+
     this.#onContextStateUpdate(differences);
   }
-
+  @ForwardToHelper
   async setSpriteScaleDirection(
     direction: DisplayScaleDirection,
     spriteScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     spriteScale = clamp(spriteScale, minDisplayScale, maxDisplayScale);
     spriteScale = roundScale(spriteScale);
-    const commandType = DisplaySpriteScaleDirectionToCommandType[direction];
-    _console.log({ [commandType]: spriteScale, direction });
-    const newState: PartialDisplayContextState = {};
+    _console.log({ direction, spriteScale });
+    const partialState: PartialDisplayContextState = {};
     let command: DisplayContextCommand;
     switch (direction) {
       case "all":
-        newState.spriteScaleX = spriteScale;
-        newState.spriteScaleY = spriteScale;
+        partialState.spriteScaleX = spriteScale;
+        partialState.spriteScaleY = spriteScale;
         command = { type: "setSpriteScale", spriteScale };
         break;
       case "x":
-        newState.spriteScaleX = spriteScale;
+        partialState.spriteScaleX = spriteScale;
         command = { type: "setSpriteScaleX", spriteScaleX: spriteScale };
         break;
       case "y":
-        newState.spriteScaleY = spriteScale;
+        partialState.spriteScaleY = spriteScale;
         command = { type: "setSpriteScaleY", spriteScaleY: spriteScale };
         break;
     }
-    const differences = this.#contextStateHelper.update(newState);
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(command, sendImmediately, isSending);
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const dataView = serializeContextCommand(this, command);
+    const dataView = serializeDisplayContextCommandData(this, command);
     if (!dataView) {
       return;
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#sendContextCommand(command, sendImmediately, isSending);
 
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToHelper
   async setSpriteScaleX(
     spriteScaleX: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "x",
       spriteScaleX,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteScaleY(
     spriteScaleY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "y",
       spriteScaleY,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpriteScale(
     spriteScale: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     return this.setSpriteScaleDirection(
       "all",
       spriteScale,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async resetSpriteScale(sendImmediately?: boolean, isParsing?: boolean) {
-    //return this.setSpriteScaleDirection("all", 1, sendImmediately);
 
-    const differences = this.#contextStateHelper.update({
+  async #resetSpriteScale(sendImmediately?: boolean, isSending?: boolean) {
+    await this.#sendContextCommand(
+      { type: "resetSpriteScale" },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async resetSpriteScale(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    const partialState: PartialDisplayContextState = {
       spriteScaleX: 1,
       spriteScaleY: 1,
-    });
+    };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#resetSpriteScale(sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "resetSpriteScale";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-    });
-    await this.#sendContextCommand(
-      commandType,
-      dataView?.buffer,
-      sendImmediately,
-      isParsing,
-    );
+
+    await this.#resetSpriteScale(sendImmediately, isSending);
+
     this.#onContextStateUpdate(differences);
   }
 
+  async #setSpritesLineHeight(
+    spritesLineHeight: number,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setSpritesLineHeight", spritesLineHeight },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
   async setSpritesLineHeight(
     spritesLineHeight: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     spritesLineHeight = Math.round(spritesLineHeight);
     this.assertValidLineWidth(spritesLineHeight);
-    const differences = this.#contextStateHelper.update({
+
+    _console.log("setSpritesLineHeight", { spritesLineHeight, isSending });
+
+    const partialState: PartialDisplayContextState = { spritesLineHeight };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setSpritesLineHeight(
+        spritesLineHeight,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
+
+    _console.log("setSpritesLineHeight", {
       spritesLineHeight,
+      sendImmediately,
+      isSending,
+      differences,
     });
     if (differences.length == 0) {
       return;
     }
-    const commandType: DisplayContextCommandType = "setSpritesLineHeight";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
+
+    await this.#setSpritesLineHeight(
       spritesLineHeight,
-    });
-    if (!dataView) {
-      return;
-    }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
       sendImmediately,
-      isParsing,
+      isSending,
     );
+
     this.#onContextStateUpdate(differences);
   }
-
+  @ForwardToHelper
   async setSpritesDirectionGeneric(
     direction: DisplayDirection,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidDirection(direction);
     const stateKey: DisplayContextStateKey = isOrthogonal
@@ -2066,58 +2769,64 @@ class DisplayManager implements DisplayManagerInterface {
       ? "setSpritesLineDirection"
       : "setSpritesDirection";
 
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       [stateKey]: direction,
-    });
+    };
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(
+        //@ts-expect-error
+        { type: commandType, [stateKey]: direction },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    // @ts-expect-error
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      [stateKey]: direction,
-    });
-    if (!dataView) {
-      return;
-    }
+
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      //@ts-expect-error
+      { type: commandType, [stateKey]: direction },
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
   async setSpritesDirection(
     spritesDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesDirectionGeneric(
       spritesDirection,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineDirection(
     spritesLineDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesDirectionGeneric(
       spritesLineDirection,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async setSpritesSpacingGeneric(
     spacing: number,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     const stateKey: DisplayContextStateKey = isOrthogonal
       ? "spritesLineSpacing"
@@ -2126,58 +2835,63 @@ class DisplayManager implements DisplayManagerInterface {
       ? "setSpritesLineSpacing"
       : "setSpritesSpacing";
 
-    const differences = this.#contextStateHelper.update({
+    const partialState: PartialDisplayContextState = {
       [stateKey]: spacing,
-    });
+    };
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(
+        //@ts-expect-error
+        { type: commandType, [stateKey]: spacing },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    // @ts-expect-error
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      [stateKey]: spacing,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      //@ts-expect-error
+      { type: commandType, [stateKey]: spacing },
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
   async setSpritesSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesSpacingGeneric(
       spritesSpacing,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesSpacingGeneric(
       spritesSpacing,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async setSpritesAlignmentGeneric(
     alignment: DisplayAlignment,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidAlignment(alignment);
     const stateKey: DisplayContextStateKey = isOrthogonal
@@ -2186,105 +2900,107 @@ class DisplayManager implements DisplayManagerInterface {
     const commandType: DisplayContextCommandType = isOrthogonal
       ? "setSpritesLineAlignment"
       : "setSpritesAlignment";
-    const differences = this.#contextStateHelper.update({
+
+    const partialState: PartialDisplayContextState = {
       [stateKey]: alignment,
-    });
+    };
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(
+        //@ts-expect-error
+        {
+          type: commandType,
+          [stateKey]: alignment,
+        },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    // @ts-expect-error
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      [stateKey]: alignment,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      //@ts-expect-error
+      {
+        type: commandType,
+        [stateKey]: alignment,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
   async setSpritesAlignment(
     spritesAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesAlignmentGeneric(
       spritesAlignment,
       false,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async setSpritesLineAlignment(
     spritesLineAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     await this.setSpritesAlignmentGeneric(
       spritesLineAlignment,
       true,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async clearRect(
     x: number,
     y: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "clearRect";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      x,
-      y,
-      width,
-      height,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "clearRect",
+        x,
+        y,
+        width,
+        height,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawRect(
     offsetX: number,
     offsetY: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawRect";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      width,
-      height,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawRect",
+        offsetX,
+        offsetY,
+        width,
+        height,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawRoundRect(
     offsetX: number,
     offsetY: number,
@@ -2292,353 +3008,346 @@ class DisplayManager implements DisplayManagerInterface {
     height: number,
     borderRadius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawRoundRect";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      width,
-      height,
-      borderRadius,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawRoundRect",
+        offsetX,
+        offsetY,
+        width,
+        height,
+        borderRadius,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawCircle(
     offsetX: number,
     offsetY: number,
     radius: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawCircle";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      radius,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawCircle",
+        offsetX,
+        offsetY,
+        radius,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawEllipse(
     offsetX: number,
     offsetY: number,
     radiusX: number,
     radiusY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawEllipse";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      radiusX,
-      radiusY,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawEllipse",
+        offsetX,
+        offsetY,
+        radiusX,
+        radiusY,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawRegularPolygon(
     offsetX: number,
     offsetY: number,
     radius: number,
     numberOfSides: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawRegularPolygon";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      radius,
-      numberOfSides,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawRegularPolygon",
+        offsetX,
+        offsetY,
+        radius,
+        numberOfSides,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawPolygon(
     points: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
-    const commandType: DisplayContextCommandType = "drawPolygon";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      points,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      { type: "drawPolygon", points },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async drawWireframe(
     wireframe: DisplayWireframe,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     wireframe = trimWireframe(wireframe);
     if (wireframe.points.length == 0) {
       return;
     }
     assertValidWireframe(wireframe);
-    if (this.#contextStateHelper.isSegmentUniform) {
+    const contextStateHelper = this.#getContextStateHelper(isSending);
+
+    if (contextStateHelper.isSegmentUniform) {
       const polygon = isWireframePolygon(wireframe);
       if (polygon) {
         return this.drawSegments(polygon, sendImmediately);
       }
     }
     const commandType: DisplayContextCommandType = "drawWireframe";
-    const dataView = serializeContextCommand(this, {
+    const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
       wireframe,
     });
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.#maxCommandDataLength) {
+    // TODO: - split into sub-wireframes
+    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       _console.error(
-        `wireframe data ${dataView.byteLength} too large (max ${
-          this.#maxCommandDataLength
-        })`,
+        `wireframe data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
+          true,
+        )})`,
       );
       return;
     }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawWireframe",
+        wireframe,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async drawCurve(
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidNumberOfControlPoints(curveType, controlPoints);
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
         ? "drawCubicBezierCurve"
         : "drawQuadraticBezierCurve";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      controlPoints,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: commandType,
+        controlPoints,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawCurves(
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
         ? "drawCubicBezierCurves"
         : "drawQuadraticBezierCurves";
-    const dataView = serializeContextCommand(this, {
+    const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
       controlPoints,
     });
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.#maxCommandDataLength) {
+    // TODO: - split into sub-curves
+    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       _console.error(
-        `curve data ${dataView.byteLength} too large (max ${
-          this.#maxCommandDataLength
-        })`,
+        `curve data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
+          true,
+        )})`,
       );
       return;
     }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: commandType,
+        controlPoints,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async drawQuadraticBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await this.drawCurve(
       "quadratic",
       controlPoints,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawQuadraticBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await this.drawCurves(
       "quadratic",
       controlPoints,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async drawCubicBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurve("cubic", controlPoints, sendImmediately, isParsing);
+    await this.drawCurve("cubic", controlPoints, sendImmediately, isSending);
   }
+  @ForwardToHelper
   async drawCubicBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurves("cubic", controlPoints, sendImmediately, isParsing);
+    await this.drawCurves("cubic", controlPoints, sendImmediately, isSending);
   }
 
+  @ForwardToHelper
   async _drawPath(
     isClosed: boolean,
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     assertValidPath(curves);
 
     const commandType: DisplayContextCommandType = isClosed
       ? "drawClosedPath"
       : "drawPath";
-    const dataView = serializeContextCommand(this, {
+    const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
       curves,
     });
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.#maxCommandDataLength) {
+    // TODO: - split into sub-curves if not closed
+    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       _console.error(
-        `path data ${dataView.byteLength} too large (max ${
-          this.#maxCommandDataLength
-        })`,
+        `path data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
+          true,
+        )})`,
       );
       return;
     }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: commandType,
+        curves,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   async drawPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this._drawPath(false, curves, sendImmediately, isParsing);
+    await this._drawPath(false, curves, sendImmediately, isSending);
   }
   async drawClosedPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this._drawPath(true, curves, sendImmediately, isParsing);
+    await this._drawPath(true, curves, sendImmediately, isSending);
   }
-
+  @ForwardToHelper
   async drawSegment(
     startX: number,
     startY: number,
     endX: number,
     endY: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawSegment";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      startX,
-      startY,
-      endX,
-      endY,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawSegment",
+        startX,
+        startY,
+        endX,
+        endY,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawSegments(
     points: Vector2[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
     const commandType: DisplayContextCommandType = "drawSegments";
-    const dataView = serializeContextCommand(this, {
+    const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
       points,
     });
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.#maxCommandDataLength) {
+    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       const mid = Math.floor(points.length / 2);
       const firstHalf = points.slice(0, mid + 1);
       const secondHalf = points.slice(mid);
@@ -2647,16 +3356,18 @@ class DisplayManager implements DisplayManagerInterface {
       await this.drawSegments(firstHalf, false);
       _console.log("sending second half", secondHalf);
       await this.drawSegments(secondHalf, sendImmediately);
-      return;
+    } else {
+      await this.#sendContextCommand(
+        {
+          type: "drawSegments",
+          points,
+        },
+        sendImmediately,
+        isSending,
+      );
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
   }
-
+  @ForwardToHelper
   async drawArc(
     offsetX: number,
     offsetY: number,
@@ -2665,28 +3376,24 @@ class DisplayManager implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawArc";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      radius,
-      startAngle,
-      angleOffset,
-      isRadians,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawArc",
+        offsetX,
+        offsetY,
+        radius,
+        startAngle,
+        angleOffset,
+        isRadians,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async drawArcEllipse(
     offsetX: number,
     offsetY: number,
@@ -2696,27 +3403,22 @@ class DisplayManager implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const commandType: DisplayContextCommandType = "drawArcEllipse";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      radiusX,
-      radiusY,
-      startAngle,
-      angleOffset,
-      isRadians,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawArcEllipse",
+        offsetX,
+        offsetY,
+        radiusX,
+        radiusY,
+        startAngle,
+        angleOffset,
+        isRadians,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
@@ -2742,32 +3444,23 @@ class DisplayManager implements DisplayManagerInterface {
       "bitmap.pixels.length",
       pixelDataLength,
       1,
-      this.#maxCommandDataLength - drawBitmapHeaderLength,
+      this.getMaxCommandDataLength(true) - drawBitmapHeaderLength,
     );
   }
+  @ForwardToHelper
   async drawBitmap(
     offsetX: number,
     offsetY: number,
     bitmap: DisplayBitmap,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     this.assertValidBitmap(bitmap, true);
-    const commandType: DisplayContextCommandType = "drawBitmap";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      bitmap,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      { type: "drawBitmap", offsetX, offsetY, bitmap },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
@@ -2805,38 +3498,76 @@ class DisplayManager implements DisplayManagerInterface {
   }
 
   // CONTEXT COMMANDS
-
   async runContextCommand(
     command: DisplayContextCommand,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    return runDisplayContextCommand(this, command, sendImmediately, isParsing);
+    _console.log("runContextCommand", command, {
+      sendImmediately,
+      isSending,
+    });
+
+    if (this.displayCanvasHelper) {
+      await this.displayCanvasHelper.runContextCommand(
+        command,
+        sendImmediately,
+        isSending,
+      );
+    } else {
+      await runDisplayContextCommand(this, command, sendImmediately, isSending);
+    }
   }
   async runContextCommands(
     commands: DisplayContextCommand[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
-    return runDisplayContextCommands(
-      this,
-      commands,
+    _console.log("runContextCommands", commands, {
       sendImmediately,
-      isParsing,
-    );
+      isSending,
+    });
+
+    if (this.displayCanvasHelper && !this.#shouldWait(isSending)) {
+      await this.displayCanvasHelper.runContextCommands(
+        commands,
+        sendImmediately,
+        isSending,
+      );
+    } else {
+      await runDisplayContextCommands(
+        this,
+        commands,
+        sendImmediately,
+        isSending,
+      );
+    }
   }
   async parseContextCommands(
     dataView: DataView,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
   ) {
     _console.log("parseContextCommands", dataView, {
       sendImmediately,
-      isParsing,
+      isSending,
     });
 
-    const contextCommands = parseContextCommands(this, dataView);
-    await this.runContextCommands(contextCommands, sendImmediately, isParsing);
+    if (this.displayCanvasHelper) {
+      await this.displayCanvasHelper.parseContextCommands(
+        dataView,
+        sendImmediately,
+        isSending,
+      );
+    } else {
+      const parsedContextCommands = parseDisplayContextCommands(this, dataView);
+      _console.log("parsedContextCommands", parsedContextCommands);
+      await this.runContextCommands(
+        parsedContextCommands,
+        sendImmediately,
+        isSending,
+      );
+    }
   }
 
   #isReady = true;
@@ -2883,7 +3614,10 @@ class DisplayManager implements DisplayManagerInterface {
     spriteSheetName: string,
     sendImmediately?: boolean,
   ) {
-    _console.log("setSpriteSheetName", { spriteSheetName, sendImmediately });
+    _console.log("setDisplaySpriteSheetName", {
+      spriteSheetName,
+      sendImmediately,
+    });
     if (typeof spriteSheetName == "number") {
       // @ts-expect-error
       spriteSheetName = spriteSheetName.toString();
@@ -2898,9 +3632,14 @@ class DisplayManager implements DisplayManagerInterface {
     const setSpriteSheetNameData = textEncoder.encode(spriteSheetName);
     _console.log({ setSpriteSheetNameData });
 
-    const promise = this.waitForEvent("getSpriteSheetName");
-    this.sendMessage(
-      [{ type: "setSpriteSheetName", data: setSpriteSheetNameData.buffer }],
+    const promise = this.waitForEvent("getDisplaySpriteSheetName");
+    this.sendMessages(
+      [
+        {
+          type: "setDisplaySpriteSheetName",
+          data: setSpriteSheetNameData.buffer,
+        },
+      ],
       sendImmediately,
     );
     await promise;
@@ -2909,41 +3648,145 @@ class DisplayManager implements DisplayManagerInterface {
   get pendingSpriteSheet() {
     return this.#pendingSpriteSheet;
   }
+  set pendingSpriteSheet(newPendingSpriteSheet) {
+    this.#pendingSpriteSheet = newPendingSpriteSheet;
+    _console.log("pendingSpriteSheet", this.#pendingSpriteSheet);
+  }
   #pendingSpriteSheetName?: string;
   get pendingSpriteSheetName() {
     return this.#pendingSpriteSheetName;
   }
+  #pendingSpriteSheetIndex?: number;
+  get pendingSpriteSheetIndex() {
+    return this.#pendingSpriteSheetIndex;
+  }
+
+  private _pendingSelectedSpriteSheetIndex?: number;
   #updateSpriteSheetName(updatedSpriteSheetName: string) {
     _console.assertTypeWithError(updatedSpriteSheetName, "string");
     this.#pendingSpriteSheetName = updatedSpriteSheetName;
     _console.log({ updatedSpriteSheetName: this.#pendingSpriteSheetName });
-    this.#dispatchEvent("getSpriteSheetName", {
+    this.#dispatchEvent("getDisplaySpriteSheetName", {
       spriteSheetName: this.#pendingSpriteSheetName,
     });
   }
   sendFile!: SendFileCallback;
-  serializeSpriteSheet(spriteSheet: DisplaySpriteSheet): ArrayBuffer {
-    return serializeSpriteSheet(this, spriteSheet);
+  onParseFile!: OnParseFileCallback;
+  @ForwardToHelper
+  serializeSpriteSheet(
+    spriteSheet: DisplaySpriteSheet,
+    includeHeader?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ): ArrayBuffer {
+    return serializeSpriteSheet(this, spriteSheet, includeHeader);
   }
-  async uploadSpriteSheet(spriteSheet: DisplaySpriteSheet) {
+  parseSpriteSheet(
+    dataView: DataView<ArrayBuffer>,
+    name?: string,
+    includesHeader?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    return parseSpriteSheet(this, dataView, name, includesHeader);
+  }
+
+  @ForwardToHelper
+  async uploadSpriteSheet(
+    spriteSheet: DisplaySpriteSheet,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("uploadSpriteSheet", spriteSheet);
+    verifySpriteSheet(spriteSheet);
     if (spriteSheet.sprites.length == 0) {
       _console.log("no sprites in spriteSheet");
       return;
     }
-    _console.log("uploadSpriteSheet", spriteSheet);
-    if (this.#pendingSpriteSheet) {
-      await this.waitForEvent("displaySpriteSheetUploadComplete");
-      await this.uploadSpriteSheet(spriteSheet);
+    if (this.spriteSheets[spriteSheet.name] == spriteSheet) {
+      _console.log("already uploaded spriteSheet");
       return;
     }
-    spriteSheet = structuredClone(spriteSheet);
+    if (this.#pendingSpriteSheet == spriteSheet) {
+      _console.log("spriteSheet already pending");
+      await this.waitForEvent("displaySpriteSheetUploadComplete");
+      return;
+    }
+    spriteSheet = this.#displayCanvasHelper
+      ? spriteSheet
+      : structuredClone(spriteSheet);
+    // if (
+    //   spriteSheet.name == this.#pendingSpriteSheetName &&
+    //   this.#pendingSpriteSheetIndex == undefined
+    // ) {
+    //   _console.log("set pending spriteSheet, but didn't set spriteSheet yet");
+    //   this.#pendingSpriteSheet = spriteSheet;
+    //   return;
+    // }
+    if (
+      spriteSheet.name == this.#pendingSpriteSheetName &&
+      this.#pendingSpriteSheetIndex != undefined
+    ) {
+      _console.log(
+        `already uploaded spriteSheet "${this.#pendingSpriteSheetName}" under pendingSpriteSheetIndex #${this.#pendingSpriteSheetIndex}`,
+      );
+
+      this.#pendingSpriteSheet = spriteSheet;
+      this.#onSpriteSheetIndex(this.#pendingSpriteSheetIndex);
+      return;
+    }
+    if (this.#pendingSpriteSheet) {
+      _console.log(
+        "existing pendingSpriteSheet - waiting for that to finish",
+        this.#pendingSpriteSheet,
+      );
+      await this.waitForEvent("displaySpriteSheetUploadComplete");
+      _console.log(
+        "finished waiting for pendingSpriteSheet",
+        this.#pendingSpriteSheet,
+      );
+      await this.uploadSpriteSheet(spriteSheet, displayCanvasHelper);
+      return;
+    }
     this.#pendingSpriteSheet = spriteSheet;
-    const buffer = this.serializeSpriteSheet(this.#pendingSpriteSheet);
-    await this.#setSpriteSheetName(this.#pendingSpriteSheet.name);
-    const promise = this.waitForEvent("displaySpriteSheetUploadComplete");
-    this.sendFile("spriteSheet", buffer, true);
-    await promise;
+    const includeHeader = true;
+    const buffer = this.serializeSpriteSheet(
+      this.#pendingSpriteSheet,
+      includeHeader,
+    );
+    this.#setSpriteSheetName(this.#pendingSpriteSheet.name, false);
+    const abortController = new AbortController();
+    const promise = new Promise<boolean>((resolve) => {
+      this.eventDispatcher.addEventListener(
+        "displaySpriteSheetUploadComplete",
+        (event) => {
+          const { spriteSheetName, spriteSheet: _spriteSheet } = event.message;
+          if (spriteSheetName == spriteSheet.name) {
+            const isSameSpriteSheet = spriteSheet == _spriteSheet;
+            _console.log("finished uploading spriteSheet", {
+              isSameSpriteSheet,
+            });
+            abortController.abort();
+            resolve(isSameSpriteSheet);
+          } else {
+            _console.log(
+              `different spriteSheet was uploaded (got "${spriteSheetName}", expected "${spriteSheet.name}") - waiting for right one`,
+            );
+          }
+        },
+        { signal: abortController.signal },
+      );
+    });
+    this.sendFile("spriteSheet", buffer, includeHeader);
+    const isSameSpriteSheet = await promise;
+
+    _console.log({ isSameSpriteSheet });
   }
+  connectionType?: ConnectionType;
+  get isClientConnectionType() {
+    return this.connectionType == "client";
+  }
+  #shouldWait(isSending?: boolean) {
+    return this.isClientConnectionType && !isSending;
+  }
+  clientMtu?: number;
   async uploadSpriteSheets(spriteSheets: DisplaySpriteSheet[]) {
     for (const spriteSheet of spriteSheets) {
       await this.uploadSpriteSheet(spriteSheet);
@@ -2952,124 +3795,163 @@ class DisplayManager implements DisplayManagerInterface {
   assertLoadedSpriteSheet(spriteSheetName: string) {
     assertLoadedSpriteSheet(this, spriteSheetName);
   }
-  assertSelectedSpriteSheet(spriteSheetName: string) {
-    assertSelectedSpriteSheet(this, spriteSheetName);
+  assertSelectedSpriteSheet(spriteSheetName: string, isSending?: boolean) {
+    assertSelectedSpriteSheet(this, spriteSheetName, isSending);
   }
-  assertAnySelectedSpriteSheet() {
-    assertAnySelectedSpriteSheet(this);
+  assertAnySelectedSpriteSheet(isSending?: boolean) {
+    assertAnySelectedSpriteSheet(this, isSending);
   }
-  assertSprite(spriteName: string) {
-    return assertSprite(this, spriteName);
+  assertSprite(spriteName: string, isSending?: boolean) {
+    return assertSprite(this, spriteName, isSending);
   }
-  getSprite(spriteName: string): DisplaySprite | undefined {
-    return getSprite(this, spriteName);
+  getSprite(
+    spriteName: string,
+    isSending?: boolean,
+  ): DisplaySprite | undefined {
+    return getSprite(this, spriteName, isSending);
   }
   getSpriteSheetPalette(
     paletteName: string,
+    isSending?: boolean,
   ): DisplaySpriteSheetPalette | undefined {
-    return getSpriteSheetPalette(this, paletteName);
+    return getSpriteSheetPalette(this, paletteName, isSending);
   }
   getSpriteSheetPaletteSwap(
     paletteSwapName: string,
+    isSending?: boolean,
   ): DisplaySpriteSheetPaletteSwap | undefined {
-    return getSpriteSheetPaletteSwap(this, paletteSwapName);
+    return getSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
   }
   getSpritePaletteSwap(
     spriteName: string,
     paletteSwapName: string,
+    isSending?: boolean,
   ): DisplaySpritePaletteSwap | undefined {
-    return getSpritePaletteSwap(this, spriteName, paletteSwapName);
+    return getSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
   }
 
-  get selectedSpriteSheet() {
+  getSelectedSpriteSheet(isSending?: boolean) {
+    const pending = this.#shouldWait(isSending);
+    if (pending) {
+      return this.pendingSelectedSpriteSheet;
+    }
     if (this.contextState.spriteSheetName) {
       return this.#spriteSheets[this.contextState.spriteSheetName];
     }
   }
-  get selectedSpriteSheetName() {
-    return this.selectedSpriteSheet?.name;
+  getSelectedSpriteSheetIndex(isSending?: boolean) {
+    return this.#spriteSheetIndices[
+      this.getSelectedSpriteSheetName(isSending)!
+    ];
   }
+  getSelectedSpriteSheetName(isSending?: boolean) {
+    return this.getSelectedSpriteSheet(isSending)?.name;
+  }
+
+  get pendingSelectedSpriteSheet() {
+    if (this.pendingContextState.spriteSheetName) {
+      return this.#spriteSheets[this.pendingContextState.spriteSheetName];
+    }
+  }
+
+  @ForwardToHelper
   async selectSpriteSheet(
     spriteSheetName: string,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    this.assertLoadedSpriteSheet(spriteSheetName);
-    const differences = this.#contextStateHelper.update({
+    _console.log("selectSpriteSheet", {
       spriteSheetName,
+      sendImmediately,
+      isSending,
     });
+    this.assertLoadedSpriteSheet(spriteSheetName);
+
+    if (isSending && this._pendingSelectedSpriteSheetIndex != undefined) {
+      _console.log(
+        `clearing _pendingSelectedSpriteSheetIndex #${this._pendingSelectedSpriteSheetIndex}`,
+      );
+      this._pendingSelectedSpriteSheetIndex = undefined;
+    }
+
+    const spriteSheetIndex = this.spriteSheetIndices[spriteSheetName];
+    const partialState: PartialDisplayContextState = { spriteSheetName };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#sendContextCommand(
+        { type: "selectSpriteSheet", spriteSheetIndex },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
     if (differences.length == 0) {
       return;
     }
-    const spriteSheetIndex = this.spriteSheetIndices[spriteSheetName];
-    //_console.log("selecting", { spriteSheetIndex, spriteSheetName });
-    const commandType: DisplayContextCommandType = "selectSpriteSheet";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      spriteSheetIndex,
-    });
-    if (!dataView) {
-      return;
-    }
+
+    // _console.log("selecting", { spriteSheetIndex, spriteSheetName });
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      { type: "selectSpriteSheet", spriteSheetIndex },
       sendImmediately,
-      isParsing,
+      isSending,
     );
     this.#onContextStateUpdate(differences);
   }
+  @ForwardToHelper
   async drawSprite(
     offsetX: number,
     offsetY: number,
     spriteName: string,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.assertWithError(
-      this.selectedSpriteSheet,
-      "no spriteSheet selected",
-    );
+    const selectedSpriteSheet = this.getSelectedSpriteSheet(isSending);
+
+    _console.assertWithError(selectedSpriteSheet, "no spriteSheet selected");
     _console.log(
       `drawing sprite "${spriteName}" in selectedSpriteSheet`,
-      this.selectedSpriteSheet,
+      selectedSpriteSheet,
     );
-    let spriteIndex = this.selectedSpriteSheet!.sprites.findIndex(
+    let spriteIndex = selectedSpriteSheet!.sprites.findIndex(
       (sprite) => sprite.name == spriteName,
     );
     _console.assertWithError(
       spriteIndex != -1,
       `sprite "${spriteName}" not found in spriteSheet`,
     );
-    spriteIndex = spriteIndex!;
-    const commandType: DisplayContextCommandType = "drawSprite";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      spriteIndex,
-      use2Bytes: this.selectedSpriteSheet!.sprites.length > 255,
-    });
-    if (!dataView) {
-      return;
-    }
+
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      {
+        type: "drawSprite",
+        offsetX,
+        offsetY,
+        spriteIndex,
+      },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-
+  @ForwardToHelper
   async drawSprites(
     offsetX: number,
     offsetY: number,
     spriteLines: DisplaySpriteLines,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const contextState = this.#getContextState(isSending);
+    _console.log("drawSprites", {
+      isSending,
+      contextState,
+    });
     _console.assertWithError(
-      this.contextState.spritesLineHeight > 0,
+      contextState.spritesLineHeight > 0,
       `spritesLineHeight must be >0`,
     );
     const spriteSerializedLines = spriteLinesToSerializedLines(
@@ -3078,7 +3960,7 @@ class DisplayManager implements DisplayManagerInterface {
     );
     _console.log("spriteSerializedLines", spriteSerializedLines);
     const commandType: DisplayContextCommandType = "drawSprites";
-    const dataView = serializeContextCommand(this, {
+    const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
       offsetX,
       offsetY,
@@ -3087,7 +3969,7 @@ class DisplayManager implements DisplayManagerInterface {
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.#maxCommandDataLength) {
+    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       _console.log("breaking up sprites...");
       const mid = Math.floor(spriteLines.length / 2);
       const firstHalf = spriteLines.slice(0, mid);
@@ -3106,7 +3988,7 @@ class DisplayManager implements DisplayManagerInterface {
         const { localSize } = getSpriteLinesMetrics(
           spriteLines,
           this.spriteSheets,
-          this.contextState,
+          contextState,
         );
 
         const {
@@ -3119,24 +4001,47 @@ class DisplayManager implements DisplayManagerInterface {
           spritesSpacing,
           horizontalAlignment,
           verticalAlignment,
-        } = this.contextState;
-        _console.log("starting sprites sprite...");
+        } = contextState;
+        _console.log("starting sprites sprite...", {
+          spritesLineHeight,
+          spritesDirection,
+          spritesLineDirection,
+          spritesAlignment,
+          spritesLineAlignment,
+          spritesLineSpacing,
+          spritesSpacing,
+          horizontalAlignment,
+          verticalAlignment,
+        });
         await this.startSprite(
           offsetX,
           offsetY,
           localSize.width,
           localSize.height,
           false,
+          isSending,
         );
-        await this.setSpritesLineHeight(spritesLineHeight, false);
-        await this.setSpritesDirection(spritesDirection, false);
-        await this.setSpritesLineDirection(spritesLineDirection, false);
-        await this.setSpritesAlignment(spritesAlignment, false);
-        await this.setSpritesLineAlignment(spritesLineAlignment, false);
-        await this.setSpritesSpacing(spritesSpacing, false);
-        await this.setSpritesLineSpacing(spritesLineSpacing, false);
-        await this.setHorizontalAlignment(horizontalAlignment, false);
-        await this.setVerticalAlignment(verticalAlignment, false);
+        await this.setSpritesLineHeight(spritesLineHeight, false, isSending);
+        await this.setSpritesDirection(spritesDirection, false, isSending);
+        await this.setSpritesLineDirection(
+          spritesLineDirection,
+          false,
+          isSending,
+        );
+        await this.setSpritesAlignment(spritesAlignment, false, isSending);
+        await this.setSpritesLineAlignment(
+          spritesLineAlignment,
+          false,
+          isSending,
+        );
+        await this.setSpritesSpacing(spritesSpacing, false, isSending);
+        await this.setSpritesLineSpacing(spritesLineSpacing, false, isSending);
+        await this.setHorizontalAlignment(
+          horizontalAlignment,
+          false,
+          isSending,
+        );
+        await this.setVerticalAlignment(verticalAlignment, false, isSending);
 
         switch (horizontalAlignment) {
           case "start":
@@ -3172,20 +4077,21 @@ class DisplayManager implements DisplayManagerInterface {
         firstHalfOffsetY,
         firstHalf,
         false,
+        isSending,
       );
 
       const { localSize: firstHalfSize } = getSpriteLinesMetrics(
         firstHalf,
         this.#spriteSheets,
-        this.contextState,
+        contextState,
       );
 
       const isSpritesLineDirectionPositive = isDirectionPositive(
-        this.contextState.spritesLineDirection,
+        contextState.spritesLineDirection,
       );
 
       const isSpritesLineDirectionHorizontal = isDirectionHorizontal(
-        this.contextState.spritesLineDirection,
+        contextState.spritesLineDirection,
       );
 
       const sign = isSpritesLineDirectionPositive ? 1 : -1;
@@ -3201,21 +4107,22 @@ class DisplayManager implements DisplayManagerInterface {
         secondHalfOffsetY,
         secondHalf,
         false,
+        isSending,
       );
       if (didStartSprite) {
         _console.log("ending sprites sprite...");
-        await this.endSprite(sendImmediately);
+        await this.endSprite(sendImmediately, isSending);
       }
-      return;
+    } else {
+      await this.#sendContextCommand(
+        { type: "drawSprites", spriteSerializedLines, offsetX, offsetY },
+        sendImmediately,
+        isSending,
+      );
     }
-    await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
-      sendImmediately,
-      isParsing,
-    );
   }
 
+  @ForwardToHelper
   async drawSpritesString(
     offsetX: number,
     offsetY: number,
@@ -3224,20 +4131,23 @@ class DisplayManager implements DisplayManagerInterface {
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    _console.log("drawSpritesString", { offsetX, offsetY, string, isSending });
     const spriteLines = this.stringToSpriteLines(
       string,
       requireAll,
       maxLineBreadth,
       separators,
+      isSending,
     );
     await this.drawSprites(
       offsetX,
       offsetY,
       spriteLines,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
   stringToSpriteLines(
@@ -3245,11 +4155,12 @@ class DisplayManager implements DisplayManagerInterface {
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
+    isSending?: boolean,
   ): DisplaySpriteLines {
     return stringToSpriteLines(
       string,
       this.spriteSheets,
-      this.contextState,
+      this.#getContextState(isSending),
       requireAll,
       maxLineBreadth,
       separators,
@@ -3260,17 +4171,18 @@ class DisplayManager implements DisplayManagerInterface {
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
+    isSending?: boolean,
   ) {
     return stringToSpriteLinesMetrics(
       string,
       this.spriteSheets,
-      this.contextState,
+      this.#getContextState(isSending),
       requireAll,
       maxLineBreadth,
       separators,
     );
   }
-
+  @ForwardToHelper
   async drawSpriteFromSpriteSheet(
     offsetX: number,
     offsetY: number,
@@ -3278,7 +4190,8 @@ class DisplayManager implements DisplayManagerInterface {
     spriteSheet: DisplaySpriteSheet,
     paletteName?: string,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     return drawSpriteFromSpriteSheet(
       this,
@@ -3288,12 +4201,15 @@ class DisplayManager implements DisplayManagerInterface {
       spriteSheet,
       paletteName,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
   #parseSpriteSheetIndex(dataView: DataView<ArrayBuffer>) {
     const spriteSheetIndex = dataView.getUint8(0);
+    this.#onSpriteSheetIndex(spriteSheetIndex);
+  }
+  #onSpriteSheetIndex(spriteSheetIndex: number) {
     _console.log({
       pendingSpriteSheet: this.#pendingSpriteSheet,
       spriteSheetName: this.#pendingSpriteSheetName,
@@ -3313,28 +4229,45 @@ class DisplayManager implements DisplayManagerInterface {
       _console.log(
         "expected pendingSpriteSheet when receiving spriteSheetIndex - skipping",
       );
+      this.#pendingSpriteSheetIndex = spriteSheetIndex;
       return;
     }
+    this.#pendingSpriteSheetIndex = undefined;
 
     this.#spriteSheets[this.#pendingSpriteSheetName!] =
       this.#pendingSpriteSheet!;
     this.#spriteSheetIndices[this.#pendingSpriteSheetName!] = spriteSheetIndex;
     _console.log(
-      `finished uploading "${this.#pendingSpriteSheetName!}" spriteSheet`,
+      `finished uploading "${this.#pendingSpriteSheetName!}" spriteSheet at spriteSheetIndex #${spriteSheetIndex}`,
     );
+    const spriteSheet = this.#pendingSpriteSheet!;
+
     this.#dispatchEvent("displaySpriteSheetUploadComplete", {
-      spriteSheetName: this.#pendingSpriteSheetName!,
-      spriteSheet: this.#pendingSpriteSheet!,
+      spriteSheet,
+      spriteSheetName: spriteSheet.name,
+    });
+    this.onParseFile({
+      fileType: "spriteSheet",
+      spriteSheet,
+      spriteSheetIndex,
     });
     this.#pendingSpriteSheet = undefined;
+
+    if (!this.displayCanvasHelper) {
+      const spriteSheetIndex = this.spriteSheetIndices[spriteSheet.name];
+      if (spriteSheetIndex == this._pendingSelectedSpriteSheetIndex) {
+        this.selectSpriteSheet(spriteSheet.name, true, true);
+      }
+    }
   }
 
   // MESSAGE
   parseMessage(
     messageType: DisplayMessageType,
     dataView: DataView<ArrayBuffer>,
+    isSending?: boolean,
   ) {
-    _console.log({ messageType, dataView });
+    _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "isDisplayAvailable":
@@ -3353,21 +4286,21 @@ class DisplayManager implements DisplayManagerInterface {
       case "displayReady":
         this.#parseDisplayReady(dataView);
         break;
-      case "getSpriteSheetName":
-      case "setSpriteSheetName":
+      case "getDisplaySpriteSheetName":
+      case "setDisplaySpriteSheetName":
         const spriteSheetName = textDecoder.decode(
           dataView.buffer as ArrayBuffer,
         );
         _console.log({ spriteSheetName });
         this.#updateSpriteSheetName(spriteSheetName);
         break;
-      case "spriteSheetIndex":
+      case "displaySpriteSheetIndex":
         this.#parseSpriteSheetIndex(dataView);
         break;
       case "displayCommand":
         break;
       case "displayContextCommands":
-        this.parseContextCommands(dataView);
+        this.parseContextCommands(dataView, true, true);
         break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
@@ -3376,21 +4309,27 @@ class DisplayManager implements DisplayManagerInterface {
 
   // SPRITE SHEET PALETTES
 
-  assertSpriteSheetPalette(paletteName: string) {
-    assertSpriteSheetPalette(this, paletteName);
+  assertSpriteSheetPalette(paletteName: string, isSending?: boolean) {
+    assertSpriteSheetPalette(this, paletteName, isSending);
   }
-  assertSpriteSheetPaletteSwap(paletteSwapName: string) {
-    assertSpriteSheetPaletteSwap(this, paletteSwapName);
+  assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean) {
+    assertSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
   }
-  assertSpritePaletteSwap(spriteName: string, paletteSwapName: string) {
-    assertSpritePaletteSwap(this, spriteName, paletteSwapName);
+  assertSpritePaletteSwap(
+    spriteName: string,
+    paletteSwapName: string,
+    isSending?: boolean,
+  ) {
+    assertSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
   }
+  @ForwardToHelper
   async selectSpriteSheetPalette(
     paletteName: string,
     offset?: number,
     indicesOnly?: boolean,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await selectSpriteSheetPalette(
       this,
@@ -3398,29 +4337,33 @@ class DisplayManager implements DisplayManagerInterface {
       offset,
       indicesOnly,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async selectSpriteSheetPaletteSwap(
     paletteSwapName: string,
     offset?: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await selectSpriteSheetPaletteSwap(
       this,
       paletteSwapName,
       offset,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
+  @ForwardToHelper
   async selectSpritePaletteSwap(
     spriteName: string,
     paletteSwapName: string,
     offset?: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
     await selectSpritePaletteSwap(
       this,
@@ -3428,47 +4371,46 @@ class DisplayManager implements DisplayManagerInterface {
       paletteSwapName,
       offset,
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
 
   #isDrawingBlankSprite = false;
+  @ForwardToHelper
   async startSprite(
     offsetX: number,
     offsetY: number,
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isParsing?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    _console.log("startSprite");
+
     _console.assertWithError(
       !this.#isDrawingBlankSprite,
       `already drawing blank sprite`,
     );
     this.#isDrawingBlankSprite = true;
-    this.#saveContext(sendImmediately);
-    this.#resetContextState();
+    this.#saveContext(sendImmediately, isSending);
+    this.#resetContextState(undefined, undefined, isSending);
 
-    const commandType: DisplayContextCommandType = "startSprite";
-    const dataView = serializeContextCommand(this, {
-      type: commandType,
-      offsetX,
-      offsetY,
-      width,
-      height,
-    });
-    if (!dataView) {
-      return;
-    }
     await this.#sendContextCommand(
-      commandType,
-      dataView.buffer,
+      { type: "startSprite", offsetX, offsetY, width, height },
       sendImmediately,
-      isParsing,
+      isSending,
     );
   }
-  async endSprite(sendImmediately?: boolean, isParsing?: boolean) {
-    this.#restoreContext(sendImmediately);
+  @ForwardToHelper
+  async endSprite(
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("endSprite");
+
+    this.#restoreContext(sendImmediately, isSending);
 
     _console.assertWithError(
       this.#isDrawingBlankSprite,
@@ -3476,13 +4418,21 @@ class DisplayManager implements DisplayManagerInterface {
     );
     this.#isDrawingBlankSprite = false;
 
-    // _console.log("endSprite");
     await this.#sendContextCommand(
-      "endSprite",
-      undefined,
+      { type: "endSprite" },
       sendImmediately,
-      isParsing,
+      isSending,
     );
+  }
+
+  #displayCanvasHelper?: DisplayCanvasHelper;
+  get displayCanvasHelper(): DisplayCanvasHelper | undefined {
+    return this.#displayCanvasHelper;
+  }
+  set displayCanvasHelper(
+    displayCanvasHelper: DisplayCanvasHelper | undefined,
+  ) {
+    this.#displayCanvasHelper = displayCanvasHelper;
   }
 
   reset() {
@@ -3502,8 +4452,14 @@ class DisplayManager implements DisplayManagerInterface {
     this.#isReady = true;
     this.#pendingSpriteSheet = undefined;
     this.#pendingSpriteSheetName = undefined;
+    this.#pendingSpriteSheetIndex = undefined;
+
+    this._pendingSelectedSpriteSheetIndex = undefined;
 
     this.#isDrawingBlankSprite = false;
+
+    this.#isSendingContextCommands = false;
+    this.#sendContextCommandsWhenDone = false;
 
     Object.keys(this.#spriteSheetIndices).forEach(
       (spriteSheetName) => delete this.#spriteSheetIndices[spriteSheetName],
@@ -3520,6 +4476,57 @@ class DisplayManager implements DisplayManagerInterface {
   }
   set mtu(newMtu: number) {
     this.#mtu = newMtu;
+  }
+
+  // DRAW
+  #isDrawing = false;
+  get isDrawing() {
+    return this.#isDrawing;
+  }
+  #isWaitingToDraw = false;
+  get isWaitingToDraw() {
+    return this.#isWaitingToDraw;
+  }
+
+  #drawCallback?: DisplayDrawCallback;
+  get drawCallback() {
+    return this.#drawCallback;
+  }
+  @ForwardToHelper
+  setDrawCallback(
+    drawCallback?: DisplayDrawCallback,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    _console.log("setDrawCallback", drawCallback);
+    this.#drawCallback = drawCallback;
+  }
+
+  @ForwardToHelper
+  async draw(displayCanvasHelper?: DisplayCanvasHelper) {
+    if (this.#isDrawing) {
+      _console.log("already drawing - flagging isWaitingToDraw");
+      this.#isWaitingToDraw = true;
+      return;
+    }
+    this.#isWaitingToDraw = false;
+    this.#isDrawing = true;
+
+    _console.log("draw");
+    this.#dispatchEvent("displayDraw", {});
+
+    if (this.#drawCallback) {
+      await this.#drawCallback(this);
+    } else {
+      _console.log("no drawCallback defined");
+    }
+    await this.show(true, true);
+    _console.log("finished draw");
+
+    this.#isDrawing = false;
+    if (this.#isWaitingToDraw) {
+      _console.log("drawing again due to flagged isWaitingToDraw");
+      this.draw(displayCanvasHelper);
+    }
   }
 }
 

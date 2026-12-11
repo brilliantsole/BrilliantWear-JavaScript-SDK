@@ -1,4 +1,4 @@
-import Device, { SendMessageCallback } from "../Device.ts";
+import Device, { SendMessagesCallback } from "../Device.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import { DisplayColorRGB, DisplayColorRGBOrString } from "../utils/DisplayUtils.ts";
 export declare const LedTypes: readonly ["digitalSingle", "analogSingle", "digitalRGB", "analogRGB"];
@@ -29,13 +29,13 @@ export interface LedEventMessages {
         led: Led;
     };
 }
-export type SendLedMessageCallback = SendMessageCallback<LedMessageType>;
+export type SendLedMessagesCallback = SendMessagesCallback<LedMessageType>;
 export type LedEventDispatcher = EventDispatcher<Device, LedEventType, LedEventMessages>;
-interface LedColorConfiguration {
+export interface LedColorConfiguration {
     index: number;
     color: DisplayColorRGBOrString;
 }
-interface LedBrightnessConfiguration {
+export interface LedBrightnessConfiguration {
     index: number;
     brightness: number;
 }
@@ -43,16 +43,17 @@ export type LedConfiguration = LedColorConfiguration | LedBrightnessConfiguratio
 declare class LedManager {
     #private;
     constructor();
-    sendMessage: SendLedMessageCallback;
+    sendMessages: SendLedMessagesCallback;
     eventDispatcher: LedEventDispatcher;
     get waitForEvent(): <T extends "getLedInformation" | "setLeds" | "clearLeds" | "setLed">(type: T, options?: {
         immediate?: boolean;
+        signal?: AbortSignal;
     }) => Promise<import("../utils/EventDispatcher.ts").ListenerEvent<Device, "getLedInformation" | "setLeds" | "clearLeds" | "setLed", LedEventMessages, T>>;
     get leds(): Led[];
     setLeds(ledConfigurations: LedConfiguration[], sendImmediately?: boolean): Promise<void>;
     setLed(ledConfiguration: LedConfiguration, sendImmediately?: boolean): Promise<void>;
     clearLeds(sendImmediately?: boolean): Promise<void>;
-    parseMessage(messageType: LedMessageType, dataView: DataView<ArrayBuffer>): void;
+    parseMessage(messageType: LedMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     onSendTxMessages(): void;
     clear(): void;
 }

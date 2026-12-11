@@ -1,5 +1,16 @@
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
+import { BaseExtendedFileConfiguration, BaseFileConfiguration } from "./FileTransferManager.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
+export interface BaseWifiServerKeyFileConfiguration {
+    fileType: "wifiServerKey";
+}
+export type WifiServerKeyFileConfiguration = BaseFileConfiguration & BaseWifiServerKeyFileConfiguration;
+export type ExtendedWifiServerKeyFileConfiguration = BaseExtendedFileConfiguration & BaseWifiServerKeyFileConfiguration;
+export interface BaseWifiServerCertFileConfiguration {
+    fileType: "wifiServerCert";
+}
+export type WifiServerCertFileConfiguration = BaseFileConfiguration & BaseWifiServerCertFileConfiguration;
+export type ExtendedWifiServerCertFileConfiguration = BaseExtendedFileConfiguration & BaseWifiServerCertFileConfiguration;
 export declare const MinWifiSSIDLength = 1;
 export declare const MaxWifiSSIDLength = 32;
 export declare const MinWifiPasswordLength = 8;
@@ -30,14 +41,15 @@ export interface WifiEventMessages {
     };
 }
 export type WifiEventDispatcher = EventDispatcher<Device, WifiEventType, WifiEventMessages>;
-export type SendWifiMessageCallback = SendMessageCallback<WifiMessageType>;
+export type SendWifiMessagesCallback = SendMessagesCallback<WifiMessageType>;
 declare class WifiManager {
     #private;
     constructor();
-    sendMessage: SendWifiMessageCallback;
+    sendMessages: SendWifiMessagesCallback;
     eventDispatcher: WifiEventDispatcher;
     get waitForEvent(): <T extends "isWifiAvailable" | "getWifiSSID" | "setWifiSSID" | "getWifiPassword" | "setWifiPassword" | "getWifiConnectionEnabled" | "setWifiConnectionEnabled" | "isWifiConnected" | "ipAddress" | "isWifiSecure">(type: T, options?: {
         immediate?: boolean;
+        signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "isWifiAvailable" | "getWifiSSID" | "setWifiSSID" | "getWifiPassword" | "setWifiPassword" | "getWifiConnectionEnabled" | "setWifiConnectionEnabled" | "isWifiConnected" | "ipAddress" | "isWifiSecure", WifiEventMessages, T>>;
     requestRequiredInformation(): void;
     get isWifiAvailable(): boolean;
@@ -53,7 +65,7 @@ declare class WifiManager {
     get isWifiConnected(): boolean;
     get ipAddress(): string | undefined;
     get isWifiSecure(): boolean;
-    parseMessage(messageType: WifiMessageType, dataView: DataView<ArrayBuffer>): void;
+    parseMessage(messageType: WifiMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     clear(): void;
 }
 export default WifiManager;

@@ -1,0 +1,45 @@
+import { EventDispatcherTypes } from "../utils/EventDispatcher.ts";
+import { AddPrefixToInterfaceKeys, ExtendInterfaceValues, IfAny } from "../utils/TypeScriptUtils.ts";
+import { ClientEventType, ClientEventMessages } from "./BaseClient.ts";
+import { Client } from "./Client.ts";
+interface BaseClientManagerClientEventMessage {
+    client: Client;
+}
+type ClientManagerClientEventMessages = ExtendInterfaceValues<AddPrefixToInterfaceKeys<ClientEventMessages, "client">, BaseClientManagerClientEventMessage>;
+export declare const wildcardClientEventType: "client*";
+export type WildcardClientEventType = typeof wildcardClientEventType;
+export type WildcardClientEventMessage<BaseMessage> = {
+    [K in ClientEventType]: BaseMessage & (K extends keyof ClientEventMessages ? IfAny<ClientEventMessages[K], {}, ClientEventMessages[K]> : {}) & {
+        clientEventType: K;
+        client: Client;
+    };
+}[ClientEventType];
+interface BaseClientManagerEventMessages {
+    client: {
+        client: Client;
+    };
+    clients: {
+        clients: Client[];
+    };
+    [wildcardClientEventType]: WildcardClientEventMessage<BaseClientManagerClientEventMessage>;
+}
+export declare const ClientManagerEventTypes: readonly [...("clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable")[], "client", "clients", "client*"];
+export type ClientManagerEventType = (typeof ClientManagerEventTypes)[number];
+export type ClientManagerEventMessages = ClientManagerClientEventMessages & BaseClientManagerEventMessages;
+export type ClientManagerEventDisptcherTypes = EventDispatcherTypes<ClientManager, ClientManagerEventType, ClientManagerEventMessages>;
+export type ClientManagerEvent = ClientManagerEventDisptcherTypes["Event"];
+export type ClientManagerEventMap = ClientManagerEventDisptcherTypes["EventMap"];
+export type ClientManagerEventListenerMap = ClientManagerEventDisptcherTypes["EventListenerMap"];
+export type ClientManagerEventDispatcher = ClientManagerEventDisptcherTypes["EventDispatcher"];
+export type BoundClientManagerEventListeners = ClientManagerEventDisptcherTypes["BoundEventListeners"];
+declare class ClientManager {
+    #private;
+    static readonly shared: ClientManager;
+    constructor();
+    get clients(): Client[];
+    get addEventListener(): <T extends "*" | "client" | "clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "client*" | "clients">(type: T, listener: (event: import("../utils/EventDispatcher.ts").ListenerEvent<ClientManager, "client" | "clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "client*" | "clients", ClientManagerEventMessages, T>) => void, options?: import("../utils/EventDispatcher.ts").EventDispatcherOptions) => void;
+    get removeEventListener(): <T extends "*" | "client" | "clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "client*" | "clients">(type: T, listener: (event: import("../utils/EventDispatcher.ts").ListenerEvent<ClientManager, "client" | "clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "client*" | "clients", ClientManagerEventMessages, T>) => void) => void;
+    get removeEventListeners(): <T extends "*" | "client" | "clientIsConnected" | "clientNotConnected" | "clientConnecting" | "clientConnected" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDevices" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "client*" | "clients">(type: T) => void;
+}
+declare const _default: ClientManager;
+export default _default;

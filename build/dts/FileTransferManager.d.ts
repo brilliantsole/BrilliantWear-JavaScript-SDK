@@ -1,23 +1,43 @@
 import { FileLike } from "./utils/ArrayBufferUtils.ts";
-import Device, { SendMessageCallback } from "./Device.ts";
+import Device, { SendMessagesCallback } from "./Device.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
+import { ConnectionType } from "./connection/BaseConnectionManager.ts";
+import { ExtendedTfliteFileConfiguration, TfliteFileConfiguration } from "./TfliteManager.ts";
+import { DisplaySpriteSheetFileConfiguration, ExtendedDisplaySpriteSheetFileConfiguration } from "./DisplayManager.ts";
+import { CameraImageFileConfiguration, ExtendedCameraImageFileConfiguration } from "./CameraManager.ts";
+import { ExtendedWifiServerCertFileConfiguration, ExtendedWifiServerKeyFileConfiguration, WifiServerCertFileConfiguration, WifiServerKeyFileConfiguration } from "./WifiManager.ts";
+declare const emptyHeaderDataView: DataView<ArrayBuffer>;
+export { emptyHeaderDataView };
 export declare const FileTransferMessageTypes: readonly ["getFileTypes", "maxFileLength", "getFileType", "setFileType", "getFileLength", "setFileLength", "getFileChecksum", "setFileChecksum", "setFileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred"];
 export type FileTransferMessageType = (typeof FileTransferMessageTypes)[number];
 export declare const FileTypes: readonly ["tflite", "wifiServerCert", "wifiServerKey", "spriteSheet", "cameraImage"];
 export type FileType = (typeof FileTypes)[number];
+export type FileOrBlob = File | Blob;
 export declare const FileTransferStatuses: readonly ["idle", "sending", "receiving"];
 export type FileTransferStatus = (typeof FileTransferStatuses)[number];
 export declare const FileTransferCommands: readonly ["startSend", "startReceive", "cancel"];
 export type FileTransferCommand = (typeof FileTransferCommands)[number];
+export declare const FileTransferCommandStatusMap: Record<FileTransferCommand, FileTransferStatus>;
 export declare const FileTransferDirections: readonly ["sending", "receiving"];
 export type FileTransferDirection = (typeof FileTransferDirections)[number];
-export declare const FileTransferEventTypes: readonly ["getFileTypes", "maxFileLength", "getFileType", "setFileType", "getFileLength", "setFileLength", "getFileChecksum", "setFileChecksum", "setFileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "fileTransferProgress", "fileTransferComplete", "fileReceived"];
+export declare const FileTransferEventTypes: readonly ["getFileTypes", "maxFileLength", "getFileType", "setFileType", "getFileLength", "setFileLength", "getFileChecksum", "setFileChecksum", "setFileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "fileTransferProgress", "fileTransferComplete", "fileReceived", "fileSent"];
 export type FileTransferEventType = (typeof FileTransferEventTypes)[number];
 export declare const RequiredFileTransferMessageTypes: FileTransferMessageType[];
-export interface FileConfiguration {
+export interface BaseFileConfiguration {
+    readonly fileType: FileType;
     file: FileLike;
-    type: FileType;
 }
+export interface BaseExtendedFileConfiguration extends BaseFileConfiguration {
+    checksum: number;
+    length: number;
+    indirectly?: boolean;
+    buffer: ArrayBuffer;
+    file: FileOrBlob;
+    direction: FileTransferDirection;
+    removed?: boolean;
+}
+export type FileConfiguration = TfliteFileConfiguration | DisplaySpriteSheetFileConfiguration | CameraImageFileConfiguration | WifiServerCertFileConfiguration | WifiServerKeyFileConfiguration;
+export type ExtendedFileConfiguration = ExtendedTfliteFileConfiguration | ExtendedDisplaySpriteSheetFileConfiguration | ExtendedCameraImageFileConfiguration | ExtendedWifiServerCertFileConfiguration | ExtendedWifiServerKeyFileConfiguration;
 export interface FileTransferEventMessages {
     getFileTypes: {
         fileTypes: FileType[];
@@ -44,29 +64,52 @@ export interface FileTransferEventMessages {
     fileTransferProgress: {
         fileType: FileType;
         progress: number;
+        direction: FileTransferDirection;
+        bytesTransferred: number;
+        file?: FileOrBlob;
+        fileConfiguration?: ExtendedFileConfiguration;
+        indirectly?: boolean;
+        isComplete: boolean;
     };
     fileTransferComplete: {
         fileType: FileType;
         direction: FileTransferDirection;
+        file: FileOrBlob;
+        indirectly?: boolean;
+        fileConfiguration: ExtendedFileConfiguration;
     };
     fileReceived: {
         fileType: FileType;
-        file: File | Blob;
+        file: FileOrBlob;
+        indirectly?: boolean;
+        fileConfiguration: ExtendedFileConfiguration;
+    };
+    fileSent: {
+        fileType: FileType;
+        file: FileOrBlob;
+        indirectly?: boolean;
+        fileConfiguration: ExtendedFileConfiguration;
+    };
+    fileBytesTransferred: {
+        bytesTransferred: number;
     };
 }
 export type FileTransferEventDispatcher = EventDispatcher<Device, FileTransferEventType, FileTransferEventMessages>;
-export type SendFileTransferMessageCallback = SendMessageCallback<FileTransferMessageType>;
-export type SendFileCallback = (type: FileType, file: FileLike, override?: boolean) => Promise<boolean>;
+export type SendFileTransferMessagesCallback = SendMessagesCallback<FileTransferMessageType>;
+export type SendFileCallback = (fileType: FileType, file: FileLike, includesHeader?: boolean) => Promise<boolean>;
+export type OnParseFileCallback = (fileConfiguration: Partial<FileConfiguration>) => Promise<void>;
+export type OnFileConfigurationCallback = (fileConfiguration: ExtendedFileConfiguration) => Promise<void>;
 declare class FileTransferManager {
     #private;
     constructor();
-    sendMessage: SendFileTransferMessageCallback;
+    sendMessages: SendFileTransferMessagesCallback;
     eventDispatcher: FileTransferEventDispatcher;
-    get addEventListener(): <T extends "*" | "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived", FileTransferEventMessages, T>) => void, options?: import("./utils/EventDispatcher.ts").EventDispatcherOptions) => void;
-    get removeEventListener(): <T extends "*" | "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived", FileTransferEventMessages, T>) => void) => void;
-    get waitForEvent(): <T extends "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived">(type: T, options?: {
+    get addEventListener(): <T extends "*" | "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>) => void, options?: import("./utils/EventDispatcher.ts").EventDispatcherOptions) => void;
+    get removeEventListener(): <T extends "*" | "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent">(type: T, listener: (event: import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>) => void) => void;
+    get waitForEvent(): <T extends "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent">(type: T, options?: {
         immediate?: boolean;
-    }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived", FileTransferEventMessages, T>>;
+        signal?: AbortSignal;
+    }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>>;
     get fileTypes(): ("tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage")[];
     static get MaxLength(): number;
     /** kB */
@@ -75,12 +118,22 @@ declare class FileTransferManager {
     get length(): number;
     get checksum(): number;
     get status(): "idle" | "sending" | "receiving";
-    parseMessage(messageType: FileTransferMessageType, dataView: DataView<ArrayBuffer>): void;
-    send(type: FileType, file: FileLike, override?: boolean): Promise<boolean>;
+    parseMessage(messageType: FileTransferMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
+    send(type: FileType, file: FileLike, includesHeader?: boolean): Promise<boolean | undefined>;
+    get pendingBufferWithHeader(): ArrayBuffer | undefined;
+    onFileConfiguration: OnFileConfigurationCallback;
+    onParseFile<T extends FileConfiguration>(partialFileConfiguration: Partial<T>): Promise<void>;
+    get bytesTransferred(): number;
     mtu: number;
-    receive(type: FileType): Promise<void>;
+    get indirectSentBlocks(): DataView<ArrayBuffer>[];
+    fileConfigurations: ExtendedFileConfiguration[];
+    getCurrentFileConfiguration(): ExtendedFileConfiguration | undefined;
+    get headerLength(): number | undefined;
+    receive(type: FileType): Promise<boolean>;
     cancel(): Promise<void>;
     requestRequiredInformation(): void;
     clear(): void;
+    connectionType?: ConnectionType;
+    get isClientConnectionType(): boolean;
 }
 export default FileTransferManager;
