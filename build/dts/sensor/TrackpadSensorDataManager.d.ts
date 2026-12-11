@@ -158,7 +158,7 @@ declare class TrackpadSensorDataManager {
     constructor();
     get eventDispatcher(): TrackpadSensorEventDispatcher;
     set eventDispatcher(eventDispatcher: TrackpadSensorEventDispatcher);
-    get dispatchEvent(): <T extends "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadsInformation" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown">(type: T, message: TrackpadSensorEventMessages[T]) => void;
+    get dispatchEvent(): <T extends "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadsInformation" | "trackpadInformation" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown">(type: T, message: TrackpadSensorEventMessages[T]) => void;
     get information(): TrackpadsInformation;
     get numberOfTrackPads(): number;
     parseInformation(dataView: DataView<ArrayBuffer>): void;

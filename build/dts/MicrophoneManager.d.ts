@@ -37,6 +37,7 @@ export interface MicrophoneEventMessages {
         samples: Float32Array;
         sampleRate: MicrophoneSampleRate;
         bitDepth: MicrophoneBitDepth;
+        skippedSamples: number;
     };
     isRecordingMicrophone: {
         isRecordingMicrophone: boolean;
@@ -63,11 +64,13 @@ declare class MicrophoneManager {
         signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "microphoneStatus" | "microphoneCommand" | "getMicrophoneConfiguration" | "setMicrophoneConfiguration" | "microphoneData" | "isRecordingMicrophone" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "microphoneRecording", MicrophoneEventMessages, T>>;
     requestRequiredInformation(): void;
-    get microphoneStatus(): "vad" | "inferencing" | "idle" | "streaming" | "disabled";
+    get microphoneStatus(): "idle" | "disabled" | "streaming" | "vad" | "inferencing";
     start(sendImmediately?: boolean): Promise<void>;
     stop(sendImmediately?: boolean): Promise<void>;
     vad(sendImmediately?: boolean): Promise<void>;
     toggle(sendImmediately?: boolean): Promise<void>;
+    static readonly MicrophoneDataHeaderLength = 4;
+    static readonly SampleIndexTolerance = 1;
     get microphoneConfiguration(): MicrophoneConfiguration;
     get availableMicrophoneConfigurationTypes(): ("sampleRate" | "bitDepth")[];
     get bitDepth(): "4" | "8" | "16" | undefined;

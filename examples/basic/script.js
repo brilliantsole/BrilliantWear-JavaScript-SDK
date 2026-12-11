@@ -2722,6 +2722,7 @@ const updateToggleMicrophoneButton = () => {
 
   switch (currentDevice.microphoneStatus) {
     case "streaming":
+    case "vad":
       toggleMicrophoneButton.innerText = "stop microphone";
       break;
     case "idle":
@@ -2885,7 +2886,8 @@ const updateToggleMicrophoneRecordingButton = () => {
     !currentDevice.isConnected ||
     currentDevice.sensorConfiguration.microphone == 0 ||
     !currentDevice.hasMicrophone ||
-    currentDevice.microphoneStatus != "streaming";
+    (currentDevice.microphoneStatus != "streaming" &&
+      currentDevice.microphoneStatus != "vad");
 
   toggleMicrophoneRecordingButton.innerText =
     currentDevice.isRecordingMicrophone ? "stop recording" : "start recording";

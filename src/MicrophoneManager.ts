@@ -92,6 +92,7 @@ export interface MicrophoneEventMessages {
     samples: Float32Array;
     sampleRate: MicrophoneSampleRate;
     bitDepth: MicrophoneBitDepth;
+    skippedSamples: number;
   };
   isRecordingMicrophone: {
     isRecordingMicrophone: boolean;
@@ -163,6 +164,9 @@ class MicrophoneManager {
       bufferSource.disconnect();
     });
     this.#pendingBufferSources.length = 0;
+
+    // every status change restarts the device's sample index at 0
+    this.#nextSampleIndex = undefined;
 
     this.#dispatchEvent("microphoneStatus", {
       microphoneStatus: this.microphoneStatus,
@@ -263,10 +267,53 @@ class MicrophoneManager {
   #targetLead = 0.12;
   #maxLead = 0.6;
   #pendingBufferSources: AudioBufferSourceNode[] = [];
-  #parseMicrophoneData(dataView: DataView<ArrayBuffer>) {
+
+  // HEADER
+  // every microphoneData message starts with a uint32 (little-endian): the device-side index of the
+  // packet's first sample, counted at the configured sample rate since the microphone was turned on
+  static readonly MicrophoneDataHeaderLength = 4;
+  // with resampling on the device, the sample count deduced from the payload can be off by one
+  static readonly SampleIndexTolerance = 1;
+  /** index the next packet should start at if nothing was skipped */
+  #nextSampleIndex?: number;
+  #getSkippedSamples(firstSampleIndex: number) {
+    if (this.#nextSampleIndex == undefined) {
+      return 0;
+    }
+    // signed 32-bit difference, so wrapping past 2^32 still works
+    const difference = (firstSampleIndex - this.#nextSampleIndex) | 0;
+    if (difference < 0) {
+      if (difference < -MicrophoneManager.SampleIndexTolerance) {
+        _console.log(
+          `sample index went back (${this.#nextSampleIndex} -> ${firstSampleIndex}) - assuming restart`,
+        );
+      }
+      return 0;
+    }
+    if (difference <= MicrophoneManager.SampleIndexTolerance) {
+      return 0;
+    }
+    return difference;
+  }
+
+  #parseMicrophoneData(_dataView: DataView<ArrayBuffer>) {
     this.#assertValidBitDepth();
 
-    _console.log("parsing microphone data", dataView);
+    _console.log("parsing microphone data", _dataView);
+
+    const headerLength = MicrophoneManager.MicrophoneDataHeaderLength;
+    if (_dataView.byteLength < headerLength) {
+      _console.log(
+        `microphoneData too short for header (${_dataView.byteLength} bytes)`,
+      );
+      return;
+    }
+    const firstSampleIndex = _dataView.getUint32(0, true);
+    const dataView = new DataView(
+      _dataView.buffer,
+      _dataView.byteOffset + headerLength,
+      _dataView.byteLength - headerLength,
+    );
 
     let numberOfSamples: number | undefined;
     switch (this.bitDepth) {
@@ -320,8 +367,21 @@ class MicrophoneManager {
 
     _console.log("samples", samples);
 
+    const skippedSamples = this.#getSkippedSamples(firstSampleIndex);
+    if (skippedSamples > 0) {
+      _console.log(
+        `skipped ${skippedSamples} samples before ${firstSampleIndex}`,
+      );
+    }
+    // trust the device's index over our own count, so rounding never accumulates
+    this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
+
     if (this.#isRecording && this.#microphoneRecordingData) {
-      this.#microphoneRecordingData!.push(samples);
+      // only fill gaps that happen during a recording - not the time before its first packet
+      if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
+        this.#microphoneRecordingData.push(new Float32Array(skippedSamples)); // silence
+      }
+      this.#microphoneRecordingData.push(samples);
     }
 
     if (this.#audioContext) {
@@ -381,6 +441,7 @@ class MicrophoneManager {
       samples,
       sampleRate: this.sampleRate!,
       bitDepth: this.bitDepth!,
+      skippedSamples,
     });
   }
   get #bytesPerSample() {
@@ -712,6 +773,7 @@ class MicrophoneManager {
     // @ts-ignore
     this.#microphoneStatus = undefined;
     this.#microphoneConfiguration = {};
+    this.#nextSampleIndex = undefined;
     if (this.isRecording) {
       this.stopRecording();
     }

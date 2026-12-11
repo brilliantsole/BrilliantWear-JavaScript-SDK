@@ -2024,8 +2024,17 @@ class Device {
     this.#assertHasMicrophone();
     await this.#microphoneManager.stop(sendImmediately);
   }
-  async enableMicrophoneVad(sendImmediately?: boolean) {
+  async enableMicrophoneVad(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
+    if (sensorRate == undefined && this.sensorConfiguration.microphone == 0) {
+      sensorRate = 5;
+    }
+    if (
+      sensorRate != undefined &&
+      this.sensorConfiguration.microphone != sensorRate
+    ) {
+      this.setSensorConfiguration({ microphone: sensorRate }, false, false);
+    }
     await this.#microphoneManager.vad(sendImmediately);
   }
   async toggleMicrophone(sensorRate: number = 5, sendImmediately?: boolean) {
