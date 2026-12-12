@@ -1,7 +1,7 @@
 import Device from "../Device.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import { Size2, Vector2 } from "../utils/MathUtils.ts";
-export declare const TrackpadSensorTypes: readonly ["trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas"];
+export declare const TrackpadSensorTypes: readonly ["trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps"];
 export type TrackpadSensorType = (typeof TrackpadSensorTypes)[number];
 export declare const TrackpadTapGestures: readonly ["tap"];
 export type TrackpadTapGesture = (typeof TrackpadTapGestures)[number];
@@ -40,6 +40,12 @@ export interface TrackpadBitmap {
     height: number;
     rows: Boolean[][];
 }
+export interface TrackpadHeatmap {
+    width: number;
+    height: number;
+    /** per-channel delta from the reference, normalized to [-1, 1] (>0 = touch) */
+    rows: number[][];
+}
 export interface TrackpadSensorDataEventMessages {
     trackpadBitmaps: {
         trackpadBitmaps: TrackpadSensorEventMessages["trackpadBitmap"][];
@@ -62,8 +68,11 @@ export interface TrackpadSensorDataEventMessages {
     trackpadTouchAreas: {
         trackpadTouchAreas: TrackpadSensorEventMessages["trackpadTouchArea"][];
     };
+    trackpadHeatmaps: {
+        trackpadHeatmaps: TrackpadSensorEventMessages["trackpadHeatmap"][];
+    };
 }
-export declare const TrackpadSensorEventTypes: readonly ["trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadsInformation", "trackpadInformation", "trackpadBitmap", "trackpadTouch", "trackpadTouchMovement", "trackpadTouchPosition", "trackpadGesture", "trackpadTouchStrength", "trackpadTouchArea", "trackpadTouchDown", "trackpadTouchUp", "trackpadTap", "trackpadSwipe", "trackpadSwipeLeft", "trackpadSwipeRight", "trackpadSwipeUp", "trackpadSwipeDown"];
+export declare const TrackpadSensorEventTypes: readonly ["trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "trackpadsInformation", "trackpadInformation", "trackpadBitmap", "trackpadTouch", "trackpadTouchMovement", "trackpadTouchPosition", "trackpadGesture", "trackpadTouchStrength", "trackpadTouchArea", "trackpadHeatmap", "trackpadTouchDown", "trackpadTouchUp", "trackpadTap", "trackpadSwipe", "trackpadSwipeLeft", "trackpadSwipeRight", "trackpadSwipeUp", "trackpadSwipeDown"];
 export type TrackpadSensorEventType = (typeof TrackpadSensorEventTypes)[number];
 export interface TrackpadSensorEventMessages {
     trackpadBitmap: {
@@ -104,6 +113,10 @@ export interface TrackpadSensorEventMessages {
         trackpadIndex: number;
         touchIndex: number;
         area: number;
+    };
+    trackpadHeatmap: {
+        trackpadIndex: number;
+        heatmap: TrackpadHeatmap;
     };
     trackpadInformation: {
         trackpadInformation: TrackpadInformation;
@@ -158,7 +171,7 @@ declare class TrackpadSensorDataManager {
     constructor();
     get eventDispatcher(): TrackpadSensorEventDispatcher;
     set eventDispatcher(eventDispatcher: TrackpadSensorEventDispatcher);
-    get dispatchEvent(): <T extends "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadsInformation" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown">(type: T, message: TrackpadSensorEventMessages[T]) => void;
+    get dispatchEvent(): <T extends "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "trackpadsInformation" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown">(type: T, message: TrackpadSensorEventMessages[T]) => void;
     get information(): TrackpadsInformation;
     get numberOfTrackPads(): number;
     parseInformation(dataView: DataView<ArrayBuffer>): void;
@@ -201,6 +214,14 @@ declare class TrackpadSensorDataManager {
         trackpadIndex: number;
         touchIndex: number;
         area: number;
+    }[];
+    /**
+     * Per trackpad: [trackpadIndex: uint8][width * height x int16 LE], channels
+     * row-major in the same order as the bitmap bits. value * scalar is in [-1, 1].
+     */
+    parseHeatmaps(dataView: DataView<ArrayBuffer>, scalar: number): {
+        trackpadIndex: number;
+        heatmap: TrackpadHeatmap;
     }[];
     clear(): void;
 }

@@ -12,6 +12,7 @@ export const TrackpadSensorTypes = [
   "trackpadGestures",
   "trackpadTouchStrengths",
   "trackpadTouchAreas",
+  "trackpadHeatmaps",
 ] as const;
 export type TrackpadSensorType = (typeof TrackpadSensorTypes)[number];
 
@@ -72,6 +73,13 @@ export interface TrackpadBitmap {
   rows: Boolean[][];
 }
 
+export interface TrackpadHeatmap {
+  width: number;
+  height: number;
+  /** per-channel delta from the reference, normalized to [-1, 1] (>0 = touch) */
+  rows: number[][];
+}
+
 export interface TrackpadSensorDataEventMessages {
   trackpadBitmaps: {
     trackpadBitmaps: TrackpadSensorEventMessages["trackpadBitmap"][];
@@ -94,6 +102,9 @@ export interface TrackpadSensorDataEventMessages {
   trackpadTouchAreas: {
     trackpadTouchAreas: TrackpadSensorEventMessages["trackpadTouchArea"][];
   };
+  trackpadHeatmaps: {
+    trackpadHeatmaps: TrackpadSensorEventMessages["trackpadHeatmap"][];
+  };
 }
 
 export const TrackpadSensorEventTypes = [
@@ -109,6 +120,7 @@ export const TrackpadSensorEventTypes = [
   "trackpadGesture",
   "trackpadTouchStrength",
   "trackpadTouchArea",
+  "trackpadHeatmap",
 
   "trackpadTouchDown",
   "trackpadTouchUp",
@@ -163,6 +175,10 @@ export interface TrackpadSensorEventMessages {
     trackpadIndex: number;
     touchIndex: number;
     area: number;
+  };
+  trackpadHeatmap: {
+    trackpadIndex: number;
+    heatmap: TrackpadHeatmap;
   };
 
   trackpadInformation: {
@@ -423,7 +439,10 @@ class TrackpadSensorDataManager {
         if (touch.isDown) {
           _console.log("adding touch", touch);
           trackpadTouches.push(touch);
-          this.#eventDispatcher.dispatchEvent("trackpadTouchUp", touchMessage);
+          this.#eventDispatcher.dispatchEvent(
+            "trackpadTouchDown",
+            touchMessage,
+          );
         }
       }
     });
@@ -664,6 +683,54 @@ class TrackpadSensorDataManager {
     });
 
     return touchAreas;
+  }
+
+  /**
+   * Per trackpad: [trackpadIndex: uint8][width * height x int16 LE], channels
+   * row-major in the same order as the bitmap bits. value * scalar is in [-1, 1].
+   */
+  parseHeatmaps(dataView: DataView<ArrayBuffer>, scalar: number) {
+    const heatmaps: TrackpadSensorDataEventMessages["trackpadHeatmaps"]["trackpadHeatmaps"] =
+      [];
+
+    _console.log("parseHeatmaps", dataView, { scalar });
+
+    let offset = 0;
+    while (offset < dataView.byteLength) {
+      const trackpadIndex = dataView.getUint8(offset++);
+      this.#assertValidTrackpadIndex(trackpadIndex);
+
+      const bitmapSize = this.information[trackpadIndex].bitmapSize;
+      _console.assertWithError(
+        bitmapSize,
+        `no bitmapSize for trackpad ${trackpadIndex}`,
+      );
+      const { width, height } = bitmapSize!;
+      const _finalOffset = offset + width * height * 2;
+      _console.assertWithError(
+        _finalOffset <= dataView.byteLength,
+        `invalid heatmap length: need ${_finalOffset} bytes, got ${dataView.byteLength}`,
+      );
+
+      const rows: number[][] = [];
+      for (let y = 0; y < height; y++) {
+        const row: number[] = [];
+        for (let x = 0; x < width; x++) {
+          row.push(dataView.getInt16(offset, true) * scalar);
+          offset += 2;
+        }
+        rows.push(row);
+      }
+      const heatmap: TrackpadHeatmap = { width, height, rows };
+      _console.log("heatmap", heatmap);
+      heatmaps.push({ trackpadIndex, heatmap });
+    }
+
+    heatmaps.forEach((heatmapMessage) => {
+      this.#eventDispatcher.dispatchEvent("trackpadHeatmap", heatmapMessage);
+    });
+
+    return heatmaps;
   }
 
   clear() {

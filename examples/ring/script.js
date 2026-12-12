@@ -937,6 +937,92 @@ onRingDeviceConnected((device) => {
   );
 });
 
+// TRACKPAD HEATMAP
+setupSensor({
+  type: "trackpadHeatmaps",
+  buttonId: "toggleTrackpadHeatmap",
+  dataId: "trackpadHeatmapData",
+  label: "trackpad heatmap",
+  /**
+trackpadHeatmaps: {
+    trackpadIndex: number;
+    heatmap: {
+      width: number;
+      height: number;
+      rows: number[][]; // [-1, 1] per channel, > 0 = touch, < 0 = below reference
+    };
+}[]
+   */
+  formatData: ({ trackpadHeatmaps, timestamp }) => ({
+    trackpadHeatmaps,
+    timestamp,
+  }),
+});
+/** @type {HTMLCanvasElement} */
+const trackpadHeatmapCanvas = document.getElementById("trackpadHeatmap");
+const trackpadHeatmapContext = trackpadHeatmapCanvas.getContext("2d");
+const trackpadHeatmapTexture = getTexture(trackpadHeatmapCanvas);
+// Real touches reach ~0.1-0.4 of full scale (1 = 2047), so amplify for display:
+// at this gain, 0.25 (a delta of ~512) is full color.
+const trackpadHeatmapGain = 4;
+// Hide idle noise (+-8 counts ~ 0.004) so an untouched pad reads as black.
+const trackpadHeatmapDeadZone = 0.01;
+/** @param {number} value normalized delta [-1, 1] */
+const getTrackpadHeatmapColor = (value) => {
+  if (Math.abs(value) < trackpadHeatmapDeadZone) {
+    return "black";
+  }
+  const amount = Math.min(1, Math.abs(value) * trackpadHeatmapGain);
+  const level = Math.round(amount * 255);
+  // positive (touch): black -> red -> yellow; negative: black -> blue
+  if (value > 0) {
+    const green = Math.round(Math.max(0, amount - 0.5) * 2 * 255);
+    return `rgb(${Math.min(255, level * 2)}, ${green}, 0)`;
+  }
+  return `rgb(0, ${Math.round(level * 0.4)}, ${level})`;
+};
+
+onRingDeviceConnected((device) => {
+  setupCanvas(device, trackpadHeatmapCanvas, undefined, trackpadHeatmapTexture);
+  device.addEventListener(
+    "trackpadHeatmap",
+    (event) => {
+      const { heatmap } = event.message;
+      const { width, height } = trackpadHeatmapCanvas;
+      trackpadHeatmapContext.clearRect(0, 0, width, height);
+      const cellWidth = width / heatmap.width;
+      const cellHeight = height / heatmap.height;
+
+      heatmap.rows.forEach((row, rowIndex) => {
+        row.forEach((value, columnIndex) => {
+          const x = columnIndex * cellWidth;
+          const y = rowIndex * cellHeight;
+          trackpadHeatmapContext.fillStyle = getTrackpadHeatmapColor(value);
+          trackpadHeatmapContext.fillRect(x, y, cellWidth, cellHeight);
+        });
+      });
+
+      // raw delta per cell (value * 2047), to read the numbers off the map
+      trackpadHeatmapContext.fillStyle = "white";
+      trackpadHeatmapContext.font = `${Math.max(8, Math.floor(cellHeight / 3))}px monospace`;
+      trackpadHeatmapContext.textAlign = "center";
+      trackpadHeatmapContext.textBaseline = "middle";
+      heatmap.rows.forEach((row, rowIndex) => {
+        row.forEach((value, columnIndex) => {
+          trackpadHeatmapContext.fillText(
+            Math.round(value * 2047),
+            (columnIndex + 0.5) * cellWidth,
+            (rowIndex + 0.5) * cellHeight,
+          );
+        });
+      });
+
+      applyTouchpadTexture(trackpadHeatmapTexture);
+    },
+    device.connectionAbortSignalObject,
+  );
+});
+
 // LEDS
 const setLedInterval = 20;
 const throttledSetDeviceLeds = BW.ThrottleUtils.throttle(

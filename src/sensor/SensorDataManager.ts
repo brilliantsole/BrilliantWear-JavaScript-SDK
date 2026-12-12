@@ -552,6 +552,12 @@ class SensorDataManager {
           scalar,
         );
         break;
+      case "trackpadHeatmaps":
+        sensorData = this.trackpadSensorDataManager.parseHeatmaps(
+          dataView,
+          scalar,
+        );
+        break;
       case "ppgGreen":
         sensorData = this.ppgSensorDataManager.parsePpgGreen(dataView, scalar);
         break;

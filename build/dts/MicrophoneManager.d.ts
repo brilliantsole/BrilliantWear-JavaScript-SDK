@@ -37,6 +37,7 @@ export interface MicrophoneEventMessages {
         samples: Float32Array;
         sampleRate: MicrophoneSampleRate;
         bitDepth: MicrophoneBitDepth;
+        /** samples missing right before this packet (lost packets, fifo overruns, or VAD silence) */
         skippedSamples: number;
     };
     isRecordingMicrophone: {

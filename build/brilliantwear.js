@@ -2573,7 +2573,7 @@
 	    "ppgIrPerfusion",
 	];
 	const PpgSensorEventTypes = ["ppgWearing", "ppgNotWearing"];
-	const _console$Y = createConsole("PpgSensorDataManager", { log: true });
+	const _console$Y = createConsole("PpgSensorDataManager", { log: false });
 	class PpgSensorDataManager {
 	    constructor() {
 	        autoBind(this);
@@ -4142,6 +4142,7 @@
 	        this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
 	        if (this.#isRecording && this.#microphoneRecordingData) {
 	            if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
+	                _console$S.log(`adding ${skippedSamples} samples of silence`);
 	                this.#microphoneRecordingData.push(new Float32Array(skippedSamples));
 	            }
 	            this.#microphoneRecordingData.push(samples);
@@ -4453,6 +4454,7 @@
 	    "trackpadGestures",
 	    "trackpadTouchStrengths",
 	    "trackpadTouchAreas",
+	    "trackpadHeatmaps",
 	];
 	const TrackpadTapGestures = ["tap"];
 	const TrackpadSwipeGestures = [
@@ -4481,6 +4483,7 @@
 	    "trackpadGesture",
 	    "trackpadTouchStrength",
 	    "trackpadTouchArea",
+	    "trackpadHeatmap",
 	    "trackpadTouchDown",
 	    "trackpadTouchUp",
 	    "trackpadTap",
@@ -4653,7 +4656,7 @@
 	                if (touch.isDown) {
 	                    _console$P.log("adding touch", touch);
 	                    trackpadTouches.push(touch);
-	                    this.#eventDispatcher.dispatchEvent("trackpadTouchUp", touchMessage);
+	                    this.#eventDispatcher.dispatchEvent("trackpadTouchDown", touchMessage);
 	                }
 	            }
 	        });
@@ -4817,6 +4820,36 @@
 	            this.#eventDispatcher.dispatchEvent("trackpadTouchArea", touchArea);
 	        });
 	        return touchAreas;
+	    }
+	    parseHeatmaps(dataView, scalar) {
+	        const heatmaps = [];
+	        _console$P.log("parseHeatmaps", dataView, { scalar });
+	        let offset = 0;
+	        while (offset < dataView.byteLength) {
+	            const trackpadIndex = dataView.getUint8(offset++);
+	            this.#assertValidTrackpadIndex(trackpadIndex);
+	            const bitmapSize = this.information[trackpadIndex].bitmapSize;
+	            _console$P.assertWithError(bitmapSize, `no bitmapSize for trackpad ${trackpadIndex}`);
+	            const { width, height } = bitmapSize;
+	            const _finalOffset = offset + width * height * 2;
+	            _console$P.assertWithError(_finalOffset <= dataView.byteLength, `invalid heatmap length: need ${_finalOffset} bytes, got ${dataView.byteLength}`);
+	            const rows = [];
+	            for (let y = 0; y < height; y++) {
+	                const row = [];
+	                for (let x = 0; x < width; x++) {
+	                    row.push(dataView.getInt16(offset, true) * scalar);
+	                    offset += 2;
+	                }
+	                rows.push(row);
+	            }
+	            const heatmap = { width, height, rows };
+	            _console$P.log("heatmap", heatmap);
+	            heatmaps.push({ trackpadIndex, heatmap });
+	        }
+	        heatmaps.forEach((heatmapMessage) => {
+	            this.#eventDispatcher.dispatchEvent("trackpadHeatmap", heatmapMessage);
+	        });
+	        return heatmaps;
 	    }
 	    clear() {
 	        _console$P.log("clear");
@@ -5109,6 +5142,9 @@
 	                break;
 	            case "trackpadTouchAreas":
 	                sensorData = this.trackpadSensorDataManager.parseTouchAreas(dataView, scalar);
+	                break;
+	            case "trackpadHeatmaps":
+	                sensorData = this.trackpadSensorDataManager.parseHeatmaps(dataView, scalar);
 	                break;
 	            case "ppgGreen":
 	                sensorData = this.ppgSensorDataManager.parsePpgGreen(dataView, scalar);
