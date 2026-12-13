@@ -117,6 +117,10 @@ orientationSelect.addEventListener("input", () => {
     rotation: 0,
     gyroscope: 0,
     orientation: 0,
+    gameRotatedGyroscope: 0,
+    rotatedGyroscope: 0,
+    tiltCompensatedGameRotatedGyroscope: 0,
+    tiltCompensatedRotatedGyroscope: 0,
   };
 
   switch (orientationSelect.value) {
@@ -133,6 +137,18 @@ orientationSelect.addEventListener("input", () => {
       break;
     case "gyroscope":
       configuration.gyroscope = sensorRate;
+      break;
+    case "gameRotatedGyroscope":
+      configuration.gameRotatedGyroscope = sensorRate;
+      break;
+    case "rotatedGyroscope":
+      configuration.rotatedGyroscope = sensorRate;
+      break;
+    case "tiltCompensatedGameRotatedGyroscope":
+      configuration.tiltCompensatedGameRotatedGyroscope = sensorRate;
+      break;
+    case "tiltCompensatedRotatedGyroscope":
+      configuration.tiltCompensatedRotatedGyroscope = sensorRate;
       break;
     default:
       console.error(
@@ -174,6 +190,10 @@ positionSelect.addEventListener("input", () => {
     acceleration: 0,
     gravity: 0,
     linearAcceleration: 0,
+    gameRotatedLinearAcceleration: 0,
+    rotatedLinearAcceleration: 0,
+    tiltCompensatedGameRotatedLinearAcceleration: 0,
+    tiltCompensatedRotatedLinearAcceleration: 0,
   };
 
   switch (positionSelect.value) {
@@ -187,6 +207,18 @@ positionSelect.addEventListener("input", () => {
       break;
     case "linearAcceleration":
       configuration.linearAcceleration = sensorRate;
+      break;
+    case "gameRotatedLinearAcceleration":
+      configuration.gameRotatedLinearAcceleration = sensorRate;
+      break;
+    case "rotatedLinearAcceleration":
+      configuration.rotatedLinearAcceleration = sensorRate;
+      break;
+    case "tiltCompensatedGameRotatedLinearAcceleration":
+      configuration.tiltCompensatedGameRotatedLinearAcceleration = sensorRate;
+      break;
+    case "tiltCompensatedRotatedLinearAcceleration":
+      configuration.tiltCompensatedRotatedLinearAcceleration = sensorRate;
       break;
     default:
       console.error(`uncaught positionSelect value "${positionSelect.value}"`);
@@ -238,11 +270,19 @@ onCurrentDevice((device) => {
             case "rotation":
             case "orientation":
             case "gyroscope":
+            case "gameRotatedGyroscope":
+            case "rotatedGyroscope":
+            case "tiltCompensatedGameRotatedGyroscope":
+            case "tiltCompensatedRotatedGyroscope":
               newOrientationSelectValue = sensorType;
               break;
             case "acceleration":
             case "gravity":
             case "linearAcceleration":
+            case "gameRotatedLinearAcceleration":
+            case "rotatedLinearAcceleration":
+            case "tiltCompensatedGameRotatedLinearAcceleration":
+            case "tiltCompensatedRotatedLinearAcceleration":
               newPositionSelectValue = sensorType;
               break;
           }
@@ -279,6 +319,30 @@ onCurrentDevice((device) => {
     const linearAcceleration = event.message.linearAcceleration;
     updatePosition(linearAcceleration);
   });
+  // world-frame linear acceleration (y = up): moves along scene axes regardless of how the device is held
+  device.addEventListener("gameRotatedLinearAcceleration", (event) => {
+    const { gameRotatedLinearAcceleration } = event.message;
+    updatePosition(gameRotatedLinearAcceleration);
+  });
+  device.addEventListener("rotatedLinearAcceleration", (event) => {
+    const { rotatedLinearAcceleration } = event.message;
+    updatePosition(rotatedLinearAcceleration);
+  });
+  // x = sideways, y = up, z = forward (relative to where the device points, level)
+  device.addEventListener(
+    "tiltCompensatedGameRotatedLinearAcceleration",
+    (event) => {
+      const { tiltCompensatedGameRotatedLinearAcceleration } = event.message;
+      updatePosition(tiltCompensatedGameRotatedLinearAcceleration);
+    },
+  );
+  device.addEventListener(
+    "tiltCompensatedRotatedLinearAcceleration",
+    (event) => {
+      const { tiltCompensatedRotatedLinearAcceleration } = event.message;
+      updatePosition(tiltCompensatedRotatedLinearAcceleration);
+    },
+  );
 });
 
 const offsetQuaternion = new THREE.Quaternion();
@@ -337,13 +401,33 @@ onCurrentDevice((device) => {
 const gyroscopeVector3 = new THREE.Vector3();
 const gyroscopeEuler = new THREE.Euler();
 const gyroscopeQuaternion = new THREE.Quaternion();
+/** @param {BS.Vector3} gyroscope angular velocity in deg/s, shown as a rotation */
+const updateGyroscope = (gyroscope) => {
+  gyroscopeVector3.copy(gyroscope).multiplyScalar(Math.PI / 180);
+  gyroscopeEuler.setFromVector3(gyroscopeVector3);
+  gyroscopeQuaternion.setFromEuler(gyroscopeEuler);
+  updateQuaternion(gyroscopeQuaternion);
+};
 onCurrentDevice((device) => {
   device.addEventListener("gyroscope", (event) => {
-    const gyroscope = event.message.gyroscope;
-    gyroscopeVector3.copy(gyroscope).multiplyScalar(Math.PI / 180);
-    gyroscopeEuler.setFromVector3(gyroscopeVector3);
-    gyroscopeQuaternion.setFromEuler(gyroscopeEuler);
-    updateQuaternion(gyroscopeQuaternion);
+    updateGyroscope(event.message.gyroscope);
+  });
+  // gravity-referenced angular velocity (y = rotation about the vertical, x/z = horizontal):
+  // turning the device about the vertical always shows as a yaw, however it's tilted
+  device.addEventListener("gameRotatedGyroscope", (event) => {
+    updateGyroscope(event.message.gameRotatedGyroscope);
+  });
+  device.addEventListener("rotatedGyroscope", (event) => {
+    updateGyroscope(event.message.rotatedGyroscope);
+  });
+  // heading-neutral, tilt-compensated frame: x = pitch, y = yaw (about the vertical), z = roll
+  // (about the forward axis, e.g. the finger) - the same order as a y-up three.js Euler, and
+  // independent of which way the device faces
+  device.addEventListener("tiltCompensatedGameRotatedGyroscope", (event) => {
+    updateGyroscope(event.message.tiltCompensatedGameRotatedGyroscope);
+  });
+  device.addEventListener("tiltCompensatedRotatedGyroscope", (event) => {
+    updateGyroscope(event.message.tiltCompensatedRotatedGyroscope);
   });
 });
 
@@ -399,7 +483,7 @@ ledColorInput.addEventListener("input", (event) => {
 
 /** @param {BS.DisplayColorRGBOrString} color */
 let setColor = (color, overwrite = false) => {
-  if (!device.isConnected) {
+  if (!currentDevice?.isConnected) {
     return;
   }
   if (!ledColorInput.isChanging && !overwrite) {
@@ -408,7 +492,7 @@ let setColor = (color, overwrite = false) => {
   if (colorLeds.length == 0) {
     return;
   }
-  device.setLeds(colorLeds.map((led) => ({ index: led.index, color })));
+  currentDevice.setLeds(colorLeds.map((led) => ({ index: led.index, color })));
   ledColorInput.value = color;
 };
 setColor = BS.ThrottleUtils.throttle(setColor, 20, true);

@@ -2,6 +2,10 @@ export declare const MotionSensorTypes: readonly ["acceleration", "gravity", "li
 export type MotionSensorType = (typeof MotionSensorTypes)[number];
 export declare const ContinuousMotionTypes: readonly ["acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "gameRotation", "rotation", "orientation"];
 export type ContinuousMotionType = (typeof ContinuousMotionTypes)[number];
+export declare const MotionSensorTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration"];
+export type MotionSensorType2 = (typeof MotionSensorTypes2)[number];
+export declare const ContinuousMotionTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration"];
+export type ContinuousMotionType2 = (typeof ContinuousMotionTypes2)[number];
 import { Vector3, Quaternion, Euler } from "../utils/MathUtils.ts";
 import { ValueOf } from "../utils/TypeScriptUtils.ts";
 export declare const Vector2Size: number;
@@ -60,6 +64,36 @@ export interface MotionSensorDataEventMessages {
     };
     tapDetector: {
         tapDetector: Object;
+    };
+    gameRotatedLinearAcceleration: {
+        gameRotatedLinearAcceleration: Vector3;
+    };
+    rotatedLinearAcceleration: {
+        rotatedLinearAcceleration: Vector3;
+    };
+    gameRotatedGyroscope: {
+        gameRotatedGyroscope: Vector3;
+    };
+    rotatedGyroscope: {
+        rotatedGyroscope: Vector3;
+    };
+    gameRotatedMagnetometer: {
+        gameRotatedMagnetometer: Vector3;
+    };
+    rotatedMagnetometer: {
+        rotatedMagnetometer: Vector3;
+    };
+    tiltCompensatedGameRotatedGyroscope: {
+        tiltCompensatedGameRotatedGyroscope: Vector3;
+    };
+    tiltCompensatedRotatedGyroscope: {
+        tiltCompensatedRotatedGyroscope: Vector3;
+    };
+    tiltCompensatedGameRotatedLinearAcceleration: {
+        tiltCompensatedGameRotatedLinearAcceleration: Vector3;
+    };
+    tiltCompensatedRotatedLinearAcceleration: {
+        tiltCompensatedRotatedLinearAcceleration: Vector3;
     };
 }
 export type MotionSensorDataEventMessage = ValueOf<MotionSensorDataEventMessages>;

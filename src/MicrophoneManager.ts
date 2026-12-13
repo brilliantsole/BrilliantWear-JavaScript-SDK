@@ -235,7 +235,7 @@ class MicrophoneManager {
     // this.#assertIsNotDisabled();
     await this.#sendMicrophoneCommand("start", sendImmediately);
   }
-  async stop(sendImmediately?: boolean) {
+  async stop(stopRecording?: boolean, sendImmediately?: boolean) {
     if (this.microphoneStatus == "idle") {
       _console.log("microphone is already idle");
       return;

@@ -20,6 +20,11 @@ import {
   valueToUInt8ArrayBuffer,
 } from "./utils/ArrayBufferUtils.ts";
 import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
+import {
+  parseTfliteModelConfig,
+  setTfliteModelConfig,
+  TfliteModelConfig,
+} from "./TfliteMetadata.ts";
 
 const _console = createConsole("TfliteManager", { log: false });
 
@@ -97,6 +102,9 @@ export const TfliteSensorTypes = [
   "magnetometer",
   "microphone",
   "camera",
+  "gravity",
+  "tiltCompensatedGameRotatedGyroscope",
+  "tiltCompensatedGameRotatedLinearAcceleration",
 ] as const satisfies readonly SensorType[];
 export type TfliteSensorType = (typeof TfliteSensorTypes)[number];
 
@@ -109,6 +117,12 @@ export interface BaseTfliteFileConfiguration {
   captureDelay?: number;
   threshold?: number;
   classes?: string[];
+  /**
+   * Settings embedded in the model as its "bw_config" metadata before uploading (sensor types, preprocessing,
+   * threshold, microphone feature settings). The firmware applies them when the model loads, and they take priority
+   * over keys in the model name and over sensorTypes/threshold sent separately.
+   */
+  modelConfig?: TfliteModelConfig | string;
 }
 
 export type TfliteFileConfiguration = BaseFileConfiguration &
@@ -794,16 +808,57 @@ class TfliteManager {
     this.sendMessages(messages, false);
   }
 
+  /** the device applies the model's bw_config on load, so values sent separately that differ get overridden */
+  #warnOnModelConfigMismatch(configuration: TfliteFileConfiguration) {
+    if (configuration.modelConfig == undefined) {
+      return;
+    }
+    const modelConfig =
+      typeof configuration.modelConfig == "string"
+        ? parseTfliteModelConfig(configuration.modelConfig)
+        : configuration.modelConfig;
+    const modelSensorTypes = modelConfig.sensorTypes;
+    if (
+      modelSensorTypes &&
+      (modelSensorTypes.length != configuration.sensorTypes.length ||
+        !modelSensorTypes.every((sensorType) =>
+          configuration.sensorTypes.includes(sensorType),
+        ))
+    ) {
+      _console.error(
+        `modelConfig.sensorTypes [${modelSensorTypes}] differ from sensorTypes [${configuration.sensorTypes}]; the model's config will be used`,
+      );
+    }
+    if (
+      modelConfig.threshold != undefined &&
+      configuration.threshold != undefined &&
+      Math.abs(modelConfig.threshold - configuration.threshold) > 1e-6
+    ) {
+      _console.error(
+        `modelConfig.threshold ${modelConfig.threshold} differs from threshold ${configuration.threshold}; the model's config will be used`,
+      );
+    }
+  }
+
   async uploadModel(configuration: TfliteFileConfiguration) {
     configuration.fileType = "tflite";
     _console.log("uploadModel", configuration);
     // if (!configuration.classes && this.classes) {
     //   configuration.classes = this.classes.slice();
     // }
+    this.#warnOnModelConfigMismatch(configuration);
     this.#sendConfiguration(configuration, false);
     const header = serializeTfliteFileHeader(configuration);
     const includesHeader = Boolean(header);
-    const fileBufferWithoutHeader = await getFileBuffer(configuration.file);
+    let fileBufferWithoutHeader = await getFileBuffer(configuration.file);
+    if (configuration.modelConfig != undefined) {
+      // throws if the firmware would reject the config for this model (e.g. input size vs. frames)
+      fileBufferWithoutHeader = setTfliteModelConfig(
+        fileBufferWithoutHeader,
+        configuration.modelConfig,
+        { sampleRate: configuration.sampleRate },
+      );
+    }
     const fileBuffer = concatenateArrayBuffers(header, fileBufferWithoutHeader);
     this.sendFile(configuration.fileType, fileBuffer, includesHeader);
   }

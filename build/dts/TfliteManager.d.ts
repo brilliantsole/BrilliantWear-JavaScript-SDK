@@ -2,6 +2,7 @@ import EventDispatcher from "./utils/EventDispatcher.ts";
 import { SensorType } from "./sensor/SensorDataManager.ts";
 import Device, { SendMessagesCallback } from "./Device.ts";
 import { BaseExtendedFileConfiguration, BaseFileConfiguration, OnParseFileCallback, SendFileCallback } from "./FileTransferManager.ts";
+import { TfliteModelConfig } from "./TfliteMetadata.ts";
 export declare const TfliteMessageTypes: readonly ["getTfliteName", "setTfliteName", "getTfliteTask", "setTfliteTask", "getTfliteSampleRate", "setTfliteSampleRate", "getTfliteSensorTypes", "setTfliteSensorTypes", "tfliteIsReady", "getTfliteCaptureDelay", "setTfliteCaptureDelay", "getTfliteThreshold", "setTfliteThreshold", "getTfliteInferencingEnabled", "setTfliteInferencingEnabled", "tfliteInference"];
 export type TfliteMessageType = (typeof TfliteMessageTypes)[number];
 export declare const TfliteEventTypes: readonly ["getTfliteName", "setTfliteName", "getTfliteTask", "setTfliteTask", "getTfliteSampleRate", "setTfliteSampleRate", "getTfliteSensorTypes", "setTfliteSensorTypes", "tfliteIsReady", "getTfliteCaptureDelay", "setTfliteCaptureDelay", "getTfliteThreshold", "setTfliteThreshold", "getTfliteInferencingEnabled", "setTfliteInferencingEnabled", "tfliteInference"];
@@ -50,7 +51,7 @@ export interface TfliteInference {
 }
 export type TfliteEventDispatcher = EventDispatcher<Device, TfliteEventType, TfliteEventMessages>;
 export type SendTfliteMessagesCallback = SendMessagesCallback<TfliteMessageType>;
-export declare const TfliteSensorTypes: readonly ["pressure", "acceleration", "linearAcceleration", "gyroscope", "magnetometer", "microphone", "camera"];
+export declare const TfliteSensorTypes: readonly ["pressure", "acceleration", "linearAcceleration", "gyroscope", "magnetometer", "microphone", "camera", "gravity", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration"];
 export type TfliteSensorType = (typeof TfliteSensorTypes)[number];
 export interface BaseTfliteFileConfiguration {
     fileType: "tflite";
@@ -61,6 +62,12 @@ export interface BaseTfliteFileConfiguration {
     captureDelay?: number;
     threshold?: number;
     classes?: string[];
+    /**
+     * Settings embedded in the model as its "bw_config" metadata before uploading (sensor types, preprocessing,
+     * threshold, microphone feature settings). The firmware applies them when the model loads, and they take priority
+     * over keys in the model name and over sensorTypes/threshold sent separately.
+     */
+    modelConfig?: TfliteModelConfig | string;
 }
 export type TfliteFileConfiguration = BaseFileConfiguration & BaseTfliteFileConfiguration;
 export type ExtendedTfliteFileConfiguration = BaseExtendedFileConfiguration & BaseTfliteFileConfiguration;
@@ -88,7 +95,7 @@ declare class TfliteManager {
     get sampleRate(): number;
     setSampleRate(newSampleRate: number, sendImmediately?: boolean): Promise<void>;
     static AssertValidSensorType(sensorType: SensorType): void;
-    get sensorTypes(): ("pressure" | "acceleration" | "linearAcceleration" | "gyroscope" | "magnetometer" | "microphone" | "camera")[];
+    get sensorTypes(): ("pressure" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "microphone" | "camera")[];
     setSensorTypes(newSensorTypes: SensorType[], sendImmediately?: boolean): Promise<void>;
     get isReady(): boolean;
     onFileConfiguration(fileConfiguration: ExtendedTfliteFileConfiguration): void;

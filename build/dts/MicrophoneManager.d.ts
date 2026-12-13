@@ -67,7 +67,7 @@ declare class MicrophoneManager {
     requestRequiredInformation(): void;
     get microphoneStatus(): "vad" | "inferencing" | "idle" | "streaming" | "disabled";
     start(sendImmediately?: boolean): Promise<void>;
-    stop(sendImmediately?: boolean): Promise<void>;
+    stop(stopRecording?: boolean, sendImmediately?: boolean): Promise<void>;
     vad(sendImmediately?: boolean): Promise<void>;
     toggle(sendImmediately?: boolean): Promise<void>;
     static readonly MicrophoneDataHeaderLength = 4;
