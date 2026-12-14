@@ -8,7 +8,7 @@ window.BS = BS;
 
 BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
 BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-window.BS = BS
+window.BS = BS;
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
@@ -169,23 +169,6 @@ window.displayCanvasHelper = displayCanvasHelper;
 deviceStores.glasses.addListener((device) => {
   displayCanvasHelper.device = device;
 });
-
-// BRIGHTNESS
-/** @type {HTMLSelectElement} */
-const setDisplayBrightnessSelect = document.getElementById(
-  "setDisplayBrightnessSelect",
-);
-/** @type {HTMLOptGroupElement} */
-const setDisplayBrightnessSelectOptgroup =
-  setDisplayBrightnessSelect.querySelector("optgroup");
-// BS.DisplayBrightnesses.forEach((displayBrightness) => {
-//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-// });
-setDisplayBrightnessSelect.addEventListener("input", () => {
-  displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
-});
-
-setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 
 // COLORS
 

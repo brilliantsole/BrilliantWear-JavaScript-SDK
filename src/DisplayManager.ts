@@ -4215,6 +4215,8 @@ class DisplayManager implements DisplayManagerInterface {
       spriteSheetName: this.#pendingSpriteSheetName,
       spriteSheetIndex,
     });
+    // TODO: - a spriteSheetIndex of 255 implies a failure (eg not enough memory)
+    // TODO: - note if a spriteSheetIndex overwrites an existing spriteSheet (overwrite)
     if (this.#pendingSpriteSheetName == undefined) {
       _console.log("pendingSpriteSheetName is undefined - skipping");
       return;

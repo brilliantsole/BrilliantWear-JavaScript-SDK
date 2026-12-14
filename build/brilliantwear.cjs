@@ -2549,6 +2549,8 @@ const MotionSensorTypes2 = [
     "tiltCompensatedRotatedGyroscope",
     "tiltCompensatedGameRotatedLinearAcceleration",
     "tiltCompensatedRotatedLinearAcceleration",
+    "tiltCompensatedGameRotatedMagnetometer",
+    "tiltCompensatedRotatedMagnetometer",
 ];
 const ContinuousMotionTypes2 = [
     "gameRotatedLinearAcceleration",
@@ -2561,6 +2563,8 @@ const ContinuousMotionTypes2 = [
     "tiltCompensatedRotatedGyroscope",
     "tiltCompensatedGameRotatedLinearAcceleration",
     "tiltCompensatedRotatedLinearAcceleration",
+    "tiltCompensatedGameRotatedMagnetometer",
+    "tiltCompensatedRotatedMagnetometer",
 ];
 const ActivityTypes = [
     "still",
@@ -5124,6 +5128,8 @@ class SensorDataManager {
             case "tiltCompensatedRotatedGyroscope":
             case "tiltCompensatedGameRotatedLinearAcceleration":
             case "tiltCompensatedRotatedLinearAcceleration":
+            case "tiltCompensatedGameRotatedMagnetometer":
+            case "tiltCompensatedRotatedMagnetometer":
                 sensorData = this.motionSensorDataManager.parseVector3(dataView, scalar);
                 break;
             case "gameRotation":

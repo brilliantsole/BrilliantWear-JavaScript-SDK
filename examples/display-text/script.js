@@ -170,23 +170,6 @@ displayCanvasHelper.addEventListener("color", (event) => {
   }
 });
 
-// BRIGHTNESS
-/** @type {HTMLSelectElement} */
-const setDisplayBrightnessSelect = document.getElementById(
-  "setDisplayBrightnessSelect",
-);
-/** @type {HTMLOptGroupElement} */
-const setDisplayBrightnessSelectOptgroup =
-  setDisplayBrightnessSelect.querySelector("optgroup");
-// BS.DisplayBrightnesses.forEach((displayBrightness) => {
-//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-// });
-setDisplayBrightnessSelect.addEventListener("input", () => {
-  displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
-});
-
-setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
-
 // COLORS
 
 /** @type {HTMLTemplateElement} */

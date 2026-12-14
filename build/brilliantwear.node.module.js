@@ -21,9 +21,10 @@ import * as noble from '@stoprocent/noble';
 import noble__default from '@stoprocent/noble';
 import os from 'os';
 
+const __BRILLIANTWEAR__ENVIRONMENT__ = "__BRILLIANTWEAR__DEV__";
 const isInProduction =
-"__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__PROD__";
-const isInDev = "__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__DEV__";
+__BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__PROD__";
+const isInDev = __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__DEV__";
 const isInBrowser = typeof window !== "undefined" && typeof window?.document !== "undefined";
 let isInIframe = false;
 try {
@@ -157,6 +158,9 @@ class Console {
     }
     static create(type, levelFlags) {
         const console = this.#consoles[type] || new Console(type);
+        if (levelFlags) {
+            console.setLevelFlags(levelFlags);
+        }
         return console;
     }
     get log() {
@@ -1858,24 +1862,6 @@ function isTensorFlowAvailable() {
     }
     return Boolean(tf);
 }
-async function listTensorflowModels() {
-    if (!isTensorFlowAvailable()) {
-        return {};
-    }
-    const models = await tf.io.listModels();
-    return models;
-}
-async function getTensorFlowModel(url) {
-    const models = await listTensorflowModels();
-    const model = models[url];
-    if (model) {
-        return model;
-    }
-}
-async function isTensorFlowModelAvailable(url) {
-    const model = await getTensorFlowModel(url);
-    return Boolean(model);
-}
 
 const _console$$ = createConsole("CenterOfPressureModel", { log: false });
 class CenterOfPressureModel {
@@ -2525,6 +2511,8 @@ const MotionSensorTypes2 = [
     "tiltCompensatedRotatedGyroscope",
     "tiltCompensatedGameRotatedLinearAcceleration",
     "tiltCompensatedRotatedLinearAcceleration",
+    "tiltCompensatedGameRotatedMagnetometer",
+    "tiltCompensatedRotatedMagnetometer",
 ];
 const ContinuousMotionTypes2 = [
     "gameRotatedLinearAcceleration",
@@ -2537,6 +2525,8 @@ const ContinuousMotionTypes2 = [
     "tiltCompensatedRotatedGyroscope",
     "tiltCompensatedGameRotatedLinearAcceleration",
     "tiltCompensatedRotatedLinearAcceleration",
+    "tiltCompensatedGameRotatedMagnetometer",
+    "tiltCompensatedRotatedMagnetometer",
 ];
 const ActivityTypes = [
     "still",
@@ -5100,6 +5090,8 @@ class SensorDataManager {
             case "tiltCompensatedRotatedGyroscope":
             case "tiltCompensatedGameRotatedLinearAcceleration":
             case "tiltCompensatedRotatedLinearAcceleration":
+            case "tiltCompensatedGameRotatedMagnetometer":
+            case "tiltCompensatedRotatedMagnetometer":
                 sensorData = this.motionSensorDataManager.parseVector3(dataView, scalar);
                 break;
             case "gameRotation":
@@ -28453,5 +28445,5 @@ const ThrottleUtils = {
     debounce,
 };
 
-export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DiscoveredDevice, DisplayContextCommandTypes, DisplaySpriteContextCommandTypes, environment as Environment, EventUtils, LedTypes, LedValueTypes, NullScanner_default as NullScanner, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, ServerManager_default as ServerManager, Servers, ThrottleUtils, TxRxMessageTypes, UDPServer, WebSocketServer, englishRegex, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getTensorFlowModel, hexToRGB, isTensorFlowAvailable, isTensorFlowModelAvailable, listTensorflowModels, parseFont, projectColor, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, wildcardEventType };
+export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DiscoveredDevice, DisplayContextCommandTypes, DisplaySpriteContextCommandTypes, environment as Environment, EventUtils, LedTypes, LedValueTypes, NullScanner_default as NullScanner, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, ServerManager_default as ServerManager, Servers, ThrottleUtils, TxRxMessageTypes, UDPServer, WebSocketServer, englishRegex, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, hexToRGB, parseFont, projectColor, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, wildcardEventType };
 //# sourceMappingURL=brilliantwear.node.module.js.map

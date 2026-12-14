@@ -48,6 +48,8 @@ export const MotionSensorTypes2 = [
   "tiltCompensatedRotatedGyroscope",
   "tiltCompensatedGameRotatedLinearAcceleration",
   "tiltCompensatedRotatedLinearAcceleration",
+  "tiltCompensatedGameRotatedMagnetometer",
+  "tiltCompensatedRotatedMagnetometer",
 ] as const;
 export type MotionSensorType2 = (typeof MotionSensorTypes2)[number];
 
@@ -62,6 +64,8 @@ export const ContinuousMotionTypes2 = [
   "tiltCompensatedRotatedGyroscope",
   "tiltCompensatedGameRotatedLinearAcceleration",
   "tiltCompensatedRotatedLinearAcceleration",
+  "tiltCompensatedGameRotatedMagnetometer",
+  "tiltCompensatedRotatedMagnetometer",
 ] as const satisfies readonly MotionSensorType2[];
 export type ContinuousMotionType2 = (typeof ContinuousMotionTypes2)[number];
 
@@ -145,6 +149,18 @@ export interface MotionSensorDataEventMessages {
   };
   tiltCompensatedRotatedLinearAcceleration: {
     tiltCompensatedRotatedLinearAcceleration: Vector3;
+  };
+  // magnetometer in the same heading-neutral, tilt-compensated frame (devices with a magnetometer):
+  //   compass bearing of the forward axis = atan2(x, z), clockwise from magnetic north;
+  //   y = vertical field (with the horizontal part: field strength and dip).
+  // Removing the forward axis's heading cancels the frame's heading reference, so both give the
+  // same bearing (the game rotation's arbitrary heading doesn't matter); they differ only in which
+  // orientation supplies the tilt.
+  tiltCompensatedGameRotatedMagnetometer: {
+    tiltCompensatedGameRotatedMagnetometer: Vector3;
+  };
+  tiltCompensatedRotatedMagnetometer: {
+    tiltCompensatedRotatedMagnetometer: Vector3;
   };
 }
 

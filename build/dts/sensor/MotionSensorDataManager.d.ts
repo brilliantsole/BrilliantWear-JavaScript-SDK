@@ -2,9 +2,9 @@ export declare const MotionSensorTypes: readonly ["acceleration", "gravity", "li
 export type MotionSensorType = (typeof MotionSensorTypes)[number];
 export declare const ContinuousMotionTypes: readonly ["acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "gameRotation", "rotation", "orientation"];
 export type ContinuousMotionType = (typeof ContinuousMotionTypes)[number];
-export declare const MotionSensorTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration"];
+export declare const MotionSensorTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration", "tiltCompensatedGameRotatedMagnetometer", "tiltCompensatedRotatedMagnetometer"];
 export type MotionSensorType2 = (typeof MotionSensorTypes2)[number];
-export declare const ContinuousMotionTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration"];
+export declare const ContinuousMotionTypes2: readonly ["gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration", "tiltCompensatedGameRotatedMagnetometer", "tiltCompensatedRotatedMagnetometer"];
 export type ContinuousMotionType2 = (typeof ContinuousMotionTypes2)[number];
 import { Vector3, Quaternion, Euler } from "../utils/MathUtils.ts";
 import { ValueOf } from "../utils/TypeScriptUtils.ts";
@@ -95,6 +95,12 @@ export interface MotionSensorDataEventMessages {
     tiltCompensatedRotatedLinearAcceleration: {
         tiltCompensatedRotatedLinearAcceleration: Vector3;
     };
+    tiltCompensatedGameRotatedMagnetometer: {
+        tiltCompensatedGameRotatedMagnetometer: Vector3;
+    };
+    tiltCompensatedRotatedMagnetometer: {
+        tiltCompensatedRotatedMagnetometer: Vector3;
+    };
 }
 export type MotionSensorDataEventMessage = ValueOf<MotionSensorDataEventMessages>;
 declare class MotionSensorDataManager {
@@ -104,6 +110,6 @@ declare class MotionSensorDataManager {
     parseEuler(dataView: DataView<ArrayBuffer>, scalar: number, absolute?: boolean): Euler;
     parseStepCounter(dataView: DataView<ArrayBuffer>): number;
     parseActivity(dataView: DataView<ArrayBuffer>): Activity;
-    parseDeviceOrientation(dataView: DataView<ArrayBuffer>): "portraitUpright" | "landscapeLeft" | "portraitUpsideDown" | "landscapeRight" | "faceUp" | "faceDown" | "unknown";
+    parseDeviceOrientation(dataView: DataView<ArrayBuffer>): "unknown" | "portraitUpright" | "landscapeLeft" | "portraitUpsideDown" | "landscapeRight" | "faceUp" | "faceDown";
 }
 export default MotionSensorDataManager;

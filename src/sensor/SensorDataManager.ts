@@ -461,6 +461,8 @@ class SensorDataManager {
       case "tiltCompensatedRotatedGyroscope":
       case "tiltCompensatedGameRotatedLinearAcceleration":
       case "tiltCompensatedRotatedLinearAcceleration":
+      case "tiltCompensatedGameRotatedMagnetometer":
+      case "tiltCompensatedRotatedMagnetometer":
         sensorData = this.motionSensorDataManager.parseVector3(
           dataView,
           scalar,
