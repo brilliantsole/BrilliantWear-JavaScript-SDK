@@ -1,0 +1,149 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Cursor | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <script type="module" src="./script.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+      label {
+        margin-right: 0.75rem;
+        white-space: nowrap;
+      }
+      .controls {
+        margin: 0.5rem 0;
+        line-height: 2;
+      }
+      .cursorArea {
+        position: relative;
+        height: 60vh;
+        min-height: 300px;
+        background: #222;
+        border-radius: 0.5rem;
+        overflow: hidden;
+        cursor: crosshair;
+      }
+      .cursorArea.clutched {
+        outline: 3px solid orange;
+      }
+      .cursorDot {
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        margin: -7px 0 0 -7px;
+        border-radius: 50%;
+        background: red;
+        pointer-events: none;
+      }
+      .twistCanvas {
+        display: block;
+        width: 100%;
+        height: 170px;
+        margin: 0.5rem 0;
+        background: #f4f4f4;
+        border-radius: 0.5rem;
+      }
+      .cursorData {
+        font-size: 0.85rem;
+        margin: 0.5rem 0 0;
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Cursor | BrilliantWear JavaScript SDK</h1>
+    <p>
+      Air-mouse style pointer: turning about the vertical (yaw) moves the cursor
+      horizontally, pitching up and down moves it vertically, and rolling about
+      the finger is ignored. It works the same whichever way you face.
+    </p>
+    <p>
+      <b>calibrated</b> mode computes this here from <code>gyroscope</code> +
+      <code>gameRotation</code>, around the axis your finger actually rolls
+      about. Calibrate once: point your finger roughly level and twist it back
+      and forth like turning a key. That keeps roll out of pitch and yaw even if
+      the ring sits at an angle. <b>firmware</b> mode uses
+      <code>tiltCompensatedGameRotatedGyroscope</code>, whose forward axis is
+      fixed in the firmware.
+    </p>
+
+    <div class="controls">
+      <button id="toggleConnection">connect</button>
+      <button class="toggleCursor" disabled>enable cursor</button>
+      <button class="centerCursor">center</button>
+      <label>
+        mode
+        <select class="cursorMode">
+          <option value="calibrated">
+            calibrated (gyroscope + gameRotation)
+          </option>
+          <option value="firmware">
+            firmware (tiltCompensatedGameRotatedGyroscope)
+          </option>
+        </select>
+      </label>
+      <br />
+      <button class="calibrateCursor" disabled>
+        calibrate (twist finger for 3 s)
+      </button>
+      <button class="resetCalibration">reset calibration</button>
+      <span class="calibrationStatus"></span>
+      <br />
+      <label>
+        gain
+        <input
+          class="cursorGain"
+          type="range"
+          min="1"
+          max="40"
+          step="1"
+          value="12"
+        />
+      </label>
+      <label>
+        acceleration
+        <input
+          class="cursorAcceleration"
+          type="range"
+          min="0"
+          max="3"
+          step="0.1"
+          value="1"
+        />
+      </label>
+      <label>
+        deadband (°/s)
+        <input
+          class="cursorDeadband"
+          type="number"
+          min="0"
+          max="20"
+          step="0.5"
+          value="1.5"
+          style="width: 4em"
+        />
+      </label>
+      <br />
+      <label><input class="cursorInvertX" type="checkbox" /> invert x</label>
+      <label><input class="cursorInvertY" type="checkbox" /> invert y</label>
+      <label>
+        <input class="cursorClutch" type="checkbox" disabled />
+        only move while touching the trackpad
+      </label>
+    </div>
+
+    <canvas class="twistCanvas"></canvas>
+    <div class="cursorArea"><div class="cursorDot"></div></div>
+    <pre class="cursorData"></pre>
+  </body>
+</html>

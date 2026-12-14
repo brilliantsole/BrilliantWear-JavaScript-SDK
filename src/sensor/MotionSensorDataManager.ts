@@ -32,6 +32,43 @@ export const ContinuousMotionTypes = [
 ] as const satisfies readonly MotionSensorType[];
 export type ContinuousMotionType = (typeof ContinuousMotionTypes)[number];
 
+// Earth-frame ("rotated") versions of linearAcceleration / gyroscope / magnetometer.
+// "game" = rotated by gameRotation (accelerometer + gyroscope); the others by rotation
+// (+ magnetometer). Kept separate from MotionSensorTypes because SensorTypes maps the
+// firmware's sensor type index by position: these come after the PPG types, matching
+// where they are in the firmware's SensorType enum.
+export const MotionSensorTypes2 = [
+  "gameRotatedLinearAcceleration",
+  "rotatedLinearAcceleration",
+  "gameRotatedGyroscope",
+  "rotatedGyroscope",
+  "gameRotatedMagnetometer",
+  "rotatedMagnetometer",
+  "tiltCompensatedGameRotatedGyroscope",
+  "tiltCompensatedRotatedGyroscope",
+  "tiltCompensatedGameRotatedLinearAcceleration",
+  "tiltCompensatedRotatedLinearAcceleration",
+  "tiltCompensatedGameRotatedMagnetometer",
+  "tiltCompensatedRotatedMagnetometer",
+] as const;
+export type MotionSensorType2 = (typeof MotionSensorTypes2)[number];
+
+export const ContinuousMotionTypes2 = [
+  "gameRotatedLinearAcceleration",
+  "rotatedLinearAcceleration",
+  "gameRotatedGyroscope",
+  "rotatedGyroscope",
+  "gameRotatedMagnetometer",
+  "rotatedMagnetometer",
+  "tiltCompensatedGameRotatedGyroscope",
+  "tiltCompensatedRotatedGyroscope",
+  "tiltCompensatedGameRotatedLinearAcceleration",
+  "tiltCompensatedRotatedLinearAcceleration",
+  "tiltCompensatedGameRotatedMagnetometer",
+  "tiltCompensatedRotatedMagnetometer",
+] as const satisfies readonly MotionSensorType2[];
+export type ContinuousMotionType2 = (typeof ContinuousMotionTypes2)[number];
+
 import { Vector3, Quaternion, Euler } from "../utils/MathUtils.ts";
 import { ValueOf } from "../utils/TypeScriptUtils.ts";
 
@@ -83,6 +120,48 @@ export interface MotionSensorDataEventMessages {
   activity: { activity: Activity };
   deviceOrientation: { deviceOrientation: DeviceOrientation };
   tapDetector: { tapDetector: Object };
+
+  // world frame (same frame as gameRotation / rotation, y = up)
+  gameRotatedLinearAcceleration: { gameRotatedLinearAcceleration: Vector3 };
+  rotatedLinearAcceleration: { rotatedLinearAcceleration: Vector3 };
+  // gravity-referenced angular velocity: y = rotation about the vertical, x/z = horizontal
+  gameRotatedGyroscope: { gameRotatedGyroscope: Vector3 };
+  rotatedGyroscope: { rotatedGyroscope: Vector3 };
+  gameRotatedMagnetometer: { gameRotatedMagnetometer: Vector3 };
+  rotatedMagnetometer: { rotatedMagnetometer: Vector3 };
+  // heading-neutral, tilt-compensated frame (doesn't depend on which way the device faces):
+  //   x = pitch: about the level axis across the device's forward axis (e.g. finger)
+  //   y = yaw:   about the vertical
+  //   z = roll:  about the forward axis, projected level
+  // e.g. for a cursor: horizontal from y, vertical from x, ignore z.
+  // x and z signs depend on the IMU (negated on icm42688 vs lsm6ds3).
+  tiltCompensatedGameRotatedGyroscope: {
+    tiltCompensatedGameRotatedGyroscope: Vector3;
+  };
+  tiltCompensatedRotatedGyroscope: { tiltCompensatedRotatedGyroscope: Vector3 };
+  // linear acceleration (gravity removed) in the same heading-neutral, tilt-compensated frame, in g:
+  //   x = sideways (left), y = up, z = forward (the forward axis, projected level)
+  // A move in a given direction relative to where the device points reads on the same axis
+  // whichever way you face and however the device is twisted, e.g. for gesture models.
+  // x and z signs depend on the IMU (negated on icm42688 vs lsm6ds3).
+  tiltCompensatedGameRotatedLinearAcceleration: {
+    tiltCompensatedGameRotatedLinearAcceleration: Vector3;
+  };
+  tiltCompensatedRotatedLinearAcceleration: {
+    tiltCompensatedRotatedLinearAcceleration: Vector3;
+  };
+  // magnetometer in the same heading-neutral, tilt-compensated frame (devices with a magnetometer):
+  //   compass bearing of the forward axis = atan2(x, z), clockwise from magnetic north;
+  //   y = vertical field (with the horizontal part: field strength and dip).
+  // Removing the forward axis's heading cancels the frame's heading reference, so both give the
+  // same bearing (the game rotation's arbitrary heading doesn't matter); they differ only in which
+  // orientation supplies the tilt.
+  tiltCompensatedGameRotatedMagnetometer: {
+    tiltCompensatedGameRotatedMagnetometer: Vector3;
+  };
+  tiltCompensatedRotatedMagnetometer: {
+    tiltCompensatedRotatedMagnetometer: Vector3;
+  };
 }
 
 export type MotionSensorDataEventMessage =

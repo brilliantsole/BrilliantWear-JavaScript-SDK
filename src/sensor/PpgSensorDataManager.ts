@@ -112,7 +112,7 @@ export type PpgSensorEventDispatcher = EventDispatcher<
   PpgSensorEventMessages
 >;
 
-const _console = createConsole("PpgSensorDataManager", { log: true });
+const _console = createConsole("PpgSensorDataManager", { log: false });
 
 class PpgSensorDataManager {
   constructor() {

@@ -10,6 +10,8 @@ import MotionSensorDataManager, {
   MotionSensorDataEventMessages,
   MotionSensorTypes,
   ContinuousMotionTypes,
+  MotionSensorTypes2,
+  ContinuousMotionTypes2,
 } from "./MotionSensorDataManager.ts";
 import PpgSensorDataManager, {
   PpgSensorDataEventMessages,
@@ -97,6 +99,7 @@ export const SensorTypes = [
   ...TemperatureSensorTypes,
   ...SwitchSensorTypes,
   ...PpgSensorTypes,
+  ...MotionSensorTypes2, // must stay after PpgSensorTypes - index = firmware SensorType enum value
 ] as const;
 export type SensorType = (typeof SensorTypes)[number];
 
@@ -107,6 +110,7 @@ export const ContinuousSensorTypes = [
   ...ContinuousLightSensorTypes,
   ...ContinuousTemperatureSensorTypes,
   ...ContinuousPpgSensorTypes,
+  ...ContinuousMotionTypes2,
 ] as const;
 export type ContinuousSensorType = (typeof ContinuousSensorTypes)[number];
 
@@ -447,6 +451,18 @@ class SensorDataManager {
       case "linearAcceleration":
       case "gyroscope":
       case "magnetometer":
+      case "gameRotatedLinearAcceleration":
+      case "rotatedLinearAcceleration":
+      case "gameRotatedGyroscope":
+      case "rotatedGyroscope":
+      case "gameRotatedMagnetometer":
+      case "rotatedMagnetometer":
+      case "tiltCompensatedGameRotatedGyroscope":
+      case "tiltCompensatedRotatedGyroscope":
+      case "tiltCompensatedGameRotatedLinearAcceleration":
+      case "tiltCompensatedRotatedLinearAcceleration":
+      case "tiltCompensatedGameRotatedMagnetometer":
+      case "tiltCompensatedRotatedMagnetometer":
         sensorData = this.motionSensorDataManager.parseVector3(
           dataView,
           scalar,
@@ -548,6 +564,12 @@ class SensorDataManager {
         break;
       case "trackpadTouchAreas":
         sensorData = this.trackpadSensorDataManager.parseTouchAreas(
+          dataView,
+          scalar,
+        );
+        break;
+      case "trackpadHeatmaps":
+        sensorData = this.trackpadSensorDataManager.parseHeatmaps(
           dataView,
           scalar,
         );

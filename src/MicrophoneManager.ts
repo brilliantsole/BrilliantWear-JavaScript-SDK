@@ -92,6 +92,7 @@ export interface MicrophoneEventMessages {
     samples: Float32Array;
     sampleRate: MicrophoneSampleRate;
     bitDepth: MicrophoneBitDepth;
+    /** samples missing right before this packet (lost packets, fifo overruns, or VAD silence) */
     skippedSamples: number;
   };
   isRecordingMicrophone: {
@@ -234,7 +235,7 @@ class MicrophoneManager {
     // this.#assertIsNotDisabled();
     await this.#sendMicrophoneCommand("start", sendImmediately);
   }
-  async stop(sendImmediately?: boolean) {
+  async stop(stopRecording?: boolean, sendImmediately?: boolean) {
     if (this.microphoneStatus == "idle") {
       _console.log("microphone is already idle");
       return;
@@ -379,6 +380,7 @@ class MicrophoneManager {
     if (this.#isRecording && this.#microphoneRecordingData) {
       // only fill gaps that happen during a recording - not the time before its first packet
       if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
+        _console.log(`adding ${skippedSamples} samples of silence`);
         this.#microphoneRecordingData.push(new Float32Array(skippedSamples)); // silence
       }
       this.#microphoneRecordingData.push(samples);
