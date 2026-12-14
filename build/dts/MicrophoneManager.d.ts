@@ -65,7 +65,7 @@ declare class MicrophoneManager {
         signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "microphoneStatus" | "microphoneCommand" | "getMicrophoneConfiguration" | "setMicrophoneConfiguration" | "microphoneData" | "isRecordingMicrophone" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "microphoneRecording", MicrophoneEventMessages, T>>;
     requestRequiredInformation(): void;
-    get microphoneStatus(): "idle" | "disabled" | "streaming" | "vad" | "inferencing";
+    get microphoneStatus(): "vad" | "inferencing" | "idle" | "streaming" | "disabled";
     start(sendImmediately?: boolean): Promise<void>;
     stop(stopRecording?: boolean, sendImmediately?: boolean): Promise<void>;
     vad(sendImmediately?: boolean): Promise<void>;
