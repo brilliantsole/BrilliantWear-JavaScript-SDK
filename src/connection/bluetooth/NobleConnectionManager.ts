@@ -9,6 +9,7 @@ import {
   allServiceUUIDs,
   getServiceNameFromUUID,
   getCharacteristicNameFromUUID,
+  ignoredServiceNames,
   allCharacteristicNames,
   getCharacteristicProperties,
   optionalCharacteristicNames,
@@ -333,19 +334,16 @@ class NobleConnectionManager extends BluetoothConnectionManager {
     for (const index in services) {
       const service = services[index];
       _console.log("service", service.uuid);
-      if (service.uuid == "1800") {
-        _console.log("skipping 1800");
-        continue;
-      }
-      if (service.uuid == "1801") {
-        _console.log("skipping 1801");
-        continue;
-      }
       const serviceName = getServiceNameFromUUID(service.uuid)!;
-      _console.assertWithError(
-        serviceName,
-        `no name found for service uuid "${service.uuid}"`,
-      );
+      if (!serviceName) {
+        // a service the SDK doesn't know about - skip it
+        _console.log(`no name found for service uuid "${service.uuid}" - skipping`);
+        continue;
+      }
+      if (ignoredServiceNames.includes(serviceName)) {
+        _console.log(`skipping "${serviceName}" service`);
+        continue;
+      }
       _console.log({ serviceName });
       this.#services.set(serviceName, service);
       service.name = serviceName;

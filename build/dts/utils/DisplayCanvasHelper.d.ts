@@ -63,6 +63,7 @@ export interface DisplayCanvasHelperEventMessages {
         device: Device;
         spriteSheet: DisplaySpriteSheet;
         spriteSheetName: string;
+        success: boolean;
     };
     deviceUpdated: {
         device: Device;

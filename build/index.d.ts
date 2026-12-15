@@ -1957,6 +1957,7 @@ interface DisplayCanvasHelperEventMessages {
         device: Device;
         spriteSheet: DisplaySpriteSheet;
         spriteSheetName: string;
+        success: boolean;
     };
     deviceUpdated: {
         device: Device;
@@ -2257,6 +2258,8 @@ interface DisplayEventMessages {
     displaySpriteSheetUploadComplete: {
         spriteSheetName: string;
         spriteSheet: DisplaySpriteSheet;
+        /** false if the device couldn't load it (eg not enough memory) */
+        success: boolean;
     };
     displayDraw: {};
     displayContextCommands: {
@@ -2435,6 +2438,8 @@ declare class DisplayManager implements DisplayManagerInterface {
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     parseContextCommands(dataView: DataView, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     get isReady(): boolean;
+    get minReadyInterval(): number;
+    set minReadyInterval(newMinReadyInterval: number);
     get spriteSheets(): Record<string, DisplaySpriteSheet>;
     get spriteSheetIndices(): Record<string, number>;
     getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
@@ -2961,7 +2966,7 @@ declare class ClientConnectionManager extends BaseConnectionManager {
     onClientMessage(dataView: DataView<ArrayBuffer>): void;
 }
 
-type BluetoothServiceName = "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
+type BluetoothServiceName = "genericAccess" | "genericAttribute" | "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
 
 type BluetoothCharacteristicName = DeviceInformationType | "batteryLevel" | "rx" | "tx" | "smp" | "dfuButtonless" | "dfuControl" | "dfuPacket" | "legacyDfuControl" | "legacyDfuPacket" | "legacyDfuVersion";
 declare const dfuBluetoothUUIDs: {
@@ -2976,6 +2981,8 @@ declare const dfuBluetoothUUIDs: {
         packet: string;
     };
 };
+/** services that are recognized but skipped (their characteristics aren't discovered, read or subscribed to) */
+declare const ignoredServiceNames: BluetoothServiceName[];
 /** characteristics that are optional (a device doesn't need them to be considered connected) */
 declare const optionalCharacteristicNames: BluetoothCharacteristicName[];
 declare const serviceUUIDs: BluetoothServiceUUID[];
@@ -3002,12 +3009,13 @@ declare const bluetoothUUIDs_d_dfuBluetoothUUIDs: typeof dfuBluetoothUUIDs;
 declare const bluetoothUUIDs_d_getCharacteristicNameFromUUID: typeof getCharacteristicNameFromUUID;
 declare const bluetoothUUIDs_d_getCharacteristicProperties: typeof getCharacteristicProperties;
 declare const bluetoothUUIDs_d_getServiceNameFromUUID: typeof getServiceNameFromUUID;
+declare const bluetoothUUIDs_d_ignoredServiceNames: typeof ignoredServiceNames;
 declare const bluetoothUUIDs_d_optionalCharacteristicNames: typeof optionalCharacteristicNames;
 declare const bluetoothUUIDs_d_optionalServiceUUIDs: typeof optionalServiceUUIDs;
 declare const bluetoothUUIDs_d_serviceDataUUID: typeof serviceDataUUID;
 declare const bluetoothUUIDs_d_serviceUUIDs: typeof serviceUUIDs;
 declare namespace bluetoothUUIDs_d {
-  export { bluetoothUUIDs_d_allCharacteristicNames as allCharacteristicNames, bluetoothUUIDs_d_allCharacteristicUUIDs as allCharacteristicUUIDs, bluetoothUUIDs_d_allServiceUUIDs as allServiceUUIDs, bluetoothUUIDs_d_characteristicNames as characteristicNames, bluetoothUUIDs_d_characteristicUUIDs as characteristicUUIDs, bluetoothUUIDs_d_dfuBluetoothUUIDs as dfuBluetoothUUIDs, bluetoothUUIDs_d_getCharacteristicNameFromUUID as getCharacteristicNameFromUUID, bluetoothUUIDs_d_getCharacteristicProperties as getCharacteristicProperties, bluetoothUUIDs_d_getServiceNameFromUUID as getServiceNameFromUUID, bluetoothUUIDs_d_optionalCharacteristicNames as optionalCharacteristicNames, bluetoothUUIDs_d_optionalServiceUUIDs as optionalServiceUUIDs, bluetoothUUIDs_d_serviceDataUUID as serviceDataUUID, bluetoothUUIDs_d_serviceUUIDs as serviceUUIDs };
+  export { bluetoothUUIDs_d_allCharacteristicNames as allCharacteristicNames, bluetoothUUIDs_d_allCharacteristicUUIDs as allCharacteristicUUIDs, bluetoothUUIDs_d_allServiceUUIDs as allServiceUUIDs, bluetoothUUIDs_d_characteristicNames as characteristicNames, bluetoothUUIDs_d_characteristicUUIDs as characteristicUUIDs, bluetoothUUIDs_d_dfuBluetoothUUIDs as dfuBluetoothUUIDs, bluetoothUUIDs_d_getCharacteristicNameFromUUID as getCharacteristicNameFromUUID, bluetoothUUIDs_d_getCharacteristicProperties as getCharacteristicProperties, bluetoothUUIDs_d_getServiceNameFromUUID as getServiceNameFromUUID, bluetoothUUIDs_d_ignoredServiceNames as ignoredServiceNames, bluetoothUUIDs_d_optionalCharacteristicNames as optionalCharacteristicNames, bluetoothUUIDs_d_optionalServiceUUIDs as optionalServiceUUIDs, bluetoothUUIDs_d_serviceDataUUID as serviceDataUUID, bluetoothUUIDs_d_serviceUUIDs as serviceUUIDs };
   export type { bluetoothUUIDs_d_BluetoothCharacteristicName as BluetoothCharacteristicName, bluetoothUUIDs_d_BluetoothServiceName as BluetoothServiceName };
 }
 

@@ -14,6 +14,7 @@ import {
   optionalServiceUUIDs,
   getServiceNameFromUUID,
   getCharacteristicNameFromUUID,
+  ignoredServiceNames,
   getCharacteristicProperties,
   BluetoothCharacteristicName,
   BluetoothServiceName,
@@ -213,11 +214,16 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
       const service = services[serviceIndex] as BluetoothService;
       _console.log({ service });
       const serviceName = getServiceNameFromUUID(service.uuid)!;
-      _console.assertWithError(
-        serviceName,
-        `no name found for service uuid "${service.uuid}"`,
-      );
+      if (!serviceName) {
+        // a service the SDK doesn't know about - skip it
+        _console.log(`no name found for service uuid "${service.uuid}" - skipping`);
+        continue;
+      }
       _console.log(`got "${serviceName}" service`);
+      if (ignoredServiceNames.includes(serviceName)) {
+        _console.log(`skipping "${serviceName}" service`);
+        continue;
+      }
       service.name = serviceName;
       this.#services.set(serviceName, service);
       _console.log(`getting characteristics for "${serviceName}" service`);

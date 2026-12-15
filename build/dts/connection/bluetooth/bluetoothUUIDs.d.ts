@@ -1,4 +1,4 @@
-export type BluetoothServiceName = "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
+export type BluetoothServiceName = "genericAccess" | "genericAttribute" | "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
 import { DeviceInformationType } from "../../DeviceInformationManager.ts";
 export type BluetoothCharacteristicName = DeviceInformationType | "batteryLevel" | "rx" | "tx" | "smp" | "dfuButtonless" | "dfuControl" | "dfuPacket" | "legacyDfuControl" | "legacyDfuPacket" | "legacyDfuVersion";
 export declare const dfuBluetoothUUIDs: {
@@ -13,6 +13,8 @@ export declare const dfuBluetoothUUIDs: {
         packet: string;
     };
 };
+/** services that are recognized but skipped (their characteristics aren't discovered, read or subscribed to) */
+export declare const ignoredServiceNames: BluetoothServiceName[];
 /** characteristics that are optional (a device doesn't need them to be considered connected) */
 export declare const optionalCharacteristicNames: BluetoothCharacteristicName[];
 export declare const serviceUUIDs: BluetoothServiceUUID[];

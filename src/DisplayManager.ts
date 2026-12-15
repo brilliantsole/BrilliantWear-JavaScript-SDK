@@ -253,6 +253,9 @@ export const DisplayEventTypes = [
 ] as const;
 export type DisplayEventType = (typeof DisplayEventTypes)[number];
 
+/** sent by the device in place of a spriteSheet index when it couldn't load the spriteSheet */
+export const DisplaySpriteSheetIndexNone = 255;
+
 export interface DisplayEventMessages {
   isDisplayAvailable: { isDisplayAvailable: boolean };
   displayStatus: {
@@ -298,6 +301,8 @@ export interface DisplayEventMessages {
   displaySpriteSheetUploadComplete: {
     spriteSheetName: string;
     spriteSheet: DisplaySpriteSheet;
+    /** false if the device couldn't load it (eg not enough memory) */
+    success: boolean;
   };
   displayDraw: {};
   displayContextCommands: {
@@ -3576,7 +3581,17 @@ class DisplayManager implements DisplayManagerInterface {
   }
   #lastReadyTime = 0;
   #lastShowRequestTime = 0;
-  #minReadyInterval = 60; // Forced delay due to Frame's fpga timing...
+  // Minimum time between displayReady events. The firmware now only sends displayReady once the display hardware has
+  // swapped and cleared its buffers, so no fixed delay is needed. For older Frame firmware (which replied immediately),
+  // set this to 60.
+  #minReadyInterval = 0;
+  get minReadyInterval() {
+    return this.#minReadyInterval;
+  }
+  set minReadyInterval(newMinReadyInterval: number) {
+    _console.assertTypeWithError(newMinReadyInterval, "number");
+    this.#minReadyInterval = Math.max(0, newMinReadyInterval);
+  }
   #waitBeforeReady = true;
   async #onDisplayReady() {
     _console.log("onDisplayReady");
@@ -3706,7 +3721,14 @@ class DisplayManager implements DisplayManagerInterface {
     }
     if (this.#pendingSpriteSheet == spriteSheet) {
       _console.log("spriteSheet already pending");
-      await this.waitForEvent("displaySpriteSheetUploadComplete");
+      const { message } = await this.waitForEvent(
+        "displaySpriteSheetUploadComplete",
+      );
+      if (!message.success) {
+        throw new Error(
+          `device failed to load spriteSheet "${spriteSheet.name}" (eg not enough memory)`,
+        );
+      }
       return;
     }
     spriteSheet = this.#displayCanvasHelper
@@ -3753,18 +3775,25 @@ class DisplayManager implements DisplayManagerInterface {
     );
     this.#setSpriteSheetName(this.#pendingSpriteSheet.name, false);
     const abortController = new AbortController();
-    const promise = new Promise<boolean>((resolve) => {
+    const promise = new Promise<{
+      isSameSpriteSheet: boolean;
+      success: boolean;
+    }>((resolve) => {
       this.eventDispatcher.addEventListener(
         "displaySpriteSheetUploadComplete",
         (event) => {
-          const { spriteSheetName, spriteSheet: _spriteSheet } = event.message;
+          const {
+            spriteSheetName,
+            spriteSheet: _spriteSheet,
+            success,
+          } = event.message;
           if (spriteSheetName == spriteSheet.name) {
             const isSameSpriteSheet = spriteSheet == _spriteSheet;
             _console.log("finished uploading spriteSheet", {
               isSameSpriteSheet,
             });
             abortController.abort();
-            resolve(isSameSpriteSheet);
+            resolve({ isSameSpriteSheet, success });
           } else {
             _console.log(
               `different spriteSheet was uploaded (got "${spriteSheetName}", expected "${spriteSheet.name}") - waiting for right one`,
@@ -3775,9 +3804,14 @@ class DisplayManager implements DisplayManagerInterface {
       );
     });
     this.sendFile("spriteSheet", buffer, includeHeader);
-    const isSameSpriteSheet = await promise;
+    const { isSameSpriteSheet, success } = await promise;
 
-    _console.log({ isSameSpriteSheet });
+    _console.log({ isSameSpriteSheet, success });
+    if (!success) {
+      throw new Error(
+        `device failed to load spriteSheet "${spriteSheet.name}" (eg not enough memory)`,
+      );
+    }
   }
   connectionType?: ConnectionType;
   get isClientConnectionType() {
@@ -4205,6 +4239,24 @@ class DisplayManager implements DisplayManagerInterface {
     );
   }
 
+  #onSpriteSheetLoadFailed(spriteSheetName: string) {
+    _console.error(
+      `device failed to load spriteSheet "${spriteSheetName}" (eg not enough memory)`,
+    );
+    this.#pendingSpriteSheetIndex = undefined;
+    // the device may have dropped its old copy while making room, so don't assume it still has one
+    delete this.#spriteSheetIndices[spriteSheetName];
+    delete this.#spriteSheets[spriteSheetName];
+    const spriteSheet = this.#pendingSpriteSheet;
+    this.#pendingSpriteSheet = undefined;
+    if (spriteSheet) {
+      this.#dispatchEvent("displaySpriteSheetUploadComplete", {
+        spriteSheet,
+        spriteSheetName,
+        success: false,
+      });
+    }
+  }
   #parseSpriteSheetIndex(dataView: DataView<ArrayBuffer>) {
     const spriteSheetIndex = dataView.getUint8(0);
     this.#onSpriteSheetIndex(spriteSheetIndex);
@@ -4215,10 +4267,12 @@ class DisplayManager implements DisplayManagerInterface {
       spriteSheetName: this.#pendingSpriteSheetName,
       spriteSheetIndex,
     });
-    // TODO: - a spriteSheetIndex of 255 implies a failure (eg not enough memory)
-    // TODO: - note if a spriteSheetIndex overwrites an existing spriteSheet (overwrite)
     if (this.#pendingSpriteSheetName == undefined) {
       _console.log("pendingSpriteSheetName is undefined - skipping");
+      return;
+    }
+    if (spriteSheetIndex == DisplaySpriteSheetIndexNone) {
+      this.#onSpriteSheetLoadFailed(this.#pendingSpriteSheetName);
       return;
     }
     if (this.#pendingSpriteSheetName == undefined) {
@@ -4236,6 +4290,17 @@ class DisplayManager implements DisplayManagerInterface {
     }
     this.#pendingSpriteSheetIndex = undefined;
 
+    // the device may have reused this slot (evicting a sheet the app marked unused): forget whatever was there
+    for (const [name, index] of Object.entries(this.#spriteSheetIndices)) {
+      if (index == spriteSheetIndex && name != this.#pendingSpriteSheetName) {
+        _console.log(
+          `spriteSheet "${name}" was replaced by "${this.#pendingSpriteSheetName}" at spriteSheetIndex #${spriteSheetIndex}`,
+        );
+        delete this.#spriteSheetIndices[name];
+        delete this.#spriteSheets[name];
+      }
+    }
+
     this.#spriteSheets[this.#pendingSpriteSheetName!] =
       this.#pendingSpriteSheet!;
     this.#spriteSheetIndices[this.#pendingSpriteSheetName!] = spriteSheetIndex;
@@ -4247,6 +4312,7 @@ class DisplayManager implements DisplayManagerInterface {
     this.#dispatchEvent("displaySpriteSheetUploadComplete", {
       spriteSheet,
       spriteSheetName: spriteSheet.name,
+      success: true,
     });
     this.onParseFile({
       fileType: "spriteSheet",

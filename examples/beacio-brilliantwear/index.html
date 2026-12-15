@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tap to record</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 17px -apple-system, system-ui, sans-serif; margin: 16px; color: #111; background: #fff; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  p { line-height: 1.45; margin: 8px 0; }
+  ol.steps { padding-left: 1.3em; line-height: 1.5; margin: 8px 0 14px; }
+  button { font-size: 17px; padding: 12px 16px; margin: 4px 6px 4px 0; border-radius: 10px; border: 1px solid #888; background: #f4f4f4; }
+  button.main { background: #0a62d0; color: #fff; border-color: #0a62d0; }
+  select { font-size: 16px; padding: 6px; }
+  .state { font-size: 40px; font-weight: 700; padding: 18px 16px 6px; border-radius: 14px 14px 0 0; margin-top: 12px; }
+  .state.disconnected { background: #e6e6e6; color: #444; }
+  .state.connected { background: #dff3e3; color: #0d6b25; }
+  .state.recording { background: #fde2e1; color: #b3140c; }
+  #state-detail { padding: 0 16px 14px; border-radius: 0 0 14px 14px; background: #f4f4f4; line-height: 1.4; }
+  #rule { font-size: 15px; color: #333; margin: 10px 0 4px; }
+  h2 { font-size: 19px; margin: 22px 0 6px; }
+  audio { width: 100%; margin: 6px 0; }
+  #stretches { padding-left: 0; list-style: none; margin: 8px 0; }
+  #stretches li { padding: 8px 0; border-top: 1px solid #ddd; }
+  #stretches li span { display: block; }
+  #stretches li small { display: block; color: #555; margin-top: 2px; }
+  #recording-now { color: #b3140c; padding: 8px 0; border-top: 1px solid #ddd; }
+  #stretches li a { font-size: 15px; }
+  .quiet { color: #555; font-size: 15px; }
+  details { margin-top: 20px; }
+  #log { white-space: pre-wrap; font: 12px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<h1>Tap to record</h1>
+<p>After you approve a website's rule for a device, beacio answers that device with Safari closed and your iPhone
+  locked. beacio stays connected to that device and reconnects by itself.</p>
+<p>This page's rule: a tap on the board starts recording, the next tap stops it. Only the page's own script pauses
+  while Safari is in the background; beacio keeps what the board sends meanwhile and hands it to the page, in order,
+  each value with its own time, when you open the page again. Every stretch you record is added to one recording.</p>
+<ol class="steps">
+  <li>Tap <b>Connect</b> and choose the board.</li>
+  <li>Tap <b>Let beacio's app answer the taps</b>. beacio asks "Add a Rule?": approve it there.</li>
+  <li>Tap the board to record, and again to stop. Leave Safari or lock the phone whenever you like.</li>
+</ol>
+
+<label class="quiet">Audio: <select id="coding">
+  <option value="16-adpcm4">16 kHz, 4-bit ADPCM (sharp, and the smallest)</option>
+  <option value="8-mulaw">8 kHz, 8-bit mu-law</option>
+  <option value="16-mulaw">16 kHz, 8-bit mu-law (some samples may be cut on the link and filled in)</option>
+</select></label>
+<div>
+  <button id="connect" class="main">Connect</button>
+  <button id="offer" class="main" hidden>Let beacio's app answer the taps</button>
+</div>
+
+<div id="state" class="state disconnected">Disconnected</div>
+<div id="state-detail">Tap Connect and choose the board.</div>
+<div id="rule"></div>
+
+<h2>Recordings</h2>
+<div id="total" class="quiet">Nothing recorded yet.</div>
+<div><button id="clear" hidden>Clear all</button></div>
+<div class="quiet">Each stretch, from a tap to the next, is its own recording, newest first. <span id="kept"></span></div>
+<div id="recording-now" hidden></div>
+<ul id="stretches"></ul>
+
+<details>
+  <summary class="quiet">What the page saw</summary>
+  <div id="log"></div>
+</details>
+
+<!-- Keep the version on all four script URLs in sync, and change it when publishing a change to any script. -->
+<script src="device.js?v=2.2.4.1"></script>
+<script src="voice-decoder.js?v=2.2.4.1"></script>
+<script src="record.js?v=2.2.4.1"></script>
+<script src="app.js?v=2.2.4.1"></script>
+</body>
+</html>

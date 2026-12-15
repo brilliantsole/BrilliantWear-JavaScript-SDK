@@ -24,6 +24,13 @@ if (typeof BluetoothUUID == "undefined") {
     }
 
     switch (uuid) {
+      case "generic_access":
+        uuid = "1800";
+        break;
+      case "generic_attribute":
+        uuid = "1801";
+        break;
+
       case "battery_service":
         uuid = "180F";
         break;
@@ -94,6 +101,8 @@ function stringToServiceUUID(identifier: string): BluetoothServiceUUID {
 }
 
 export type BluetoothServiceName =
+  | "genericAccess"
+  | "genericAttribute"
   | "deviceInformation"
   | "battery"
   | "main"
@@ -130,6 +139,15 @@ interface BluetoothServicesInformation {
 }
 const bluetoothUUIDs: BluetoothServicesInformation = Object.freeze({
   services: {
+    // standard GAP/GATT services: some browsers (e.g. beacio) list them, but the SDK doesn't use them
+    genericAccess: {
+      uuid: stringToServiceUUID("generic_access"),
+      characteristics: {},
+    },
+    genericAttribute: {
+      uuid: stringToServiceUUID("generic_attribute"),
+      characteristics: {},
+    },
     deviceInformation: {
       uuid: stringToServiceUUID("device_information"),
       characteristics: {
@@ -217,6 +235,12 @@ export const dfuBluetoothUUIDs = {
     packet: bluetoothUUIDs.services.legacyDfu.characteristics.legacyDfuPacket!.uuid as string,
   },
 };
+
+/** services that are recognized but skipped (their characteristics aren't discovered, read or subscribed to) */
+export const ignoredServiceNames: BluetoothServiceName[] = [
+  "genericAccess",
+  "genericAttribute",
+];
 
 /** characteristics that are optional (a device doesn't need them to be considered connected) */
 export const optionalCharacteristicNames: BluetoothCharacteristicName[] = [

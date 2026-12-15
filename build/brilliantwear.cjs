@@ -225,7 +225,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-15T03:39:10.765Z";
+const BuildTime = "2026-12-15T23:14:06.486Z";
 
 const _console$1c = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
@@ -12514,12 +12514,13 @@ let DisplayCanvasHelper = (() => {
         }
         #onDeviceDisplaySpriteSheetUploadComplete(event) {
             const device = event.target;
-            const { spriteSheet, spriteSheetName } = event.message;
-            _console$G.log("displaySpriteSheetUploadComplete", spriteSheet, spriteSheetName);
+            const { spriteSheet, spriteSheetName, success } = event.message;
+            _console$G.log("displaySpriteSheetUploadComplete", success, spriteSheet, spriteSheetName);
             this.#dispatchEvent("deviceSpriteSheetUploadComplete", {
                 device,
                 spriteSheet,
                 spriteSheetName,
+                success,
             });
         }
         async #onDeviceDisplayContextCommands(event) {
@@ -16110,6 +16111,7 @@ const DisplayEventTypes = [
     "displaySpriteSheetUploadComplete",
     "displayDraw",
 ];
+const DisplaySpriteSheetIndexNone = 255;
 const MinSpriteSheetNameLength = 1;
 const MaxSpriteSheetNameLength = 30;
 function ForwardToHelper(originalMethod, context) {
@@ -18046,7 +18048,14 @@ let DisplayManager = (() => {
         }
         #lastReadyTime = 0;
         #lastShowRequestTime = 0;
-        #minReadyInterval = 60;
+        #minReadyInterval = 0;
+        get minReadyInterval() {
+            return this.#minReadyInterval;
+        }
+        set minReadyInterval(newMinReadyInterval) {
+            _console$E.assertTypeWithError(newMinReadyInterval, "number");
+            this.#minReadyInterval = Math.max(0, newMinReadyInterval);
+        }
         #waitBeforeReady = true;
         async #onDisplayReady() {
             _console$E.log("onDisplayReady");
@@ -18144,7 +18153,10 @@ let DisplayManager = (() => {
             }
             if (this.#pendingSpriteSheet == spriteSheet) {
                 _console$E.log("spriteSheet already pending");
-                await this.waitForEvent("displaySpriteSheetUploadComplete");
+                const { message } = await this.waitForEvent("displaySpriteSheetUploadComplete");
+                if (!message.success) {
+                    throw new Error(`device failed to load spriteSheet "${spriteSheet.name}" (eg not enough memory)`);
+                }
                 return;
             }
             spriteSheet = this.#displayCanvasHelper
@@ -18171,14 +18183,14 @@ let DisplayManager = (() => {
             const abortController = new AbortController();
             const promise = new Promise((resolve) => {
                 this.eventDispatcher.addEventListener("displaySpriteSheetUploadComplete", (event) => {
-                    const { spriteSheetName, spriteSheet: _spriteSheet } = event.message;
+                    const { spriteSheetName, spriteSheet: _spriteSheet, success, } = event.message;
                     if (spriteSheetName == spriteSheet.name) {
                         const isSameSpriteSheet = spriteSheet == _spriteSheet;
                         _console$E.log("finished uploading spriteSheet", {
                             isSameSpriteSheet,
                         });
                         abortController.abort();
-                        resolve(isSameSpriteSheet);
+                        resolve({ isSameSpriteSheet, success });
                     }
                     else {
                         _console$E.log(`different spriteSheet was uploaded (got "${spriteSheetName}", expected "${spriteSheet.name}") - waiting for right one`);
@@ -18186,8 +18198,11 @@ let DisplayManager = (() => {
                 }, { signal: abortController.signal });
             });
             this.sendFile("spriteSheet", buffer, includeHeader);
-            const isSameSpriteSheet = await promise;
-            _console$E.log({ isSameSpriteSheet });
+            const { isSameSpriteSheet, success } = await promise;
+            _console$E.log({ isSameSpriteSheet, success });
+            if (!success) {
+                throw new Error(`device failed to load spriteSheet "${spriteSheet.name}" (eg not enough memory)`);
+            }
         }
         connectionType;
         get isClientConnectionType() {
@@ -18400,6 +18415,21 @@ let DisplayManager = (() => {
         async drawSpriteFromSpriteSheet(offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending, displayCanvasHelper) {
             return drawSpriteFromSpriteSheet(this, offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending);
         }
+        #onSpriteSheetLoadFailed(spriteSheetName) {
+            _console$E.error(`device failed to load spriteSheet "${spriteSheetName}" (eg not enough memory)`);
+            this.#pendingSpriteSheetIndex = undefined;
+            delete this.#spriteSheetIndices[spriteSheetName];
+            delete this.#spriteSheets[spriteSheetName];
+            const spriteSheet = this.#pendingSpriteSheet;
+            this.#pendingSpriteSheet = undefined;
+            if (spriteSheet) {
+                this.#dispatchEvent("displaySpriteSheetUploadComplete", {
+                    spriteSheet,
+                    spriteSheetName,
+                    success: false,
+                });
+            }
+        }
         #parseSpriteSheetIndex(dataView) {
             const spriteSheetIndex = dataView.getUint8(0);
             this.#onSpriteSheetIndex(spriteSheetIndex);
@@ -18414,6 +18444,10 @@ let DisplayManager = (() => {
                 _console$E.log("pendingSpriteSheetName is undefined - skipping");
                 return;
             }
+            if (spriteSheetIndex == DisplaySpriteSheetIndexNone) {
+                this.#onSpriteSheetLoadFailed(this.#pendingSpriteSheetName);
+                return;
+            }
             if (this.#pendingSpriteSheetName == undefined) {
                 _console$E.log("expected spriteSheetName when receiving spriteSheetIndex - skipping");
                 return;
@@ -18424,6 +18458,13 @@ let DisplayManager = (() => {
                 return;
             }
             this.#pendingSpriteSheetIndex = undefined;
+            for (const [name, index] of Object.entries(this.#spriteSheetIndices)) {
+                if (index == spriteSheetIndex && name != this.#pendingSpriteSheetName) {
+                    _console$E.log(`spriteSheet "${name}" was replaced by "${this.#pendingSpriteSheetName}" at spriteSheetIndex #${spriteSheetIndex}`);
+                    delete this.#spriteSheetIndices[name];
+                    delete this.#spriteSheets[name];
+                }
+            }
             this.#spriteSheets[this.#pendingSpriteSheetName] =
                 this.#pendingSpriteSheet;
             this.#spriteSheetIndices[this.#pendingSpriteSheetName] = spriteSheetIndex;
@@ -18432,6 +18473,7 @@ let DisplayManager = (() => {
             this.#dispatchEvent("displaySpriteSheetUploadComplete", {
                 spriteSheet,
                 spriteSheetName: spriteSheet.name,
+                success: true,
             });
             this.onParseFile({
                 fileType: "spriteSheet",
@@ -19205,6 +19247,12 @@ if (typeof BluetoothUUID == "undefined") {
             uuid = uuid.toString(16).padStart(4, "0");
         }
         switch (uuid) {
+            case "generic_access":
+                uuid = "1800";
+                break;
+            case "generic_attribute":
+                uuid = "1801";
+                break;
             case "battery_service":
                 uuid = "180F";
                 break;
@@ -19261,6 +19309,14 @@ function stringToServiceUUID(identifier) {
 }
 const bluetoothUUIDs = Object.freeze({
     services: {
+        genericAccess: {
+            uuid: stringToServiceUUID("generic_access"),
+            characteristics: {},
+        },
+        genericAttribute: {
+            uuid: stringToServiceUUID("generic_attribute"),
+            characteristics: {},
+        },
         deviceInformation: {
             uuid: stringToServiceUUID("device_information"),
             characteristics: {
@@ -19338,6 +19394,10 @@ const dfuBluetoothUUIDs = {
         packet: bluetoothUUIDs.services.legacyDfu.characteristics.legacyDfuPacket.uuid,
     },
 };
+const ignoredServiceNames = [
+    "genericAccess",
+    "genericAttribute",
+];
 const optionalCharacteristicNames = [
     "smp",
     "dfuButtonless",
@@ -19481,6 +19541,7 @@ var bluetoothUUIDs$1 = /*#__PURE__*/Object.freeze({
     getCharacteristicNameFromUUID: getCharacteristicNameFromUUID,
     getCharacteristicProperties: getCharacteristicProperties,
     getServiceNameFromUUID: getServiceNameFromUUID,
+    ignoredServiceNames: ignoredServiceNames,
     optionalCharacteristicNames: optionalCharacteristicNames,
     optionalServiceUUIDs: optionalServiceUUIDs,
     serviceDataUUID: serviceDataUUID,
@@ -19894,8 +19955,15 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
             const service = services[serviceIndex];
             _console$w.log({ service });
             const serviceName = getServiceNameFromUUID(service.uuid);
-            _console$w.assertWithError(serviceName, `no name found for service uuid "${service.uuid}"`);
+            if (!serviceName) {
+                _console$w.log(`no name found for service uuid "${service.uuid}" - skipping`);
+                continue;
+            }
             _console$w.log(`got "${serviceName}" service`);
+            if (ignoredServiceNames.includes(serviceName)) {
+                _console$w.log(`skipping "${serviceName}" service`);
+                continue;
+            }
             service.name = serviceName;
             this.#services.set(serviceName, service);
             _console$w.log(`getting characteristics for "${serviceName}" service`);
@@ -29092,16 +29160,15 @@ class NobleConnectionManager extends BluetoothConnectionManager {
         for (const index in services) {
             const service = services[index];
             _console$7.log("service", service.uuid);
-            if (service.uuid == "1800") {
-                _console$7.log("skipping 1800");
-                continue;
-            }
-            if (service.uuid == "1801") {
-                _console$7.log("skipping 1801");
-                continue;
-            }
             const serviceName = getServiceNameFromUUID(service.uuid);
-            _console$7.assertWithError(serviceName, `no name found for service uuid "${service.uuid}"`);
+            if (!serviceName) {
+                _console$7.log(`no name found for service uuid "${service.uuid}" - skipping`);
+                continue;
+            }
+            if (ignoredServiceNames.includes(serviceName)) {
+                _console$7.log(`skipping "${serviceName}" service`);
+                continue;
+            }
             _console$7.log({ serviceName });
             this.#services.set(serviceName, service);
             service.name = serviceName;

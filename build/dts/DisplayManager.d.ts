@@ -74,6 +74,8 @@ export declare const DisplayInformationValues: {
 export declare const RequiredDisplayMessageTypes: DisplayMessageType[];
 export declare const DisplayEventTypes: readonly ["isDisplayAvailable", "displayStatus", "displayInformation", "displayCommand", "getDisplayBrightness", "setDisplayBrightness", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "displayContextState", "displayColor", "displayColorOpacity", "displayOpacity", "displaySpriteSheetUploadStart", "displaySpriteSheetUploadProgress", "displaySpriteSheetUploadComplete", "displayDraw"];
 export type DisplayEventType = (typeof DisplayEventTypes)[number];
+/** sent by the device in place of a spriteSheet index when it couldn't load the spriteSheet */
+export declare const DisplaySpriteSheetIndexNone = 255;
 export interface DisplayEventMessages {
     isDisplayAvailable: {
         isDisplayAvailable: boolean;
@@ -120,6 +122,8 @@ export interface DisplayEventMessages {
     displaySpriteSheetUploadComplete: {
         spriteSheetName: string;
         spriteSheet: DisplaySpriteSheet;
+        /** false if the device couldn't load it (eg not enough memory) */
+        success: boolean;
     };
     displayDraw: {};
     displayContextCommands: {
@@ -298,6 +302,8 @@ declare class DisplayManager implements DisplayManagerInterface {
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     parseContextCommands(dataView: DataView, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     get isReady(): boolean;
+    get minReadyInterval(): number;
+    set minReadyInterval(newMinReadyInterval: number);
     get spriteSheets(): Record<string, DisplaySpriteSheet>;
     get spriteSheetIndices(): Record<string, number>;
     getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;

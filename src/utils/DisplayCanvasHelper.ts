@@ -203,6 +203,7 @@ export interface DisplayCanvasHelperEventMessages {
     device: Device;
     spriteSheet: DisplaySpriteSheet;
     spriteSheetName: string;
+    success: boolean;
   };
 
   deviceUpdated: {
@@ -628,9 +629,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     event: DeviceEventMap["displaySpriteSheetUploadComplete"],
   ) {
     const device = event.target;
-    const { spriteSheet, spriteSheetName } = event.message;
+    const { spriteSheet, spriteSheetName, success } = event.message;
     _console.log(
       "displaySpriteSheetUploadComplete",
+      success,
       spriteSheet,
       spriteSheetName,
     );
@@ -638,6 +640,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       device,
       spriteSheet,
       spriteSheetName,
+      success,
     });
   }
   async #onDeviceDisplayContextCommands(
