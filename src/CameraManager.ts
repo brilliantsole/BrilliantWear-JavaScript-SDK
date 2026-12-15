@@ -99,6 +99,7 @@ export const CameraEventTypes = [
   ...CameraMessageTypes,
   "cameraImageProgress",
   "cameraImage",
+  "cameraImageIncomplete",
   "isRecordingCamera",
   "startRecordingCamera",
   "stopRecordingCamera",
@@ -116,6 +117,26 @@ export interface CameraImage {
   latency: number;
   isFile?: boolean;
 }
+/**
+ * A streamed picture that stopped arriving before it was complete. No (corrupt) image is built for it; with
+ * `autoPicture` on, the next picture is requested right away.
+ * - `"timeout"`: no camera data for `incompleteImageTimeout` ms (or 4 x the camera sensor rate, if longer)
+ * - `"stopped"`: the camera stopped taking the picture (e.g. a `stop` command) before all of it arrived
+ */
+export interface CameraImageIncomplete {
+  reason: "timeout" | "stopped";
+  headerProgress: number;
+  imageProgress: number;
+  footerProgress: number;
+  timestamp: number;
+}
+
+/**
+ * How long a streamed picture may go without new data before it's given up on. The firmware retries a chunk it
+ * can't send for up to 1 s and then resends the whole picture, so this leaves room for that.
+ */
+export const DefaultIncompleteImageTimeout = 2000;
+
 export interface CameraImageFrame extends CameraImage {
   duration: number;
   timeOffset: number;
@@ -128,6 +149,7 @@ export interface CameraEventMessages {
   getCameraConfiguration: { cameraConfiguration: CameraConfiguration };
   cameraImageProgress: { progress: number; type: CameraDataType };
   cameraImage: CameraImage;
+  cameraImageIncomplete: CameraImageIncomplete;
   isRecordingCamera: {
     isRecordingCamera: boolean;
   };
@@ -218,11 +240,12 @@ class CameraManager {
     }
 
     if (
+      previousCameraStatus == "takingPicture" &&
       this.#cameraStatus != "takingPicture" &&
-      this.#imageProgress > 0 &&
-      !this.#didBuildImage
+      this.#isReceivingImage
     ) {
-      this.#buildImage();
+      // the firmware sends its status after the picture's last chunk, so this picture won't be completed
+      this.#onIncompleteImage("stopped");
     }
   }
 
@@ -317,26 +340,77 @@ class CameraManager {
     clearTimeout(this.#buildImageTimeout);
     this.#buildImageTimeout = undefined;
   }
-  #setBuildImageTimeout(isFile?: boolean) {
+  #incompleteImageTimeout = DefaultIncompleteImageTimeout;
+  /** ms without camera data before a streamed picture is given up on (see `cameraImageIncomplete`) */
+  get incompleteImageTimeout() {
+    return this.#incompleteImageTimeout;
+  }
+  set incompleteImageTimeout(newIncompleteImageTimeout: number) {
+    _console.assertWithError(
+      newIncompleteImageTimeout > 0,
+      `incompleteImageTimeout must be positive (got ${newIncompleteImageTimeout})`,
+    );
+    this.#incompleteImageTimeout = newIncompleteImageTimeout;
+  }
+  // a watchdog, not a deadline: restarted by every chunk, so slow-but-steady pictures still complete
+  #setBuildImageTimeout() {
     this.#clearBuildImageTimeout();
-    if (this.sensorRate == 0) {
+    const timeoutInterval = Math.max(
+      4 * this.sensorRate,
+      this.#incompleteImageTimeout,
+    );
+    _console.log("setBuildImageTimeout", { timeoutInterval });
+    this.#buildImageTimeout = setTimeout(() => {
+      this.#buildImageTimeout = undefined;
+      _console.log("buildImageTimeout triggered");
+      this.#onIncompleteImage("timeout");
+    }, timeoutInterval);
+  }
+
+  // an image has started (imageSize received) and hasn't been built or given up on yet
+  get #isReceivingImage() {
+    return this.#imageSize > 0 && !this.#didBuildImage;
+  }
+  get #isImageComplete() {
+    return (
+      this.#headerProgress == 1 &&
+      this.#imageProgress == 1 &&
+      this.#footerProgress == 1
+    );
+  }
+  #onIncompleteImage(reason: CameraImageIncomplete["reason"]) {
+    this.#clearBuildImageTimeout();
+    if (!this.#isReceivingImage) {
       return;
     }
-    const timeoutInterval = Math.max(4 * this.sensorRate, 300);
-    _console.log("setBuildImageTimeout", {
-      timeoutInterval,
-    });
+    const incomplete: CameraImageIncomplete = {
+      reason,
+      headerProgress: this.#headerProgress,
+      imageProgress: this.#imageProgress,
+      footerProgress: this.#footerProgress,
+      timestamp: Date.now(),
+    };
+    _console.log("incomplete image", incomplete);
 
-    const now = Date.now();
-    this.#buildImageTimeout = setTimeout(() => {
-      const _now = Date.now();
-      _console.log("buildImageTimeout triggered", {
-        now: _now,
-        span: _now - now,
-      });
-      this.#buildImage(isFile);
-      this.#buildImageTimeout = undefined;
-    }, timeoutInterval);
+    // drop this picture's partial data; a complete header/footer is kept (the firmware only sends them once)
+    this.#didBuildImage = true; // handled: don't build or report it again
+    this.#imageData = undefined;
+    this.#imageProgress = 0;
+    if (this.#headerProgress != 1) {
+      this.#headerData = undefined;
+      this.#headerProgress = 0;
+    }
+    if (this.#footerProgress != 1) {
+      this.#footerData = undefined;
+      this.#footerProgress = 0;
+    }
+
+    this.#dispatchEvent("cameraImageIncomplete", incomplete);
+
+    // streaming: ask for the next picture instead of stalling (the firmware restarts with a fresh frame)
+    if (this.autoPicture) {
+      this.takePicture();
+    }
   }
   #onCameraData(
     cameraDataType: CameraDataType,
@@ -351,7 +425,7 @@ class CameraManager {
         this.#headerSize = dataView.getUint16(0, true);
         _console.log({ headerSize: this.#headerSize });
         this.#headerData = undefined;
-        this.#headerProgress == 0;
+        this.#headerProgress = 0;
         break;
       case "header":
         this.#headerData = concatenateArrayBuffers(this.#headerData, dataView);
@@ -370,7 +444,7 @@ class CameraManager {
         this.#imageSize = dataView.getUint32(0, true);
         _console.log({ imageSize: this.#imageSize });
         this.#imageData = undefined;
-        this.#imageProgress == 0;
+        this.#imageProgress = 0;
         this.#didBuildImage = false;
         break;
       case "image":
@@ -384,18 +458,13 @@ class CameraManager {
         });
         if (this.#imageProgress == 1) {
           _console.log("finished getting image data");
-          if (this.#headerProgress == 1 && this.#footerProgress == 1) {
-            this.#buildImage(isFile);
-          }
-        } else {
-          this.#setBuildImageTimeout(isFile);
         }
         break;
       case "footerSize":
         this.#footerSize = dataView.getUint16(0, true);
         _console.log({ footerSize: this.#footerSize });
         this.#footerData = undefined;
-        this.#footerProgress == 0;
+        this.#footerProgress = 0;
         break;
       case "footer":
         this.#footerData = concatenateArrayBuffers(this.#footerData, dataView);
@@ -408,11 +477,19 @@ class CameraManager {
         });
         if (this.#footerProgress == 1) {
           _console.log("finished getting footer data");
-          if (this.#imageProgress == 1) {
-            this.#buildImage(isFile);
-          }
         }
         break;
+    }
+
+    if (!this.#isReceivingImage) {
+      return;
+    }
+    if (this.#isImageComplete) {
+      // header and footer persist across pictures, so this can complete on any chunk
+      this.#buildImage(isFile);
+    } else if (!isFile) {
+      // streamed pictures only: a file arrives whole (or not at all) via the file transfer
+      this.#setBuildImageTimeout();
     }
   }
 
@@ -954,9 +1031,16 @@ class CameraManager {
     // @ts-ignore
     this.#cameraStatus = undefined;
     this.#cameraConfiguration = {};
+    this.#headerSize = 0;
+    this.#headerData = undefined;
     this.#headerProgress = 0;
+    this.#imageSize = 0;
+    this.#imageData = undefined;
     this.#imageProgress = 0;
+    this.#footerSize = 0;
+    this.#footerData = undefined;
     this.#footerProgress = 0;
+    this.#didBuildImage = false;
     //this.autoPicture = false;
     this.#sensorRate = 0;
     this.#clearBuildImageTimeout();

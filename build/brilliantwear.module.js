@@ -181,7 +181,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-15T00:38:36.851Z";
+const BuildTime = "2026-12-15T03:39:10.765Z";
 
 const getAllProperties = object => {
 	const properties = new Set();
@@ -3240,12 +3240,14 @@ const CameraEventTypes = [
     ...CameraMessageTypes,
     "cameraImageProgress",
     "cameraImage",
+    "cameraImageIncomplete",
     "isRecordingCamera",
     "startRecordingCamera",
     "stopRecordingCamera",
     "cameraRecording",
     "autoPicture",
 ];
+const DefaultIncompleteImageTimeout = 2000;
 class CameraManager {
     constructor() {
         autoBind(this);
@@ -3292,10 +3294,10 @@ class CameraManager {
         if (this.cameraStatus == "takingPicture") {
             this.#latestTakingPictureTimestamp = Date.now();
         }
-        if (this.#cameraStatus != "takingPicture" &&
-            this.#imageProgress > 0 &&
-            !this.#didBuildImage) {
-            this.#buildImage();
+        if (previousCameraStatus == "takingPicture" &&
+            this.#cameraStatus != "takingPicture" &&
+            this.#isReceivingImage) {
+            this.#onIncompleteImage("stopped");
         }
     }
     async #sendCameraCommand(command, sendImmediately) {
@@ -3364,25 +3366,60 @@ class CameraManager {
         clearTimeout(this.#buildImageTimeout);
         this.#buildImageTimeout = undefined;
     }
-    #setBuildImageTimeout(isFile) {
+    #incompleteImageTimeout = DefaultIncompleteImageTimeout;
+    get incompleteImageTimeout() {
+        return this.#incompleteImageTimeout;
+    }
+    set incompleteImageTimeout(newIncompleteImageTimeout) {
+        _console$_.assertWithError(newIncompleteImageTimeout > 0, `incompleteImageTimeout must be positive (got ${newIncompleteImageTimeout})`);
+        this.#incompleteImageTimeout = newIncompleteImageTimeout;
+    }
+    #setBuildImageTimeout() {
         this.#clearBuildImageTimeout();
-        if (this.sensorRate == 0) {
+        const timeoutInterval = Math.max(4 * this.sensorRate, this.#incompleteImageTimeout);
+        _console$_.log("setBuildImageTimeout", { timeoutInterval });
+        this.#buildImageTimeout = setTimeout(() => {
+            this.#buildImageTimeout = undefined;
+            _console$_.log("buildImageTimeout triggered");
+            this.#onIncompleteImage("timeout");
+        }, timeoutInterval);
+    }
+    get #isReceivingImage() {
+        return this.#imageSize > 0 && !this.#didBuildImage;
+    }
+    get #isImageComplete() {
+        return (this.#headerProgress == 1 &&
+            this.#imageProgress == 1 &&
+            this.#footerProgress == 1);
+    }
+    #onIncompleteImage(reason) {
+        this.#clearBuildImageTimeout();
+        if (!this.#isReceivingImage) {
             return;
         }
-        const timeoutInterval = Math.max(4 * this.sensorRate, 300);
-        _console$_.log("setBuildImageTimeout", {
-            timeoutInterval,
-        });
-        const now = Date.now();
-        this.#buildImageTimeout = setTimeout(() => {
-            const _now = Date.now();
-            _console$_.log("buildImageTimeout triggered", {
-                now: _now,
-                span: _now - now,
-            });
-            this.#buildImage(isFile);
-            this.#buildImageTimeout = undefined;
-        }, timeoutInterval);
+        const incomplete = {
+            reason,
+            headerProgress: this.#headerProgress,
+            imageProgress: this.#imageProgress,
+            footerProgress: this.#footerProgress,
+            timestamp: Date.now(),
+        };
+        _console$_.log("incomplete image", incomplete);
+        this.#didBuildImage = true;
+        this.#imageData = undefined;
+        this.#imageProgress = 0;
+        if (this.#headerProgress != 1) {
+            this.#headerData = undefined;
+            this.#headerProgress = 0;
+        }
+        if (this.#footerProgress != 1) {
+            this.#footerData = undefined;
+            this.#footerProgress = 0;
+        }
+        this.#dispatchEvent("cameraImageIncomplete", incomplete);
+        if (this.autoPicture) {
+            this.takePicture();
+        }
     }
     #onCameraData(cameraDataType, dataView, context = { isFile: false }) {
         const { isFile } = context;
@@ -3393,7 +3430,7 @@ class CameraManager {
                 this.#headerSize = dataView.getUint16(0, true);
                 _console$_.log({ headerSize: this.#headerSize });
                 this.#headerData = undefined;
-                this.#headerProgress == 0;
+                this.#headerProgress = 0;
                 break;
             case "header":
                 this.#headerData = concatenateArrayBuffers(this.#headerData, dataView);
@@ -3412,7 +3449,7 @@ class CameraManager {
                 this.#imageSize = dataView.getUint32(0, true);
                 _console$_.log({ imageSize: this.#imageSize });
                 this.#imageData = undefined;
-                this.#imageProgress == 0;
+                this.#imageProgress = 0;
                 this.#didBuildImage = false;
                 break;
             case "image":
@@ -3426,19 +3463,13 @@ class CameraManager {
                 });
                 if (this.#imageProgress == 1) {
                     _console$_.log("finished getting image data");
-                    if (this.#headerProgress == 1 && this.#footerProgress == 1) {
-                        this.#buildImage(isFile);
-                    }
-                }
-                else {
-                    this.#setBuildImageTimeout(isFile);
                 }
                 break;
             case "footerSize":
                 this.#footerSize = dataView.getUint16(0, true);
                 _console$_.log({ footerSize: this.#footerSize });
                 this.#footerData = undefined;
-                this.#footerProgress == 0;
+                this.#footerProgress = 0;
                 break;
             case "footer":
                 this.#footerData = concatenateArrayBuffers(this.#footerData, dataView);
@@ -3451,11 +3482,17 @@ class CameraManager {
                 });
                 if (this.#footerProgress == 1) {
                     _console$_.log("finished getting footer data");
-                    if (this.#imageProgress == 1) {
-                        this.#buildImage(isFile);
-                    }
                 }
                 break;
+        }
+        if (!this.#isReceivingImage) {
+            return;
+        }
+        if (this.#isImageComplete) {
+            this.#buildImage(isFile);
+        }
+        else if (!isFile) {
+            this.#setBuildImageTimeout();
         }
     }
     #headerSize = 0;
@@ -3887,9 +3924,16 @@ class CameraManager {
     clear() {
         this.#cameraStatus = undefined;
         this.#cameraConfiguration = {};
+        this.#headerSize = 0;
+        this.#headerData = undefined;
         this.#headerProgress = 0;
+        this.#imageSize = 0;
+        this.#imageData = undefined;
         this.#imageProgress = 0;
+        this.#footerSize = 0;
+        this.#footerData = undefined;
         this.#footerProgress = 0;
+        this.#didBuildImage = false;
         this.#sensorRate = 0;
         this.#clearBuildImageTimeout();
         if (this.isRecording) {
@@ -45134,5 +45178,5 @@ const ThrottleUtils = {
     debounce,
 };
 
-export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayCanvasHelper, DisplayCanvasHelperManager$1 as DisplayCanvasHelperManager, DisplayContextCommandTypes, DisplayDirections, DisplayPixelDepths, DisplaySegmentCaps, DisplaySpriteContextCommandTypes, environment as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, Font, Glyph, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, NullScanner_default as NullScanner, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, SensorRateStep, SensorTypes, ServerManager_default as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketClient, WindowClient_default as WindowClient, WindowManagerClient$1 as WindowManagerClient, WindowManagerServer_default as WindowManagerServer, WindowServer$1 as WindowServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, concatenateArrayBuffers, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait$1 as wait, wildcardEventType };
+export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayCanvasHelper, DisplayCanvasHelperManager$1 as DisplayCanvasHelperManager, DisplayContextCommandTypes, DisplayDirections, DisplayPixelDepths, DisplaySegmentCaps, DisplaySpriteContextCommandTypes, environment as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, Font, Glyph, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, NullScanner_default as NullScanner, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, SensorRateStep, SensorTypes, ServerManager_default as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketClient, WindowClient_default as WindowClient, WindowManagerClient$1 as WindowManagerClient, WindowManagerServer_default as WindowManagerServer, WindowServer$1 as WindowServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, concatenateArrayBuffers, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait$1 as wait, wildcardEventType };
 //# sourceMappingURL=brilliantwear.module.js.map

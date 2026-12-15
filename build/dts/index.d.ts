@@ -63,8 +63,8 @@ import { FileType, FileTypes, FileTransferDirection, FileTransferDirections } fr
 export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
 import { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration } from "./TfliteManager.ts";
 export { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration, };
-import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes } from "./CameraManager.ts";
-export { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, };
+import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, CameraImageIncomplete, DefaultIncompleteImageTimeout } from "./CameraManager.ts";
+export { CameraImageIncomplete, DefaultIncompleteImageTimeout, CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, };
 import { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, MicrophoneConfigurationType, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneBitDepth, MicrophoneBitDepths, MicrophoneSampleRate, MicrophoneSampleRates } from "./MicrophoneManager.ts";
 export { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, MicrophoneConfigurationType, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneBitDepth, MicrophoneBitDepths, MicrophoneSampleRate, MicrophoneSampleRates, };
 import { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes } from "./DisplayManager.ts";

@@ -23,7 +23,7 @@ export type CameraConfigurationRanges = {
     };
 };
 export declare const RequiredCameraMessageTypes: CameraMessageType[];
-export declare const CameraEventTypes: readonly ["cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "cameraImageProgress", "cameraImage", "isRecordingCamera", "startRecordingCamera", "stopRecordingCamera", "cameraRecording", "autoPicture"];
+export declare const CameraEventTypes: readonly ["cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "cameraImageProgress", "cameraImage", "cameraImageIncomplete", "isRecordingCamera", "startRecordingCamera", "stopRecordingCamera", "cameraRecording", "autoPicture"];
 export type CameraEventType = (typeof CameraEventTypes)[number];
 export interface CameraImage {
     blob: Blob;
@@ -34,6 +34,24 @@ export interface CameraImage {
     latency: number;
     isFile?: boolean;
 }
+/**
+ * A streamed picture that stopped arriving before it was complete. No (corrupt) image is built for it; with
+ * `autoPicture` on, the next picture is requested right away.
+ * - `"timeout"`: no camera data for `incompleteImageTimeout` ms (or 4 x the camera sensor rate, if longer)
+ * - `"stopped"`: the camera stopped taking the picture (e.g. a `stop` command) before all of it arrived
+ */
+export interface CameraImageIncomplete {
+    reason: "timeout" | "stopped";
+    headerProgress: number;
+    imageProgress: number;
+    footerProgress: number;
+    timestamp: number;
+}
+/**
+ * How long a streamed picture may go without new data before it's given up on. The firmware retries a chunk it
+ * can't send for up to 1 s and then resends the whole picture, so this leaves room for that.
+ */
+export declare const DefaultIncompleteImageTimeout = 2000;
 export interface CameraImageFrame extends CameraImage {
     duration: number;
     timeOffset: number;
@@ -51,6 +69,7 @@ export interface CameraEventMessages {
         type: CameraDataType;
     };
     cameraImage: CameraImage;
+    cameraImageIncomplete: CameraImageIncomplete;
     isRecordingCamera: {
         isRecordingCamera: boolean;
     };
@@ -81,10 +100,10 @@ declare class CameraManager {
     sendMessages: SendCameraMessagesCallback;
     onParseFile: OnParseFileCallback;
     eventDispatcher: CameraEventDispatcher;
-    get waitForEvent(): <T extends "cameraImage" | "cameraStatus" | "cameraCommand" | "getCameraConfiguration" | "setCameraConfiguration" | "cameraData" | "cameraImageProgress" | "isRecordingCamera" | "startRecordingCamera" | "stopRecordingCamera" | "cameraRecording" | "autoPicture">(type: T, options?: {
+    get waitForEvent(): <T extends "cameraImage" | "cameraStatus" | "cameraCommand" | "getCameraConfiguration" | "setCameraConfiguration" | "cameraData" | "cameraImageProgress" | "cameraImageIncomplete" | "isRecordingCamera" | "startRecordingCamera" | "stopRecordingCamera" | "cameraRecording" | "autoPicture">(type: T, options?: {
         immediate?: boolean;
         signal?: AbortSignal;
-    }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "cameraImage" | "cameraStatus" | "cameraCommand" | "getCameraConfiguration" | "setCameraConfiguration" | "cameraData" | "cameraImageProgress" | "isRecordingCamera" | "startRecordingCamera" | "stopRecordingCamera" | "cameraRecording" | "autoPicture", CameraEventMessages, T>>;
+    }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "cameraImage" | "cameraStatus" | "cameraCommand" | "getCameraConfiguration" | "setCameraConfiguration" | "cameraData" | "cameraImageProgress" | "cameraImageIncomplete" | "isRecordingCamera" | "startRecordingCamera" | "stopRecordingCamera" | "cameraRecording" | "autoPicture", CameraEventMessages, T>>;
     requestRequiredInformation(sendImmediately?: boolean): void;
     get cameraStatus(): "idle" | "disabled" | "asleep" | "focusing" | "takingPicture";
     focus(sendImmediately?: boolean): Promise<void>;
@@ -94,6 +113,9 @@ declare class CameraManager {
     wake(sendImmediately?: boolean): Promise<void>;
     get sensorRate(): number;
     set sensorRate(newSensorRate: number);
+    /** ms without camera data before a streamed picture is given up on (see `cameraImageIncomplete`) */
+    get incompleteImageTimeout(): number;
+    set incompleteImageTimeout(newIncompleteImageTimeout: number);
     buildCameraMetaData(): ArrayBuffer;
     get cameraConfiguration(): CameraConfiguration;
     get availableCameraConfigurationTypes(): ("brightness" | "resolution" | "qualityFactor" | "shutter" | "gain" | "redGain" | "greenGain" | "blueGain" | "autoWhiteBalanceEnabled" | "autoGainEnabled" | "exposure" | "autoExposureEnabled" | "autoExposureLevel" | "saturation" | "contrast" | "sharpness")[];

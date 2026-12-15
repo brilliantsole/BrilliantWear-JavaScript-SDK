@@ -248,8 +248,12 @@ import {
   CameraCommands,
   CameraConfigurationType,
   CameraConfigurationTypes,
+  CameraImageIncomplete,
+  DefaultIncompleteImageTimeout,
 } from "./CameraManager.ts";
 export {
+  CameraImageIncomplete,
+  DefaultIncompleteImageTimeout,
   CameraConfiguration,
   CameraCommand,
   CameraCommands,
