@@ -23,10 +23,9 @@ import noble__default from '@stoprocent/noble';
 import os from 'os';
 import * as dgram from 'dgram';
 
-const __BRILLIANTWEAR__ENVIRONMENT__ = "__BRILLIANTWEAR__DEV__";
 const isInProduction =
-__BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__PROD__";
-const isInDev = __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__DEV__";
+"__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__PROD__";
+const isInDev = "__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__DEV__";
 const isInBrowser = typeof window !== "undefined" && typeof window?.document !== "undefined";
 let isInIframe = false;
 try {
@@ -160,9 +159,6 @@ class Console {
     }
     static create(type, levelFlags) {
         const console = this.#consoles[type] || new Console(type);
-        if (levelFlags) {
-            console.setLevelFlags(levelFlags);
-        }
         return console;
     }
     get log() {
@@ -205,7 +201,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-15T00:24:30.265Z";
+const BuildTime = "2026-12-15T00:38:36.851Z";
 
 const _console$1c = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
