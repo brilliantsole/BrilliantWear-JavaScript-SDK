@@ -58,6 +58,8 @@ export const FileTypes = [
   "wifiServerKey",
   "spriteSheet",
   "cameraImage",
+  /** firmware update (ESP32 OTA): streamed into the device's OTA partition. See device.uploadFirmware() */
+  "firmware",
 ] as const;
 export type FileType = (typeof FileTypes)[number];
 
@@ -283,8 +285,14 @@ class FileTransferManager {
   #assertValidLength(length: number) {
     _console.assertWithError(
       length <= this.maxLength,
-      `file length ${length}kB too large - must be ${this.maxLength}kB or less`,
+      `file length ${(length / 1024).toFixed(1)}kB too large - must be ${(this.maxLength / 1024).toFixed(1)}kB or less`,
     );
+  }
+  /** ask the device for the max length (it can depend on the file type, e.g. "firmware") */
+  async #requestMaxLength() {
+    const promise = this.waitForEvent("maxFileLength");
+    this.sendMessages([{ type: "maxFileLength" }]);
+    await promise;
   }
 
   #type: FileType | undefined;
@@ -750,6 +758,11 @@ class FileTransferManager {
     const fileLength = fileBuffer.byteLength;
     const checksum = crc32(fileBuffer);
     _console.log({ checksum, fileLength });
+    if (type != this.type && !this.isClientConnectionType) {
+      // the max length depends on the type (e.g. "firmware" is limited by the OTA partition, not the file buffer)
+      await this.#setType(type);
+      await this.#requestMaxLength();
+    }
     this.#assertValidLength(fileLength);
 
     if (type != this.type) {
@@ -817,6 +830,95 @@ class FileTransferManager {
     );
 
     return true;
+  }
+
+  /**
+   * Send a firmware image (e.g. an ESP32 app .bin) as a "firmware" file. The device writes it straight to its OTA
+   * partition, and only acknowledges the last block once it has verified the image and set it to boot - so the
+   * transfer going back to "idle" before it completes means the device rejected it. Resolves once it's accepted
+   * (the device then restarts into it). Pass a signal that aborts on disconnection.
+   */
+  sendFirmware(
+    file: FileLike,
+    options: { onProgress?: (progress: number) => void; signal?: AbortSignal } = {},
+  ) {
+    const { onProgress, signal } = options;
+    return new Promise<void>((resolve, reject) => {
+      const abortController = new AbortController();
+      const listenerOptions = { signal: abortController.signal };
+      let didStart = false;
+      let isComplete = false;
+      let isDone = false;
+      let completeTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      const finish = (error?: Error) => {
+        if (isDone) {
+          return;
+        }
+        isDone = true;
+        clearTimeout(completeTimeoutId);
+        abortController.abort();
+        signal?.removeEventListener("abort", onAbort);
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+      const rejectedError = () =>
+        Error(
+          "the device rejected the firmware (wrong chip, not an app image, too big for its OTA partition, or it failed verification) - its logs say why",
+        );
+      const onAbort = () =>
+        finish(Error("firmware upload interrupted (disconnected)"));
+      if (signal?.aborted) {
+        onAbort();
+        return;
+      }
+      signal?.addEventListener("abort", onAbort);
+
+      this.addEventListener(
+        "fileTransferProgress",
+        (event) => {
+          const { fileType, direction, progress } = event.message;
+          if (fileType != "firmware" || direction != "sending") {
+            return;
+          }
+          onProgress?.(progress);
+          if (event.message.isComplete) {
+            // accepted - finish once the status is back to idle (it's sent right after), so another transfer can start
+            isComplete = true;
+            if (this.status == "idle") {
+              finish();
+            } else {
+              completeTimeoutId = setTimeout(() => finish(), 2000);
+            }
+          }
+        },
+        listenerOptions,
+      );
+      this.addEventListener(
+        "fileTransferStatus",
+        (event) => {
+          const { fileTransferStatus } = event.message;
+          if (fileTransferStatus == "sending") {
+            didStart = true;
+          } else if (fileTransferStatus == "idle" && didStart) {
+            // idle after the last block was acknowledged: done. Before that: the device rejected it
+            finish(isComplete ? undefined : rejectedError());
+          }
+        },
+        listenerOptions,
+      );
+
+      this.send("firmware", file).then(
+        (didSend) => {
+          if (didSend === false) {
+            finish(rejectedError());
+          }
+        },
+        (error) => finish(error),
+      );
+    });
   }
 
   #pendingBufferWithHeader?: ArrayBuffer;
@@ -1002,9 +1104,12 @@ class FileTransferManager {
         direction,
       };
       _console.log("sent file directly", fileConfiguration);
-      this.fileConfigurations.push(
-        fileConfiguration as ExtendedFileConfiguration,
-      );
+      // don't hold on to firmware images (they're megabytes)
+      if (fileType != "firmware") {
+        this.fileConfigurations.push(
+          fileConfiguration as ExtendedFileConfiguration,
+        );
+      }
     }
 
     this.#dispatchEvent("fileTransferProgress", {

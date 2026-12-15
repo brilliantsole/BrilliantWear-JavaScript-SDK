@@ -1,0 +1,259 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Firmware | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <script type="module" src="./script.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 1rem;
+      }
+      section {
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        padding: 0.5rem 1rem 1rem;
+        margin-bottom: 1rem;
+      }
+      section[data-disabled] {
+        opacity: 0.5;
+      }
+      h2 {
+        font-size: 1.1rem;
+      }
+      dl {
+        display: grid;
+        grid-template-columns: max-content 1fr;
+        gap: 0.25rem 1rem;
+        margin: 0;
+      }
+      dt {
+        font-weight: bold;
+      }
+      dd {
+        margin: 0;
+        font-family: ui-monospace, monospace;
+      }
+      progress {
+        width: 100%;
+        height: 1.2rem;
+      }
+      .hint {
+        color: #555;
+        font-size: 0.9rem;
+      }
+      .warning {
+        color: #b45309;
+      }
+      .error {
+        color: #b91c1c;
+      }
+      .success {
+        color: #15803d;
+      }
+      #dropZone {
+        border: 2px dashed #aaa;
+        border-radius: 6px;
+        padding: 1rem;
+        text-align: center;
+      }
+      #dropZone.dragging {
+        border-color: #2563eb;
+        background: #eff6ff;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+      }
+      th,
+      td {
+        border: 1px solid #ddd;
+        padding: 0.25rem 0.5rem;
+        text-align: left;
+        font-size: 0.9rem;
+      }
+      #log {
+        height: 240px;
+        overflow-y: auto;
+        background: #111;
+        color: #ddd;
+        padding: 0.5rem;
+        font:
+          12px ui-monospace,
+          monospace;
+        white-space: pre-wrap;
+        margin: 0.5rem 0 0;
+      }
+      #log .error {
+        color: #f87171;
+      }
+      #log .warning {
+        color: #fbbf24;
+      }
+      #log .success {
+        color: #4ade80;
+      }
+      button {
+        margin: 0.25rem 0.25rem 0.25rem 0;
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Firmware | BrilliantWear JavaScript SDK</h1>
+    <p class="hint">
+      Update a device's firmware via <b>smp</b> (mcumgr/MCUboot, a
+      <code>.bin</code>), <b>dfu</b> (Nordic Secure DFU, an
+      <code>nrfutil</code> <code>.zip</code>), <b>legacyDfu</b> (Nordic Legacy
+      DFU/Adafruit bootloader, a <code>.zip</code> - Node.js only, see
+      <code>node.js</code>) or <b>fileTransfer</b> (ESP32 OTA, the app
+      <code>firmware.bin</code>). See <code>README.md</code> for the API.
+    </p>
+
+    <!-- 1. CONNECTION -->
+    <section id="connectionSection">
+      <h2>1. Device</h2>
+      <button id="toggleConnection">connect</button>
+      <label
+        ><input id="reconnectOnDisconnection" type="checkbox" checked />
+        reconnect on disconnection (needed to reconnect after an update)</label
+      >
+      <dl>
+        <dt>connection</dt>
+        <dd id="connectionStatus">notConnected</dd>
+        <dt>name</dt>
+        <dd id="deviceName">-</dd>
+        <dt>type</dt>
+        <dd id="deviceType">-</dd>
+        <dt>firmware revision</dt>
+        <dd id="firmwareRevision">-</dd>
+        <dt>update types</dt>
+        <dd id="firmwareUpdateTypes">-</dd>
+        <dt>firmware status</dt>
+        <dd id="firmwareStatus">idle</dd>
+      </dl>
+      <p id="updateTypeHint" class="hint"></p>
+    </section>
+
+    <!-- 2. FILE -->
+    <section id="fileSection">
+      <h2>2. Firmware file</h2>
+      <div id="dropZone">
+        drop a <code>.bin</code> or <code>.zip</code> here, or
+        <input id="firmwareInput" type="file" accept=".bin,.zip" />
+      </div>
+      <dl style="margin-top: 0.5rem">
+        <dt>file</dt>
+        <dd id="fileName">-</dd>
+        <dt>size</dt>
+        <dd id="fileSize">-</dd>
+        <dt>format</dt>
+        <dd id="fileFormat">-</dd>
+        <dt>images</dt>
+        <dd id="fileImages">-</dd>
+      </dl>
+      <p id="compatibility" class="hint"></p>
+    </section>
+
+    <!-- 3. UPLOAD -->
+    <section id="uploadSection">
+      <h2>3. Upload</h2>
+      <button id="upload" disabled>upload firmware</button>
+      <button id="connectToBootloader" disabled>select bootloader</button>
+      <button id="abort" disabled>abort</button>
+      <details style="margin: 0.5rem 0">
+        <summary>dfu settings</summary>
+        <p class="hint">
+          Defaults match the nRF Connect app. Lower the interval or raise the
+          delay if packets get dropped (the SDK also does this automatically);
+          raise the interval or lower the delay for faster uploads.
+        </p>
+        <label
+          >packet receipt notification interval (PRN)
+          <input id="prn" type="number" min="0" max="100" value="12" /></label
+        ><br />
+        <label
+          >data object preparation delay (ms)
+          <input
+            id="preparationDelay"
+            type="number"
+            min="0"
+            max="2000"
+            step="50"
+            value="300"
+        /></label>
+      </details>
+      <progress id="progress" value="0" max="1"></progress>
+      <dl>
+        <dt>progress</dt>
+        <dd id="progressText">-</dd>
+        <dt>speed</dt>
+        <dd id="speed">-</dd>
+        <dt>elapsed / remaining</dt>
+        <dd id="timing">-</dd>
+      </dl>
+      <p id="uploadHint" class="hint"></p>
+    </section>
+
+    <!-- 4. SMP -->
+    <section id="smpSection" data-disabled>
+      <h2>4. Firmware images (smp only)</h2>
+      <p class="hint">
+        MCUboot flow: upload to slot 1 → <b>test</b> (marks it pending) →
+        <b>reset</b> (boots it) → reconnect → <b>confirm</b> (otherwise it
+        reverts on the next reset).
+      </p>
+      <button id="getImages" disabled>refresh images</button>
+      <select id="imageSelect" disabled></select>
+      <button id="testImage" disabled>test</button>
+      <button id="confirmImage" disabled>confirm</button>
+      <button id="eraseImage" disabled>erase slot 1</button>
+      <button id="reset" disabled>reset</button>
+      <table style="margin-top: 0.5rem">
+        <thead>
+          <tr>
+            <th>slot</th>
+            <th>version</th>
+            <th>active</th>
+            <th>confirmed</th>
+            <th>pending</th>
+            <th>bootable</th>
+          </tr>
+        </thead>
+        <tbody id="images"></tbody>
+      </table>
+      <p id="smpHint" class="hint"></p>
+    </section>
+
+    <!-- 5. RECOVERY -->
+    <section id="recoverySection">
+      <h2>5. Recovery: device already in its bootloader</h2>
+      <p class="hint">
+        If an update was interrupted, the device may stay in its bootloader
+        (e.g. advertising as <code>DfuTarg</code>). Select a <code>.zip</code>
+        above, then pick the bootloader in the chooser. Secure DFU only in the
+        browser.
+      </p>
+      <button id="recover" disabled>upload to bootloader</button>
+    </section>
+
+    <!-- 6. LOG -->
+    <section>
+      <h2>6. Log</h2>
+      <label
+        ><input id="verbose" type="checkbox" /> verbose SDK logging (in the
+        devtools console)</label
+      >
+      <button id="clearLog">clear</button>
+      <button id="copyLog">copy</button>
+      <div id="log"></div>
+    </section>
+  </body>
+</html>

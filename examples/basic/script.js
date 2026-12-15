@@ -1571,13 +1571,68 @@ firmwareInput.addEventListener("input", () => {
 const toggleFirmwareUploadButton = document.getElementById(
   "toggleFirmwareUpload",
 );
-toggleFirmwareUploadButton.addEventListener("click", () => {
-  currentDevice.uploadFirmware(firmware);
+toggleFirmwareUploadButton.addEventListener("click", async () => {
+  // dfu devices reboot into their bootloader, and in the browser the bluetooth chooser opens to select it ("DfuTarg")
+  try {
+    await currentDevice.uploadFirmware(firmware);
+  } catch (error) {
+    console.error(error);
+    window.alert(`firmware upload failed: ${error.message}`);
+  }
 });
 const updateToggleFirmwareUploadButton = () => {
-  const enabled = currentDevice.isConnected && Boolean(firmware);
+  const enabled =
+    currentDevice.isConnected &&
+    Boolean(firmware) &&
+    !currentDevice.isUpdatingFirmwareViaDfu;
   toggleFirmwareUploadButton.disabled = !enabled;
 };
+
+/** @type {HTMLSpanElement} */
+const firmwareUpdateTypeSpan = document.getElementById("firmwareUpdateType");
+onCurrentDevice(() => {
+  currentDevice.addEventListener(
+    "connected",
+    () => {
+      firmwareUpdateTypeSpan.innerText =
+        currentDevice.firmwareUpdateTypes.join(", ") || "none";
+    },
+    { immediate: true },
+  );
+});
+
+/** @type {HTMLButtonElement} */
+const connectToBootloaderButton = document.getElementById(
+  "connectToBootloader",
+);
+// only needed if the chooser couldn't open automatically (e.g. the user gesture expired) or was cancelled
+connectToBootloaderButton.addEventListener("click", async () => {
+  try {
+    await currentDevice.connectToBootloader();
+  } catch (error) {
+    console.error(error);
+  }
+});
+/** @type {HTMLButtonElement} */
+const abortFirmwareUploadButton = document.getElementById(
+  "abortFirmwareUpload",
+);
+abortFirmwareUploadButton.addEventListener("click", () => {
+  currentDevice.abortFirmwareUpload();
+});
+onCurrentDevice(() => {
+  currentDevice.addEventListener(
+    "firmwareStatus",
+    () => {
+      connectToBootloaderButton.disabled =
+        currentDevice.firmwareStatus != "waitingForBootloader";
+      abortFirmwareUploadButton.disabled =
+        !currentDevice.isUpdatingFirmwareViaDfu;
+      updateToggleFirmwareUploadButton();
+    },
+    { immediate: true },
+  );
+});
 onCurrentDevice(() => {
   currentDevice.addEventListener(
     "isConnected",
@@ -1651,7 +1706,10 @@ onCurrentDevice(() => {
   currentDevice.addEventListener(
     "isConnected",
     () => {
-      if (currentDevice.isConnected && currentDevice.canUpdateFirmware) {
+      if (
+        currentDevice.isConnected &&
+        currentDevice.firmwareUpdateTypes.includes("smp")
+      ) {
         currentDevice.getFirmwareImages();
       }
     },

@@ -1,14 +1,30 @@
-import Device, { SendSmpMessageCallback } from "./Device.ts";
+import type Device from "./Device.ts";
+import type { SendSmpMessageCallback } from "./Device.ts";
 import { getFileBuffer } from "./utils/ArrayBufferUtils.ts";
 import { createConsole } from "./utils/Console.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { MCUManager, constants } from "./utils/mcumgr.js";
-import { FileLike } from "./utils/ArrayBufferUtils.ts";
+import type { FileLike } from "./utils/ArrayBufferUtils.ts";
 import autoBind from "auto-bind";
+import { DfuMessageTypes, FirmwareUpdateTypes } from "./dfu/DfuTypes.ts";
+import type {
+  DfuMessageType,
+  DfuTransport,
+  DfuType,
+  FirmwareUpdateType,
+} from "./dfu/DfuTypes.ts";
+import { isZip, parseDfuPackage } from "./dfu/DfuPackage.ts";
+import { getDfuImage, transferDfuImage } from "./dfu/uploadDfuFirmware.ts";
+import { LegacyDfuEnterBootloaderCommand } from "./dfu/LegacyDfu.ts";
+import { isMissingUserGestureError, wait } from "./dfu/DfuUtils.ts";
+import { extractEspAppImage, isEspImage } from "./dfu/EspAppImage.ts";
 
 const _console = createConsole("FirmwareManager", { log: false });
 
-export const FirmwareMessageTypes = ["smp"] as const;
+export { FirmwareUpdateTypes };
+export type { FirmwareUpdateType };
+
+export const FirmwareMessageTypes = ["smp", ...DfuMessageTypes] as const;
 export type FirmwareMessageType = (typeof FirmwareMessageTypes)[number];
 
 export const FirmwareEventTypes = [
@@ -27,6 +43,11 @@ export const FirmwareStatuses = [
   "pending",
   "testing",
   "erasing",
+  // dfu
+  "enteringBootloader",
+  /** in the browser, if the bootloader couldn't be chosen automatically: call connectToBootloader() from a user gesture */
+  "waitingForBootloader",
+  "connectingToBootloader",
 ] as const;
 export type FirmwareStatus = (typeof FirmwareStatuses)[number];
 
@@ -44,6 +65,9 @@ export interface FirmwareImage {
 
 export interface FirmwareEventMessages {
   smp: { dataView: DataView<ArrayBuffer> };
+  dfuButtonless: { dataView: DataView<ArrayBuffer> };
+  legacyDfuControl: { dataView: DataView<ArrayBuffer> };
+  legacyDfuVersion: { legacyDfuVersion: number };
   firmwareImages: { firmwareImages: FirmwareImage[] };
   firmwareUploadProgress: { progress: number };
   firmwareStatus: { firmwareStatus: FirmwareStatus };
@@ -56,8 +80,52 @@ export type FirmwareEventDispatcher = EventDispatcher<
   FirmwareEventMessages
 >;
 
+export type SendDfuMessageCallback = (
+  messageType: DfuMessageType,
+  data: ArrayBuffer,
+) => Promise<void>;
+
+export interface FirmwareUploadOptions {
+  /** defaults to the package's type (.zip) or "smp" (.bin) */
+  type?: FirmwareUpdateType;
+  signal?: AbortSignal;
+  /**
+   * dfu/legacyDfu flow control: the bootloader confirms every this many packets
+   * (default 12 for dfu like nRF Connect, 10 for legacyDfu). Lowered automatically if packets get dropped
+   */
+  packetReceiptNotificationInterval?: number;
+  /** dfu only: milliseconds to wait after creating each data object before sending it (default 300, like nRF Connect) */
+  dataObjectPreparationDelay?: number;
+}
+
 class FirmwareManager {
   sendMessages!: SendSmpMessageCallback;
+
+  // set by the Device
+  sendDfuMessage!: SendDfuMessageCallback;
+  getFirmwareUpdateTypes!: () => FirmwareUpdateType[];
+  createDfuTransport!: (type: DfuType) => DfuTransport | undefined;
+  /** resolves when the device disconnects (or times out) */
+  waitForDisconnection!: (timeout: number) => Promise<void>;
+  /** "fileTransfer": send the image as a "firmware" file - resolves once the device has verified it (it then restarts) */
+  sendFirmwareFile?: (
+    arrayBuffer: ArrayBuffer,
+    onProgress: (progress: number) => void,
+  ) => Promise<void>;
+  /** the device stops/starts reconnecting while it's in its bootloader */
+  onDfuStart?: () => void;
+  onDfuEnd?: (didSucceed: boolean) => void;
+
+  get firmwareUpdateTypes() {
+    return this.getFirmwareUpdateTypes?.() ?? [];
+  }
+  /** the preferred way to update the firmware ("smp", "dfu" or "legacyDfu"), if any */
+  get firmwareUpdateType(): FirmwareUpdateType | undefined {
+    const firmwareUpdateTypes = this.firmwareUpdateTypes;
+    return FirmwareUpdateTypes.find((firmwareUpdateType) =>
+      firmwareUpdateTypes.includes(firmwareUpdateType),
+    );
+  }
 
   constructor() {
     this.#assignMcuManagerCallbacks();
@@ -92,19 +160,83 @@ class FirmwareManager {
         );
         this.#dispatchEvent("smp", { dataView });
         break;
+      case "dfuButtonless":
+        this.#dispatchEvent("dfuButtonless", { dataView });
+        break;
+      case "legacyDfuControl":
+        this.#dispatchEvent("legacyDfuControl", { dataView });
+        break;
+      case "legacyDfuVersion":
+        if (dataView.byteLength >= 2) {
+          this.#legacyDfuVersion = dataView.getUint16(0, true);
+          _console.log({ legacyDfuVersion: this.#legacyDfuVersion });
+          this.#dispatchEvent("legacyDfuVersion", {
+            legacyDfuVersion: this.#legacyDfuVersion,
+          });
+        }
+        break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
     }
   }
 
-  async uploadFirmware(file: FileLike) {
-    _console.log("uploadFirmware", file);
+  /**
+   * - "smp" devices: a .bin (MCUboot image), uploaded to slot 1 (then use testImage/confirmImage/reset)
+   * - "fileTransfer" devices (ESP32): the app .bin (.pio/build/<env>/firmware.bin), or a merged image (the app is
+   *   extracted from it). The device verifies it, restarts into it, and keeps it once a client reconnects
+   *   (otherwise it rolls back)
+   * - "dfu"/"legacyDfu" devices: a Nordic DFU package (.zip). The device reboots into its bootloader,
+   *   which is then connected to and updated. In the browser, call this from a user gesture (e.g. a click):
+   *   the Bluetooth chooser opens so you can pick the bootloader ("DfuTarg")
+   */
+  async uploadFirmware(file: FileLike, options: FirmwareUploadOptions = {}) {
+    _console.log("uploadFirmware", file, options);
+    const arrayBuffer = await getFileBuffer(file);
+    const firmwareUpdateTypes = this.firmwareUpdateTypes;
 
+    let type = options.type;
+    if (!type) {
+      if (isZip(arrayBuffer)) {
+        type = parseDfuPackage(arrayBuffer).type;
+      } else if (
+        firmwareUpdateTypes.includes("fileTransfer") &&
+        (!firmwareUpdateTypes.includes("smp") ||
+          Boolean(extractEspAppImage(arrayBuffer)))
+      ) {
+        type = "fileTransfer";
+      } else {
+        type = "smp";
+      }
+    }
+    _console.assertWithError(
+      firmwareUpdateTypes.includes(type),
+      `this device's firmware can't be updated via "${type}" (supports ${
+        firmwareUpdateTypes.map((type) => `"${type}"`).join(", ") || "nothing"
+      })${
+        type == "legacyDfu"
+          ? ". Legacy DFU isn't available in the browser (Web Bluetooth blocklists it) - use Node.js"
+          : ""
+      }`,
+    );
+
+    if (type == "smp") {
+      _console.assertWithError(
+        !isZip(arrayBuffer),
+        "smp firmware must be a .bin image, not a .zip",
+      );
+      await this.#uploadSmpFirmware(arrayBuffer);
+    } else if (type == "fileTransfer") {
+      await this.#uploadFileTransferFirmware(arrayBuffer);
+    } else {
+      await this.#uploadDfuFirmware(type, arrayBuffer, options);
+    }
+  }
+
+  async #uploadSmpFirmware(arrayBuffer: ArrayBuffer) {
     const promise = this.waitForEvent("firmwareUploadComplete");
 
     await this.getImages();
 
-    const arrayBuffer = await getFileBuffer(file);
     const imageInfo = await this.#mcuManager.imageInfo(arrayBuffer);
     _console.log({ imageInfo });
 
@@ -129,6 +261,266 @@ class FirmwareManager {
     this.#status = newStatus;
     _console.log({ firmwareStatus: this.#status });
     this.#dispatchEvent("firmwareStatus", { firmwareStatus: this.#status });
+  }
+
+  // FILE TRANSFER (ESP32 OTA)
+
+  async #uploadFileTransferFirmware(arrayBuffer: ArrayBuffer) {
+    _console.assertWithError(
+      this.sendFirmwareFile,
+      "can't send firmware files over this connection",
+    );
+    // an app image, or the app inside a merged image (bootloader + partition table + app)
+    const appImage = extractEspAppImage(arrayBuffer);
+    _console.assertWithError(
+      appImage,
+      isZip(arrayBuffer)
+        ? "this device needs its .bin (.pio/build/<env>/firmware.bin), not a .zip"
+        : isEspImage(arrayBuffer)
+          ? "this is a bootloader image, not an app - upload .pio/build/<env>/firmware.bin or a merged image"
+          : "no ESP32 app image found - upload .pio/build/<env>/firmware.bin or a merged image",
+    );
+    if (appImage!.isMerged) {
+      // only the app is updated - the bootloader and partition table in the merged image are ignored
+      _console.log(
+        `using the app from the merged image (${appImage!.image.byteLength} bytes at 0x${appImage!.offset.toString(16)})`,
+      );
+    }
+    _console.log("uploading ESP32 app image", appImage!.info);
+    arrayBuffer = appImage!.image.slice().buffer as ArrayBuffer;
+
+    this.#updateStatus("uploading");
+    this.#dispatchEvent("firmwareUploadProgress", { progress: 0 });
+    try {
+      await this.sendFirmwareFile!(arrayBuffer, (progress) => {
+        this.#dispatchEvent("firmwareUploadProgress", { progress });
+      });
+      this.#dispatchEvent("firmwareUploadProgress", { progress: 1 });
+      this.#dispatchEvent("firmwareUploadComplete", {});
+    } finally {
+      this.#updateStatus("idle");
+    }
+  }
+
+  // DFU
+
+  #legacyDfuVersion?: number;
+  /** from the legacy DFU "version" characteristic (1 = the app) */
+  get legacyDfuVersion() {
+    return this.#legacyDfuVersion;
+  }
+
+  #isUpdatingViaDfu = false;
+  get isUpdatingViaDfu() {
+    return this.#isUpdatingViaDfu;
+  }
+
+  async #uploadDfuFirmware(
+    type: DfuType,
+    arrayBuffer: ArrayBuffer,
+    options: FirmwareUploadOptions,
+  ) {
+    _console.assertWithError(!this.#isUpdatingViaDfu, "already updating");
+    const dfuPackage = parseDfuPackage(arrayBuffer);
+    _console.assertWithError(
+      dfuPackage.type == type,
+      `this is a "${dfuPackage.type}" package, but the device uses "${type}" (${
+        type == "dfu"
+          ? "make it with nrfutil pkg generate"
+          : "make it with adafruit-nrfutil dfu genpkg"
+      })`,
+    );
+    const image = getDfuImage(dfuPackage);
+
+    const transport = this.createDfuTransport(type);
+    _console.assertWithError(transport, `no "${type}" transport available`);
+
+    this.#isUpdatingViaDfu = true;
+    this.#abortController = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, this.#abortController.signal])
+      : this.#abortController.signal;
+    this.onDfuStart?.();
+
+    let didSucceed = false;
+    try {
+      this.#updateStatus("enteringBootloader");
+      await this.#enterBootloader(type);
+
+      // in the browser, open the chooser right away so we still have the user gesture -
+      // the bootloader shows up in it once the device reboots
+      let requestPromise: Promise<void> | undefined;
+      if (
+        transport!.requestDevice &&
+        !transport!.hasDevice &&
+        transport!.requestDeviceNeedsUserGesture
+      ) {
+        requestPromise = this.#requestBootloader(transport!, signal);
+        requestPromise.catch(() => {});
+      }
+
+      await this.waitForDisconnection(10_000);
+      _console.log("device disconnected - it should be rebooting into its bootloader");
+
+      if (requestPromise) {
+        await requestPromise;
+      } else if (transport!.requestDevice && !transport!.hasDevice) {
+        this.#updateStatus("connectingToBootloader");
+        await transport!.requestDevice();
+      }
+      this.#assertNotAborted(signal);
+
+      this.#updateStatus("connectingToBootloader");
+      if (type == "legacyDfu") {
+        // give the bootloader a moment to start advertising
+        await wait(500);
+      }
+      await transport!.connect();
+      this.#assertNotAborted(signal);
+
+      this.#updateStatus("uploading");
+      this.#dispatchEvent("firmwareUploadProgress", { progress: 0 });
+      await transferDfuImage(transport!, image, {
+        signal,
+        packetReceiptNotificationInterval:
+          options.packetReceiptNotificationInterval,
+        dataObjectPreparationDelay: options.dataObjectPreparationDelay,
+        onProgress: ({ progress }) => {
+          this.#dispatchEvent("firmwareUploadProgress", { progress });
+        },
+      });
+
+      didSucceed = true;
+      this.#dispatchEvent("firmwareUploadProgress", { progress: 1 });
+      this.#dispatchEvent("firmwareUploadComplete", {});
+    } catch (error) {
+      _console.error("dfu failed", error);
+      try {
+        await transport!.disconnect();
+      } catch {}
+      throw error;
+    } finally {
+      this.#bootloaderRequest = undefined;
+      this.#abortController = undefined;
+      this.#isUpdatingViaDfu = false;
+      this.onDfuEnd?.(didSucceed);
+      this.#updateStatus("idle");
+    }
+  }
+
+  #assertNotAborted(signal?: AbortSignal) {
+    if (signal?.aborted) {
+      throw Error("firmware upload aborted");
+    }
+  }
+
+  #abortController?: AbortController;
+  /** stop a DFU upload (the device may stay in its bootloader until it times out, or until you upload again with uploadDfuFirmware) */
+  abortFirmwareUpload() {
+    this.#abortController?.abort();
+    this.#bootloaderRequest?.reject(Error("firmware upload aborted"));
+  }
+
+  async #enterBootloader(type: DfuType) {
+    switch (type) {
+      case "dfu": {
+        // the app indicates [0x20, 0x01, result] before it resets
+        const indicationPromise = Promise.race([
+          this.waitForEvent("dfuButtonless").then(
+            (event) => event.message.dataView,
+          ),
+          wait(5000).then(() => undefined),
+        ]);
+        try {
+          await this.sendDfuMessage(
+            "dfuButtonless",
+            Uint8Array.from([0x01]).buffer,
+          );
+        } catch (error) {
+          // the device may have reset before responding
+          _console.warn("error writing to buttonless characteristic", error);
+        }
+        const dataView = await indicationPromise;
+        if (dataView && dataView.byteLength >= 3) {
+          const result = dataView.getUint8(2);
+          _console.assertWithError(
+            result == 0x01,
+            `device refused to enter its bootloader (result 0x${result.toString(16)})`,
+          );
+        } else {
+          _console.warn("no response from buttonless characteristic");
+        }
+        break;
+      }
+      case "legacyDfu":
+        if (
+          this.#legacyDfuVersion != undefined &&
+          this.#legacyDfuVersion != 1
+        ) {
+          _console.warn(
+            `unexpected legacy dfu version ${this.#legacyDfuVersion} (expected 1 for the app)`,
+          );
+        }
+        try {
+          await this.sendDfuMessage(
+            "legacyDfuControl",
+            LegacyDfuEnterBootloaderCommand.buffer as ArrayBuffer,
+          );
+        } catch (error) {
+          _console.warn("error writing to legacy dfu control point", error);
+        }
+        break;
+    }
+  }
+
+  #bootloaderRequest?: {
+    transport: DfuTransport;
+    resolve: () => void;
+    reject: (error: Error) => void;
+  };
+  get isWaitingForBootloader() {
+    return Boolean(this.#bootloaderRequest);
+  }
+
+  async #requestBootloader(transport: DfuTransport, signal: AbortSignal) {
+    try {
+      this.#updateStatus("connectingToBootloader");
+      await transport.requestDevice!();
+      return;
+    } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+      // no user gesture left, or the chooser was cancelled - wait for connectToBootloader()
+      _console.warn(
+        isMissingUserGestureError(error)
+          ? "connectToBootloader() needs to be called from a user gesture"
+          : "bootloader wasn't chosen - call connectToBootloader() to try again",
+        error,
+      );
+    }
+    await new Promise<void>((resolve, reject) => {
+      this.#bootloaderRequest = { transport, resolve, reject };
+      this.#updateStatus("waitingForBootloader");
+    });
+  }
+
+  /**
+   * While the status is "waitingForBootloader" (browser only): pick the bootloader ("DfuTarg") in the Bluetooth chooser.
+   * Call this from a user gesture (e.g. a click)
+   */
+  async connectToBootloader() {
+    const bootloaderRequest = this.#bootloaderRequest;
+    _console.assertWithError(bootloaderRequest, "not waiting for bootloader");
+    this.#updateStatus("connectingToBootloader");
+    try {
+      await bootloaderRequest!.transport.requestDevice!();
+    } catch (error) {
+      this.#updateStatus("waitingForBootloader");
+      throw error;
+    }
+    this.#bootloaderRequest = undefined;
+    bootloaderRequest!.resolve();
   }
 
   // COMMANDS
@@ -352,7 +744,7 @@ class FirmwareManager {
 
     await this.getImages();
 
-    this.#dispatchEvent("firmwareUploadProgress", { progress: 100 });
+    this.#dispatchEvent("firmwareUploadProgress", { progress: 1 });
     this.#dispatchEvent("firmwareUploadComplete", {});
   }
 

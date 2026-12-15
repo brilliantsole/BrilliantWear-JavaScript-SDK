@@ -77,12 +77,16 @@ class NobleScanner extends BaseScanner {
   #isBusy = false;
   async #onNobleDiscover(noblePeripheral: NoblePeripheral) {
     _console.log("advertisement", noblePeripheral.advertisement);
-    if (filterManually) {
-      const serviceUuid = noblePeripheral.advertisement.serviceUuids?.[0];
-      _console.log("onNobleDiscover.filterManually", { serviceUuid });
-      if (serviceUuid != filterServiceUuid) {
-        return;
-      }
+    // always filter (not just when filtering manually): other scans (e.g. for a DFU bootloader) can discover other peripherals
+    const serviceUuids = noblePeripheral.advertisement?.serviceUuids ?? [];
+    _console.log("onNobleDiscover.filter", { serviceUuids, filterManually });
+    if (
+      !serviceUuids.some(
+        (serviceUuid) =>
+          serviceUuid.toLowerCase().replaceAll("-", "") == filterServiceUuid,
+      )
+    ) {
+      return;
     }
 
     _console.log("onNobleDiscover", noblePeripheral.id);

@@ -10,7 +10,7 @@ declare const emptyHeaderDataView: DataView<ArrayBuffer>;
 export { emptyHeaderDataView };
 export declare const FileTransferMessageTypes: readonly ["getFileTypes", "maxFileLength", "getFileType", "setFileType", "getFileLength", "setFileLength", "getFileChecksum", "setFileChecksum", "setFileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred"];
 export type FileTransferMessageType = (typeof FileTransferMessageTypes)[number];
-export declare const FileTypes: readonly ["tflite", "wifiServerCert", "wifiServerKey", "spriteSheet", "cameraImage"];
+export declare const FileTypes: readonly ["tflite", "wifiServerCert", "wifiServerKey", "spriteSheet", "cameraImage", "firmware"];
 export type FileType = (typeof FileTypes)[number];
 export type FileOrBlob = File | Blob;
 export declare const FileTransferStatuses: readonly ["idle", "sending", "receiving"];
@@ -110,16 +110,26 @@ declare class FileTransferManager {
         immediate?: boolean;
         signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>>;
-    get fileTypes(): ("tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage")[];
+    get fileTypes(): ("tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage" | "firmware")[];
     static get MaxLength(): number;
     /** kB */
     get maxLength(): number;
-    get type(): "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage" | undefined;
+    get type(): "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage" | "firmware" | undefined;
     get length(): number;
     get checksum(): number;
     get status(): "idle" | "sending" | "receiving";
     parseMessage(messageType: FileTransferMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     send(type: FileType, file: FileLike, includesHeader?: boolean): Promise<boolean | undefined>;
+    /**
+     * Send a firmware image (e.g. an ESP32 app .bin) as a "firmware" file. The device writes it straight to its OTA
+     * partition, and only acknowledges the last block once it has verified the image and set it to boot - so the
+     * transfer going back to "idle" before it completes means the device rejected it. Resolves once it's accepted
+     * (the device then restarts into it). Pass a signal that aborts on disconnection.
+     */
+    sendFirmware(file: FileLike, options?: {
+        onProgress?: (progress: number) => void;
+        signal?: AbortSignal;
+    }): Promise<void>;
     get pendingBufferWithHeader(): ArrayBuffer | undefined;
     onFileConfiguration: OnFileConfigurationCallback;
     onParseFile<T extends FileConfiguration>(partialFileConfiguration: Partial<T>): Promise<void>;

@@ -1,5 +1,7 @@
 import { BluetoothCharacteristicName, BluetoothServiceName } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
+import WebBluetoothDfuTransport from "../../dfu/WebBluetoothDfuTransport.ts";
+import { DfuType } from "../../dfu/DfuTypes.ts";
 import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
 export interface BluetoothService extends BluetoothRemoteGATTService {
     name?: BluetoothServiceName;
@@ -10,7 +12,8 @@ export interface BluetoothCharacteristic extends BluetoothRemoteGATTCharacterist
 declare class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     #private;
     get bluetoothId(): string;
-    get canUpdateFirmware(): boolean;
+    protected hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
+    createDfuTransport(type: DfuType): WebBluetoothDfuTransport;
     get device(): BluetoothDevice | undefined;
     set device(newDevice: BluetoothDevice | undefined);
     get server(): BluetoothRemoteGATTServer | undefined;

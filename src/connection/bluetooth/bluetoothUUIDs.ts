@@ -97,14 +97,22 @@ export type BluetoothServiceName =
   | "deviceInformation"
   | "battery"
   | "main"
-  | "smp";
+  | "smp"
+  | "dfu"
+  | "legacyDfu";
 import { DeviceInformationType } from "../../DeviceInformationManager.ts";
 export type BluetoothCharacteristicName =
   | DeviceInformationType
   | "batteryLevel"
   | "rx"
   | "tx"
-  | "smp";
+  | "smp"
+  | "dfuButtonless"
+  | "dfuControl"
+  | "dfuPacket"
+  | "legacyDfuControl"
+  | "legacyDfuPacket"
+  | "legacyDfuVersion";
 
 interface BluetoothCharacteristicInformation {
   uuid: BluetoothCharacteristicUUID;
@@ -169,17 +177,71 @@ const bluetoothUUIDs: BluetoothServicesInformation = Object.freeze({
         smp: { uuid: "da2e7828-fbce-4e01-ae9e-261174997c48" },
       },
     },
-    // TODO: - dfu
+    /**
+     * Nordic Secure DFU (nRF5 SDK 15+ secure bootloader).
+     * The app exposes "dfuButtonless" to reboot into the bootloader,
+     * which then advertises as "DfuTarg" (usually at the app's address + 1) with "dfuControl" and "dfuPacket"
+     */
+    dfu: {
+      uuid: "0000fe59-0000-1000-8000-00805f9b34fb",
+      characteristics: {
+        dfuButtonless: { uuid: "8ec90003-f315-4f60-9fb8-838830daea50" },
+        dfuControl: { uuid: "8ec90001-f315-4f60-9fb8-838830daea50" },
+        dfuPacket: { uuid: "8ec90002-f315-4f60-9fb8-838830daea50" },
+      },
+    },
+    /**
+     * Nordic Legacy DFU (nRF5 SDK 11 / Adafruit nRF52 bootloader, e.g. Bluefruit's BLEDfu).
+     * Blocklisted by Web Bluetooth, so this is only available in Node.js
+     */
+    legacyDfu: {
+      uuid: "00001530-1212-efde-1523-785feabcd123",
+      characteristics: {
+        legacyDfuControl: { uuid: "00001531-1212-efde-1523-785feabcd123" },
+        legacyDfuPacket: { uuid: "00001532-1212-efde-1523-785feabcd123" },
+        legacyDfuVersion: { uuid: "00001534-1212-efde-1523-785feabcd123" },
+      },
+    },
   },
 });
 
+export const dfuBluetoothUUIDs = {
+  dfu: {
+    service: bluetoothUUIDs.services.dfu.uuid as string,
+    control: bluetoothUUIDs.services.dfu.characteristics.dfuControl!.uuid as string,
+    packet: bluetoothUUIDs.services.dfu.characteristics.dfuPacket!.uuid as string,
+  },
+  legacyDfu: {
+    service: bluetoothUUIDs.services.legacyDfu.uuid as string,
+    control: bluetoothUUIDs.services.legacyDfu.characteristics.legacyDfuControl!.uuid as string,
+    packet: bluetoothUUIDs.services.legacyDfu.characteristics.legacyDfuPacket!.uuid as string,
+  },
+};
+
+/** characteristics that are optional (a device doesn't need them to be considered connected) */
+export const optionalCharacteristicNames: BluetoothCharacteristicName[] = [
+  "smp",
+  "dfuButtonless",
+  "dfuControl",
+  "dfuPacket",
+  "legacyDfuControl",
+  "legacyDfuPacket",
+  "legacyDfuVersion",
+];
+
 export const serviceUUIDs = [bluetoothUUIDs.services.main.uuid];
+/** used by Web Bluetooth's requestDevice (legacy dfu is blocklisted by Web Bluetooth, so it isn't requested) */
 export const optionalServiceUUIDs = [
   bluetoothUUIDs.services.deviceInformation.uuid,
   bluetoothUUIDs.services.battery.uuid,
   bluetoothUUIDs.services.smp.uuid,
+  bluetoothUUIDs.services.dfu.uuid,
 ];
-export const allServiceUUIDs = [...serviceUUIDs, ...optionalServiceUUIDs];
+export const allServiceUUIDs = [
+  ...serviceUUIDs,
+  ...optionalServiceUUIDs,
+  bluetoothUUIDs.services.legacyDfu.uuid,
+];
 
 export function getServiceNameFromUUID(
   serviceUUID: BluetoothServiceUUID,
@@ -275,6 +337,11 @@ export function getCharacteristicProperties(
     case "rx":
     case "tx":
     case "smp":
+    case "dfuButtonless":
+    case "dfuControl":
+    case "dfuPacket":
+    case "legacyDfuControl":
+    case "legacyDfuPacket":
       properties.read = false;
       break;
   }
@@ -284,13 +351,24 @@ export function getCharacteristicProperties(
     case "batteryLevel":
     case "rx":
     case "smp":
+    case "dfuControl":
+    case "legacyDfuControl":
       properties.notify = true;
+      break;
+  }
+
+  // indicate
+  switch (characteristicName) {
+    case "dfuButtonless":
+      properties.indicate = true;
       break;
   }
 
   // write without response
   switch (characteristicName) {
     case "smp":
+    case "dfuPacket":
+    case "legacyDfuPacket":
       properties.writeWithoutResponse = true;
       break;
   }
@@ -298,6 +376,9 @@ export function getCharacteristicProperties(
   // write
   switch (characteristicName) {
     case "tx":
+    case "dfuButtonless":
+    case "dfuControl":
+    case "legacyDfuControl":
       properties.write = true;
       break;
   }

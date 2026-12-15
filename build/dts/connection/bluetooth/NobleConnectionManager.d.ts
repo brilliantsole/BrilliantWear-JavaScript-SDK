@@ -1,4 +1,6 @@
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
+import NobleDfuTransport from "../../dfu/NobleDfuTransport.ts";
+import { DfuType } from "../../dfu/DfuTypes.ts";
 import * as noble from "@stoprocent/noble";
 import { BluetoothCharacteristicName, BluetoothServiceName } from "./bluetoothUUIDs.ts";
 import { NobleScanner } from "../../scanner/NobleScanner.ts";
@@ -19,7 +21,8 @@ interface NobleCharacteristic extends noble.Characteristic, HasConnectionManager
 declare class NobleConnectionManager extends BluetoothConnectionManager {
     #private;
     get bluetoothId(): string;
-    get canUpdateFirmware(): boolean;
+    protected hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
+    createDfuTransport(type: DfuType): NobleDfuTransport;
     get isConnected(): boolean;
     constructor(noblePeripheral?: NoblePeripheral);
     connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;

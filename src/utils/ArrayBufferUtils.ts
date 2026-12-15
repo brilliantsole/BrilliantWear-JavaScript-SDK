@@ -98,6 +98,7 @@ export type FileLike =
   | number[]
   | ArrayBuffer
   | DataView
+  | Uint8Array
   | URL
   | string
   | File
@@ -108,8 +109,12 @@ export async function getFileBuffer(file: FileLike) {
   let fileBuffer;
   if (file instanceof Array) {
     fileBuffer = Uint8Array.from(file).buffer;
-  } else if (file instanceof DataView) {
-    fileBuffer = file.buffer as ArrayBuffer;
+  } else if (ArrayBuffer.isView(file)) {
+    // DataView, Uint8Array, Node.js Buffer... (which may only be part of their buffer, e.g. pooled Buffers)
+    fileBuffer = file.buffer.slice(
+      file.byteOffset,
+      file.byteOffset + file.byteLength,
+    ) as ArrayBuffer;
   } else if (typeof file == "string" || file instanceof URL) {
     const response = await fetch(file);
     fileBuffer = await response.arrayBuffer();
@@ -117,8 +122,8 @@ export async function getFileBuffer(file: FileLike) {
     fileBuffer = await file.arrayBuffer();
   } else if (file instanceof ArrayBuffer) {
     fileBuffer = file;
-  } else if (file.buffer instanceof ArrayBuffer) {
-    fileBuffer = file.buffer;
+  } else if ((file as any).buffer instanceof ArrayBuffer) {
+    fileBuffer = (file as any).buffer as ArrayBuffer;
   } else {
     throw { error: "invalid file type", file };
   }

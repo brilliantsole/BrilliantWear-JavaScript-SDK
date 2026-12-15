@@ -1,9 +1,15 @@
 import { createConsole } from "../../utils/Console.ts";
-import BaseConnectionManager from "../BaseConnectionManager.ts";
+import BaseConnectionManager, {
+  ConnectionMessageType,
+} from "../BaseConnectionManager.ts";
 
 const _console = createConsole("BluetoothConnectionManager", { log: false });
 
 import { BluetoothCharacteristicName } from "./bluetoothUUIDs.ts";
+import {
+  DfuMessageType,
+  FirmwareUpdateType,
+} from "../../dfu/DfuTypes.ts";
 
 abstract class BluetoothConnectionManager extends BaseConnectionManager {
   get isAvailable() {
@@ -23,8 +29,29 @@ abstract class BluetoothConnectionManager extends BaseConnectionManager {
     if (characteristicName == "rx") {
       this.parseRxMessage(dataView);
     } else {
-      this.onMessageReceived?.(characteristicName, dataView);
+      this.onMessageReceived?.(
+        characteristicName as ConnectionMessageType,
+        dataView,
+      );
     }
+  }
+
+  protected abstract hasCharacteristic(
+    characteristicName: BluetoothCharacteristicName,
+  ): boolean;
+
+  get firmwareUpdateTypes() {
+    const firmwareUpdateTypes: FirmwareUpdateType[] = [];
+    if (this.hasCharacteristic("smp")) {
+      firmwareUpdateTypes.push("smp");
+    }
+    if (this.hasCharacteristic("dfuButtonless")) {
+      firmwareUpdateTypes.push("dfu");
+    }
+    if (this.hasCharacteristic("legacyDfuControl")) {
+      firmwareUpdateTypes.push("legacyDfu");
+    }
+    return firmwareUpdateTypes;
   }
 
   protected async writeCharacteristic(
@@ -37,6 +64,11 @@ abstract class BluetoothConnectionManager extends BaseConnectionManager {
   async sendSmpMessage(data: ArrayBuffer) {
     super.sendSmpMessage(data);
     await this.writeCharacteristic("smp", data);
+  }
+
+  async sendDfuMessage(messageType: DfuMessageType, data: ArrayBuffer) {
+    super.sendDfuMessage(messageType, data);
+    await this.writeCharacteristic(messageType, data);
   }
 
   async sendTxData(data: ArrayBuffer) {

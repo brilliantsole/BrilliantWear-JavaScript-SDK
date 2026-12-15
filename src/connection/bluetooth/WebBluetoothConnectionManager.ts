@@ -19,6 +19,8 @@ import {
   BluetoothServiceName,
 } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
+import WebBluetoothDfuTransport from "../../dfu/WebBluetoothDfuTransport.ts";
+import { DfuType } from "../../dfu/DfuTypes.ts";
 
 const _console = createConsole("WebBluetoothConnectionManager", { log: false });
 
@@ -56,8 +58,17 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     return this.device?.id ?? "";
   }
 
-  get canUpdateFirmware() {
-    return this.#characteristics.has("smp");
+  protected hasCharacteristic(characteristicName: BluetoothCharacteristicName) {
+    return this.#characteristics.has(characteristicName);
+  }
+
+  createDfuTransport(type: DfuType) {
+    return new WebBluetoothDfuTransport({
+      type,
+      bluetooth: bluetooth!,
+      // legacy bootloaders keep the app's address; secure ones advertise as "DfuTarg" at another address
+      device: type == "legacyDfu" ? this.device : undefined,
+    });
   }
 
   #boundBluetoothCharacteristicEventListeners: {
@@ -239,7 +250,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
         const characteristicProperties =
           characteristic.properties ||
           getCharacteristicProperties(characteristicName);
-        if (characteristicProperties.notify) {
+        if (characteristicProperties.notify || characteristicProperties.indicate) {
           _console.log(
             `starting notifications for "${characteristicName}" characteristic`,
           );
@@ -279,7 +290,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
         const characteristicProperties =
           characteristic.properties ||
           getCharacteristicProperties(characteristicName);
-        if (characteristicProperties.notify) {
+        if (characteristicProperties.notify || characteristicProperties.indicate) {
           _console.log(
             `stopping notifications for "${characteristicName}" characteristic`,
           );

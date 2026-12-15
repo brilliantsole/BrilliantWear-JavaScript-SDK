@@ -8,6 +8,13 @@ import { dts } from "rollup-plugin-dts";
 import copy from "rollup-plugin-copy";
 import cleanup from "rollup-plugin-cleanup";
 import { visualizer } from "rollup-plugin-visualizer";
+import { readFileSync } from "fs";
+
+/** package.json's version, built into the SDK as BW.Version */
+const { version } = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+);
+const buildTime = new Date().toISOString();
 
 const production = !process.env.ROLLUP_WATCH;
 
@@ -23,6 +30,7 @@ function header() {
       code.prepend(`/**
  * @copyright Zack Qattan 2024
  * @license MIT
+ * @version ${version}
  */\n`);
 
       return {
@@ -78,8 +86,20 @@ function replaceEnvironment() {
   });
 }
 
+/** BW.Version and BW.BuildTime (src/version.ts) */
+function replaceVersion() {
+  return replace({
+    preventAssignment: true,
+    values: {
+      __BRILLIANTWEAR__VERSION__: JSON.stringify(version),
+      __BRILLIANTWEAR__BUILD_TIME__: JSON.stringify(buildTime),
+    },
+  });
+}
+
 const _plugins = [
   typescript(),
+  replaceVersion(),
   cleanup({ comments: "none", extensions: ["js", "ts"] }),
   header(),
 ];
@@ -117,6 +137,7 @@ const nodeExternal = [
   "fs/promises",
   "child_process",
   "@tensorflow/tfjs",
+  "fflate",
 ];
 
 const defaultOutput = {

@@ -150,7 +150,7 @@ import LedManager, {
   LedMessageType,
   LedMessageTypes,
   SendLedMessagesCallback,
-} from "./led/LedManager.ts";
+} from "./led/LEDManager.ts";
 import { DeviceManager } from "./index.ts";
 import {
   RequiredTrackpadMessageTypes,
@@ -340,6 +340,56 @@ class Device {
       .sendSmpMessage as SendSmpMessageCallback;
     this.#firmwareManager.eventDispatcher = this
       .#eventDispatcher as FirmwareEventDispatcher;
+    this.#firmwareManager.sendDfuMessage = (messageType, data) => {
+      this.#assertCanUpdateFirmware();
+      return this.#connectionManager!.sendDfuMessage(messageType, data);
+    };
+    this.#firmwareManager.getFirmwareUpdateTypes = () => {
+      const firmwareUpdateTypes = [
+        ...(this.#connectionManager?.firmwareUpdateTypes ?? []),
+      ];
+      // any connection that can send files (bluetooth, websocket, udp)
+      if (this.fileTypes.includes("firmware")) {
+        firmwareUpdateTypes.push("fileTransfer");
+      }
+      return firmwareUpdateTypes;
+    };
+    this.#firmwareManager.sendFirmwareFile = (arrayBuffer, onProgress) =>
+      this.#sendFirmwareFile(arrayBuffer, onProgress);
+    this.#firmwareManager.createDfuTransport = (type) =>
+      this.#connectionManager?.createDfuTransport(type);
+    this.#firmwareManager.waitForDisconnection = async (timeout) => {
+      if (this.connectionStatus == "notConnected") {
+        return;
+      }
+      const didDisconnect = await Promise.race([
+        this.waitForEvent("notConnected").then(() => true),
+        new Promise<boolean>((resolve) =>
+          setTimeout(() => resolve(false), timeout),
+        ),
+      ]);
+      if (
+        !didDisconnect &&
+        (this.connectionStatus as ConnectionStatus) != "notConnected"
+      ) {
+        _console.warn("device didn't disconnect - disconnecting");
+        await this.#connectionManager?.disconnect();
+      }
+    };
+    this.#firmwareManager.onDfuStart = () => {
+      this.#isInBootloader = true;
+      this.#stopReconnectInterval();
+    };
+    this.#firmwareManager.onDfuEnd = () => {
+      this.#isInBootloader = false;
+      // the device reboots into the (new) app - reconnect to it
+      if (
+        this.connectionStatus == "notConnected" &&
+        this.reconnectOnDisconnection
+      ) {
+        this.#startReconnectInterval();
+      }
+    };
 
     this.#initThisEventListeners();
 
@@ -893,6 +943,26 @@ class Device {
     this.#reconnectOnDisconnection = newReconnectOnDisconnection;
   }
   #reconnectIntervalId?: NodeJS.Timeout | number;
+  #startReconnectInterval() {
+    if (this.#reconnectIntervalId != undefined) {
+      return;
+    }
+    _console.log("starting reconnect interval...");
+    this.#reconnectIntervalId = setInterval(() => {
+      if (!this.canReconnect) {
+        return;
+      }
+      _console.log("attempting reconnect...");
+      this.reconnect();
+    }, 1000);
+  }
+  #stopReconnectInterval() {
+    if (this.#reconnectIntervalId != undefined) {
+      _console.log("clearing reconnect interval");
+      clearInterval(this.#reconnectIntervalId);
+      this.#reconnectIntervalId = undefined;
+    }
+  }
 
   get connectionType() {
     return this.connectionManager?.type ?? "none";
@@ -992,19 +1062,16 @@ class Device {
       await this.stopRecordingCamera();
       this.stopRecordingMicrophone();
 
-      if (this.canReconnect && this.reconnectOnDisconnection) {
-        _console.log("starting reconnect interval...");
-        this.#reconnectIntervalId = setInterval(() => {
-          _console.log("attempting reconnect...");
-          this.reconnect();
-        }, 1000);
+      // don't reconnect while the device is in its bootloader for a DFU update
+      if (
+        this.canReconnect &&
+        this.reconnectOnDisconnection &&
+        !this.#isInBootloader
+      ) {
+        this.#startReconnectInterval();
       }
     } else {
-      if (this.#reconnectIntervalId != undefined) {
-        _console.log("clearing reconnect interval");
-        clearInterval(this.#reconnectIntervalId);
-        this.#reconnectIntervalId = undefined;
-      }
+      this.#stopReconnectInterval();
     }
 
     this.#checkConnection();
@@ -1653,6 +1720,10 @@ class Device {
       this.validFileTypes.includes(fileType),
       `invalid fileType ${fileType}`,
     );
+    _console.assertWithError(
+      fileType != "firmware",
+      'use uploadFirmware() to send "firmware" files',
+    );
     const promise = this.waitForEvent("fileTransferComplete");
     const isSending = await this.#fileTransferManager.send(fileType, file);
     if (!isSending) {
@@ -1772,7 +1843,25 @@ class Device {
   #firmwareManager = new FirmwareManager();
 
   get canUpdateFirmware() {
-    return this.#connectionManager?.canUpdateFirmware;
+    return this.firmwareUpdateTypes.length > 0;
+  }
+
+  /** "fileTransfer" firmware updates (see FileTransferManager.sendFirmware), failing if the device disconnects */
+  async #sendFirmwareFile(
+    arrayBuffer: ArrayBuffer,
+    onProgress: (progress: number) => void,
+  ) {
+    const abortController = new AbortController();
+    const onNotConnected = () => abortController.abort();
+    this.addEventListener("notConnected", onNotConnected);
+    try {
+      await this.#fileTransferManager.sendFirmware(arrayBuffer, {
+        onProgress,
+        signal: abortController.signal,
+      });
+    } finally {
+      this.removeEventListener("notConnected", onNotConnected);
+    }
   }
   #assertCanUpdateFirmware() {
     _console.assertWithError(this.canUpdateFirmware, "can't update firmware");
@@ -1784,12 +1873,47 @@ class Device {
   }
   private sendSmpMessage = this.#sendSmpMessage.bind(this);
 
+  /** how this device's firmware can be updated over the current connection ("smp", "dfu", "legacyDfu") */
+  get firmwareUpdateTypes() {
+    return this.#firmwareManager.firmwareUpdateTypes;
+  }
+  /** the preferred firmware update type, if any */
+  get firmwareUpdateType() {
+    return this.#firmwareManager.firmwareUpdateType;
+  }
+  #assertCanUpdateFirmwareViaSmp() {
+    _console.assertWithError(
+      this.firmwareUpdateTypes.includes("smp"),
+      "firmware images are only available for smp (mcumgr) devices",
+    );
+  }
+
+  #isInBootloader = false;
+  /** true while a DFU update is in progress (the device has rebooted into its bootloader) */
+  get isUpdatingFirmwareViaDfu() {
+    return this.#isInBootloader;
+  }
+
+  /**
+   * - "smp": a .bin image
+   * - "dfu"/"legacyDfu": a Nordic DFU package (.zip). In the browser, call it from a user gesture (it opens the Bluetooth chooser for the bootloader)
+   */
   get uploadFirmware() {
     this.#assertCanUpdateFirmware();
     return this.#firmwareManager.uploadFirmware;
   }
+  /** browser only: if firmwareStatus is "waitingForBootloader", call this from a user gesture to choose the bootloader */
+  get connectToBootloader() {
+    return this.#firmwareManager.connectToBootloader;
+  }
+  get isWaitingForBootloader() {
+    return this.#firmwareManager.isWaitingForBootloader;
+  }
+  get abortFirmwareUpload() {
+    return this.#firmwareManager.abortFirmwareUpload;
+  }
   get canReset() {
-    return this.canUpdateFirmware;
+    return this.firmwareUpdateTypes.includes("smp");
   }
   async reset() {
     _console.assertWithError(
@@ -1803,22 +1927,22 @@ class Device {
     return this.#firmwareManager.status;
   }
   get getFirmwareImages() {
-    this.#assertCanUpdateFirmware();
+    this.#assertCanUpdateFirmwareViaSmp();
     return this.#firmwareManager.getImages;
   }
   get firmwareImages() {
     return this.#firmwareManager.images;
   }
   get eraseFirmwareImage() {
-    this.#assertCanUpdateFirmware();
+    this.#assertCanUpdateFirmwareViaSmp();
     return this.#firmwareManager.eraseImage;
   }
   get confirmFirmwareImage() {
-    this.#assertCanUpdateFirmware();
+    this.#assertCanUpdateFirmwareViaSmp();
     return this.#firmwareManager.confirmImage;
   }
   get testFirmwareImage() {
-    this.#assertCanUpdateFirmware();
+    this.#assertCanUpdateFirmwareViaSmp();
     return this.#firmwareManager.testImage;
   }
 

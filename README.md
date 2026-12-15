@@ -30,3 +30,12 @@ npm install brilliantwear
 ```html
 <script src="https://unpkg.com/brilliantwear@latest/build/brilliantwear.js"></script>
 ```
+
+## Version
+
+To check which version of the SDK you're using:
+
+```javascript
+console.log(BW.Version); // package.json's version when it was built, e.g. "0.0.11"
+console.log(BW.BuildTime); // when it was built, e.g. "2026-12-14T16:21:00.000Z"
+```

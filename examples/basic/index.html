@@ -1002,11 +1002,15 @@
       <h2>firmware update</h2>
 
       <label><b>status:</b> <span id="firmwareStatus"></span></label>
+      <label><b>update type:</b> <span id="firmwareUpdateType"></span></label>
 
       <label
-        >firmware <input id="firmwareInput" type="file" accept=".bin"
+        >firmware (.bin for smp, .zip for dfu)
+        <input id="firmwareInput" type="file" accept=".bin,.zip"
       /></label>
       <button id="toggleFirmwareUpload" disabled>upload firmware</button>
+      <button id="connectToBootloader" disabled>select bootloader</button>
+      <button id="abortFirmwareUpload" disabled>abort</button>
       <progress value="0" id="firmwareUploadProgress"></progress>
       <span id="firmwareUploadProgressPercentage" style="display: none"></span>
 

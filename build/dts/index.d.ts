@@ -2,6 +2,9 @@ import { setAllConsoleLevelFlags, setConsoleLevelFlagsForType } from "./utils/Co
 export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType };
 import * as Environment from "./utils/environment.ts";
 export { Environment };
+/** BW.Version (package.json's version) and BW.BuildTime, to check which SDK build you're using */
+import { Version, BuildTime } from "./version.ts";
+export { Version, BuildTime };
 import { Vector2, Vector3, Quaternion, Euler } from "./utils/MathUtils.ts";
 export { Vector2, Vector3, Quaternion, Euler };
 import { default as Device, DeviceEvent, DeviceEventType, DeviceEventTypes, DeviceEventMap, DeviceEventListenerMap, BoundDeviceEventListeners } from "./Device.ts";
@@ -114,7 +117,7 @@ export declare const ThrottleUtils: {
     throttle: typeof throttle;
     debounce: typeof debounce;
 };
-import { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led } from "./led/LedManager.ts";
+import { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led } from "./led/LEDManager.ts";
 export { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led, };
 import { ConnectionMessageType, ConnectionMessageTypes, ConnectionEventType, ConnectionEventTypes, TxRxMessageType, TxRxMessageTypes, ConnectionStatus, ConnectionStatuses, ConnectionManagerConnectOptions } from "./connection/BaseConnectionManager.ts";
 export { ConnectionMessageType, ConnectionMessageTypes, ConnectionEventType, ConnectionEventTypes, TxRxMessageType, TxRxMessageTypes, ConnectionStatus, ConnectionStatuses, ConnectionManagerConnectOptions, };
@@ -122,6 +125,19 @@ import { default as BluetoothConnectionManager } from "./connection/bluetooth/Bl
 export { BluetoothConnectionManager };
 import * as BluetoothUUIDs from "./connection/bluetooth/bluetoothUUIDs.ts";
 export { BluetoothUUIDs };
+import { FirmwareStatus, FirmwareStatuses, FirmwareImage, FirmwareUpdateType, FirmwareUpdateTypes, FirmwareUploadOptions } from "./FirmwareManager.ts";
+export { FirmwareStatus, FirmwareStatuses, FirmwareImage, FirmwareUpdateType, FirmwareUpdateTypes, FirmwareUploadOptions, };
+import { DfuType, DfuTypes, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport } from "./dfu/DfuTypes.ts";
+import { parseDfuPackage, isZip } from "./dfu/DfuPackage.ts";
+import { uploadDfuFirmware, UploadDfuFirmwareOptions } from "./dfu/uploadDfuFirmware.ts";
+import { default as WebBluetoothDfuTransport } from "./dfu/WebBluetoothDfuTransport.ts";
+import { parseEspAppImage, isEspAppImage, extractEspAppImage, EspAppImageInfo, ExtractedEspAppImage } from "./dfu/EspAppImage.ts";
+export { parseEspAppImage, isEspAppImage, extractEspAppImage, EspAppImageInfo, ExtractedEspAppImage, };
+export { DfuType, DfuTypes, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, parseDfuPackage, isZip, uploadDfuFirmware, UploadDfuFirmwareOptions, WebBluetoothDfuTransport, };
+/** NODE_START */
+import { default as NobleDfuTransport } from "./dfu/NobleDfuTransport.ts";
+export { NobleDfuTransport };
+/** NODE_END */
 import { ConnectionManager, ConnectionManagers } from "./connection/ConnectionManager.ts";
 export { ConnectionManager, ConnectionManagers };
 import { default as DiscoveredDevice, DiscoveredDeviceMetadata } from "./scanner/DiscoveredDevice.ts";

@@ -11,8 +11,12 @@ import {
   getCharacteristicNameFromUUID,
   allCharacteristicNames,
   getCharacteristicProperties,
+  optionalCharacteristicNames,
 } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
+import NobleDfuTransport from "../../dfu/NobleDfuTransport.ts";
+import { DfuType } from "../../dfu/DfuTypes.ts";
+import { incrementBluetoothAddress } from "../../dfu/DfuUtils.ts";
 
 const _console = createConsole("NobleConnectionManager", { log: false });
 
@@ -56,8 +60,40 @@ class NobleConnectionManager extends BluetoothConnectionManager {
     return this.#noblePeripheral!.id;
   }
 
-  get canUpdateFirmware() {
-    return this.#characteristics.has("smp");
+  protected hasCharacteristic(characteristicName: BluetoothCharacteristicName) {
+    return this.#characteristics.has(characteristicName);
+  }
+
+  createDfuTransport(type: DfuType) {
+    const noblePeripheral = this.#noblePeripheral!;
+    if (type == "legacyDfu") {
+      // the legacy bootloader keeps the app's address (and uses directed advertising), so connect to the same peripheral.
+      // Stop listening to it meanwhile, so we don't treat the bootloader as the app
+      return new NobleDfuTransport({
+        type,
+        peripheral: noblePeripheral,
+        onWillConnect: () => {
+          removeEventListeners(
+            noblePeripheral,
+            this.#unboundNoblePeripheralListeners,
+          );
+        },
+        onDidDisconnect: () => {
+          if (this.#noblePeripheral == noblePeripheral) {
+            addEventListeners(
+              noblePeripheral,
+              this.#unboundNoblePeripheralListeners,
+            );
+          }
+        },
+      });
+    }
+    // the secure bootloader advertises as "DfuTarg" at the app's address + 1
+    return new NobleDfuTransport({
+      type,
+      expectedAddress: incrementBluetoothAddress(noblePeripheral.address),
+      scanner: noblePeripheral.scanner,
+    });
   }
 
   get isConnected() {
@@ -369,7 +405,10 @@ class NobleConnectionManager extends BluetoothConnectionManager {
       if (characteristic.properties.includes("read")) {
         await characteristic.readAsync();
       }
-      if (characteristic.properties.includes("notify")) {
+      if (
+        characteristic.properties.includes("notify") ||
+        characteristic.properties.includes("indicate")
+      ) {
         await characteristic.subscribeAsync();
       }
     }
@@ -391,7 +430,7 @@ class NobleConnectionManager extends BluetoothConnectionManager {
 
   get #hasAllCharacteristics() {
     return allCharacteristicNames.every((characteristicName) => {
-      if (characteristicName == "smp") {
+      if (optionalCharacteristicNames.includes(characteristicName)) {
         return true;
       }
       return this.#characteristics.has(characteristicName);

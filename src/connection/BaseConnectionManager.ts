@@ -16,9 +16,16 @@ import { WifiMessageTypes } from "../WifiManager.ts";
 import { CameraMessageTypes } from "../CameraManager.ts";
 import { MicrophoneMessageTypes } from "../MicrophoneManager.ts";
 import { DisplayMessageTypes } from "../DisplayManager.ts";
-import { LedMessageTypes } from "../led/LedManager.ts";
+import { LedMessageTypes } from "../led/LEDManager.ts";
 import { createMessage } from "../server/ServerUtils.ts";
 import { TrackpadMessageTypes } from "../sensor/TrackpadSensorDataManager.ts";
+import {
+  DfuMessageType,
+  DfuMessageTypes,
+  DfuTransport,
+  DfuType,
+  FirmwareUpdateType,
+} from "../dfu/DfuTypes.ts";
 
 const _console = createConsole("BaseConnectionManager", { log: false });
 
@@ -118,6 +125,9 @@ export type TxRxMessageType = (typeof TxRxMessageTypes)[number];
 export const SMPMessageTypes = ["smp"] as const;
 export type SMPMessageType = (typeof SMPMessageTypes)[number];
 
+export { DfuMessageTypes };
+export type { DfuMessageType };
+
 export const BatteryLevelMessageTypes = ["batteryLevel"] as const;
 export type BatteryLevelMessageType = (typeof BatteryLevelMessageTypes)[number];
 
@@ -131,6 +141,7 @@ export const ConnectionMessageTypes = [
   ...MetaConnectionMessageTypes,
   ...TxRxMessageTypes,
   ...SMPMessageTypes,
+  ...DfuMessageTypes,
 ] as const;
 export type ConnectionMessageType = (typeof ConnectionMessageTypes)[number];
 
@@ -178,8 +189,20 @@ abstract class BaseConnectionManager {
     this.#assertIsSubclass();
   }
 
+  /** how this connection can update the device's firmware (empty if it can't) */
+  get firmwareUpdateTypes(): FirmwareUpdateType[] {
+    return [];
+  }
   get canUpdateFirmware() {
-    return false;
+    return this.firmwareUpdateTypes.length > 0;
+  }
+
+  /**
+   * a connection to the device's bootloader, once the app has rebooted into it.
+   * In the browser, call its requestDevice() from a user gesture
+   */
+  createDfuTransport(type: DfuType): DfuTransport | undefined {
+    return undefined;
   }
 
   static type: ConnectionType;
@@ -322,6 +345,11 @@ abstract class BaseConnectionManager {
   async sendSmpMessage(data: ArrayBuffer) {
     this.assertIsConnectedAndNotDisconnecting();
     _console.log("sending smp message", data);
+  }
+
+  async sendDfuMessage(messageType: DfuMessageType, data: ArrayBuffer) {
+    this.assertIsConnectedAndNotDisconnecting();
+    _console.log("sending dfu message", messageType, data);
   }
 
   #pendingMessages: TxMessage[] = [];

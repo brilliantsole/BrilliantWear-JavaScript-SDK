@@ -4,7 +4,7 @@ export declare function stringToArrayBuffer(string: string): ArrayBuffer;
 export declare function arrayBufferToStrings(arrayBuffer: ArrayBuffer): string[];
 export declare function objectToArrayBuffer(object: object): ArrayBuffer;
 export declare function sliceDataView(dataView: DataView<ArrayBuffer>, begin: number, length?: number): DataView<ArrayBuffer>;
-export type FileLike = number[] | ArrayBuffer | DataView | URL | string | File | Buffer | Blob;
+export type FileLike = number[] | ArrayBuffer | DataView | Uint8Array | URL | string | File | Buffer | Blob;
 export declare function getFileBuffer(file: FileLike): Promise<ArrayBuffer>;
 export declare function valueToUInt8DataView(value: number): DataView<ArrayBuffer>;
 export declare function valueToUInt8ArrayBuffer(value: number): ArrayBuffer;
