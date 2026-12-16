@@ -5,8 +5,8 @@ import { SensorConfiguration, SensorConfigurationEventMessages } from "./sensor/
 import { SensorDataEventMessages, SensorType, SensorMetaDataEventMessages } from "./sensor/SensorDataManager.ts";
 import { VibrationConfiguration } from "./actuator/vibration/VibrationManager.ts";
 import FileTransferManager, { FileTransferEventMessages, FileType } from "./FileTransferManager.ts";
-import { TfliteEventMessages, TfliteFileConfiguration, TfliteSensorType } from "./TfliteManager.ts";
-import { FirmwareEventMessages } from "./FirmwareManager.ts";
+import { TfliteEventMessages, TfliteFileConfiguration, TfliteSensorType } from "./tflite/TfliteManager.ts";
+import { FirmwareEventMessages } from "./firmware/FirmwareManager.ts";
 import { DeviceInformationEventMessages } from "./DeviceInformationManager.ts";
 import { DeviceType, InformationEventMessages } from "./InformationManager.ts";
 import { FileLike } from "./utils/ArrayBufferUtils.ts";
@@ -164,7 +164,7 @@ declare class Device {
     get tfliteClasses(): string[] | undefined;
     get setTfliteClasses(): (newClasses?: string[]) => void;
     get tfliteTask(): "classification" | "regression";
-    get setTfliteTask(): (newTask: import("./TfliteManager.ts").TfliteTask, sendImmediately?: boolean) => Promise<void>;
+    get setTfliteTask(): (newTask: import("./index.ts").TfliteTask, sendImmediately?: boolean) => Promise<void>;
     get tfliteSampleRate(): number;
     get setTfliteSampleRate(): (newSampleRate: number, sendImmediately?: boolean) => Promise<void>;
     get tfliteSensorTypes(): ("pressure" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "camera" | "microphone")[];
@@ -192,7 +192,7 @@ declare class Device {
      * - "smp": a .bin image
      * - "dfu"/"legacyDfu": a Nordic DFU package (.zip). In the browser, call it from a user gesture (it opens the Bluetooth chooser for the bootloader)
      */
-    get uploadFirmware(): (file: FileLike, options?: import("./FirmwareManager.ts").FirmwareUploadOptions) => Promise<void>;
+    get uploadFirmware(): (file: FileLike, options?: import("./index.ts").FirmwareUploadOptions) => Promise<void>;
     /** browser only: if firmwareStatus is "waitingForBootloader", call this from a user gesture to choose the bootloader */
     get connectToBootloader(): () => Promise<void>;
     get isWaitingForBootloader(): boolean;
@@ -201,7 +201,7 @@ declare class Device {
     reset(): Promise<boolean>;
     get firmwareStatus(): "idle" | "uploading" | "uploaded" | "pending" | "testing" | "erasing" | "enteringBootloader" | "waitingForBootloader" | "connectingToBootloader";
     get getFirmwareImages(): () => Promise<void>;
-    get firmwareImages(): import("./FirmwareManager.ts").FirmwareImage[];
+    get firmwareImages(): import("./index.ts").FirmwareImage[];
     get eraseFirmwareImage(): () => Promise<void>;
     get confirmFirmwareImage(): (imageIndex?: number) => Promise<void>;
     get testFirmwareImage(): (imageIndex?: number) => Promise<void>;

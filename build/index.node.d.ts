@@ -2509,55 +2509,6 @@ declare function isWireframePolygon({ points, edges, }: DisplayWireframe): Vecto
 declare function mergeWireframes(a: DisplayWireframe, b: DisplayWireframe): DisplayWireframe;
 declare function intersectWireframes(a: DisplayWireframe, b: DisplayWireframe, ignoreDirection?: boolean): DisplayWireframe;
 
-declare const FirmwareStatuses: readonly ["idle", "uploading", "uploaded", "pending", "testing", "erasing", "enteringBootloader", "waitingForBootloader", "connectingToBootloader"];
-type FirmwareStatus = (typeof FirmwareStatuses)[number];
-interface FirmwareImage {
-    slot: number;
-    active: boolean;
-    confirmed: boolean;
-    pending: boolean;
-    permanent: boolean;
-    bootable: boolean;
-    version: string;
-    hash?: Uint8Array;
-    empty?: boolean;
-}
-interface FirmwareEventMessages {
-    smp: {
-        dataView: DataView<ArrayBuffer>;
-    };
-    dfuButtonless: {
-        dataView: DataView<ArrayBuffer>;
-    };
-    legacyDfuControl: {
-        dataView: DataView<ArrayBuffer>;
-    };
-    legacyDfuVersion: {
-        legacyDfuVersion: number;
-    };
-    firmwareImages: {
-        firmwareImages: FirmwareImage[];
-    };
-    firmwareUploadProgress: {
-        progress: number;
-    };
-    firmwareStatus: {
-        firmwareStatus: FirmwareStatus;
-    };
-}
-interface FirmwareUploadOptions {
-    /** defaults to the package's type (.zip) or "smp" (.bin) */
-    type?: FirmwareUpdateType;
-    signal?: AbortSignal;
-    /**
-     * dfu/legacyDfu flow control: the bootloader confirms every this many packets
-     * (default 12 for dfu like nRF Connect, 10 for legacyDfu). Lowered automatically if packets get dropped
-     */
-    packetReceiptNotificationInterval?: number;
-    /** dfu only: milliseconds to wait after creating each data object before sending it (default 300, like nRF Connect) */
-    dataObjectPreparationDelay?: number;
-}
-
 interface PnpId {
     source: "Bluetooth" | "USB";
     vendorId: number;
@@ -3158,6 +3109,55 @@ interface VibrationWaveformConfiguration extends BaseVibrationConfiguration {
     segments: VibrationWaveformSegment[];
 }
 type VibrationConfiguration = VibrationWaveformEffectConfiguration | VibrationWaveformConfiguration;
+
+declare const FirmwareStatuses: readonly ["idle", "uploading", "uploaded", "pending", "testing", "erasing", "enteringBootloader", "waitingForBootloader", "connectingToBootloader"];
+type FirmwareStatus = (typeof FirmwareStatuses)[number];
+interface FirmwareImage {
+    slot: number;
+    active: boolean;
+    confirmed: boolean;
+    pending: boolean;
+    permanent: boolean;
+    bootable: boolean;
+    version: string;
+    hash?: Uint8Array;
+    empty?: boolean;
+}
+interface FirmwareEventMessages {
+    smp: {
+        dataView: DataView<ArrayBuffer>;
+    };
+    dfuButtonless: {
+        dataView: DataView<ArrayBuffer>;
+    };
+    legacyDfuControl: {
+        dataView: DataView<ArrayBuffer>;
+    };
+    legacyDfuVersion: {
+        legacyDfuVersion: number;
+    };
+    firmwareImages: {
+        firmwareImages: FirmwareImage[];
+    };
+    firmwareUploadProgress: {
+        progress: number;
+    };
+    firmwareStatus: {
+        firmwareStatus: FirmwareStatus;
+    };
+}
+interface FirmwareUploadOptions {
+    /** defaults to the package's type (.zip) or "smp" (.bin) */
+    type?: FirmwareUpdateType;
+    signal?: AbortSignal;
+    /**
+     * dfu/legacyDfu flow control: the bootloader confirms every this many packets
+     * (default 12 for dfu like nRF Connect, 10 for legacyDfu). Lowered automatically if packets get dropped
+     */
+    packetReceiptNotificationInterval?: number;
+    /** dfu only: milliseconds to wait after creating each data object before sending it (default 300, like nRF Connect) */
+    dataObjectPreparationDelay?: number;
+}
 
 declare const LedTypes: readonly ["digitalSingle", "analogSingle", "digitalRGB", "analogRGB"];
 type LedType = (typeof LedTypes)[number];

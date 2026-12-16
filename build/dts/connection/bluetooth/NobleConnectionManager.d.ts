@@ -1,6 +1,6 @@
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-import NobleDfuTransport from "../../dfu/NobleDfuTransport.ts";
-import { DfuType } from "../../dfu/DfuTypes.ts";
+import NobleDfuTransport from "../../firmware/dfu/NobleDfuTransport.ts";
+import { DfuType } from "../../firmware/dfu/DfuTypes.ts";
 import * as noble from "@stoprocent/noble";
 import { BluetoothCharacteristicName, BluetoothServiceName } from "./bluetoothUUIDs.ts";
 import { NobleScanner } from "../../scanner/NobleScanner.ts";

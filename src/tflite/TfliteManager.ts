@@ -1,25 +1,25 @@
-import { createConsole } from "./utils/Console.ts";
-import EventDispatcher from "./utils/EventDispatcher.ts";
-import { textDecoder, textEncoder } from "./utils/Text.ts";
-import SensorDataManager, { SensorTypes } from "./sensor/SensorDataManager.ts";
-import { arrayWithoutDuplicates } from "./utils/ArrayUtils.ts";
-import { SensorRateStep } from "./sensor/SensorConfigurationManager.ts";
-import { parseTimestamp } from "./utils/MathUtils.ts";
-import { SensorType } from "./sensor/SensorDataManager.ts";
-import Device, { SendMessagesCallback } from "./Device.ts";
+import { createConsole } from "../utils/Console.ts";
+import EventDispatcher from "../utils/EventDispatcher.ts";
+import { textDecoder, textEncoder } from "../utils/Text.ts";
+import SensorDataManager, { SensorTypes } from "../sensor/SensorDataManager.ts";
+import { arrayWithoutDuplicates } from "../utils/ArrayUtils.ts";
+import { SensorRateStep } from "../sensor/SensorConfigurationManager.ts";
+import { parseTimestamp } from "../utils/MathUtils.ts";
+import { SensorType } from "../sensor/SensorDataManager.ts";
+import Device, { SendMessagesCallback } from "../Device.ts";
 import autoBind from "auto-bind";
 import {
   BaseExtendedFileConfiguration,
   BaseFileConfiguration,
   OnParseFileCallback,
   SendFileCallback,
-} from "./FileTransferManager.ts";
+} from "../FileTransferManager.ts";
 import {
   concatenateArrayBuffers,
   getFileBuffer,
   valueToUInt8ArrayBuffer,
-} from "./utils/ArrayBufferUtils.ts";
-import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
+} from "../utils/ArrayBufferUtils.ts";
+import { enumToArrayBuffer } from "../utils/ParseUtils.ts";
 import {
   parseTfliteModelConfig,
   setTfliteModelConfig,

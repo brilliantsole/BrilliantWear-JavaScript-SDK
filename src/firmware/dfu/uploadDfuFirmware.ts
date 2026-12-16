@@ -1,7 +1,7 @@
-import { createConsole } from "../utils/Console.ts";
-import { getFileBuffer } from "../utils/ArrayBufferUtils.ts";
-import type { FileLike } from "../utils/ArrayBufferUtils.ts";
-import { isInBrowser, isInNode } from "../utils/environment.ts";
+import { createConsole } from "../../utils/Console.ts";
+import { getFileBuffer } from "../../utils/ArrayBufferUtils.ts";
+import type { FileLike } from "../../utils/ArrayBufferUtils.ts";
+import { isInBrowser, isInNode } from "../../utils/environment.ts";
 import type {
   DfuImage,
   DfuPackage,

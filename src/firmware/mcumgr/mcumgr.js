@@ -31,7 +31,7 @@
  */
 
 import { CBOR } from "./cbor.js";
-import { createConsole } from "./Console.ts";
+import { createConsole } from "../../utils/Console.ts";
 
 const _console = createConsole("mcumgr", { log: false });
 

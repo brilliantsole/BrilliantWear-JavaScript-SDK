@@ -61,7 +61,7 @@ import { VibrationWaveformEffect, VibrationWaveformEffects } from "./actuator/vi
 export { VibrationWaveformEffect, VibrationWaveformEffects };
 import { FileType, FileTypes, FileTransferDirection, FileTransferDirections } from "./FileTransferManager.ts";
 export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
-import { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration } from "./TfliteManager.ts";
+import { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration } from "./tflite/TfliteManager.ts";
 export { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration, };
 import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, CameraImageIncomplete, DefaultIncompleteImageTimeout } from "./sensor/camera/CameraManager.ts";
 export { CameraImageIncomplete, DefaultIncompleteImageTimeout, CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, };
@@ -125,17 +125,17 @@ import { default as BluetoothConnectionManager } from "./connection/bluetooth/Bl
 export { BluetoothConnectionManager };
 import * as BluetoothUUIDs from "./connection/bluetooth/bluetoothUUIDs.ts";
 export { BluetoothUUIDs };
-import { FirmwareStatus, FirmwareStatuses, FirmwareImage, FirmwareUpdateType, FirmwareUpdateTypes, FirmwareUploadOptions } from "./FirmwareManager.ts";
+import { FirmwareStatus, FirmwareStatuses, FirmwareImage, FirmwareUpdateType, FirmwareUpdateTypes, FirmwareUploadOptions } from "./firmware/FirmwareManager.ts";
 export { FirmwareStatus, FirmwareStatuses, FirmwareImage, FirmwareUpdateType, FirmwareUpdateTypes, FirmwareUploadOptions, };
-import { DfuType, DfuTypes, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport } from "./dfu/DfuTypes.ts";
-import { parseDfuPackage, isZip } from "./dfu/DfuPackage.ts";
-import { uploadDfuFirmware, UploadDfuFirmwareOptions } from "./dfu/uploadDfuFirmware.ts";
-import { default as WebBluetoothDfuTransport } from "./dfu/WebBluetoothDfuTransport.ts";
-import { parseEspAppImage, isEspAppImage, extractEspAppImage, EspAppImageInfo, ExtractedEspAppImage } from "./dfu/EspAppImage.ts";
+import { DfuType, DfuTypes, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport } from "./firmware/dfu/DfuTypes.ts";
+import { parseDfuPackage, isZip } from "./firmware/dfu/DfuPackage.ts";
+import { uploadDfuFirmware, UploadDfuFirmwareOptions } from "./firmware/dfu/uploadDfuFirmware.ts";
+import { default as WebBluetoothDfuTransport } from "./firmware/dfu/WebBluetoothDfuTransport.ts";
+import { parseEspAppImage, isEspAppImage, extractEspAppImage, EspAppImageInfo, ExtractedEspAppImage } from "./firmware/dfu/EspAppImage.ts";
 export { parseEspAppImage, isEspAppImage, extractEspAppImage, EspAppImageInfo, ExtractedEspAppImage, };
 export { DfuType, DfuTypes, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, parseDfuPackage, isZip, uploadDfuFirmware, UploadDfuFirmwareOptions, WebBluetoothDfuTransport, };
 /** NODE_START */
-import { default as NobleDfuTransport } from "./dfu/NobleDfuTransport.ts";
+import { default as NobleDfuTransport } from "./firmware/dfu/NobleDfuTransport.ts";
 export { NobleDfuTransport };
 /** NODE_END */
 import { ConnectionManager, ConnectionManagers } from "./connection/ConnectionManager.ts";

@@ -13,7 +13,7 @@ import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
 import {
   ExtendedTfliteFileConfiguration,
   TfliteFileConfiguration,
-} from "./TfliteManager.ts";
+} from "./tflite/TfliteManager.ts";
 import {
   DisplaySpriteSheetFileConfiguration,
   ExtendedDisplaySpriteSheetFileConfiguration,

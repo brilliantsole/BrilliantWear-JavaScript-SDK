@@ -1,4 +1,4 @@
-import { createConsole } from "../utils/Console.ts";
+import { createConsole } from "../../utils/Console.ts";
 
 const _console = createConsole("DfuUtils", { log: false });
 

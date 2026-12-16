@@ -1,4 +1,4 @@
-import { DfuMessageType, DfuMessageTypes, DfuTransport, DfuType, FirmwareUpdateType } from "../dfu/DfuTypes.ts";
+import { DfuMessageType, DfuMessageTypes, DfuTransport, DfuType, FirmwareUpdateType } from "../firmware/dfu/DfuTypes.ts";
 export declare const ConnectionTypes: readonly ["none", "bluetooth", "client", "webSocket", "udp"];
 export type ConnectionType = (typeof ConnectionTypes)[number];
 export declare const ClientConnectionTypes: readonly ["bluetooth", "webSocket", "udp"];

@@ -15,9 +15,9 @@ import {
   optionalCharacteristicNames,
 } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-import NobleDfuTransport from "../../dfu/NobleDfuTransport.ts";
-import { DfuType } from "../../dfu/DfuTypes.ts";
-import { incrementBluetoothAddress } from "../../dfu/DfuUtils.ts";
+import NobleDfuTransport from "../../firmware/dfu/NobleDfuTransport.ts";
+import { DfuType } from "../../firmware/dfu/DfuTypes.ts";
+import { incrementBluetoothAddress } from "../../firmware/dfu/DfuUtils.ts";
 
 const _console = createConsole("NobleConnectionManager", { log: false });
 

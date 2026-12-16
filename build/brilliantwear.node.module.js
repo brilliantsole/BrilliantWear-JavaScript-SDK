@@ -201,7 +201,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-16T21:07:26.642Z";
+const BuildTime = "2026-12-16T21:09:23.899Z";
 
 const _console$1c = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";

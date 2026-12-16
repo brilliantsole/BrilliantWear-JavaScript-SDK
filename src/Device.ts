@@ -77,14 +77,14 @@ import TfliteManager, {
   TfliteFileConfiguration,
   TfliteSensorType,
   RequiredTfliteMessageTypes,
-} from "./TfliteManager.ts";
+} from "./tflite/TfliteManager.ts";
 import FirmwareManager, {
   FirmwareEventDispatcher,
   FirmwareEventMessages,
   FirmwareEventTypes,
   FirmwareMessageType,
   FirmwareMessageTypes,
-} from "./FirmwareManager.ts";
+} from "./firmware/FirmwareManager.ts";
 import DeviceInformationManager, {
   DeviceInformationEventDispatcher,
   DeviceInformationEventTypes,

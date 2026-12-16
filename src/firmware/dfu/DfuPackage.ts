@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { createConsole } from "../utils/Console.ts";
+import { createConsole } from "../../utils/Console.ts";
 import {
   DfuImageTypes,
 } from "./DfuTypes.ts";

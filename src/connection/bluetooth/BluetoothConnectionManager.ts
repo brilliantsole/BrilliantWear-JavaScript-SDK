@@ -9,7 +9,7 @@ import { BluetoothCharacteristicName } from "./bluetoothUUIDs.ts";
 import {
   DfuMessageType,
   FirmwareUpdateType,
-} from "../../dfu/DfuTypes.ts";
+} from "../../firmware/dfu/DfuTypes.ts";
 
 abstract class BluetoothConnectionManager extends BaseConnectionManager {
   get isAvailable() {

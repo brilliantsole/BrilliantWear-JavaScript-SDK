@@ -1,7 +1,7 @@
 import { createConsole } from "../utils/Console.ts";
 import { Timer } from "../utils/Timer.ts";
 import { FileTransferMessageTypes } from "../FileTransferManager.ts";
-import { TfliteMessageTypes } from "../TfliteManager.ts";
+import { TfliteMessageTypes } from "../tflite/TfliteManager.ts";
 import { concatenateArrayBuffers } from "../utils/ArrayBufferUtils.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
@@ -25,7 +25,7 @@ import {
   DfuTransport,
   DfuType,
   FirmwareUpdateType,
-} from "../dfu/DfuTypes.ts";
+} from "../firmware/dfu/DfuTypes.ts";
 
 const _console = createConsole("BaseConnectionManager", { log: false });
 

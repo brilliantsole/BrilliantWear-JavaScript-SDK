@@ -1,10 +1,10 @@
-import type Device from "./Device.ts";
-import type { SendSmpMessageCallback } from "./Device.ts";
-import { getFileBuffer } from "./utils/ArrayBufferUtils.ts";
-import { createConsole } from "./utils/Console.ts";
-import EventDispatcher from "./utils/EventDispatcher.ts";
-import { MCUManager, constants } from "./utils/mcumgr.js";
-import type { FileLike } from "./utils/ArrayBufferUtils.ts";
+import type Device from "../Device.ts";
+import type { SendSmpMessageCallback } from "../Device.ts";
+import { getFileBuffer } from "../utils/ArrayBufferUtils.ts";
+import { createConsole } from "../utils/Console.ts";
+import EventDispatcher from "../utils/EventDispatcher.ts";
+import { MCUManager, constants } from "./mcumgr/mcumgr.js";
+import type { FileLike } from "../utils/ArrayBufferUtils.ts";
 import autoBind from "auto-bind";
 import { DfuMessageTypes, FirmwareUpdateTypes } from "./dfu/DfuTypes.ts";
 import type {

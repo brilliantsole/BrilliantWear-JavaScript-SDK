@@ -1,6 +1,6 @@
 import BaseConnectionManager from "../BaseConnectionManager.ts";
 import { BluetoothCharacteristicName } from "./bluetoothUUIDs.ts";
-import { DfuMessageType } from "../../dfu/DfuTypes.ts";
+import { DfuMessageType } from "../../firmware/dfu/DfuTypes.ts";
 declare abstract class BluetoothConnectionManager extends BaseConnectionManager {
     get isAvailable(): boolean;
     isInRange: boolean;

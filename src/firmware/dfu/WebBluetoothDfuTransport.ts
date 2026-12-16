@@ -1,11 +1,11 @@
-import { createConsole } from "../utils/Console.ts";
-import { dfuBluetoothUUIDs } from "../connection/bluetooth/bluetoothUUIDs.ts";
+import { createConsole } from "../../utils/Console.ts";
+import { dfuBluetoothUUIDs } from "../../connection/bluetooth/bluetoothUUIDs.ts";
 import type {
   DfuTransport,
   DfuType,
 } from "./DfuTypes.ts";
 import { wait } from "./DfuUtils.ts";
-import { isInBrowser } from "../utils/environment.ts";
+import { isInBrowser } from "../../utils/environment.ts";
 
 const _console = createConsole("WebBluetoothDfuTransport", { log: false });
 

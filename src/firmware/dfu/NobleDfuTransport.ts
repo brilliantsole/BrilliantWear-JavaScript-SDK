@@ -1,5 +1,5 @@
-import { createConsole } from "../utils/Console.ts";
-import { dfuBluetoothUUIDs } from "../connection/bluetooth/bluetoothUUIDs.ts";
+import { createConsole } from "../../utils/Console.ts";
+import { dfuBluetoothUUIDs } from "../../connection/bluetooth/bluetoothUUIDs.ts";
 import type {
   DfuTransport,
   DfuType,

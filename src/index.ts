@@ -233,7 +233,7 @@ import {
   TfliteTask,
   TfliteTasks,
   TfliteFileConfiguration,
-} from "./TfliteManager.ts";
+} from "./tflite/TfliteManager.ts";
 export {
   TfliteSensorType,
   TfliteSensorTypes,
@@ -599,7 +599,7 @@ import {
   FirmwareUpdateType,
   FirmwareUpdateTypes,
   FirmwareUploadOptions,
-} from "./FirmwareManager.ts";
+} from "./firmware/FirmwareManager.ts";
 export {
   FirmwareStatus,
   FirmwareStatuses,
@@ -617,20 +617,20 @@ import {
   DfuPackage,
   DfuProgress,
   DfuTransport,
-} from "./dfu/DfuTypes.ts";
-import { parseDfuPackage, isZip } from "./dfu/DfuPackage.ts";
+} from "./firmware/dfu/DfuTypes.ts";
+import { parseDfuPackage, isZip } from "./firmware/dfu/DfuPackage.ts";
 import {
   uploadDfuFirmware,
   UploadDfuFirmwareOptions,
-} from "./dfu/uploadDfuFirmware.ts";
-import { default as WebBluetoothDfuTransport } from "./dfu/WebBluetoothDfuTransport.ts";
+} from "./firmware/dfu/uploadDfuFirmware.ts";
+import { default as WebBluetoothDfuTransport } from "./firmware/dfu/WebBluetoothDfuTransport.ts";
 import {
   parseEspAppImage,
   isEspAppImage,
   extractEspAppImage,
   EspAppImageInfo,
   ExtractedEspAppImage,
-} from "./dfu/EspAppImage.ts";
+} from "./firmware/dfu/EspAppImage.ts";
 export {
   parseEspAppImage,
   isEspAppImage,
@@ -653,7 +653,7 @@ export {
   WebBluetoothDfuTransport,
 };
 /** NODE_START */
-import { default as NobleDfuTransport } from "./dfu/NobleDfuTransport.ts";
+import { default as NobleDfuTransport } from "./firmware/dfu/NobleDfuTransport.ts";
 export { NobleDfuTransport };
 /** NODE_END */
 

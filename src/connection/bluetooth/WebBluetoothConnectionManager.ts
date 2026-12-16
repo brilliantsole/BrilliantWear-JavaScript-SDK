@@ -20,8 +20,8 @@ import {
   BluetoothServiceName,
 } from "./bluetoothUUIDs.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
-import WebBluetoothDfuTransport from "../../dfu/WebBluetoothDfuTransport.ts";
-import { DfuType } from "../../dfu/DfuTypes.ts";
+import WebBluetoothDfuTransport from "../../firmware/dfu/WebBluetoothDfuTransport.ts";
+import { DfuType } from "../../firmware/dfu/DfuTypes.ts";
 
 const _console = createConsole("WebBluetoothConnectionManager", { log: false });
 

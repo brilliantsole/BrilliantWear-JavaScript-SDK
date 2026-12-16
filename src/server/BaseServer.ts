@@ -74,7 +74,7 @@ import {
   ExtendedFileConfiguration,
   FileTypes,
 } from "../FileTransferManager.ts";
-import { RequiredTfliteMessageTypes } from "../TfliteManager.ts";
+import { RequiredTfliteMessageTypes } from "../tflite/TfliteManager.ts";
 import { RequiredCameraMessageTypes } from "../sensor/camera/CameraManager.ts";
 import { RequiredMicrophoneMessageTypes } from "../sensor/microphone/MicrophoneManager.ts";
 import {

@@ -1,4 +1,4 @@
-import { createConsole } from "../utils/Console.ts";
+import { createConsole } from "../../utils/Console.ts";
 import type {
   DfuImage,
   DfuImageType,

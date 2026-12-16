@@ -2,7 +2,7 @@ import { FileLike } from "./utils/ArrayBufferUtils.ts";
 import Device, { SendMessagesCallback } from "./Device.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
-import { ExtendedTfliteFileConfiguration, TfliteFileConfiguration } from "./TfliteManager.ts";
+import { ExtendedTfliteFileConfiguration, TfliteFileConfiguration } from "./tflite/TfliteManager.ts";
 import { DisplaySpriteSheetFileConfiguration, ExtendedDisplaySpriteSheetFileConfiguration } from "./actuator/display/DisplayManager.ts";
 import { CameraImageFileConfiguration, ExtendedCameraImageFileConfiguration } from "./sensor/camera/CameraManager.ts";
 import { ExtendedWifiServerCertFileConfiguration, ExtendedWifiServerKeyFileConfiguration, WifiServerCertFileConfiguration, WifiServerKeyFileConfiguration } from "./WifiManager.ts";
