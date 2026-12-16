@@ -225,16 +225,11 @@ class PpgSensorDataManager {
     return spo2R;
   }
 
-  #isWearing = false;
-  get isWearing() {
-    return this.#isWearing;
-  }
   parsePpgWear(dataView: DataView<ArrayBuffer>) {
     _console.log("parsePpgWear", dataView);
     const isWearing: PpgSensorDataEventMessages["ppgIsWearing"]["ppgIsWearing"] =
       Boolean(dataView.getUint8(0));
     _console.log({ isWearing });
-    this.#isWearing = isWearing;
     if (isWearing) {
       this.dispatchEvent("ppgWearing", {});
     } else {
@@ -285,7 +280,6 @@ class PpgSensorDataManager {
 
   clear() {
     _console.log("clear");
-    this.#isWearing = false;
     Object.keys(this.#numberOfSensors).forEach((key) => {
       delete this.#numberOfSensors[key as CountablePpgSensorType];
     });

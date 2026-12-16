@@ -1639,9 +1639,6 @@ class Device {
       this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgIr"] ?? 0
     );
   }
-  get ppgIsWearing() {
-    return this.#sensorDataManager.ppgSensorDataManager.isWearing;
-  }
 
   // VIBRATION
   get vibrationLocations() {
