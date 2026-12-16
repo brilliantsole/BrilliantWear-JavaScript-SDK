@@ -1,8 +1,11 @@
 import {
   setAllConsoleLevelFlags,
   setConsoleLevelFlagsForType,
+  setConsoleOptions,
+  type ConsoleOptions,
 } from "./utils/Console.ts";
-export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType };
+export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions };
+export type { ConsoleOptions };
 
 import * as Environment from "./utils/environment.ts";
 export { Environment };

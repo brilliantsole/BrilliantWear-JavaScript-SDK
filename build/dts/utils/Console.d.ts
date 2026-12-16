@@ -7,9 +7,21 @@ export interface ConsoleLevelFlags {
     assert?: boolean;
     table?: boolean;
 }
+export interface ConsoleOptions {
+    /** local time, eg 13:21:05.123 */
+    timestamp?: boolean;
+    /** console type (module name), eg [DisplayManager] */
+    type?: boolean;
+    /** color the prefix per console type (browser devtools only) */
+    color?: boolean;
+    /** append the calling function, eg [DisplayManager.show] (devtools also link to the calling line) */
+    callerFunction?: boolean;
+}
+export declare function setConsoleOptions(options: ConsoleOptions): void;
 export declare function assertWithError(condition: unknown, message: string): asserts condition;
 declare class Console {
     #private;
+    readonly type: string;
     constructor(type: string);
     setLevelFlags(levelFlags: ConsoleLevelFlags): void;
     /** @throws {Error} if no console with type "type" is found */
@@ -20,6 +32,7 @@ declare class Console {
     get warn(): LogFunction;
     get error(): LogFunction;
     get assert(): AssertLogFunction;
+    /** no prefix: console.table needs the data as its first argument */
     get table(): LogFunction;
     /** @throws {Error} if condition is not met */
     assertWithError(condition: any, message: string): void;

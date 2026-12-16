@@ -94,31 +94,16 @@ var environment = /*#__PURE__*/Object.freeze({
     isSafari: isSafari
 });
 
-var __console;
-__console = console;
-function getCallerFunctionPath() {
-    const stack = new Error().stack;
-    if (!stack)
-        return "";
-    const lines = stack.split("\n");
-    const callerLine = lines[3] || lines[2];
-    const match = callerLine.match(/at (.*?) \(/) || callerLine.match(/at (.*)/);
-    if (!match)
-        return "";
-    const fullFn = match[1].trim();
-    return `[${fullFn}]`;
+const consoleOptions = {
+    timestamp: true,
+    type: true,
+    color: true,
+    callerFunction: true,
+};
+function setConsoleOptions(options) {
+    Object.assign(consoleOptions, options);
 }
-function wrapWithLocation(fn) {
-    return (...args) => {
-        if (isInNode) {
-            const functionPath = getCallerFunctionPath();
-            fn(functionPath, ...args);
-        }
-        else {
-            fn(...args);
-        }
-    };
-}
+const __console = console;
 if (!__console.assert) {
     const assert = (condition, ...data) => {
         if (!condition) {
@@ -134,19 +119,41 @@ if (!__console.table) {
     __console.table = table;
 }
 function emptyFunction() { }
-const log = isInNode
-    ? wrapWithLocation(__console.log.bind(__console))
-    : __console.log.bind(__console);
-const warn = isInNode
-    ? wrapWithLocation(__console.warn.bind(__console))
-    : __console.warn.bind(__console);
-const error = isInNode
-    ? wrapWithLocation(__console.error.bind(__console))
-    : __console.error.bind(__console);
-const table = isInNode
-    ? wrapWithLocation(__console.table.bind(__console))
-    : __console.table.bind(__console);
-const assert = __console.assert.bind(__console);
+function getTimestamp() {
+    const date = new Date();
+    const pad = (value, length = 2) => String(value).padStart(length, "0");
+    return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+function getCallerFunction() {
+    const stack = new Error().stack;
+    if (!stack)
+        return "";
+    const lines = stack.split("\n").filter((line) => line.trim().length > 0);
+    const frames = /^\s*at |@/.test(lines[0] ?? "") ? lines : lines.slice(1);
+    const callerLine = frames[3];
+    if (!callerLine)
+        return "";
+    let name = "";
+    const v8Match = callerLine.match(/^\s*at (?:async )?(.*?) \(/);
+    if (v8Match) {
+        name = v8Match[1];
+    }
+    else if (/^\s*at /.test(callerLine)) {
+        name = "";
+    }
+    else {
+        name = callerLine.split("@")[0];
+    }
+    name = name.trim().replace(/^Object\.<anonymous>$/, "");
+    return name;
+}
+function hashString(string) {
+    let hash = 0;
+    for (let i = 0; i < string.length; i++) {
+        hash = (hash * 31 + string.charCodeAt(i)) | 0;
+    }
+    return Math.abs(hash);
+}
 function assertWithError(condition, message) {
     if (!condition) {
         throw new Error(message);
@@ -154,11 +161,42 @@ function assertWithError(condition, message) {
 }
 class Console {
     static #consoles = {};
+    type;
+    #style;
     constructor(type) {
         if (Console.#consoles[type]) {
             throw new Error(`"${type}" console already exists`);
         }
         Console.#consoles[type] = this;
+        this.type = type;
+        this.#style = `color: hsl(${hashString(type) % 360}, 65%, 50%)`;
+    }
+    #prefix(callerFunction) {
+        const { timestamp, type, color } = consoleOptions;
+        const parts = [];
+        if (timestamp) {
+            parts.push(getTimestamp());
+        }
+        if (type) {
+            parts.push(`[${this.type}]`);
+        }
+        if (callerFunction) {
+            parts.push(`[${callerFunction}]`);
+        }
+        if (parts.length == 0) {
+            return [];
+        }
+        const text = parts.join(" ");
+        if (color && isInBrowser) {
+            return [`%c${text}`, this.#style];
+        }
+        return [text];
+    }
+    #bind(level) {
+        const callerFunction = consoleOptions.callerFunction
+            ? getCallerFunction()
+            : undefined;
+        return __console[level].bind(__console, ...this.#prefix(callerFunction));
     }
     #levelFlags = {
         log: isInDev,
@@ -186,19 +224,29 @@ class Console {
         return console;
     }
     get log() {
-        return this.#levelFlags.log ? log : emptyFunction;
+        return this.#levelFlags.log ? this.#bind("log") : emptyFunction;
     }
     get warn() {
-        return this.#levelFlags.warn ? warn : emptyFunction;
+        return this.#levelFlags.warn ? this.#bind("warn") : emptyFunction;
     }
     get error() {
-        return this.#levelFlags.error ? error : emptyFunction;
+        return this.#levelFlags.error ? this.#bind("error") : emptyFunction;
     }
     get assert() {
-        return this.#levelFlags.assert ? assert : emptyFunction;
+        if (!this.#levelFlags.assert) {
+            return emptyFunction;
+        }
+        const prefix = this.#prefix();
+        return (condition, ...data) => {
+            if (!condition) {
+                __console.assert(condition, ...prefix, ...data);
+            }
+        };
     }
     get table() {
-        return this.#levelFlags.table ? table : emptyFunction;
+        return this.#levelFlags.table
+            ? __console.table.bind(__console)
+            : emptyFunction;
     }
     assertWithError(condition, message) {
         assertWithError(condition, message);
@@ -225,7 +273,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-16T21:09:23.899Z";
+const BuildTime = "2026-12-16T21:40:05.453Z";
 
 const _console$1c = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
@@ -30297,6 +30345,7 @@ exports.projectColor = projectColor;
 exports.rgbToHex = rgbToHex;
 exports.setAllConsoleLevelFlags = setAllConsoleLevelFlags;
 exports.setConsoleLevelFlagsForType = setConsoleLevelFlagsForType;
+exports.setConsoleOptions = setConsoleOptions;
 exports.simplifyCurves = simplifyCurves;
 exports.simplifyPoints = simplifyPoints;
 exports.simplifyPointsAsCubicCurveControlPoints = simplifyPointsAsCubicCurveControlPoints;

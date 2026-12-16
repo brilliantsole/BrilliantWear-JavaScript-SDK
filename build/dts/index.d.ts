@@ -1,5 +1,6 @@
-import { setAllConsoleLevelFlags, setConsoleLevelFlagsForType } from "./utils/Console.ts";
-export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType };
+import { setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, type ConsoleOptions } from "./utils/Console.ts";
+export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions };
+export type { ConsoleOptions };
 import * as Environment from "./utils/environment.ts";
 export { Environment };
 /** BW.Version (package.json's version) and BW.BuildTime, to check which SDK build you're using */
