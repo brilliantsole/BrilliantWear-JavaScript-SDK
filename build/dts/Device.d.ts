@@ -142,6 +142,7 @@ declare class Device {
     get numberOfGreenPPGSensors(): number;
     get numberOfRedPPGSensors(): number;
     get numberOfIrPPGSensors(): number;
+    get ppgIsWearing(): boolean;
     get vibrationLocations(): ("right" | "left" | "front" | "rear")[];
     get hasVibration(): boolean;
     get triggerVibration(): {

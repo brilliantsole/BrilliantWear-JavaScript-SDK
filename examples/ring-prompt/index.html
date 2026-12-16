@@ -307,6 +307,63 @@
       height: 4.5rem;
     }
 
+    /* trackpad drawing */
+    .drawing canvas {
+      width: min(100%, 14rem);
+      max-height: 10rem;
+      height: auto; /* aspect-ratio is set to the trackpad's from script */
+      border: 2px solid rgba(0, 0, 0, 0.15);
+    }
+
+    .gesture-sequence {
+      font-size: 1.2rem;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+      margin-top: 0.3rem;
+      word-break: break-all;
+    }
+
+    /* wearing the ring */
+    .wearing {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      width: auto;
+      padding: 0.3rem 0.9rem 0.3rem 0.5rem;
+      border-radius: 2rem;
+      background: rgba(0, 0, 0, 0.06);
+    }
+    .wearing-ring {
+      width: 1.4em;
+      height: 1.4em;
+      border-radius: 50%;
+      border: 0.28em solid #999;
+      box-sizing: border-box;
+      transition: border-color 0.3s;
+    }
+    .wearing.measuring .wearing-ring {
+      border-color: #999 #999 #999 transparent;
+      animation: spin 0.9s linear infinite;
+    }
+    @keyframes spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    .wearing[data-wearing="true"] {
+      background: rgba(39, 174, 96, 0.15);
+    }
+    .wearing[data-wearing="true"] .wearing-ring {
+      border-color: #27ae60;
+    }
+    .wearing[data-wearing="false"] .wearing-ring {
+      border-color: #bbb;
+      border-style: dashed;
+    }
+    .wearing .sensor-value {
+      font-size: 1.1em;
+    }
+
     .turn.error {
       font-size: 1.25rem;
       background: #fff3cd;

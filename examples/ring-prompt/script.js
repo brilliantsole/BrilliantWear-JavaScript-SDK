@@ -28,14 +28,7 @@ const MICROPHONE_SAMPLE_RATE = 16000;
 const FIRST_CLAUSE_MIN_LENGTH = 30;
 // Said (in the current voice) when you start talking over the assistant.
 // Pre-rendered after Kokoro loads so they play instantly; edit freely.
-const INTERJECTIONS = [
-  "Oh okay",
-  "go ahead",
-  "Ah sorry",
-  "Oh right",
-  "right yea",
-  "sorry sorry",
-];
+const INTERJECTIONS = ["Ah sorry", "right yea", "sorry sorry"];
 // How interjections are delivered: quick, low-effort and a little sad - "out
 // of character", trailing off. Same controls as the pink-trombone Kokoro
 // demo's sliders, plus a falling pitch and energy.
@@ -411,6 +404,10 @@ onRingDeviceConnected((device) => {
 let wantsToRecord = false;
 /** set by the "taps" sensor tool while it's counting */
 let isCountingTaps = false;
+/** set by the "drawing" sensor tool while it's watching the trackpad */
+let isWatchingDrawing = false;
+/** set by the "trackpadGestures" sensor tool while it's watching */
+let isWatchingGestures = false;
 /** touches currently down, keyed by trackpad + touch index */
 const touchesDown = new Set();
 
@@ -467,8 +464,8 @@ onRingDeviceConnected((device) => {
       if (isDown) touchesDown.add(key);
       else touchesDown.delete(key);
       const isNowDown = touchesDown.size > 0;
-      // while counting taps, tapping the trackpad is a tap, not "push to talk"
-      if (isCountingTaps) return;
+      // while counting taps or watching a drawing, the trackpad isn't "push to talk"
+      if (isCountingTaps || isWatchingDrawing || isWatchingGestures) return;
       if (!wasDown && isNowDown) startTalking();
       else if (wasDown && !isNowDown) stopTalking();
     },
@@ -1229,7 +1226,7 @@ const cleanForSpeech = (text) =>
  * @property {string} checking shown in the bubble while reading
  * @property {string} [announce] said aloud first, for slow readings
  * @property {(device: BW.Device) => boolean} isAvailable
- * @property {(device: BW.Device, signal: AbortSignal, bubble: HTMLElement) => Promise<string>} read bubble = the assistant's chat bubble, for live visuals
+ * @property {(device: BW.Device, signal: AbortSignal, bubble: HTMLElement) => Promise<string | {text: string, image?: HTMLCanvasElement}>} read bubble = the assistant's chat bubble, for live visuals; an image is shown to the model if it accepts images
  */
 
 const TEMPERATURE_MEASURE_MS = 3000;
@@ -1821,6 +1818,797 @@ const measureHeartRate = async (device, signal, bubble) => {
   return `heart rate: no reading after ${HEART_RATE_TIMEOUT_MS / 1000} seconds (the ring may be loose)`;
 };
 
+// DRAWING ON THE TRACKPAD
+
+const DRAW_FIRST_WAIT_MS = 8000; // give up if nothing's drawn by then
+const DRAW_DONE_AFTER_MS = 1000; // finger up this long = finished
+const DRAW_MAX_MS = 20000;
+
+/**
+ * @typedef {{x: number, y: number, t: number}} DrawPoint x/y in mm (y up), t in ms
+ * @typedef {DrawPoint[]} Stroke
+ */
+
+/** where on the pad a point is, in words */
+const describePlace = ({ x, y }, size) => {
+  const column =
+    x < size.width / 3 ? "left" : x > (size.width * 2) / 3 ? "right" : "center";
+  const row =
+    y < size.height / 3
+      ? "bottom"
+      : y > (size.height * 2) / 3
+        ? "top"
+        : "middle";
+  return row === "middle" && column === "center"
+    ? "center"
+    : `${row}-${column}`.replace("middle-", "");
+};
+
+/** compass-ish direction of a vector (y up) */
+const describeDirection = (dx, dy) => {
+  const names = [
+    "right",
+    "up-right",
+    "up",
+    "up-left",
+    "left",
+    "down-left",
+    "down",
+    "down-right",
+  ];
+  const angle = Math.atan2(dy, dx);
+  return names[(Math.round(angle / (Math.PI / 4)) + 8) % 8];
+};
+
+/**
+ * Turns strokes into a description the language model can reason about.
+ * @param {Stroke[]} strokes
+ * @param {{width: number, height: number}} size trackpad size in mm
+ */
+const describeDrawing = (strokes, size) => {
+  const all = strokes.flat();
+  const duration = (all[all.length - 1].t - all[0].t) / 1000;
+  const lines = [
+    `drawing on the ring's trackpad (${size.width.toFixed(0)} x ${size.height.toFixed(0)} mm, y is up): ` +
+      `${strokes.length} stroke${strokes.length === 1 ? "" : "s"} over ${duration.toFixed(1)} s`,
+  ];
+
+  strokes.forEach((stroke, index) => {
+    const first = stroke[0];
+    const last = stroke[stroke.length - 1];
+    let length = 0;
+    let signedArea = 0;
+    for (let i = 1; i < stroke.length; i++) {
+      length += Math.hypot(
+        stroke[i].x - stroke[i - 1].x,
+        stroke[i].y - stroke[i - 1].y,
+      );
+      signedArea +=
+        stroke[i - 1].x * stroke[i].y - stroke[i].x * stroke[i - 1].y;
+    }
+    const xs = stroke.map((point) => point.x);
+    const ys = stroke.map((point) => point.y);
+    const boxWidth = Math.max(...xs) - Math.min(...xs);
+    const boxHeight = Math.max(...ys) - Math.min(...ys);
+    const extent = Math.max(boxWidth, boxHeight, 0.5);
+    const chord = Math.hypot(last.x - first.x, last.y - first.y);
+    const seconds = Math.max(0.05, (last.t - first.t) / 1000);
+
+    // corners: resample evenly along the path, then count sharp turns
+    const spacing = extent / 12;
+    const resampled = [first];
+    let carried = 0;
+    for (let i = 1; i < stroke.length; i++) {
+      carried += Math.hypot(
+        stroke[i].x - stroke[i - 1].x,
+        stroke[i].y - stroke[i - 1].y,
+      );
+      if (carried >= spacing) {
+        resampled.push(stroke[i]);
+        carried = 0;
+      }
+    }
+    // compare the direction coming in (over 2 samples) with the one going
+    // out; a run of sharp turns next to each other is one corner
+    let corners = 0;
+    let inCorner = false;
+    for (let i = 2; i < resampled.length - 2; i++) {
+      const [a, b, c] = [resampled[i - 2], resampled[i], resampled[i + 2]];
+      const turn = Math.abs(
+        Math.atan2(
+          (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x),
+          (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y),
+        ),
+      );
+      const isSharp = turn > (60 * Math.PI) / 180;
+      if (isSharp && !inCorner) corners++;
+      inCorner = isSharp;
+    }
+
+    // speed over ~100ms windows
+    let peakSpeed = 0;
+    for (let i = 1, j = 0; i < stroke.length; i++) {
+      while (stroke[i].t - stroke[j].t > 100) j++;
+      if (i > j && stroke[i].t > stroke[j].t) {
+        let windowLength = 0;
+        for (let k = j + 1; k <= i; k++) {
+          windowLength += Math.hypot(
+            stroke[k].x - stroke[k - 1].x,
+            stroke[k].y - stroke[k - 1].y,
+          );
+        }
+        peakSpeed = Math.max(
+          peakSpeed,
+          windowLength / ((stroke[i].t - stroke[j].t) / 1000),
+        );
+      }
+    }
+
+    const isTap = length < 1.5;
+    const isClosed = !isTap && chord < extent * 0.25 && length > extent * 2;
+    const straightness = length > 0 ? chord / length : 0;
+    let shape;
+    if (isTap) shape = `a tap/dot at the ${describePlace(first, size)}`;
+    else if (straightness > 0.9)
+      shape = `a nearly straight line going ${describeDirection(last.x - first.x, last.y - first.y)}`;
+    else if (isClosed)
+      shape = `a closed loop drawn ${signedArea > 0 ? "counterclockwise" : "clockwise"}`;
+    else
+      shape = `an open curve, overall heading ${describeDirection(last.x - first.x, last.y - first.y)}, curving ${signedArea > 0 ? "counterclockwise" : "clockwise"}`;
+
+    if (isTap) {
+      lines.push(`stroke ${index + 1}: ${shape}`);
+      return;
+    }
+    lines.push(
+      `stroke ${index + 1}: ${shape}; from ${describePlace(first, size)} to ${describePlace(last, size)}; ` +
+        `${corners} sharp corner${corners === 1 ? "" : "s"}; ` +
+        `${length.toFixed(0)} mm long, spanning ${boxWidth.toFixed(0)} x ${boxHeight.toFixed(0)} mm; ` +
+        `${seconds.toFixed(1)} s, average ${(length / seconds).toFixed(0)} mm/s, peak ${peakSpeed.toFixed(0)} mm/s`,
+    );
+  });
+
+  // rough sketch: stroke numbers on a character grid, top row first
+  const columns = 24;
+  const rows = Math.max(
+    6,
+    Math.round((columns * size.height) / size.width / 2),
+  ); // characters are ~2x tall
+  const grid = Array.from({ length: rows }, () => Array(columns).fill("."));
+  strokes.forEach((stroke, index) => {
+    for (let i = 0; i < stroke.length; i++) {
+      const from = stroke[Math.max(0, i - 1)];
+      const to = stroke[i];
+      for (let step = 0; step <= 4; step++) {
+        const x = from.x + ((to.x - from.x) * step) / 4;
+        const y = from.y + ((to.y - from.y) * step) / 4;
+        const column = Math.min(
+          columns - 1,
+          Math.max(0, Math.floor((x / size.width) * columns)),
+        );
+        const row = Math.min(
+          rows - 1,
+          Math.max(0, Math.floor((1 - y / size.height) * rows)),
+        );
+        grid[row][column] = String((index + 1) % 10);
+      }
+    }
+  });
+  lines.push(
+    `sketch (digits = stroke number):\n${grid.map((row) => row.join("")).join("\n")}`,
+  );
+  return (
+    lines.join("\n") +
+    "\n(Say what the drawing most likely is, and comment on how it was drawn: its path, direction and speed.)"
+  );
+};
+
+/**
+ * Live view of what's being drawn on the trackpad, inside a chat bubble.
+ * Colour runs from teal (start) to purple (end) so the order shows.
+ * @param {HTMLElement} bubble
+ * @param {{width: number, height: number}} size trackpad size in mm
+ */
+const createDrawingDisplay = (bubble, size) => {
+  const container = document.createElement("div");
+  container.className = "sensor-graph drawing measuring";
+  container.innerHTML = `
+    <div class="sensor-value">draw on the trackpad</div>
+    <canvas></canvas>`;
+  bubble.querySelector(".spoken").before(container);
+  const valueElement = container.querySelector(".sensor-value");
+  const canvas = container.querySelector("canvas");
+  canvas.style.aspectRatio = `${size.width} / ${size.height}`;
+  const context = canvas.getContext("2d");
+  /** @type {Stroke[]} */
+  const strokes = [];
+  let isDown = false;
+  let frame;
+
+  /**
+   * @param {CanvasRenderingContext2D} target
+   * @param {number} width
+   * @param {number} height
+   * @param {boolean} plain black on white, for the model
+   */
+  const render = (target, width, height, plain) => {
+    const all = strokes.flat();
+    const scale = Math.min(width / size.width, height / size.height);
+    const x = (point) => point.x * scale + (width - size.width * scale) / 2;
+    const y = (point) =>
+      height - (point.y * scale + (height - size.height * scale) / 2);
+    target.lineCap = "round";
+    target.lineJoin = "round";
+    const lineWidth = Math.max(2, width / 70);
+    const startTime = all[0]?.t ?? 0;
+    const span = Math.max(1, (all[all.length - 1]?.t ?? 0) - startTime);
+    strokes.forEach((stroke) => {
+      for (let i = 1; i < stroke.length; i++) {
+        const progress = (stroke[i].t - startTime) / span;
+        target.strokeStyle = plain
+          ? "black"
+          : `hsl(${170 + progress * 110}, 70%, 42%)`;
+        target.lineWidth = lineWidth;
+        target.beginPath();
+        target.moveTo(x(stroke[i - 1]), y(stroke[i - 1]));
+        target.lineTo(x(stroke[i]), y(stroke[i]));
+        target.stroke();
+      }
+      if (!plain && stroke.length) {
+        // open circle where the stroke started
+        target.strokeStyle = "hsl(170, 70%, 42%)";
+        target.lineWidth = lineWidth / 2;
+        target.beginPath();
+        target.arc(x(stroke[0]), y(stroke[0]), lineWidth * 1.2, 0, 2 * Math.PI);
+        target.stroke();
+      }
+    });
+    // the finger, while it's down
+    const lastStroke = strokes[strokes.length - 1];
+    if (!plain && isDown && lastStroke?.length) {
+      const tip = lastStroke[lastStroke.length - 1];
+      target.fillStyle = "rgba(192, 57, 43, 0.85)";
+      target.beginPath();
+      target.arc(x(tip), y(tip), lineWidth * 1.6, 0, 2 * Math.PI);
+      target.fill();
+    }
+  };
+
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * dpr);
+    const height = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    context.clearRect(0, 0, width, height);
+    render(context, width, height, false);
+    frame = requestAnimationFrame(draw);
+  };
+  frame = requestAnimationFrame(draw);
+
+  const updateLabel = () => {
+    const all = strokes.flat();
+    if (!all.length) return;
+    const seconds = (all[all.length - 1].t - all[0].t) / 1000;
+    valueElement.textContent = `${strokes.length} stroke${strokes.length === 1 ? "" : "s"} · ${seconds.toFixed(1)} s`;
+  };
+
+  return {
+    strokes,
+    get isDown() {
+      return isDown;
+    },
+    down() {
+      isDown = true;
+      strokes.push([]);
+    },
+    up() {
+      isDown = false;
+      if (strokes.length && !strokes[strokes.length - 1].length) strokes.pop();
+    },
+    /** @param {DrawPoint} point */
+    add(point) {
+      if (!isDown || !strokes.length) this.down(); // a position before the touch event
+      strokes[strokes.length - 1].push(point);
+      updateLabel();
+    },
+    /** a clean black-on-white copy for the model to look at */
+    toImage() {
+      const image = document.createElement("canvas");
+      image.width = 384;
+      image.height = Math.round((384 * size.height) / size.width);
+      const imageContext = image.getContext("2d");
+      imageContext.fillStyle = "white";
+      imageContext.fillRect(0, 0, image.width, image.height);
+      render(imageContext, image.width, image.height, true);
+      return image;
+    },
+    finish() {
+      cancelAnimationFrame(frame);
+      isDown = false;
+      draw();
+      cancelAnimationFrame(frame);
+      container.classList.remove("measuring");
+      if (!strokes.length) valueElement.textContent = "nothing drawn";
+    },
+  };
+};
+
+/**
+ * Watches the trackpad until the user stops drawing.
+ * @param {BW.Device} device
+ * @param {AbortSignal} signal
+ * @param {HTMLElement} bubble
+ */
+const watchDrawing = async (device, signal, bubble) => {
+  const size = device.trackpadsInformation?.[0]?.actualSize ?? {
+    width: 20,
+    height: 12,
+  };
+  const display = createDrawingDisplay(bubble, size);
+  const startedAt = performance.now();
+  let lastUpAt;
+  isWatchingDrawing = true;
+  try {
+    await withSensors(
+      device,
+      { trackpadTouchPositions: 20 },
+      () =>
+        new Promise((resolve, reject) => {
+          const listening = new AbortController();
+          const options = { signal: listening.signal };
+          const done = () => {
+            listening.abort();
+            clearInterval(check);
+            resolve();
+          };
+          const check = setInterval(() => {
+            const now = performance.now();
+            if (now - startedAt > DRAW_MAX_MS) done();
+            else if (
+              !display.strokes.length &&
+              now - startedAt > DRAW_FIRST_WAIT_MS
+            )
+              done();
+            else if (
+              display.strokes.length &&
+              !display.isDown &&
+              lastUpAt &&
+              now - lastUpAt > DRAW_DONE_AFTER_MS
+            )
+              done();
+          }, 100);
+          signal.addEventListener(
+            "abort",
+            () => {
+              listening.abort();
+              clearInterval(check);
+              reject(new DOMException("interrupted", "AbortError"));
+            },
+            { once: true, signal: listening.signal },
+          );
+          device.addEventListener(
+            "trackpadTouch",
+            ({ message }) => {
+              if ((message.touchIndex ?? 0) !== 0) return; // first finger only
+              if (message.isDown && !display.isDown) display.down();
+              else if (!message.isDown && display.isDown) {
+                display.up();
+                lastUpAt = performance.now();
+              }
+            },
+            options,
+          );
+          device.addEventListener(
+            "trackpadTouchPosition",
+            ({ message }) => {
+              if ((message.touchIndex ?? 0) !== 0) return;
+              display.add({
+                x: message.position.x * size.width,
+                y: message.position.y * size.height,
+                t: performance.now() - startedAt,
+              });
+            },
+            options,
+          );
+        }),
+    );
+  } finally {
+    isWatchingDrawing = false;
+    touchesDown.clear();
+    display.finish();
+  }
+  const strokes = display.strokes.filter((stroke) => stroke.length);
+  if (!strokes.length) {
+    return `drawing: nothing was drawn on the trackpad in ${DRAW_FIRST_WAIT_MS / 1000} seconds`;
+  }
+  return { text: describeDrawing(strokes, size), image: display.toImage() };
+};
+
+// TRACKPAD GESTURES (taps and swipes on the trackpad)
+
+const GESTURE_FIRST_WAIT_MS = 6000; // give up if there's no gesture by then
+const GESTURE_DONE_AFTER_MS = 2000; // this long after the last gesture = finished
+const GESTURE_MAX_MS = 20000;
+
+const GESTURE_SYMBOLS = {
+  tap: "●",
+  swipeLeft: "←",
+  swipeRight: "→",
+  swipeUp: "↑",
+  swipeDown: "↓",
+};
+
+/**
+ * @typedef {{gesture: string, t: number, x?: number, y?: number}} GestureEvent
+ * x/y in mm (y up) for taps, t in ms since watching started
+ */
+
+/**
+ * Live view of trackpad gestures in a chat bubble: numbered dots where you
+ * tapped (newest ripples), arrows for swipes, and the sequence underneath.
+ * @param {HTMLElement} bubble
+ * @param {{width: number, height: number}} size trackpad size in mm
+ */
+const createGestureDisplay = (bubble, size) => {
+  const container = document.createElement("div");
+  container.className = "sensor-graph drawing gestures measuring";
+  container.innerHTML = `
+    <div class="sensor-value">tap or swipe the trackpad</div>
+    <canvas></canvas>
+    <div class="gesture-sequence"></div>`;
+  bubble.querySelector(".spoken").before(container);
+  const valueElement = container.querySelector(".sensor-value");
+  const sequenceElement = container.querySelector(".gesture-sequence");
+  const canvas = container.querySelector("canvas");
+  canvas.style.aspectRatio = `${size.width} / ${size.height}`;
+  const context = canvas.getContext("2d");
+  /** @type {GestureEvent[]} */
+  const events = [];
+  const startedAt = performance.now();
+  let frame;
+
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * dpr);
+    const height = Math.round(canvas.clientHeight * dpr);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    context.clearRect(0, 0, width, height);
+    const scale = Math.min(width / size.width, height / size.height);
+    const x = (mm) => mm * scale + (width - size.width * scale) / 2;
+    const y = (mm) =>
+      height - (mm * scale + (height - size.height * scale) / 2);
+    const now = performance.now() - startedAt;
+    const radius = Math.max(7, width / 20);
+
+    // swipes: arrows through the middle, older ones fainter
+    const swipes = events.filter((event) => event.gesture !== "tap");
+    swipes.forEach((event, index) => {
+      const direction = {
+        swipeLeft: [-1, 0],
+        swipeRight: [1, 0],
+        swipeUp: [0, 1],
+        swipeDown: [0, -1],
+      }[event.gesture];
+      if (!direction) return;
+      const age = swipes.length - 1 - index;
+      context.globalAlpha = Math.max(0.12, 1 - age * 0.3);
+      const length = Math.min(width, height) * 0.32;
+      const [cx, cy] = [width / 2, height / 2];
+      const [ex, ey] = [cx + direction[0] * length, cy - direction[1] * length];
+      const [sx, sy] = [cx - direction[0] * length, cy + direction[1] * length];
+      context.strokeStyle = context.fillStyle = "#8e44ad";
+      context.lineWidth = radius * 0.5;
+      context.lineCap = "round";
+      context.beginPath();
+      context.moveTo(sx, sy);
+      context.lineTo(ex, ey);
+      context.stroke();
+      const head = radius * 1.4;
+      const angle = Math.atan2(ey - sy, ex - sx);
+      context.beginPath();
+      context.moveTo(
+        ex + Math.cos(angle) * head * 0.5,
+        ey + Math.sin(angle) * head * 0.5,
+      );
+      context.lineTo(
+        ex + Math.cos(angle + 2.5) * head,
+        ey + Math.sin(angle + 2.5) * head,
+      );
+      context.lineTo(
+        ex + Math.cos(angle - 2.5) * head,
+        ey + Math.sin(angle - 2.5) * head,
+      );
+      context.fill();
+    });
+    context.globalAlpha = 1;
+
+    // taps: numbered dots, the newest with a ripple
+    const taps = events.filter(
+      (event) => event.gesture === "tap" && event.x !== undefined,
+    );
+    taps.forEach((event, index) => {
+      const isNewest = index === taps.length - 1;
+      const age = now - event.t;
+      if (isNewest && age < 500) {
+        context.strokeStyle = `rgba(192, 57, 43, ${1 - age / 500})`;
+        context.lineWidth = 2 * dpr;
+        context.beginPath();
+        context.arc(
+          x(event.x),
+          y(event.y),
+          radius * (1 + (age / 500) * 1.5),
+          0,
+          2 * Math.PI,
+        );
+        context.stroke();
+      }
+      context.fillStyle = isNewest ? "#c0392b" : "rgba(192, 57, 43, 0.55)";
+      context.beginPath();
+      context.arc(x(event.x), y(event.y), radius, 0, 2 * Math.PI);
+      context.fill();
+      context.fillStyle = "white";
+      context.font = `bold ${radius * 1.1}px system-ui, sans-serif`;
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      context.fillText(
+        String(index + 1),
+        x(event.x),
+        y(event.y) + radius * 0.05,
+      );
+    });
+    frame = requestAnimationFrame(draw);
+  };
+  frame = requestAnimationFrame(draw);
+
+  const updateLabels = () => {
+    const tapCount = events.filter((event) => event.gesture === "tap").length;
+    const swipeCount = events.length - tapCount;
+    valueElement.textContent = [
+      tapCount && `${tapCount} tap${tapCount === 1 ? "" : "s"}`,
+      swipeCount && `${swipeCount} swipe${swipeCount === 1 ? "" : "s"}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    sequenceElement.textContent = events
+      .map((event) => GESTURE_SYMBOLS[event.gesture] ?? "?")
+      .join(" ");
+  };
+
+  return {
+    events,
+    /** @param {Omit<GestureEvent, "t">} event */
+    add(event) {
+      events.push({ ...event, t: performance.now() - startedAt });
+      updateLabels();
+    },
+    finish() {
+      cancelAnimationFrame(frame);
+      draw();
+      cancelAnimationFrame(frame);
+      container.classList.remove("measuring");
+      if (!events.length) valueElement.textContent = "no gestures";
+    },
+  };
+};
+
+/**
+ * Turns the gestures into something the language model can talk about.
+ * @param {GestureEvent[]} events
+ * @param {{width: number, height: number}} size
+ */
+const describeGestures = (events, size) => {
+  const taps = events.filter((event) => event.gesture === "tap");
+  const swipes = events.filter((event) => event.gesture !== "tap");
+  const seconds = (events[events.length - 1].t - events[0].t) / 1000;
+  const lines = [
+    `trackpad gestures: ${taps.length} tap${taps.length === 1 ? "" : "s"} and ` +
+      `${swipes.length} swipe${swipes.length === 1 ? "" : "s"} over ${seconds.toFixed(1)} s`,
+    `sequence: ${events
+      .map((event) => event.gesture)
+      .slice(0, 40)
+      .join(", ")}${events.length > 40 ? ", …" : ""}`,
+  ];
+  if (taps.length >= 2) {
+    const intervals = taps.slice(1).map((tap, index) => tap.t - taps[index].t);
+    const meanInterval = average(intervals);
+    const spread = Math.sqrt(
+      average(intervals.map((interval) => (interval - meanInterval) ** 2)),
+    );
+    const tapSeconds = (taps[taps.length - 1].t - taps[0].t) / 1000;
+    lines.push(
+      `tapping speed: ${((taps.length - 1) / Math.max(0.05, tapSeconds)).toFixed(1)} taps per second, ` +
+        `about ${Math.round(meanInterval)} ms apart, rhythm ${spread / meanInterval < 0.2 ? "even" : spread / meanInterval < 0.4 ? "fairly even" : "uneven"}`,
+    );
+  }
+  const placed = taps.filter((tap) => tap.x !== undefined);
+  if (placed.length) {
+    const places = {};
+    placed.forEach((tap) => {
+      const place = describePlace(tap, size);
+      places[place] = (places[place] ?? 0) + 1;
+    });
+    const centerX = average(placed.map((tap) => tap.x));
+    const centerY = average(placed.map((tap) => tap.y));
+    const scatter = Math.sqrt(
+      average(
+        placed.map((tap) => (tap.x - centerX) ** 2 + (tap.y - centerY) ** 2),
+      ),
+    );
+    lines.push(
+      `where the taps landed on the ${size.width.toFixed(0)} x ${size.height.toFixed(0)} mm trackpad: ` +
+        Object.entries(places)
+          .sort((a, b) => b[1] - a[1])
+          .map(([place, count]) => `${count} ${place}`)
+          .join(", ") +
+        `; scattered about ${scatter.toFixed(1)} mm around their average spot`,
+    );
+  }
+  if (swipes.length) {
+    const directions = {};
+    swipes.forEach((swipe) => {
+      const name = swipe.gesture.replace("swipe", "").toLowerCase();
+      directions[name] = (directions[name] ?? 0) + 1;
+    });
+    lines.push(
+      `swipes: ${Object.entries(directions)
+        .map(([direction, count]) => `${count} ${direction}`)
+        .join(", ")}`,
+    );
+  }
+  return lines.join("; ");
+};
+
+/**
+ * Watches trackpad taps and swipes until they stop.
+ * @param {BW.Device} device
+ * @param {AbortSignal} signal
+ * @param {HTMLElement} bubble
+ */
+const watchGestures = async (device, signal, bubble) => {
+  const size = device.trackpadsInformation?.[0]?.actualSize ?? {
+    width: 20,
+    height: 12,
+  };
+  const display = createGestureDisplay(bubble, size);
+  const startedAt = performance.now();
+  let lastGestureAt;
+  isWatchingGestures = true;
+  try {
+    await withSensors(
+      device,
+      { trackpadGestures: 5 },
+      () =>
+        new Promise((resolve, reject) => {
+          const listening = new AbortController();
+          const done = () => {
+            listening.abort();
+            clearInterval(check);
+            resolve();
+          };
+          const check = setInterval(() => {
+            const now = performance.now();
+            if (now - startedAt > GESTURE_MAX_MS) done();
+            else if (
+              lastGestureAt === undefined &&
+              now - startedAt > GESTURE_FIRST_WAIT_MS
+            )
+              done();
+            else if (
+              lastGestureAt !== undefined &&
+              now - lastGestureAt > GESTURE_DONE_AFTER_MS
+            )
+              done();
+          }, 100);
+          signal.addEventListener(
+            "abort",
+            () => {
+              listening.abort();
+              clearInterval(check);
+              reject(new DOMException("interrupted", "AbortError"));
+            },
+            { once: true, signal: listening.signal },
+          );
+          device.addEventListener(
+            "trackpadGesture",
+            ({ message }) => {
+              lastGestureAt = performance.now();
+              display.add({
+                gesture: message.gesture,
+                ...(message.position && {
+                  x: message.position.x * size.width,
+                  y: message.position.y * size.height,
+                }),
+              });
+            },
+            { signal: listening.signal },
+          );
+        }),
+    );
+  } finally {
+    isWatchingGestures = false;
+    touchesDown.clear();
+    display.finish();
+  }
+  if (!display.events.length) {
+    return `trackpad gestures: none in ${GESTURE_FIRST_WAIT_MS / 1000} seconds`;
+  }
+  return describeGestures(display.events, size);
+};
+
+// WEARING THE RING
+
+/**
+ * A badge in the chat bubble: checking → on your finger / not on your finger.
+ * @param {HTMLElement} bubble
+ */
+const createWearingDisplay = (bubble) => {
+  const container = document.createElement("div");
+  container.className = "sensor-graph wearing measuring";
+  container.innerHTML = `
+    <span class="wearing-ring" aria-hidden="true"></span>
+    <span class="sensor-value">checking…</span>`;
+  bubble.querySelector(".spoken").before(container);
+  const valueElement = container.querySelector(".sensor-value");
+  return {
+    /** @param {boolean | undefined} isWearing @param {string} label */
+    finish(isWearing, label) {
+      container.classList.remove("measuring");
+      container.dataset.wearing =
+        isWearing === undefined ? "unknown" : String(isWearing);
+      valueElement.textContent = label;
+    },
+  };
+};
+
+const WEAR_LISTEN_MS = 2000;
+
+/**
+ * Whether the ring is on a finger, from the ring's optical wear detection
+ * (ppgIsWearing) alone.
+ *
+ * The green PPG runs alongside it so the optical sensor is actually shining
+ * light, and since its first report after switching on can be a stale "no",
+ * a "yes" is believed straight away but a "no" only if it's still "no" after
+ * a few seconds.
+ * @param {BW.Device} device
+ * @param {AbortSignal} signal
+ * @param {HTMLElement} bubble
+ */
+const checkWearing = async (device, signal, bubble) => {
+  const display = createWearingDisplay(bubble);
+  try {
+    /** @type {boolean[]} every wear report, in order */
+    const wearReports = [];
+    await withSensors(device, { ppgGreen: 40 }, () =>
+      readSensor(device, "ppgIsWearing", {
+        signal,
+        rate: 100,
+        timeoutMs: WEAR_LISTEN_MS,
+        onMessage: ({ ppgIsWearing }) =>
+          wearReports.push(Boolean(ppgIsWearing)),
+        score: ({ ppgIsWearing }) => (ppgIsWearing ? 1 : 0), // "yes" ends it early
+      }),
+    );
+    console.log("wear check", { wearReports });
+
+    if (wearReports.includes(true)) {
+      display.finish(true, "on your finger");
+      return "ring worn: yes (the ring's optical wear detection)";
+    }
+    if (wearReports.length) {
+      display.finish(false, "not on your finger");
+      return "ring worn: no (the ring's optical wear detection)";
+    }
+    display.finish(undefined, "couldn't tell");
+    return `ring worn: unknown (no reading from the ring's wear detection in ${WEAR_LISTEN_MS / 1000} seconds)`;
+  } catch (error) {
+    display.finish(undefined, "stopped");
+    throw error;
+  }
+};
+
 // BATTERY
 
 const BATTERY_LIVE_MS = 2 * 60 * 1000; // keep the bubble's battery live this long
@@ -2063,7 +2851,7 @@ const SENSOR_TOOLS = [
   {
     name: "taps",
     description:
-      "counts how many times the user taps the ring over the next few seconds, and how fast and evenly they tap",
+      "counts taps on the ring's body (anywhere on the ring, felt by its motion sensor) over the next few seconds, and how fast and evenly they tap - not taps on the trackpad",
     keywords: /\b(tap|taps|tapping|tapped|knock|knocks|knocking|count)\b/i,
     checking: "counting your taps…",
     announce: "Go ahead, tap the ring.",
@@ -2126,6 +2914,38 @@ const SENSOR_TOOLS = [
         `about ${Math.round(meanInterval)} ms apart, rhythm ${evenness}`
       );
     },
+  },
+  {
+    name: "trackpadGestures",
+    description:
+      "watches the user tap and swipe on the ring's trackpad for a few seconds: counts taps and swipes, how fast, and where on the trackpad",
+    keywords:
+      /\b(tap|taps|tapping|tapped|swipe|swipes|swiping|swiped|gesture|gestures|trackpad|touchpad)\b/i,
+    checking: "watching the trackpad…",
+    announce: "Okay, go ahead and tap the trackpad.",
+    isAvailable: (device) => device.hasSensorType("trackpadGestures"),
+    read: (device, signal, bubble) => watchGestures(device, signal, bubble),
+  },
+  {
+    name: "drawing",
+    description:
+      "watches the user draw something with their finger on the ring's trackpad, and describes the path (shape, direction, speed)",
+    keywords:
+      /\b(draw|drawing|drew|sketch|doodle|trace|write|writing|shape|trackpad|touchpad|cursor|trajectory|path)\b/i,
+    checking: "watching the trackpad…",
+    announce: "Okay, go ahead and draw on the trackpad.",
+    isAvailable: (device) => device.hasSensorType("trackpadTouchPositions"),
+    read: (device, signal, bubble) => watchDrawing(device, signal, bubble),
+  },
+  {
+    name: "wearing",
+    description:
+      "whether the user is wearing the ring on their finger right now (the ring's own on-finger detection)",
+    keywords:
+      /\b(wear|wearing|worn|on my finger|on my hand|put it on|put on|take it off|taken off|took off|removed?)\b/i,
+    checking: "checking if you're wearing the ring…",
+    isAvailable: (device) => device.hasSensorType("ppgIsWearing"),
+    read: (device, signal, bubble) => checkWearing(device, signal, bubble),
   },
   {
     name: "battery",
@@ -2228,10 +3048,18 @@ const takeSensorReadings = async (tools, signal, onChecking, bubble) => {
     ),
   );
   console.log("sensor readings", readings);
-  return (
-    `(Live readings from the user's ring, taken just now: ${readings.join("; ")}. ` +
-    "Answer using these numbers.)"
+  const texts = readings.map((reading) =>
+    typeof reading === "string" ? reading : reading.text,
   );
+  const images = readings
+    .map((reading) => (typeof reading === "string" ? undefined : reading.image))
+    .filter(Boolean);
+  return {
+    text:
+      `(Live readings from the user's ring, taken just now: ${texts.join("; ")}. ` +
+      "Answer using these numbers.)",
+    images,
+  };
 };
 
 // PROMPT API
@@ -2243,6 +3071,8 @@ const LANGUAGE_MODEL_OPTIONS = {
 
 /** @type {any} */
 let languageModelSession;
+/** whether the session was created to take images too (for drawings) */
+let languageModelAcceptsImages = false;
 /** @type {Promise<any> | undefined} */
 let languageModelSessionPromise;
 
@@ -2304,8 +3134,19 @@ const createLanguageModelSession = () => {
     llmStatus.textContent = "loading…";
     loadLanguageModelButton.hidden = true;
     const persona = getSavedPersona();
-    const session = await LanguageModel.create({
+    // take images too (so it can see drawings) if that's ready on this device
+    const withImages = {
       ...LANGUAGE_MODEL_OPTIONS,
+      expectedInputs: [
+        ...LANGUAGE_MODEL_OPTIONS.expectedInputs,
+        { type: "image" },
+      ],
+    };
+    const acceptsImages = await LanguageModel.availability(withImages)
+      .then((availability) => availability === "available")
+      .catch(() => false);
+    const session = await LanguageModel.create({
+      ...(acceptsImages ? withImages : LANGUAGE_MODEL_OPTIONS),
       initialPrompts: [{ role: "system", content: buildSystemPrompt(persona) }],
       monitor(monitor) {
         monitor.addEventListener("downloadprogress", (event) => {
@@ -2315,6 +3156,7 @@ const createLanguageModelSession = () => {
       },
     });
     languageModelSession = session;
+    languageModelAcceptsImages = acceptsImages;
     activePersona = persona;
     updateSystemPromptStatus();
     llmProgress.value = 1;
@@ -2527,10 +3369,25 @@ const askAssistant = async (prompt, userBubble) => {
     if (readingsNote) hasSpokenAnything = speaker.isBusy;
 
     const session = await createLanguageModelSession();
+    const promptText = readingsNote
+      ? `${promptWithContext}\n\n${readingsNote.text}`
+      : promptWithContext;
+    // a drawing is also shown as a picture, when the model takes images
+    const images = languageModelAcceptsImages
+      ? (readingsNote?.images ?? [])
+      : [];
     const stream = session.promptStreaming(
-      readingsNote
-        ? `${promptWithContext}\n\n${readingsNote}`
-        : promptWithContext,
+      images.length
+        ? [
+            {
+              role: "user",
+              content: [
+                { type: "text", value: promptText },
+                ...images.map((image) => ({ type: "image", value: image })),
+              ],
+            },
+          ]
+        : promptText,
       { signal: controller.signal },
     );
     for await (const chunk of stream) {

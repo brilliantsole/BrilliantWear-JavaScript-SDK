@@ -46,7 +46,7 @@ export interface PpgSensorDataEventMessages {
         };
     };
     ppgIsWearing: {
-        ppgIsWearing: Boolean;
+        ppgIsWearing: boolean;
     };
     ppgGreenPerfusion: {
         /** percent % */
@@ -99,7 +99,8 @@ declare class PpgSensorDataManager {
         /** [0, 100] */
         quality: number;
     };
-    parsePpgWear(dataView: DataView<ArrayBuffer>): Boolean;
+    get isWearing(): boolean;
+    parsePpgWear(dataView: DataView<ArrayBuffer>): boolean;
     parsePpgGreenPerfusion(dataView: DataView<ArrayBuffer>, scalar: number): number[];
     parsePpgRedPerfusion(dataView: DataView<ArrayBuffer>, scalar: number): number[];
     parsePpgIrPerfusion(dataView: DataView<ArrayBuffer>, scalar: number): number[];
