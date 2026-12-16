@@ -87,8 +87,13 @@ import {
   isWireframePolygon,
   DisplayColorRGBOrString,
 } from "./DisplayUtils.ts";
-import EventDispatcher, { EventDispatcherTypes } from "../../utils/EventDispatcher.ts";
-import { addEventListeners, removeEventListeners } from "../../utils/EventUtils.ts";
+import EventDispatcher, {
+  EventDispatcherTypes,
+} from "../../utils/EventDispatcher.ts";
+import {
+  addEventListeners,
+  removeEventListeners,
+} from "../../utils/EventUtils.ts";
 import {
   clamp,
   degToRad,
@@ -118,9 +123,35 @@ import {
   stringToSpriteLinesMetrics,
   verifySpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
+import {
+  getDrawWeight,
+  getPointsSize,
+  getPolylineLength,
+  type DisplayDrawWeightInput,
+} from "./DisplayDrawWeight.ts";
 import autoBind from "auto-bind";
 
 const _console = createConsole("DisplayCanvasHelper", { log: false });
+
+/** lengths of the curves in a chain of control points (each curve shares its first point with the previous one) */
+function splitCurveLength(
+  curveType: DisplayBezierCurveType,
+  controlPoints: Vector2[],
+) {
+  const pointsPerCurve =
+    curveType == "segment" ? 1 : curveType == "quadratic" ? 2 : 3;
+  const lengths: number[] = [];
+  for (
+    let i = 0;
+    i + pointsPerCurve < controlPoints.length;
+    i += pointsPerCurve
+  ) {
+    lengths.push(
+      getPolylineLength(controlPoints.slice(i, i + pointsPerCurve + 1)),
+    );
+  }
+  return lengths;
+}
 
 export const DisplayCanvasHelperEventTypes = [
   "contextState",
@@ -172,7 +203,17 @@ export interface DisplayCanvasHelperEventMessages {
     height: number;
   };
   update: {};
-  ready: {};
+  ready: {
+    /**
+     * ms from show()/clear() to this frame being ready: the device's own latency when one is connected
+     * (from its displayReady), otherwise the simulated latency
+     */
+    drawTime: number;
+    /** ms since the previous ready (eg 1000 / frameInterval = frames per second) */
+    frameInterval: number;
+    /** true when no device is connected and the latency was simulated */
+    isSimulated: boolean;
+  };
 
   device: {
     device?: Device;
@@ -228,6 +269,71 @@ export type DisplayCanvasHelperEventDispatcher =
   DisplayCanvasHelperEventDispatcherTypes["EventDispatcher"];
 export type BoundDisplayCanvasHelperEventListeners =
   DisplayCanvasHelperEventDispatcherTypes["BoundEventListeners"];
+
+/** Latency of show()/clear() when no device is connected (see DisplayCanvasHelper.simulatedLatency) */
+export type DisplaySimulatedLatency = {
+  /** per frame, whatever is drawn: sending the commands, the device parsing them, the "ready" reply */
+  baseMs?: number;
+  /**
+   * per unit of draw weight at processorSpeed 1: 1 ≈ a 32x32 rectangle with an outline. Bigger and more complex draws
+   * (curves, bitmaps, rotated shapes, many sprites) weigh more (see DisplayDrawWeight.ts)
+   */
+  perDrawMs?: number;
+  /** divides perDrawMs: 2 = twice as fast a processor, 0.5 = half as fast */
+  processorSpeed?: number;
+  /** random extra delay, 0 to jitterMs (radio timing, retries) */
+  jitterMs?: number;
+  /** display refresh rate in Hz: the frame is only ready on the next refresh. 0 = don't wait for a refresh */
+  refreshRate?: number;
+};
+/**
+ * Starting points, not measurements: tune them against a real device
+ * (time from show() to the "ready" event in the SDK's logs).
+ */
+export const DisplaySimulatedLatencyPresets = {
+  /** ready immediately */
+  none: {
+    baseMs: 0,
+    perDrawMs: 0,
+    processorSpeed: 1,
+    jitterMs: 0,
+    refreshRate: 0,
+  },
+  /** the previous fixed 50 ms */
+  legacy: {
+    baseMs: 50,
+    perDrawMs: 0,
+    processorSpeed: 1,
+    jitterMs: 0,
+    refreshRate: 0,
+  },
+  /** fast processor and link, eg ESP32-S3 over WiFi */
+  fast: {
+    baseMs: 8,
+    perDrawMs: 0.2,
+    processorSpeed: 1,
+    jitterMs: 2,
+    refreshRate: 60,
+  },
+  /** nRF52 + FPGA over Bluetooth, like Frame */
+  frame: {
+    baseMs: 45,
+    perDrawMs: 0.8,
+    processorSpeed: 1,
+    jitterMs: 8,
+    refreshRate: 60,
+  },
+  /** slow processor and link */
+  slow: {
+    baseMs: 60,
+    perDrawMs: 4,
+    processorSpeed: 1,
+    jitterMs: 15,
+    refreshRate: 30,
+  },
+} as const satisfies Record<string, Required<DisplaySimulatedLatency>>;
+export type DisplaySimulatedLatencyPreset =
+  keyof typeof DisplaySimulatedLatencyPresets;
 
 export type DisplayBoundingBox = {
   x: number;
@@ -598,7 +704,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     // this.#setIsReady(true)
     // await wait(5); // we need to wait for some reason
     if (!this.#isSettingDevice) {
-      this.#setIsReady(true);
+      this.#setIsReady(true, event.message.drawTime);
     }
   }
 
@@ -895,6 +1001,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     _console.log("showDisplay", { sendImmediately, waitUntilReady });
 
+    const drawWeight = this.#takeFrameDrawWeight();
+    this.#lastFrameDrawWeight = drawWeight;
     this.#frontDrawStack = this.#rearDrawStack.slice();
     this.#rearDrawStack.length = 0;
 
@@ -908,36 +1016,178 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         this,
       );
     } else {
-      await wait(this.#interval);
+      await this.#waitSimulatedLatency(drawWeight);
       if (this.device) {
         return;
       }
       this.#setIsReady(true);
     }
   }
-  #interval = 50; // can remove when working with better glasses
-  get interval() {
-    return this.#interval;
+
+  // SIMULATED LATENCY (no device connected)
+  #simulatedLatency: Required<DisplaySimulatedLatency> = {
+    ...DisplaySimulatedLatencyPresets.legacy,
+  };
+  /**
+   * How long show()/clear() take to become ready when no device is connected, to mimic a real device.
+   * A preset name ("none", "fast", "frame", "slow") or your own values; set processorSpeed to make the
+   * per-draw cost faster (2 = twice as fast) or slower (0.5 = half as fast).
+   */
+  get simulatedLatency(): Required<DisplaySimulatedLatency> {
+    return this.#simulatedLatency;
   }
+  set simulatedLatency(
+    newSimulatedLatency:
+      | DisplaySimulatedLatencyPreset
+      | DisplaySimulatedLatency,
+  ) {
+    const values =
+      typeof newSimulatedLatency == "string"
+        ? DisplaySimulatedLatencyPresets[newSimulatedLatency]
+        : newSimulatedLatency;
+    _console.assertWithError(values, `unknown preset "${newSimulatedLatency}"`);
+    this.#simulatedLatency = {
+      ...DisplaySimulatedLatencyPresets.none,
+      ...values,
+    };
+    _console.log("simulatedLatency", this.#simulatedLatency);
+  }
+  /** shortcut for simulatedLatency.processorSpeed */
+  get processorSpeed() {
+    return this.#simulatedLatency.processorSpeed;
+  }
+  set processorSpeed(newProcessorSpeed: number) {
+    _console.assertWithError(
+      newProcessorSpeed > 0,
+      `processorSpeed must be > 0 (got ${newProcessorSpeed})`,
+    );
+    this.#simulatedLatency = {
+      ...this.#simulatedLatency,
+      processorSpeed: newProcessorSpeed,
+    };
+  }
+  /** @deprecated use simulatedLatency = { baseMs } */
+  get interval() {
+    return this.#simulatedLatency.baseMs;
+  }
+  /** @deprecated use simulatedLatency = { baseMs } */
   set interval(newInterval) {
-    this.#interval = newInterval;
-    // _console.log({ interval: this.#interval });
+    this.simulatedLatency = { baseMs: newInterval };
+  }
+  // weight of the draws since the last show() (see DisplayDrawWeight.ts): 1 ≈ a 32x32 rectangle with an outline
+  #frameDrawWeight = 0;
+  #lastFrameDrawWeight = 0;
+  /** the summed weight of the draws in the last frame shown (1 ≈ a 32x32 rectangle with an outline) */
+  get lastFrameDrawWeight() {
+    return this.#lastFrameDrawWeight;
+  }
+  #addDrawWeight(input: DisplayDrawWeightInput) {
+    // also computed with a device connected, to compare against its real drawTime when tuning simulatedLatency
+    this.#frameDrawWeight += getDrawWeight(
+      input,
+      this.contextState,
+      { width: this.width, height: this.height },
+      this.#isDrawingSprite || this.#isDrawingBlankSprite,
+    );
+  }
+  #addSpritesDrawWeight(
+    spriteLines: DisplaySpriteLines,
+    contextState: DisplayContextState,
+  ) {
+    const numberOfSprites = spriteLines
+      .flat()
+      .reduce((sum, subLine) => sum + subLine.spriteNames.length, 0);
+    if (numberOfSprites == 0) {
+      return;
+    }
+    const { size } = getSpriteLinesMetrics(
+      spriteLines,
+      this.#spriteSheets,
+      contextState,
+    );
+    // each sprite is sent on its own: one sprite's worth of overhead each, plus the pixels of the whole block
+    this.#addDrawWeight({
+      type: "sprite",
+      width: size.width,
+      height: size.height,
+    });
+    for (let i = 1; i < numberOfSprites; i++) {
+      this.#addDrawWeight({ type: "sprite", width: 0, height: 0 });
+    }
+  }
+  #takeFrameDrawWeight() {
+    const weight = this.#frameDrawWeight;
+    this.#frameDrawWeight = 0;
+    return weight;
+  }
+  #lastSimulatedLatency = 0;
+  /** the latency of the last show()/clear() without a device, in ms */
+  get lastSimulatedLatency() {
+    return this.#lastSimulatedLatency;
+  }
+  #getSimulatedLatency(drawWeight: number) {
+    const { baseMs, perDrawMs, processorSpeed, jitterMs, refreshRate } =
+      this.#simulatedLatency;
+    const start = performance.now();
+    let latency =
+      baseMs +
+      (drawWeight * perDrawMs) / processorSpeed +
+      Math.random() * jitterMs;
+    if (refreshRate > 0) {
+      // the new frame only appears at the next display refresh (on a clock that keeps running between frames)
+      const period = 1000 / refreshRate;
+      const readyAt = start + latency;
+      latency = Math.ceil(readyAt / period) * period - start;
+    }
+    return Math.max(0, latency);
+  }
+  async #waitSimulatedLatency(drawWeight: number) {
+    const latency = this.#getSimulatedLatency(drawWeight);
+    this.#lastSimulatedLatency = latency;
+    this.#lastFrameDrawWeight = drawWeight;
+    _console.log(
+      `simulated latency ${latency.toFixed(1)}ms (draw weight ${drawWeight.toFixed(2)})`,
+    );
+    if (latency > 0) {
+      await wait(latency);
+    }
   }
 
   #isReady = true;
   get isReady() {
     return this.#isReady && !this.#isSettingDevice;
   }
-  #setIsReady(isReady: boolean) {
+  #showRequestTime = 0;
+  #lastReadyTime = 0;
+  #lastDrawTime = 0;
+  /** ms from the last show()/clear() to it being ready (the device's latency, or the simulated one) */
+  get lastDrawTime() {
+    return this.#lastDrawTime;
+  }
+  #setIsReady(isReady: boolean, deviceDrawTime?: number) {
     if (this.#isSettingDevice) {
       return;
+    }
+    if (!isReady && this.#isReady) {
+      this.#showRequestTime = performance.now();
     }
     this.#isReady = isReady;
     _console.log({ isReady: this.#isReady });
     if (this.#isReady) {
+      const now = performance.now();
+      const drawTime =
+        deviceDrawTime ??
+        (this.#showRequestTime ? now - this.#showRequestTime : 0);
+      const frameInterval = this.#lastReadyTime ? now - this.#lastReadyTime : 0;
+      this.#lastReadyTime = now;
+      this.#lastDrawTime = drawTime;
       this.#onSentContextCommands();
       this.#drawFrontDrawStack();
-      this.#dispatchEvent("ready", {});
+      this.#dispatchEvent("ready", {
+        drawTime,
+        frameInterval,
+        isSimulated: deviceDrawTime == undefined,
+      });
     }
   }
   async waitUntilReady() {
@@ -979,7 +1229,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         this,
       );
     } else {
-      await wait(this.#interval);
+      this.#takeFrameDrawWeight(); // cleared: nothing drawn is shown
+      await this.#waitSimulatedLatency(0);
       if (this.device) {
         return;
       }
@@ -2537,6 +2788,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({ type: "rect", width, height });
     this.#rearDrawStack.push(() =>
       this.#clearRectToCanvas(x, y, width, height, contextState),
     );
@@ -2842,6 +3094,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({ type: "rect", width, height });
     //console.log("drawRect contextState", contextState);
     this.#rearDrawStack.push(() =>
       this.#drawRectToCanvas(offsetX, offsetY, width, height, contextState),
@@ -2916,6 +3169,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({ type: "roundRect", width, height });
     this.#rearDrawStack.push(() =>
       this.#drawRoundRectToCanvas(
         offsetX,
@@ -2976,6 +3230,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "ellipse",
+      width: 2 * radius,
+      height: 2 * radius,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawCircleToCanvas(offsetX, offsetY, radius, contextState),
     );
@@ -3022,6 +3281,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "ellipse",
+      width: 2 * radiusX,
+      height: 2 * radiusY,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawEllipseToCanvas(
         offsetX,
@@ -3131,6 +3395,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       return;
     }
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "polygon",
+      width: 2 * radius,
+      height: 2 * radius,
+      numberOfEdges: numberOfSides,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawRegularPolygonToCanvas(
         offsetX,
@@ -3305,6 +3575,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "polygon",
+      ...getPointsSize(points),
+      numberOfEdges: points.length,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawPolygonToCanvas(0, 0, points, contextState),
     );
@@ -3382,6 +3657,15 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       }
     }
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "segments",
+      lengths: wireframe.edges.map(({ startIndex, endIndex }) =>
+        getPolylineLength([
+          wireframe.points[startIndex],
+          wireframe.points[endIndex],
+        ]),
+      ),
+    });
     this.#rearDrawStack.push(() =>
       this.#drawWireframeToCanvas(wireframe, contextState),
     );
@@ -3549,6 +3833,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     assertValidNumberOfControlPoints(curveType, controlPoints);
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "curves",
+      ...getPointsSize(controlPoints),
+      curveLengths: [getPolylineLength(controlPoints)],
+      isClosed: false,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawCurveToCanvas(curveType, controlPoints, contextState),
     );
@@ -3606,6 +3896,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "curves",
+      ...getPointsSize(controlPoints),
+      curveLengths: splitCurveLength(curveType, controlPoints),
+      isClosed: false,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawCurvesToCanvas(curveType, controlPoints, contextState),
     );
@@ -3705,6 +4001,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     assertValidPath(curves);
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "curves",
+      ...getPointsSize(curves.flatMap((curve) => curve.controlPoints)),
+      curveLengths: curves.map((curve) =>
+        getPolylineLength(curve.controlPoints),
+      ),
+      isClosed,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawPathToCanvas(isClosed, curves, contextState),
     );
@@ -3917,6 +4221,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       return;
     }
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "segments",
+      lengths: [Math.hypot(endX - startX, endY - startY)],
+    });
     this.#rearDrawStack.push(() =>
       this.#drawSegmentToCanvas(startX, startY, endX, endY, contextState),
     );
@@ -4044,6 +4352,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
     // _console.log({ points });
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "segments",
+      lengths: points
+        .slice(1)
+        .map((point, i) => getPolylineLength([points[i], point])),
+    });
     this.#rearDrawStack.push(() =>
       this.#drawSegmentsToCanvas(points, contextState),
     );
@@ -4097,6 +4411,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isRadians = true;
 
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "ellipse",
+      width: 2 * radius,
+      height: 2 * radius,
+      isArc: true,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawArcToCanvas(
         offsetX,
@@ -4226,6 +4546,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isRadians = true;
 
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "ellipse",
+      width: 2 * radiusX,
+      height: 2 * radiusY,
+      isArc: true,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawArcEllipseToCanvas(
         offsetX,
@@ -4356,6 +4682,12 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
     this.assertValidBitmap(bitmap);
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "bitmap",
+      width: bitmap.width,
+      height: bitmap.height,
+      numberOfColors: bitmap.numberOfColors,
+    });
     this.#rearDrawStack.push(() =>
       this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState),
     );
@@ -4603,6 +4935,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.assertWithError("height" in sprite!, "sprite has no height");
 
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({
+      type: "sprite",
+      width: sprite!.width,
+      height: sprite!.height,
+    });
     this.#drawSpriteToCanvas(offsetX, offsetY, sprite!, contextState);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
@@ -4865,6 +5202,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     assertValidSpriteLines(this, spriteLines);
 
     const contextState = structuredClone(this.contextState);
+    this.#addSpritesDrawWeight(spriteLines, contextState);
     this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
@@ -5518,6 +5856,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#isDrawingBlankSprite = true;
 
     const contextState = structuredClone(this.contextState);
+    this.#addDrawWeight({ type: "sprite", width, height });
     this.#startSprite(offsetX, offsetY, width, height, contextState);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {

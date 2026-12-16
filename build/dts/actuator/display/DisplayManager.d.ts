@@ -106,7 +106,12 @@ export interface DisplayEventMessages {
     displayOpacity: {
         opacity: number;
     };
-    displayReady: {};
+    displayReady: {
+        /** ms from show()/clear() to the device reporting that the frame is on screen */
+        drawTime: number;
+        /** ms since the previous displayReady (eg 1000 / frameInterval = frames per second) */
+        frameInterval: number;
+    };
     getDisplaySpriteSheetName: {
         spriteSheetName: string;
     };
@@ -304,6 +309,8 @@ declare class DisplayManager implements DisplayManagerInterface {
     get isReady(): boolean;
     get minReadyInterval(): number;
     set minReadyInterval(newMinReadyInterval: number);
+    /** ms from the last show()/clear() to the device reporting the frame was on screen */
+    get lastDrawTime(): number;
     get spriteSheets(): Record<string, DisplaySpriteSheet>;
     get spriteSheetIndices(): Record<string, number>;
     getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;

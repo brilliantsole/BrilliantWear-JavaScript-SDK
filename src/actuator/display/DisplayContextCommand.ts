@@ -69,7 +69,6 @@ import {
   twoPi,
   Vector2,
 } from "../../utils/MathUtils.ts";
-import { deepEqual } from "../../utils/ObjectUtils.ts";
 import { enumToArrayBuffer } from "../../utils/ParseUtils.ts";
 
 const _console = createConsole("DisplayContextCommand", { log: false });
@@ -2470,91 +2469,12 @@ const BitmapDisplayContextCommandTypes = [
 export type BitmapDisplayContextCommandType =
   (typeof BitmapDisplayContextCommandTypes)[number];
 
-const contextCommandDependencies: Map<
-  Set<DisplayContextCommandType>,
-  Set<DisplayContextCommandType>
-> = new Map();
-function appendContextCommandDependencyPair(
-  key: DisplayContextCommandType[],
-  value: DisplayContextCommandType[],
-) {
-  contextCommandDependencies.set(new Set(key), new Set(value));
-}
-appendContextCommandDependencyPair(
-  [...PathStateDisplayContextCommandTypes],
-  [...PathDrawDisplayContextCommandTypes],
-);
-appendContextCommandDependencyPair(
-  [...StateDisplayContextCommandTypes],
-  [...DrawDisplayContextCommandTypes],
-);
-appendContextCommandDependencyPair(
-  [...SpritesDisplayContextCommandTypes],
-  ["drawSprite", "drawSprites"],
-);
-appendContextCommandDependencyPair(
-  [...BitmapDisplayContextCommandTypes],
-  ["drawBitmap"],
-);
-
-// TODO - can refine more (e.g. if ignoreLine, then skip setLineWidth, or skip if a set value is already default, etc)
-
-export function trimContextCommands(commands: DisplayContextCommand[]) {
-  _console.log("trimming commands", commands);
-  const trimmedCommands: DisplayContextCommand[] = [];
-
-  commands
-    .slice()
-    .reverse()
-    .forEach((command) => {
-      let include = true;
-
-      let dependencies: Set<DisplayContextCommandType> | undefined;
-      for (const [keys, values] of contextCommandDependencies) {
-        if (keys.has(command.type)) {
-          dependencies = values;
-          break;
-        }
-      }
-
-      _console.log("command", command, "dependencies", dependencies);
-
-      let similarCommandIndex = -1;
-      let dependentCommandIndex = -1;
-      if (dependencies) {
-        similarCommandIndex = trimmedCommands.findIndex((trimmedCommand) => {
-          // FILL - expand, e.g. clearRotation is similar to setRotation
-          return trimmedCommand.type == command.type;
-        });
-        dependentCommandIndex = trimmedCommands.findIndex((trimmedCommand) =>
-          dependencies.has(trimmedCommand.type),
-        );
-
-        _console.log({ similarCommandIndex, dependentCommandIndex });
-
-        if (dependentCommandIndex == -1) {
-          include = false;
-        } else if (similarCommandIndex != -1) {
-          include = similarCommandIndex > dependentCommandIndex;
-        }
-      }
-      if (include) {
-        if (
-          similarCommandIndex != -1 &&
-          deepEqual(command, trimmedCommands[similarCommandIndex])
-        ) {
-          // FILL - replace deepEqual with "isSimilarCommand"
-          trimmedCommands.splice(similarCommandIndex, 1);
-        }
-        trimmedCommands.unshift(command);
-      } else {
-        _console.log("skipping command", command);
-      }
-    });
-
-  _console.log("trimmedCommands", trimmedCommands);
-  return trimmedCommands;
-}
+// Removing unnecessary commands (eg changing the rotation several times before drawing) lives in its own module:
+// it models which state each command writes and which state each draw reads.
+export {
+  trimContextCommands,
+  type TrimContextCommandsOptions,
+} from "./DisplayContextCommandTrimming.ts";
 
 export function serializeContextState(
   displayManager: DisplayManagerInterface,

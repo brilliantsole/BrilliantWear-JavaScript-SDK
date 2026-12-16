@@ -312,6 +312,5 @@ declare const PathStateDisplayContextCommandTypes: readonly ["setSegmentRadius",
 export type PathStateDisplayContextCommandType = (typeof PathStateDisplayContextCommandTypes)[number];
 declare const BitmapDisplayContextCommandTypes: readonly ["selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale"];
 export type BitmapDisplayContextCommandType = (typeof BitmapDisplayContextCommandTypes)[number];
-export declare function trimContextCommands(commands: DisplayContextCommand[]): DisplayContextCommand[];
+export { trimContextCommands, type TrimContextCommandsOptions, } from "./DisplayContextCommandTrimming.ts";
 export declare function serializeContextState(displayManager: DisplayManagerInterface, state: PartialDisplayContextState, numberOfColors: number, other?: PartialDisplayContextState): DisplayContextCommand[];
-export {};

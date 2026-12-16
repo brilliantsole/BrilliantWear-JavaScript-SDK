@@ -284,7 +284,12 @@ export interface DisplayEventMessages {
   displayOpacity: {
     opacity: number;
   };
-  displayReady: {};
+  displayReady: {
+    /** ms from show()/clear() to the device reporting that the frame is on screen */
+    drawTime: number;
+    /** ms since the previous displayReady (eg 1000 / frameInterval = frames per second) */
+    frameInterval: number;
+  };
   getDisplaySpriteSheetName: {
     spriteSheetName: string;
   };
@@ -868,7 +873,7 @@ class DisplayManager implements DisplayManagerInterface {
   ) {
     _console.log("showDisplay", { sendImmediately, waitUntilReady, isSending });
 
-    let promise: Promise<DisplayEventMessages["displayReady"]> | undefined;
+    let promise: Promise<unknown> | undefined;
     if (waitUntilReady) {
       promise = this.waitForEvent("displayReady");
     }
@@ -912,7 +917,7 @@ class DisplayManager implements DisplayManagerInterface {
       isSending,
     });
 
-    let promise: Promise<DisplayEventMessages["displayReady"]> | undefined;
+    let promise: Promise<unknown> | undefined;
     if (waitUntilReady) {
       promise = this.waitForEvent("displayReady");
     }
@@ -3593,11 +3598,21 @@ class DisplayManager implements DisplayManagerInterface {
     this.#minReadyInterval = Math.max(0, newMinReadyInterval);
   }
   #waitBeforeReady = true;
+  #lastDrawTime = 0;
+  /** ms from the last show()/clear() to the device reporting the frame was on screen */
+  get lastDrawTime() {
+    return this.#lastDrawTime;
+  }
   async #onDisplayReady() {
     _console.log("onDisplayReady");
     const now = Date.now();
-    const timeSinceLastDraw = now - this.#lastShowRequestTime;
+    const timeSinceLastDraw = this.#lastShowRequestTime
+      ? now - this.#lastShowRequestTime
+      : 0;
     const timeSinceLastReady = now - this.#lastReadyTime;
+    // measured before any minReadyInterval wait: this is the device's own latency
+    this.#lastDrawTime = timeSinceLastDraw;
+    const frameInterval = this.#lastReadyTime ? timeSinceLastReady : 0;
     //_console.log(`${timeSinceLastReady}ms since last render`);
     _console.log(`${timeSinceLastDraw}ms draw time`);
     if (this.#waitBeforeReady && timeSinceLastReady < this.#minReadyInterval) {
@@ -3607,7 +3622,10 @@ class DisplayManager implements DisplayManagerInterface {
     }
     this.#isReady = true;
     this.#lastReadyTime = Date.now();
-    this.#dispatchEvent("displayReady", {});
+    this.#dispatchEvent("displayReady", {
+      drawTime: timeSinceLastDraw,
+      frameInterval,
+    });
   }
   async #parseDisplayReady(dataView: DataView<ArrayBuffer>) {
     return this.#onDisplayReady();

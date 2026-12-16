@@ -1763,7 +1763,7 @@ export async function svgToDisplayContextCommands(
               spriteLines
             ),
           });
-          // trimContextCommands doesn't treat resetAlignment and setHorizontalAlignment/setVerticalAlignment as similar (yet)
+          // the trailing resets are dropped by trimContextCommands anyway (nothing after them reads them)
           if (true) {
             displayCommands.push({
               type: "setHorizontalAlignment",

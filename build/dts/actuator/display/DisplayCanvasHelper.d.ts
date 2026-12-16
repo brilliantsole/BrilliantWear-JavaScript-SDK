@@ -34,7 +34,17 @@ export interface DisplayCanvasHelperEventMessages {
         height: number;
     };
     update: {};
-    ready: {};
+    ready: {
+        /**
+         * ms from show()/clear() to this frame being ready: the device's own latency when one is connected
+         * (from its displayReady), otherwise the simulated latency
+         */
+        drawTime: number;
+        /** ms since the previous ready (eg 1000 / frameInterval = frames per second) */
+        frameInterval: number;
+        /** true when no device is connected and the latency was simulated */
+        isSimulated: boolean;
+    };
     device: {
         device?: Device;
     };
@@ -76,6 +86,69 @@ export type DisplayCanvasHelperEventMap = DisplayCanvasHelperEventDispatcherType
 export type DisplayCanvasHelperEventListenerMap = DisplayCanvasHelperEventDispatcherTypes["EventListenerMap"];
 export type DisplayCanvasHelperEventDispatcher = DisplayCanvasHelperEventDispatcherTypes["EventDispatcher"];
 export type BoundDisplayCanvasHelperEventListeners = DisplayCanvasHelperEventDispatcherTypes["BoundEventListeners"];
+/** Latency of show()/clear() when no device is connected (see DisplayCanvasHelper.simulatedLatency) */
+export type DisplaySimulatedLatency = {
+    /** per frame, whatever is drawn: sending the commands, the device parsing them, the "ready" reply */
+    baseMs?: number;
+    /**
+     * per unit of draw weight at processorSpeed 1: 1 ≈ a 32x32 rectangle with an outline. Bigger and more complex draws
+     * (curves, bitmaps, rotated shapes, many sprites) weigh more (see DisplayDrawWeight.ts)
+     */
+    perDrawMs?: number;
+    /** divides perDrawMs: 2 = twice as fast a processor, 0.5 = half as fast */
+    processorSpeed?: number;
+    /** random extra delay, 0 to jitterMs (radio timing, retries) */
+    jitterMs?: number;
+    /** display refresh rate in Hz: the frame is only ready on the next refresh. 0 = don't wait for a refresh */
+    refreshRate?: number;
+};
+/**
+ * Starting points, not measurements: tune them against a real device
+ * (time from show() to the "ready" event in the SDK's logs).
+ */
+export declare const DisplaySimulatedLatencyPresets: {
+    /** ready immediately */
+    readonly none: {
+        readonly baseMs: 0;
+        readonly perDrawMs: 0;
+        readonly processorSpeed: 1;
+        readonly jitterMs: 0;
+        readonly refreshRate: 0;
+    };
+    /** the previous fixed 50 ms */
+    readonly legacy: {
+        readonly baseMs: 50;
+        readonly perDrawMs: 0;
+        readonly processorSpeed: 1;
+        readonly jitterMs: 0;
+        readonly refreshRate: 0;
+    };
+    /** fast processor and link, eg ESP32-S3 over WiFi */
+    readonly fast: {
+        readonly baseMs: 8;
+        readonly perDrawMs: 0.2;
+        readonly processorSpeed: 1;
+        readonly jitterMs: 2;
+        readonly refreshRate: 60;
+    };
+    /** nRF52 + FPGA over Bluetooth, like Frame */
+    readonly frame: {
+        readonly baseMs: 45;
+        readonly perDrawMs: 0.8;
+        readonly processorSpeed: 1;
+        readonly jitterMs: 8;
+        readonly refreshRate: 60;
+    };
+    /** slow processor and link */
+    readonly slow: {
+        readonly baseMs: 60;
+        readonly perDrawMs: 4;
+        readonly processorSpeed: 1;
+        readonly jitterMs: 15;
+        readonly refreshRate: 30;
+    };
+};
+export type DisplaySimulatedLatencyPreset = keyof typeof DisplaySimulatedLatencyPresets;
 export type DisplayBoundingBox = {
     x: number;
     y: number;
@@ -117,9 +190,27 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     get contextState(): DisplayContextState;
     serializeContextState(other?: PartialDisplayContextState): DisplayContextCommand[];
     show(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean): Promise<void>;
+    /**
+     * How long show()/clear() take to become ready when no device is connected, to mimic a real device.
+     * A preset name ("none", "fast", "frame", "slow") or your own values; set processorSpeed to make the
+     * per-draw cost faster (2 = twice as fast) or slower (0.5 = half as fast).
+     */
+    get simulatedLatency(): Required<DisplaySimulatedLatency>;
+    set simulatedLatency(newSimulatedLatency: DisplaySimulatedLatencyPreset | DisplaySimulatedLatency);
+    /** shortcut for simulatedLatency.processorSpeed */
+    get processorSpeed(): number;
+    set processorSpeed(newProcessorSpeed: number);
+    /** @deprecated use simulatedLatency = { baseMs } */
     get interval(): number;
+    /** @deprecated use simulatedLatency = { baseMs } */
     set interval(newInterval: number);
+    /** the summed weight of the draws in the last frame shown (1 ≈ a 32x32 rectangle with an outline) */
+    get lastFrameDrawWeight(): number;
+    /** the latency of the last show()/clear() without a device, in ms */
+    get lastSimulatedLatency(): number;
     get isReady(): boolean;
+    /** ms from the last show()/clear() to it being ready (the device's latency, or the simulated one) */
+    get lastDrawTime(): number;
     waitUntilReady(): Promise<void>;
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean): Promise<void>;
     setColor(colorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean, isSending?: boolean): Promise<void>;

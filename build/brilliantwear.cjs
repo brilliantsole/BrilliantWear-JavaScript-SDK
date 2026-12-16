@@ -273,7 +273,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-16T21:40:05.453Z";
+const BuildTime = "2026-12-16T22:35:38.401Z";
 
 const _console$1c = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
@@ -10017,6 +10017,72 @@ function assertValidBitmapPixels(bitmap) {
     });
 }
 
+createConsole("DisplayContextCommandTrimming", {
+    log: false,
+});
+const MaxNumberOfColors = 16;
+const range = (n) => Array.from({ length: n }, (_, i) => i);
+const fillFields = ["fillColorIndex", "lineColorIndex", "backgroundColorIndex"];
+const shapeFields = [
+    "ignoreFill",
+    "ignoreLine",
+    "fillBackground",
+    "lineWidth",
+    "rotation",
+    "horizontalAlignment",
+    "verticalAlignment",
+    "cropTop",
+    "cropRight",
+    "cropBottom",
+    "cropLeft",
+    "rotationCropTop",
+    "rotationCropRight",
+    "rotationCropBottom",
+    "rotationCropLeft",
+];
+const segmentFields = [
+    "segmentStartCap",
+    "segmentEndCap",
+    "segmentStartRadius",
+    "segmentEndRadius",
+];
+const bitmapColorFields = range(MaxNumberOfColors).map((i) => `bitmapColorIndices.${i}`);
+const bitmapFields = [...bitmapColorFields, "bitmapScaleX", "bitmapScaleY"];
+const spriteColorFields = range(MaxNumberOfColors).map((i) => `spriteColorIndices.${i}`);
+const spriteScaleFields = ["spriteScaleX", "spriteScaleY"];
+const spriteSheetFields = ["spriteSheet"];
+const spritesLayoutFields = [
+    "spritesLineHeight",
+    "spritesDirection",
+    "spritesLineDirection",
+    "spritesSpacing",
+    "spritesLineSpacing",
+    "spritesAlignment",
+    "spritesLineAlignment",
+];
+[
+    ...range(MaxNumberOfColors).map((i) => `color.${i}`),
+    ...range(MaxNumberOfColors).map((i) => `colorOpacity.${i}`),
+];
+const contextFields = [
+    ...fillFields,
+    ...shapeFields,
+    ...segmentFields,
+    ...bitmapFields,
+    ...spriteColorFields,
+    ...spriteScaleFields,
+    ...spriteSheetFields,
+    ...spritesLayoutFields,
+];
+new Set(contextFields);
+const commonDrawReads = [...fillFields, ...shapeFields];
+[
+    ...commonDrawReads,
+    ...spriteColorFields,
+    ...spriteScaleFields,
+    ...spriteSheetFields,
+];
+
 const _console$I = createConsole("DisplayContextCommand", { log: false });
 const DisplayContextCommandTypes = [
     "show",
@@ -11532,135 +11598,6 @@ function parseDisplayContextCommands(displayManager, dataView) {
     _console$I.log("parsed contextCommands", contextCommands);
     return contextCommands;
 }
-const DrawDisplayContextCommandTypes = [
-    "drawRect",
-    "drawRoundRect",
-    "drawCircle",
-    "drawArc",
-    "drawEllipse",
-    "drawArcEllipse",
-    "drawSegment",
-    "drawSegments",
-    "drawRegularPolygon",
-    "drawPolygon",
-    "drawWireframe",
-    "drawQuadraticBezierCurve",
-    "drawQuadraticBezierCurves",
-    "drawCubicBezierCurve",
-    "drawCubicBezierCurves",
-    "drawPath",
-    "drawClosedPath",
-    "drawBitmap",
-    "drawSprite",
-    "drawSprites",
-];
-const StateDisplayContextCommandTypes = [
-    "setColor",
-    "setColorOpacity",
-    "setOpacity",
-    "saveContext",
-    "restoreContext",
-    "selectBackgroundColor",
-    "selectFillColor",
-    "selectLineColor",
-    "setIgnoreFill",
-    "setIgnoreLine",
-    "setFillBackground",
-    "setLineWidth",
-    "setRotation",
-    "clearRotation",
-    "setHorizontalAlignment",
-    "setVerticalAlignment",
-    "resetAlignment",
-    "setSegmentStartCap",
-    "setSegmentEndCap",
-    "setSegmentCap",
-    "setSegmentStartRadius",
-    "setSegmentEndRadius",
-    "setSegmentRadius",
-    "setCropTop",
-    "setCropRight",
-    "setCropBottom",
-    "setCropLeft",
-    "clearCrop",
-    "setRotationCropTop",
-    "setRotationCropRight",
-    "setRotationCropBottom",
-    "setRotationCropLeft",
-    "clearRotationCrop",
-    "selectBitmapColor",
-    "selectBitmapColors",
-    "setBitmapScaleX",
-    "setBitmapScaleY",
-    "setBitmapScale",
-    "resetBitmapScale",
-    "selectSpriteColor",
-    "selectSpriteColors",
-    "resetSpriteColors",
-    "setSpriteScaleX",
-    "setSpriteScaleY",
-    "setSpriteScale",
-    "resetSpriteScale",
-    "setSpritesLineHeight",
-    "setSpritesDirection",
-    "setSpritesLineDirection",
-    "setSpritesSpacing",
-    "setSpritesLineSpacing",
-    "setSpritesAlignment",
-    "setSpritesLineAlignment",
-    "selectSpriteSheet",
-];
-const SpritesDisplayContextCommandTypes = [
-    "selectSpriteColor",
-    "selectSpriteColors",
-    "resetSpriteColors",
-    "setSpriteScaleX",
-    "setSpriteScaleY",
-    "setSpriteScale",
-    "resetSpriteScale",
-    "setSpritesLineHeight",
-    "setSpritesDirection",
-    "setSpritesLineDirection",
-    "setSpritesSpacing",
-    "setSpritesLineSpacing",
-    "setSpritesAlignment",
-    "setSpritesLineAlignment",
-    "selectSpriteSheet",
-];
-const PathDrawDisplayContextCommandTypes = [
-    "drawSegment",
-    "drawSegments",
-    "drawQuadraticBezierCurve",
-    "drawQuadraticBezierCurves",
-    "drawCubicBezierCurve",
-    "drawCubicBezierCurves",
-    "drawPath",
-    "drawWireframe",
-];
-const PathStateDisplayContextCommandTypes = [
-    "setSegmentRadius",
-    "setSegmentEndRadius",
-    "setSegmentStartRadius",
-    "setSegmentCap",
-    "setSegmentStartCap",
-    "setSegmentEndCap",
-];
-const BitmapDisplayContextCommandTypes = [
-    "selectBitmapColor",
-    "selectBitmapColors",
-    "setBitmapScaleX",
-    "setBitmapScaleY",
-    "setBitmapScale",
-    "resetBitmapScale",
-];
-const contextCommandDependencies = new Map();
-function appendContextCommandDependencyPair(key, value) {
-    contextCommandDependencies.set(new Set(key), new Set(value));
-}
-appendContextCommandDependencyPair([...PathStateDisplayContextCommandTypes], [...PathDrawDisplayContextCommandTypes]);
-appendContextCommandDependencyPair([...StateDisplayContextCommandTypes], [...DrawDisplayContextCommandTypes]);
-appendContextCommandDependencyPair([...SpritesDisplayContextCommandTypes], ["drawSprite", "drawSprites"]);
-appendContextCommandDependencyPair([...BitmapDisplayContextCommandTypes], ["drawBitmap"]);
 function serializeContextState(displayManager, state, numberOfColors, other) {
     if (!other) {
         other = structuredClone(DefaultDisplayContextState);
@@ -12010,7 +11947,131 @@ function removeEventListeners(target, boundEventListeners) {
     });
 }
 
+const ReferenceArea = 32 * 32;
+const SetupWeight = 0.3;
+const FillWeightPerReferenceArea = 0.35;
+const TransferWeightPerReferenceArea = 0.35;
+const MaxBytesPerPiece = 64000;
+const PixelsPerCurveSegment = 6;
+const MaxSegmentsPerCurve = 64;
+function rotatedSize(width, height, rotation) {
+    if (!rotation) {
+        return { width, height };
+    }
+    const cos = Math.abs(Math.cos(rotation));
+    const sin = Math.abs(Math.sin(rotation));
+    return {
+        width: width * cos + height * sin,
+        height: width * sin + height * cos,
+    };
+}
+function bitsPerPixel(numberOfColors) {
+    if (numberOfColors <= 2)
+        return 1;
+    if (numberOfColors <= 4)
+        return 2;
+    return 4;
+}
+function shapeNumberOfColors(state) {
+    let numberOfColors = 2;
+    if (!state.ignoreLine && state.lineWidth > 0)
+        numberOfColors++;
+    if (state.fillBackground)
+        numberOfColors++;
+    return numberOfColors;
+}
+function pieceWeight(width, height, complexity, numberOfColors, state, displaySize, isInsideSprite) {
+    const lineWidth = state.ignoreLine ? 0 : state.lineWidth;
+    let size = rotatedSize(Math.abs(width) + 2 * lineWidth, Math.abs(height) + 2 * lineWidth, state.rotation);
+    const area = Math.min(size.width, displaySize.width) *
+        Math.min(size.height, displaySize.height);
+    const bits = bitsPerPixel(numberOfColors);
+    const fill = (area / ReferenceArea) * FillWeightPerReferenceArea * complexity;
+    const transfer = isInsideSprite
+        ? 0
+        : (area / ReferenceArea) * TransferWeightPerReferenceArea * (bits / 2);
+    const pieces = Math.max(1, Math.ceil((area * bits) / 8 / MaxBytesPerPiece));
+    return SetupWeight * pieces + fill + transfer;
+}
+function segmentPieceWeight(length, state, displaySize, isInsideSprite) {
+    const radius = Math.max(state.segmentStartRadius, state.segmentEndRadius);
+    const hasRoundCaps = state.segmentStartCap == "round" || state.segmentEndCap == "round";
+    const thickness = 2 * radius;
+    const capLength = hasRoundCaps ? thickness : 0;
+    const diagonalFactor = 1.4;
+    return pieceWeight(thickness * diagonalFactor, (length + capLength) * diagonalFactor, hasRoundCaps ? 1.3 : 1.1, shapeNumberOfColors(state), state, displaySize, isInsideSprite);
+}
+function curveSegments(length) {
+    return Math.min(MaxSegmentsPerCurve, Math.max(1, Math.ceil(length / PixelsPerCurveSegment)));
+}
+function getDrawWeight(input, state, displaySize, isInsideSprite = false) {
+    const numberOfColors = shapeNumberOfColors(state);
+    const piece = (width, height, complexity, colors = numberOfColors) => pieceWeight(width, height, complexity, colors, state, displaySize, isInsideSprite);
+    switch (input.type) {
+        case "rect":
+            return piece(input.width, input.height, 1);
+        case "roundRect":
+            return piece(input.width, input.height, 1.3);
+        case "ellipse":
+            return piece(input.width, input.height, input.isArc ? 1.7 : 1.4);
+        case "polygon":
+            return piece(input.width, input.height, 1 + 0.08 * input.numberOfEdges);
+        case "segments":
+            return input.lengths.reduce((weight, length) => weight + segmentPieceWeight(length, state, displaySize, isInsideSprite), 0);
+        case "curves": {
+            const numberOfSegments = input.curveLengths.reduce((sum, length) => sum + curveSegments(length), 0);
+            if (input.isClosed) {
+                return piece(input.width, input.height, 1 + 0.08 * numberOfSegments);
+            }
+            return input.curveLengths.reduce((weight, length) => {
+                const segments = curveSegments(length);
+                return (weight +
+                    segments *
+                        segmentPieceWeight(length / segments, state, displaySize, isInsideSprite));
+            }, 0);
+        }
+        case "bitmap": {
+            const isScaled = state.bitmapScaleX != 1 || state.bitmapScaleY != 1;
+            return piece(input.width * state.bitmapScaleX, input.height * state.bitmapScaleY, isScaled || state.rotation ? 2.5 : 2, Math.max(2, input.numberOfColors));
+        }
+        case "sprite": {
+            if (isInsideSprite) {
+                return SetupWeight;
+            }
+            return piece(input.width * state.spriteScaleX, input.height * state.spriteScaleY, 0.3, 4);
+        }
+    }
+}
+function getPolylineLength(points) {
+    let length = 0;
+    for (let i = 1; i < points.length; i++) {
+        length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    return length;
+}
+function getPointsSize(points) {
+    if (points.length == 0) {
+        return { width: 0, height: 0 };
+    }
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    points.forEach(({ x, y }) => {
+        minX = Math.min(minX, x);
+        minY = Math.min(minY, y);
+        maxX = Math.max(maxX, x);
+        maxY = Math.max(maxY, y);
+    });
+    return { width: maxX - minX, height: maxY - minY };
+}
+
 const _console$G = createConsole("DisplayCanvasHelper", { log: false });
+function splitCurveLength(curveType, controlPoints) {
+    const pointsPerCurve = curveType == "segment" ? 1 : curveType == "quadratic" ? 2 : 3;
+    const lengths = [];
+    for (let i = 0; i + pointsPerCurve < controlPoints.length; i += pointsPerCurve) {
+        lengths.push(getPolylineLength(controlPoints.slice(i, i + pointsPerCurve + 1)));
+    }
+    return lengths;
+}
 const DisplayCanvasHelperEventTypes = [
     "contextState",
     "numberOfColors",
@@ -12030,6 +12091,43 @@ const DisplayCanvasHelperEventTypes = [
     "deviceUpdated",
     "draw",
 ];
+const DisplaySimulatedLatencyPresets = {
+    none: {
+        baseMs: 0,
+        perDrawMs: 0,
+        processorSpeed: 1,
+        jitterMs: 0,
+        refreshRate: 0,
+    },
+    legacy: {
+        baseMs: 50,
+        perDrawMs: 0,
+        processorSpeed: 1,
+        jitterMs: 0,
+        refreshRate: 0,
+    },
+    fast: {
+        baseMs: 8,
+        perDrawMs: 0.2,
+        processorSpeed: 1,
+        jitterMs: 2,
+        refreshRate: 60,
+    },
+    frame: {
+        baseMs: 45,
+        perDrawMs: 0.8,
+        processorSpeed: 1,
+        jitterMs: 8,
+        refreshRate: 60,
+    },
+    slow: {
+        baseMs: 60,
+        perDrawMs: 4,
+        processorSpeed: 1,
+        jitterMs: 15,
+        refreshRate: 30,
+    },
+};
 function ForwardToDeviceIfClient(lastIndex) {
     return function (originalMethod, context) {
         return function (...args) {
@@ -12538,7 +12636,7 @@ let DisplayCanvasHelper = (() => {
         async #onDeviceDisplayReady(event) {
             _console$G.log("device display ready");
             if (!this.#isSettingDevice) {
-                this.#setIsReady(true);
+                this.#setIsReady(true, event.message.drawTime);
             }
         }
         #onDeviceDisplaySpriteSheetUploadStart(event) {
@@ -12746,6 +12844,8 @@ let DisplayCanvasHelper = (() => {
         }
         async show(sendImmediately = true, waitUntilReady, isSending) {
             _console$G.log("showDisplay", { sendImmediately, waitUntilReady });
+            const drawWeight = this.#takeFrameDrawWeight();
+            this.#lastFrameDrawWeight = drawWeight;
             this.#frontDrawStack = this.#rearDrawStack.slice();
             this.#rearDrawStack.length = 0;
             this.#setIsReady(false);
@@ -12753,34 +12853,135 @@ let DisplayCanvasHelper = (() => {
                 await this.deviceDisplayManager.show(sendImmediately, waitUntilReady, isSending, this);
             }
             else {
-                await wait$1(this.#interval);
+                await this.#waitSimulatedLatency(drawWeight);
                 if (this.device) {
                     return;
                 }
                 this.#setIsReady(true);
             }
         }
-        #interval = 50;
+        #simulatedLatency = {
+            ...DisplaySimulatedLatencyPresets.legacy,
+        };
+        get simulatedLatency() {
+            return this.#simulatedLatency;
+        }
+        set simulatedLatency(newSimulatedLatency) {
+            const values = typeof newSimulatedLatency == "string"
+                ? DisplaySimulatedLatencyPresets[newSimulatedLatency]
+                : newSimulatedLatency;
+            _console$G.assertWithError(values, `unknown preset "${newSimulatedLatency}"`);
+            this.#simulatedLatency = {
+                ...DisplaySimulatedLatencyPresets.none,
+                ...values,
+            };
+            _console$G.log("simulatedLatency", this.#simulatedLatency);
+        }
+        get processorSpeed() {
+            return this.#simulatedLatency.processorSpeed;
+        }
+        set processorSpeed(newProcessorSpeed) {
+            _console$G.assertWithError(newProcessorSpeed > 0, `processorSpeed must be > 0 (got ${newProcessorSpeed})`);
+            this.#simulatedLatency = {
+                ...this.#simulatedLatency,
+                processorSpeed: newProcessorSpeed,
+            };
+        }
         get interval() {
-            return this.#interval;
+            return this.#simulatedLatency.baseMs;
         }
         set interval(newInterval) {
-            this.#interval = newInterval;
+            this.simulatedLatency = { baseMs: newInterval };
+        }
+        #frameDrawWeight = 0;
+        #lastFrameDrawWeight = 0;
+        get lastFrameDrawWeight() {
+            return this.#lastFrameDrawWeight;
+        }
+        #addDrawWeight(input) {
+            this.#frameDrawWeight += getDrawWeight(input, this.contextState, { width: this.width, height: this.height }, this.#isDrawingSprite || this.#isDrawingBlankSprite);
+        }
+        #addSpritesDrawWeight(spriteLines, contextState) {
+            const numberOfSprites = spriteLines
+                .flat()
+                .reduce((sum, subLine) => sum + subLine.spriteNames.length, 0);
+            if (numberOfSprites == 0) {
+                return;
+            }
+            const { size } = getSpriteLinesMetrics(spriteLines, this.#spriteSheets, contextState);
+            this.#addDrawWeight({
+                type: "sprite",
+                width: size.width,
+                height: size.height,
+            });
+            for (let i = 1; i < numberOfSprites; i++) {
+                this.#addDrawWeight({ type: "sprite", width: 0, height: 0 });
+            }
+        }
+        #takeFrameDrawWeight() {
+            const weight = this.#frameDrawWeight;
+            this.#frameDrawWeight = 0;
+            return weight;
+        }
+        #lastSimulatedLatency = 0;
+        get lastSimulatedLatency() {
+            return this.#lastSimulatedLatency;
+        }
+        #getSimulatedLatency(drawWeight) {
+            const { baseMs, perDrawMs, processorSpeed, jitterMs, refreshRate } = this.#simulatedLatency;
+            const start = performance.now();
+            let latency = baseMs +
+                (drawWeight * perDrawMs) / processorSpeed +
+                Math.random() * jitterMs;
+            if (refreshRate > 0) {
+                const period = 1000 / refreshRate;
+                const readyAt = start + latency;
+                latency = Math.ceil(readyAt / period) * period - start;
+            }
+            return Math.max(0, latency);
+        }
+        async #waitSimulatedLatency(drawWeight) {
+            const latency = this.#getSimulatedLatency(drawWeight);
+            this.#lastSimulatedLatency = latency;
+            this.#lastFrameDrawWeight = drawWeight;
+            _console$G.log(`simulated latency ${latency.toFixed(1)}ms (draw weight ${drawWeight.toFixed(2)})`);
+            if (latency > 0) {
+                await wait$1(latency);
+            }
         }
         #isReady = true;
         get isReady() {
             return this.#isReady && !this.#isSettingDevice;
         }
-        #setIsReady(isReady) {
+        #showRequestTime = 0;
+        #lastReadyTime = 0;
+        #lastDrawTime = 0;
+        get lastDrawTime() {
+            return this.#lastDrawTime;
+        }
+        #setIsReady(isReady, deviceDrawTime) {
             if (this.#isSettingDevice) {
                 return;
+            }
+            if (!isReady && this.#isReady) {
+                this.#showRequestTime = performance.now();
             }
             this.#isReady = isReady;
             _console$G.log({ isReady: this.#isReady });
             if (this.#isReady) {
+                const now = performance.now();
+                const drawTime = deviceDrawTime ??
+                    (this.#showRequestTime ? now - this.#showRequestTime : 0);
+                const frameInterval = this.#lastReadyTime ? now - this.#lastReadyTime : 0;
+                this.#lastReadyTime = now;
+                this.#lastDrawTime = drawTime;
                 this.#onSentContextCommands();
                 this.#drawFrontDrawStack();
-                this.#dispatchEvent("ready", {});
+                this.#dispatchEvent("ready", {
+                    drawTime,
+                    frameInterval,
+                    isSimulated: deviceDrawTime == undefined,
+                });
             }
         }
         async waitUntilReady() {
@@ -12808,7 +13009,8 @@ let DisplayCanvasHelper = (() => {
                 await this.deviceDisplayManager.clear(sendImmediately, waitUntilReady, isSending, this);
             }
             else {
-                await wait$1(this.#interval);
+                this.#takeFrameDrawWeight();
+                await this.#waitSimulatedLatency(0);
                 if (this.device) {
                     return;
                 }
@@ -13649,6 +13851,7 @@ let DisplayCanvasHelper = (() => {
         }
         async clearRect(x, y, width, height, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({ type: "rect", width, height });
             this.#rearDrawStack.push(() => this.#clearRectToCanvas(x, y, width, height, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clearRect(x, y, width, height, sendImmediately, isSending, this);
@@ -13855,6 +14058,7 @@ let DisplayCanvasHelper = (() => {
         }
         async drawRect(offsetX, offsetY, width, height, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({ type: "rect", width, height });
             this.#rearDrawStack.push(() => this.#drawRectToCanvas(offsetX, offsetY, width, height, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRect(offsetX, offsetY, width, height, sendImmediately, isSending, this);
@@ -13892,6 +14096,7 @@ let DisplayCanvasHelper = (() => {
         }
         async drawRoundRect(offsetX, offsetY, width, height, borderRadius, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({ type: "roundRect", width, height });
             this.#rearDrawStack.push(() => this.#drawRoundRectToCanvas(offsetX, offsetY, width, height, borderRadius, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRoundRect(offsetX, offsetY, width, height, borderRadius, sendImmediately, isSending, this);
@@ -13911,6 +14116,11 @@ let DisplayCanvasHelper = (() => {
         }
         async drawCircle(offsetX, offsetY, radius, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "ellipse",
+                width: 2 * radius,
+                height: 2 * radius,
+            });
             this.#rearDrawStack.push(() => this.#drawCircleToCanvas(offsetX, offsetY, radius, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCircle(offsetX, offsetY, radius, sendImmediately, isSending, this);
@@ -13926,6 +14136,11 @@ let DisplayCanvasHelper = (() => {
         }
         async drawEllipse(offsetX, offsetY, radiusX, radiusY, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "ellipse",
+                width: 2 * radiusX,
+                height: 2 * radiusY,
+            });
             this.#rearDrawStack.push(() => this.#drawEllipseToCanvas(offsetX, offsetY, radiusX, radiusY, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawEllipse(offsetX, offsetY, radiusX, radiusY, sendImmediately, isSending, this);
@@ -13987,6 +14202,12 @@ let DisplayCanvasHelper = (() => {
                 return;
             }
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "polygon",
+                width: 2 * radius,
+                height: 2 * radius,
+                numberOfEdges: numberOfSides,
+            });
             this.#rearDrawStack.push(() => this.#drawRegularPolygonToCanvas(offsetX, offsetY, radius, numberOfSides, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRegularPolygon(offsetX, offsetY, radius, numberOfSides, sendImmediately, isSending, this);
@@ -14105,6 +14326,11 @@ let DisplayCanvasHelper = (() => {
         }
         async drawPolygon(points, sendImmediately, isSending) {
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "polygon",
+                ...getPointsSize(points),
+                numberOfEdges: points.length,
+            });
             this.#rearDrawStack.push(() => this.#drawPolygonToCanvas(0, 0, points, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawPolygon(points, sendImmediately, isSending, this);
@@ -14153,6 +14379,13 @@ let DisplayCanvasHelper = (() => {
                 }
             }
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "segments",
+                lengths: wireframe.edges.map(({ startIndex, endIndex }) => getPolylineLength([
+                    wireframe.points[startIndex],
+                    wireframe.points[endIndex],
+                ])),
+            });
             this.#rearDrawStack.push(() => this.#drawWireframeToCanvas(wireframe, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawWireframe(wireframe, sendImmediately, isSending, this);
@@ -14253,6 +14486,12 @@ let DisplayCanvasHelper = (() => {
         async drawCurve(curveType, controlPoints, sendImmediately, isSending) {
             assertValidNumberOfControlPoints(curveType, controlPoints);
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "curves",
+                ...getPointsSize(controlPoints),
+                curveLengths: [getPolylineLength(controlPoints)],
+                isClosed: false,
+            });
             this.#rearDrawStack.push(() => this.#drawCurveToCanvas(curveType, controlPoints, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCurve(curveType, controlPoints, sendImmediately, isSending, this);
@@ -14280,6 +14519,12 @@ let DisplayCanvasHelper = (() => {
         async drawCurves(curveType, controlPoints, sendImmediately, isSending) {
             assertValidPathNumberOfControlPoints(curveType, controlPoints);
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "curves",
+                ...getPointsSize(controlPoints),
+                curveLengths: splitCurveLength(curveType, controlPoints),
+                isClosed: false,
+            });
             this.#rearDrawStack.push(() => this.#drawCurvesToCanvas(curveType, controlPoints, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCurves(curveType, controlPoints, sendImmediately, isSending, this);
@@ -14328,6 +14573,12 @@ let DisplayCanvasHelper = (() => {
         async _drawPath(isClosed, curves, sendImmediately, isSending) {
             assertValidPath(curves);
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "curves",
+                ...getPointsSize(curves.flatMap((curve) => curve.controlPoints)),
+                curveLengths: curves.map((curve) => getPolylineLength(curve.controlPoints)),
+                isClosed,
+            });
             this.#rearDrawStack.push(() => this.#drawPathToCanvas(isClosed, curves, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager._drawPath(isClosed, curves, sendImmediately, isSending, this);
@@ -14461,6 +14712,10 @@ let DisplayCanvasHelper = (() => {
                 return;
             }
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "segments",
+                lengths: [Math.hypot(endX - startX, endY - startY)],
+            });
             this.#rearDrawStack.push(() => this.#drawSegmentToCanvas(startX, startY, endX, endY, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSegment(startX, startY, endX, endY, sendImmediately, isSending, this);
@@ -14539,6 +14794,12 @@ let DisplayCanvasHelper = (() => {
         async drawSegments(points, sendImmediately, isSending) {
             _console$G.assertRangeWithError("numberOfPoints", points.length, 2, 255);
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "segments",
+                lengths: points
+                    .slice(1)
+                    .map((point, i) => getPolylineLength([points[i], point])),
+            });
             this.#rearDrawStack.push(() => this.#drawSegmentsToCanvas(points, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSegments(points, sendImmediately, isSending, this);
@@ -14557,6 +14818,12 @@ let DisplayCanvasHelper = (() => {
             angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
             isRadians = true;
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "ellipse",
+                width: 2 * radius,
+                height: 2 * radius,
+                isArc: true,
+            });
             this.#rearDrawStack.push(() => this.#drawArcToCanvas(offsetX, offsetY, radius, startAngle, angleOffset, isRadians, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawArc(offsetX, offsetY, radius, startAngle, angleOffset, isRadians, sendImmediately, isSending, this);
@@ -14606,6 +14873,12 @@ let DisplayCanvasHelper = (() => {
             angleOffset = isRadians ? angleOffset : degToRad(angleOffset);
             isRadians = true;
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "ellipse",
+                width: 2 * radiusX,
+                height: 2 * radiusY,
+                isArc: true,
+            });
             this.#rearDrawStack.push(() => this.#drawArcEllipseToCanvas(offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawArcEllipse(offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, sendImmediately, isSending, this);
@@ -14669,6 +14942,12 @@ let DisplayCanvasHelper = (() => {
             });
             this.assertValidBitmap(bitmap);
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "bitmap",
+                width: bitmap.width,
+                height: bitmap.height,
+                numberOfColors: bitmap.numberOfColors,
+            });
             this.#rearDrawStack.push(() => this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState));
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawBitmap(offsetX, offsetY, bitmap, sendImmediately, isSending, this);
@@ -14820,6 +15099,11 @@ let DisplayCanvasHelper = (() => {
             _console$G.assertWithError("width" in sprite, "sprite has no width");
             _console$G.assertWithError("height" in sprite, "sprite has no height");
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({
+                type: "sprite",
+                width: sprite.width,
+                height: sprite.height,
+            });
             this.#drawSpriteToCanvas(offsetX, offsetY, sprite, contextState);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSprite(offsetX, offsetY, spriteName, sendImmediately, isSending, this);
@@ -15016,6 +15300,7 @@ let DisplayCanvasHelper = (() => {
             _console$G.assertWithError(this.contextState.spritesLineHeight > 0, `spritesLineHeight must be >0`);
             assertValidSpriteLines(this, spriteLines);
             const contextState = structuredClone(this.contextState);
+            this.#addSpritesDrawWeight(spriteLines, contextState);
             this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending, this);
@@ -15359,6 +15644,7 @@ let DisplayCanvasHelper = (() => {
             _console$G.assertWithError(!this.#isDrawingBlankSprite, `already drawing blank sprite`);
             this.#isDrawingBlankSprite = true;
             const contextState = structuredClone(this.contextState);
+            this.#addDrawWeight({ type: "sprite", width, height });
             this.#startSprite(offsetX, offsetY, width, height, contextState);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.startSprite(offsetX, offsetY, width, height, sendImmediately, isSending, this);
@@ -18105,11 +18391,19 @@ let DisplayManager = (() => {
             this.#minReadyInterval = Math.max(0, newMinReadyInterval);
         }
         #waitBeforeReady = true;
+        #lastDrawTime = 0;
+        get lastDrawTime() {
+            return this.#lastDrawTime;
+        }
         async #onDisplayReady() {
             _console$E.log("onDisplayReady");
             const now = Date.now();
-            const timeSinceLastDraw = now - this.#lastShowRequestTime;
+            const timeSinceLastDraw = this.#lastShowRequestTime
+                ? now - this.#lastShowRequestTime
+                : 0;
             const timeSinceLastReady = now - this.#lastReadyTime;
+            this.#lastDrawTime = timeSinceLastDraw;
+            const frameInterval = this.#lastReadyTime ? timeSinceLastReady : 0;
             _console$E.log(`${timeSinceLastDraw}ms draw time`);
             if (this.#waitBeforeReady && timeSinceLastReady < this.#minReadyInterval) {
                 const timeToWait = this.#minReadyInterval - timeSinceLastReady;
@@ -18118,7 +18412,10 @@ let DisplayManager = (() => {
             }
             this.#isReady = true;
             this.#lastReadyTime = Date.now();
-            this.#dispatchEvent("displayReady", {});
+            this.#dispatchEvent("displayReady", {
+                drawTime: timeSinceLastDraw,
+                frameInterval,
+            });
         }
         async #parseDisplayReady(dataView) {
             return this.#onDisplayReady();

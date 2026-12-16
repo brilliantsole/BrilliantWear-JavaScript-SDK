@@ -457,12 +457,18 @@ import {
   DisplayCanvasHelperEvent,
   DisplayCanvasHelperEventMap,
   DisplayCanvasHelperEventListenerMap,
+  DisplaySimulatedLatency,
+  DisplaySimulatedLatencyPreset,
+  DisplaySimulatedLatencyPresets,
 } from "./actuator/display/DisplayCanvasHelper.ts";
 export {
   DisplayCanvasHelper,
   DisplayCanvasHelperEvent,
   DisplayCanvasHelperEventMap,
   DisplayCanvasHelperEventListenerMap,
+  DisplaySimulatedLatency,
+  DisplaySimulatedLatencyPreset,
+  DisplaySimulatedLatencyPresets,
 };
 
 import {

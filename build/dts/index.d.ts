@@ -91,8 +91,8 @@ export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySp
 import { WildcardEventType, wildcardEventType, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
 /** BROWSER_START */
-import { default as DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap } from "./actuator/display/DisplayCanvasHelper.ts";
-export { DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap, };
+import { default as DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySimulatedLatencyPresets } from "./actuator/display/DisplayCanvasHelper.ts";
+export { DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySimulatedLatencyPresets, };
 import { default as DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventMap, DisplayCanvasHelperManagerEventListenerMap } from "./actuator/display/DisplayCanvasHelperManager.ts";
 export { DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventMap, DisplayCanvasHelperManagerEventListenerMap, };
 /** BROWSER_END */
