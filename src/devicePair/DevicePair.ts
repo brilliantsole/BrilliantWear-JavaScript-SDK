@@ -20,7 +20,7 @@ import DevicePairSensorDataManager, {
 } from "./DevicePairSensorDataManager.ts";
 import { capitalizeFirstCharacter } from "../utils/stringUtils.ts";
 import { Side, Sides } from "../InformationManager.ts";
-import { VibrationConfiguration } from "../vibration/VibrationManager.ts";
+import { VibrationConfiguration } from "../actuator/vibration/VibrationManager.ts";
 import { SensorConfiguration } from "../sensor/SensorConfigurationManager.ts";
 import {
   DevicePairSensorDataEventMessages,

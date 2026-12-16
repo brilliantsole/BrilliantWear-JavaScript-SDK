@@ -1,5 +1,5 @@
 /** NODE_START */
-import UDPConnectionManager from "../connection/udp/UDPConnectionManager.ts";
+import UDPConnectionManager from "./udp/UDPConnectionManager.ts";
 import NobleConnectionManager from "./bluetooth/NobleConnectionManager.ts";
 /** NODE_END */
 

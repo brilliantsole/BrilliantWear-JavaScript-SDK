@@ -161,7 +161,7 @@ import {
   PressureData,
   PressureSensorPosition,
   PressureSensorValue,
-} from "./sensor/PressureSensorDataManager.ts";
+} from "./sensor/pressure/PressureSensorDataManager.ts";
 export {
   DefaultNumberOfPressureSensors,
   PressureData,
@@ -169,10 +169,10 @@ export {
   PressureSensorValue,
 };
 
-import { CenterOfPressure } from "./utils/CenterOfPressureHelper.ts";
+import { CenterOfPressure } from "./sensor/pressure/CenterOfPressureHelper.ts";
 export { CenterOfPressure };
 
-import CenterOfPressureModel from "./utils/CenterOfPressureModel.ts";
+import CenterOfPressureModel from "./sensor/pressure/CenterOfPressureModel.ts";
 export { CenterOfPressureModel };
 
 import { concatenateArrayBuffers } from "./utils/ArrayBufferUtils.ts";
@@ -194,7 +194,7 @@ import {
   VibrationWaveformEffectSegment,
   VibrationWaveformEffectConfiguration,
   VibrationWaveformConfiguration,
-} from "./vibration/VibrationManager.ts";
+} from "./actuator/vibration/VibrationManager.ts";
 export {
   VibrationConfiguration,
   VibrationLocation,
@@ -216,7 +216,7 @@ export {
 import {
   VibrationWaveformEffect,
   VibrationWaveformEffects,
-} from "./vibration/VibrationWaveformEffects.ts";
+} from "./actuator/vibration/VibrationWaveformEffects.ts";
 export { VibrationWaveformEffect, VibrationWaveformEffects };
 
 import {
@@ -250,7 +250,7 @@ import {
   CameraConfigurationTypes,
   CameraImageIncomplete,
   DefaultIncompleteImageTimeout,
-} from "./CameraManager.ts";
+} from "./sensor/camera/CameraManager.ts";
 export {
   CameraImageIncomplete,
   DefaultIncompleteImageTimeout,
@@ -272,7 +272,7 @@ import {
   MicrophoneBitDepths,
   MicrophoneSampleRate,
   MicrophoneSampleRates,
-} from "./MicrophoneManager.ts";
+} from "./sensor/microphone/MicrophoneManager.ts";
 export {
   MicrophoneConfiguration,
   MicrophoneCommand,
@@ -299,7 +299,7 @@ import {
   DisplayWireframe,
   DisplayBezierCurveType,
   DisplayBezierCurveTypes,
-} from "./DisplayManager.ts";
+} from "./actuator/display/DisplayManager.ts";
 export {
   DisplaySize,
   DisplayBitmapColorPair,
@@ -315,7 +315,7 @@ export {
   DisplayBezierCurveTypes,
 };
 
-import { DisplayManagerInterface } from "./utils/DisplayManagerInterface.ts";
+import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
 export { DisplayManagerInterface };
 
 import { wait, Timer } from "./utils/Timer.ts";
@@ -328,7 +328,7 @@ import {
   DisplayAlignments,
   DisplayDirection,
   DisplayDirections,
-} from "./utils/DisplayContextState.ts";
+} from "./actuator/display/DisplayContextState.ts";
 export {
   DisplaySegmentCap,
   DisplaySegmentCaps,
@@ -347,7 +347,7 @@ import {
   mergeWireframes,
   intersectWireframes,
   isWireframePolygon,
-} from "./utils/DisplayUtils.ts";
+} from "./actuator/display/DisplayUtils.ts";
 export {
   maxDisplayScale,
   DisplayColorRGB,
@@ -366,7 +366,7 @@ import {
   svgToSpriteSheet,
   isValidSVG,
   getSvgStringFromDataUrl,
-} from "./utils/SvgUtils.ts";
+} from "./actuator/display/SvgUtils.ts";
 export {
   svgToDisplayContextCommands,
   svgToSprite,
@@ -382,7 +382,7 @@ import {
   DisplayContextCommandTypes,
   DisplaySpriteContextCommandType,
   DisplaySpriteContextCommandTypes,
-} from "./utils/DisplayContextCommand.ts";
+} from "./actuator/display/DisplayContextCommand.ts";
 export {
   DisplayContextCommand,
   DisplayContextCommandType,
@@ -395,7 +395,7 @@ import {
   simplifyPoints,
   simplifyCurves,
   simplifyPointsAsCubicCurveControlPoints,
-} from "./utils/PathUtils.ts";
+} from "./actuator/display/PathUtils.ts";
 export {
   simplifyPoints,
   simplifyCurves,
@@ -420,7 +420,7 @@ import {
   englishRegex,
   FontToSpriteSheetOptions,
   FontMetrics,
-} from "./utils/DisplaySpriteSheetUtils.ts";
+} from "./actuator/display/DisplaySpriteSheetUtils.ts";
 export {
   DisplaySprite,
   DisplaySpriteSheet,
@@ -454,7 +454,7 @@ import {
   DisplayCanvasHelperEvent,
   DisplayCanvasHelperEventMap,
   DisplayCanvasHelperEventListenerMap,
-} from "./utils/DisplayCanvasHelper.ts";
+} from "./actuator/display/DisplayCanvasHelper.ts";
 export {
   DisplayCanvasHelper,
   DisplayCanvasHelperEvent,
@@ -467,7 +467,7 @@ import {
   DisplayCanvasHelperManagerEvent,
   DisplayCanvasHelperManagerEventMap,
   DisplayCanvasHelperManagerEventListenerMap,
-} from "./utils/DisplayCanvasHelperManager.ts";
+} from "./actuator/display/DisplayCanvasHelperManager.ts";
 export {
   DisplayCanvasHelperManager,
   DisplayCanvasHelperManagerEvent,
@@ -492,7 +492,7 @@ import {
   resizeImage,
   imageToBitmaps,
   canvasToBitmaps,
-} from "./utils/DisplayBitmapUtils.ts";
+} from "./actuator/display/DisplayBitmapUtils.ts";
 export {
   resizeAndQuantizeImage,
   quantizeImage,
@@ -550,7 +550,7 @@ import {
   LedColorConfiguration,
   LedBrightnessConfiguration,
   Led,
-} from "./led/LEDManager.ts";
+} from "./actuator/led/LEDManager.ts";
 export {
   LedType,
   LedTypes,

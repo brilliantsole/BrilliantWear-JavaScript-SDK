@@ -6,8 +6,8 @@ import { SensorType } from "../sensor/SensorDataManager.ts";
 import GuardManager from "../utils/GuardManager.ts";
 import { DeviceMessage, ServerMessage } from "./ServerUtils.ts";
 import Device from "../Device.ts";
-import { DisplayContextCommand } from "../utils/DisplayContextCommand.ts";
-import { VibrationConfiguration } from "../vibration/VibrationManager.ts";
+import { DisplayContextCommand } from "../actuator/display/DisplayContextCommand.ts";
+import { VibrationConfiguration } from "../actuator/vibration/VibrationManager.ts";
 import { ExtendedFileConfiguration } from "../FileTransferManager.ts";
 interface BaseServerManagerServerEventMessage {
     server: Server;

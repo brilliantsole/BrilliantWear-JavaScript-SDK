@@ -50,7 +50,7 @@ import VibrationManager, {
   VibrationEventTypes,
   VibrationMessageType,
   VibrationMessageTypes,
-} from "./vibration/VibrationManager.ts";
+} from "./actuator/vibration/VibrationManager.ts";
 import FileTransferManager, {
   FileTransferEventTypes,
   FileTransferEventMessages,
@@ -110,7 +110,7 @@ import CameraManager, {
   CameraMessageTypes,
   RequiredCameraMessageTypes,
   SendCameraMessagesCallback,
-} from "./CameraManager.ts";
+} from "./sensor/camera/CameraManager.ts";
 import MicrophoneManager, {
   MicrophoneEventDispatcher,
   MicrophoneEventMessages,
@@ -119,7 +119,7 @@ import MicrophoneManager, {
   MicrophoneMessageTypes,
   RequiredMicrophoneMessageTypes,
   SendMicrophoneMessagesCallback,
-} from "./MicrophoneManager.ts";
+} from "./sensor/microphone/MicrophoneManager.ts";
 import DisplayManager, {
   DisplayEventDispatcher,
   DisplayEventMessages,
@@ -128,7 +128,7 @@ import DisplayManager, {
   DisplayMessageTypes,
   RequiredDisplayMessageTypes,
   SendDisplayMessagesCallback,
-} from "./DisplayManager.ts";
+} from "./actuator/display/DisplayManager.ts";
 import WifiManager, {
   RequiredWifiMessageTypes,
   SendWifiMessagesCallback,
@@ -150,14 +150,14 @@ import LedManager, {
   LedMessageType,
   LedMessageTypes,
   SendLedMessagesCallback,
-} from "./led/LEDManager.ts";
+} from "./actuator/led/LEDManager.ts";
 import { DeviceManager } from "./index.ts";
 import {
   RequiredTrackpadMessageTypes,
   TrackpadMessageType,
   TrackpadMessageTypes,
   TrackpadSensorTypes,
-} from "./sensor/TrackpadSensorDataManager.ts";
+} from "./sensor/trackpad/TrackpadSensorDataManager.ts";
 
 const _console = createConsole("Device", { log: false });
 

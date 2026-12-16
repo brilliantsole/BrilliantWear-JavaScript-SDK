@@ -95,7 +95,7 @@ declare class TfliteManager {
     get sampleRate(): number;
     setSampleRate(newSampleRate: number, sendImmediately?: boolean): Promise<void>;
     static AssertValidSensorType(sensorType: SensorType): void;
-    get sensorTypes(): ("pressure" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "microphone" | "camera")[];
+    get sensorTypes(): ("pressure" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "camera" | "microphone")[];
     setSensorTypes(newSensorTypes: SensorType[], sendImmediately?: boolean): Promise<void>;
     get isReady(): boolean;
     onFileConfiguration(fileConfiguration: ExtendedTfliteFileConfiguration): void;

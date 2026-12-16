@@ -47,52 +47,52 @@ import { MaxSensorRate, SensorRateStep, SensorConfiguration } from "./sensor/Sen
 export { MaxSensorRate, SensorRateStep, SensorConfiguration };
 import { default as GuardManager, GuardManagerObject, GuardManagerOptions, DefaultGuardManagerOptions, Guard } from "./utils/GuardManager.ts";
 export { GuardManager, GuardManagerObject, GuardManagerOptions, DefaultGuardManagerOptions, Guard, };
-import { DefaultNumberOfPressureSensors, PressureData, PressureSensorPosition, PressureSensorValue } from "./sensor/PressureSensorDataManager.ts";
+import { DefaultNumberOfPressureSensors, PressureData, PressureSensorPosition, PressureSensorValue } from "./sensor/pressure/PressureSensorDataManager.ts";
 export { DefaultNumberOfPressureSensors, PressureData, PressureSensorPosition, PressureSensorValue, };
-import { CenterOfPressure } from "./utils/CenterOfPressureHelper.ts";
+import { CenterOfPressure } from "./sensor/pressure/CenterOfPressureHelper.ts";
 export { CenterOfPressure };
-import CenterOfPressureModel from "./utils/CenterOfPressureModel.ts";
+import CenterOfPressureModel from "./sensor/pressure/CenterOfPressureModel.ts";
 export { CenterOfPressureModel };
 import { concatenateArrayBuffers } from "./utils/ArrayBufferUtils.ts";
 export { concatenateArrayBuffers };
-import { VibrationConfiguration, VibrationLocation, VibrationLocations, VibrationType, VibrationTypes, MaxNumberOfVibrationWaveformEffectSegments, MaxVibrationWaveformSegmentDuration, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxNumberOfVibrationWaveformSegments, MaxVibrationWaveformEffectSequenceLoopCount, VibrationWaveformSegment, VibrationWaveformEffectSegment, VibrationWaveformEffectConfiguration, VibrationWaveformConfiguration } from "./vibration/VibrationManager.ts";
+import { VibrationConfiguration, VibrationLocation, VibrationLocations, VibrationType, VibrationTypes, MaxNumberOfVibrationWaveformEffectSegments, MaxVibrationWaveformSegmentDuration, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxNumberOfVibrationWaveformSegments, MaxVibrationWaveformEffectSequenceLoopCount, VibrationWaveformSegment, VibrationWaveformEffectSegment, VibrationWaveformEffectConfiguration, VibrationWaveformConfiguration } from "./actuator/vibration/VibrationManager.ts";
 export { VibrationConfiguration, VibrationLocation, VibrationLocations, VibrationType, VibrationTypes, MaxNumberOfVibrationWaveformEffectSegments, MaxVibrationWaveformSegmentDuration, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxNumberOfVibrationWaveformSegments, MaxVibrationWaveformEffectSequenceLoopCount, VibrationWaveformSegment, VibrationWaveformEffectSegment, VibrationWaveformEffectConfiguration, VibrationWaveformConfiguration, };
-import { VibrationWaveformEffect, VibrationWaveformEffects } from "./vibration/VibrationWaveformEffects.ts";
+import { VibrationWaveformEffect, VibrationWaveformEffects } from "./actuator/vibration/VibrationWaveformEffects.ts";
 export { VibrationWaveformEffect, VibrationWaveformEffects };
 import { FileType, FileTypes, FileTransferDirection, FileTransferDirections } from "./FileTransferManager.ts";
 export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
 import { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration } from "./TfliteManager.ts";
 export { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration, };
-import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, CameraImageIncomplete, DefaultIncompleteImageTimeout } from "./CameraManager.ts";
+import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, CameraImageIncomplete, DefaultIncompleteImageTimeout } from "./sensor/camera/CameraManager.ts";
 export { CameraImageIncomplete, DefaultIncompleteImageTimeout, CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, };
-import { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, MicrophoneConfigurationType, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneBitDepth, MicrophoneBitDepths, MicrophoneSampleRate, MicrophoneSampleRates } from "./MicrophoneManager.ts";
+import { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, MicrophoneConfigurationType, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneBitDepth, MicrophoneBitDepths, MicrophoneSampleRate, MicrophoneSampleRates } from "./sensor/microphone/MicrophoneManager.ts";
 export { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, MicrophoneConfigurationType, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneBitDepth, MicrophoneBitDepths, MicrophoneSampleRate, MicrophoneSampleRates, };
-import { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes } from "./DisplayManager.ts";
+import { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes } from "./actuator/display/DisplayManager.ts";
 export { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes, };
-import { DisplayManagerInterface } from "./utils/DisplayManagerInterface.ts";
+import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
 export { DisplayManagerInterface };
 import { wait, Timer } from "./utils/Timer.ts";
 export { wait, Timer };
-import { DisplaySegmentCap, DisplaySegmentCaps, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections } from "./utils/DisplayContextState.ts";
+import { DisplaySegmentCap, DisplaySegmentCaps, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections } from "./actuator/display/DisplayContextState.ts";
 export { DisplaySegmentCap, DisplaySegmentCaps, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections, };
-import { maxDisplayScale, DisplayColorRGB, DisplayColorRGBOrString, pixelDepthToNumberOfColors, displayCurveTypeToNumberOfControlPoints, mergeWireframes, intersectWireframes, isWireframePolygon } from "./utils/DisplayUtils.ts";
+import { maxDisplayScale, DisplayColorRGB, DisplayColorRGBOrString, pixelDepthToNumberOfColors, displayCurveTypeToNumberOfControlPoints, mergeWireframes, intersectWireframes, isWireframePolygon } from "./actuator/display/DisplayUtils.ts";
 export { maxDisplayScale, DisplayColorRGB, DisplayColorRGBOrString, pixelDepthToNumberOfColors, displayCurveTypeToNumberOfControlPoints, mergeWireframes, intersectWireframes, isWireframePolygon, };
 /** BROWSER_START */
-import { svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, isValidSVG, getSvgStringFromDataUrl } from "./utils/SvgUtils.ts";
+import { svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, isValidSVG, getSvgStringFromDataUrl } from "./actuator/display/SvgUtils.ts";
 export { svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, isValidSVG, getSvgStringFromDataUrl, };
 /** BROWSER_END */
-import { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes } from "./utils/DisplayContextCommand.ts";
+import { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes } from "./actuator/display/DisplayContextCommand.ts";
 export { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes, };
-import { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints } from "./utils/PathUtils.ts";
+import { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints } from "./actuator/display/PathUtils.ts";
 export { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints, };
-import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./utils/DisplaySpriteSheetUtils.ts";
+import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
 export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
 import { WildcardEventType, wildcardEventType, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
 /** BROWSER_START */
-import { default as DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap } from "./utils/DisplayCanvasHelper.ts";
+import { default as DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap } from "./actuator/display/DisplayCanvasHelper.ts";
 export { DisplayCanvasHelper, DisplayCanvasHelperEvent, DisplayCanvasHelperEventMap, DisplayCanvasHelperEventListenerMap, };
-import { default as DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventMap, DisplayCanvasHelperManagerEventListenerMap } from "./utils/DisplayCanvasHelperManager.ts";
+import { default as DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventMap, DisplayCanvasHelperManagerEventListenerMap } from "./actuator/display/DisplayCanvasHelperManager.ts";
 export { DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventMap, DisplayCanvasHelperManagerEventListenerMap, };
 /** BROWSER_END */
 /** BROWSER_START */
@@ -100,7 +100,7 @@ import { Font, Glyph } from "opentype.js";
 export { Font, Glyph };
 /** BROWSER_END */
 /** BROWSER_START */
-import { resizeAndQuantizeImage, quantizeImage, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps } from "./utils/DisplayBitmapUtils.ts";
+import { resizeAndQuantizeImage, quantizeImage, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps } from "./actuator/display/DisplayBitmapUtils.ts";
 export { resizeAndQuantizeImage, quantizeImage, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps, };
 /** BROWSER_END */
 import { rgbToHex, hexToRGB, projectColor } from "./utils/ColorUtils.ts";
@@ -117,7 +117,7 @@ export declare const ThrottleUtils: {
     throttle: typeof throttle;
     debounce: typeof debounce;
 };
-import { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led } from "./led/LEDManager.ts";
+import { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led } from "./actuator/led/LEDManager.ts";
 export { LedType, LedTypes, LedValue, LedValueType, LedValueTypes, LedConfiguration, LedColorConfiguration, LedBrightnessConfiguration, Led, };
 import { ConnectionMessageType, ConnectionMessageTypes, ConnectionEventType, ConnectionEventTypes, TxRxMessageType, TxRxMessageTypes, ConnectionStatus, ConnectionStatuses, ConnectionManagerConnectOptions } from "./connection/BaseConnectionManager.ts";
 export { ConnectionMessageType, ConnectionMessageTypes, ConnectionEventType, ConnectionEventTypes, TxRxMessageType, TxRxMessageTypes, ConnectionStatus, ConnectionStatuses, ConnectionManagerConnectOptions, };

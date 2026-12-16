@@ -3,8 +3,8 @@ import Device, { SendMessagesCallback } from "./Device.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
 import { ExtendedTfliteFileConfiguration, TfliteFileConfiguration } from "./TfliteManager.ts";
-import { DisplaySpriteSheetFileConfiguration, ExtendedDisplaySpriteSheetFileConfiguration } from "./DisplayManager.ts";
-import { CameraImageFileConfiguration, ExtendedCameraImageFileConfiguration } from "./CameraManager.ts";
+import { DisplaySpriteSheetFileConfiguration, ExtendedDisplaySpriteSheetFileConfiguration } from "./actuator/display/DisplayManager.ts";
+import { CameraImageFileConfiguration, ExtendedCameraImageFileConfiguration } from "./sensor/camera/CameraManager.ts";
 import { ExtendedWifiServerCertFileConfiguration, ExtendedWifiServerKeyFileConfiguration, WifiServerCertFileConfiguration, WifiServerKeyFileConfiguration } from "./WifiManager.ts";
 declare const emptyHeaderDataView: DataView<ArrayBuffer>;
 export { emptyHeaderDataView };
@@ -110,11 +110,11 @@ declare class FileTransferManager {
         immediate?: boolean;
         signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>>;
-    get fileTypes(): ("tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage" | "firmware")[];
+    get fileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
     static get MaxLength(): number;
     /** kB */
     get maxLength(): number;
-    get type(): "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "cameraImage" | "firmware" | undefined;
+    get type(): "cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware" | undefined;
     get length(): number;
     get checksum(): number;
     get status(): "idle" | "sending" | "receiving";

@@ -17,11 +17,11 @@ import {
 import {
   DisplaySpriteSheetFileConfiguration,
   ExtendedDisplaySpriteSheetFileConfiguration,
-} from "./DisplayManager.ts";
+} from "./actuator/display/DisplayManager.ts";
 import {
   CameraImageFileConfiguration,
   ExtendedCameraImageFileConfiguration,
-} from "./CameraManager.ts";
+} from "./sensor/camera/CameraManager.ts";
 import {
   ExtendedWifiServerCertFileConfiguration,
   ExtendedWifiServerKeyFileConfiguration,

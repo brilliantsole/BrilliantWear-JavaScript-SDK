@@ -4,7 +4,7 @@ import type { TfliteSensorType } from "./TfliteManager.ts";
 import {
   MicrophoneSampleRates,
   type MicrophoneSampleRate,
-} from "./MicrophoneManager.ts";
+} from "./sensor/microphone/MicrophoneManager.ts";
 
 const _console = createConsole("TfliteMetadata", { log: false });
 

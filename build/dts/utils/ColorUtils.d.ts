@@ -1,4 +1,4 @@
-import { DisplayColorRGB } from "./DisplayUtils.ts";
+import { DisplayColorRGB } from "../actuator/display/DisplayUtils.ts";
 export declare function hexToRGB(hex: string): DisplayColorRGB;
 export declare const blackColor: DisplayColorRGB;
 export declare const whiteColor: DisplayColorRGB;

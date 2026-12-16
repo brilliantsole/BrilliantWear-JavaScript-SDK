@@ -3112,7 +3112,7 @@ declare class WebSocketConnectionManager extends BaseConnectionManager {
 }
 
 /** NODE_START
-import UDPConnectionManager from "../connection/udp/UDPConnectionManager.ts";
+import UDPConnectionManager from "./udp/UDPConnectionManager.ts";
 import NobleConnectionManager from "./bluetooth/NobleConnectionManager.ts";
 NODE_END */
 
@@ -3327,7 +3327,6 @@ declare class Device {
     get numberOfGreenPPGSensors(): number;
     get numberOfRedPPGSensors(): number;
     get numberOfIrPPGSensors(): number;
-    get ppgIsWearing(): boolean;
     get vibrationLocations(): ("left" | "right" | "front" | "rear")[];
     get hasVibration(): boolean;
     get triggerVibration(): {
@@ -3875,9 +3874,9 @@ declare class ServerManager {
     constructor();
     get servers(): Server[];
     getServerByClient(client: ServerClient): Server | undefined;
-    get addEventListener(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-    get removeEventListener(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void) => void;
-    get removeEventListeners(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T) => void;
+    get addEventListener(): <T extends "*" | "server" | "server*" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server" | "server*" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
+    get removeEventListener(): <T extends "*" | "server" | "server*" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server" | "server*" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void) => void;
+    get removeEventListeners(): <T extends "*" | "server" | "server*" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T) => void;
     private broadcast;
     clientToServerGuardManager: GuardManager<[BaseServerClientGuardManagerArg]>;
     serverToClientGuardManager: GuardManager<[BaseServerClientGuardManagerArg]>;
@@ -3918,9 +3917,9 @@ declare class ClientManager {
     static readonly shared: ClientManager;
     constructor();
     get clients(): Client[];
-    get addEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "client*">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "clients" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "client*", ClientManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-    get removeEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "client*">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "clients" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "client*", ClientManagerEventMessages, T>) => void) => void;
-    get removeEventListeners(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "client*">(type: T) => void;
+    get addEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "clients" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning", ClientManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
+    get removeEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "clients" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning", ClientManagerEventMessages, T>) => void) => void;
+    get removeEventListeners(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "clients" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientConnectionStatus" | "clientIsConnected" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning">(type: T) => void;
 }
 declare const _default$4: ClientManager;
 

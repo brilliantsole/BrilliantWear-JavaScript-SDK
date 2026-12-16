@@ -6,19 +6,19 @@ import { concatenateArrayBuffers } from "../utils/ArrayBufferUtils.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
 import { InformationMessageTypes } from "../InformationManager.ts";
-import { VibrationMessageTypes } from "../vibration/VibrationManager.ts";
+import { VibrationMessageTypes } from "../actuator/vibration/VibrationManager.ts";
 import { SensorConfigurationMessageTypes } from "../sensor/SensorConfigurationManager.ts";
 import {
   SensorDataMessageTypes,
   SensorMetaDataMessageTypes,
 } from "../sensor/SensorDataManager.ts";
 import { WifiMessageTypes } from "../WifiManager.ts";
-import { CameraMessageTypes } from "../CameraManager.ts";
-import { MicrophoneMessageTypes } from "../MicrophoneManager.ts";
-import { DisplayMessageTypes } from "../DisplayManager.ts";
-import { LedMessageTypes } from "../led/LEDManager.ts";
+import { CameraMessageTypes } from "../sensor/camera/CameraManager.ts";
+import { MicrophoneMessageTypes } from "../sensor/microphone/MicrophoneManager.ts";
+import { DisplayMessageTypes } from "../actuator/display/DisplayManager.ts";
+import { LedMessageTypes } from "../actuator/led/LEDManager.ts";
 import { createMessage } from "../server/ServerUtils.ts";
-import { TrackpadMessageTypes } from "../sensor/TrackpadSensorDataManager.ts";
+import { TrackpadMessageTypes } from "../sensor/trackpad/TrackpadSensorDataManager.ts";
 import {
   DfuMessageType,
   DfuMessageTypes,

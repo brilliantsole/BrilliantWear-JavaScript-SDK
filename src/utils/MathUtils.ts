@@ -1,4 +1,4 @@
-import { PressureSensorPosition } from "../sensor/PressureSensorDataManager.ts";
+import { PressureSensorPosition } from "../sensor/pressure/PressureSensorDataManager.ts";
 import { createConsole } from "./Console.ts";
 
 const _console = createConsole("MathUtils", { log: false });

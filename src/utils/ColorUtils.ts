@@ -1,5 +1,5 @@
 import { createConsole } from "./Console.ts";
-import { DisplayColorRGB } from "./DisplayUtils.ts";
+import { DisplayColorRGB } from "../actuator/display/DisplayUtils.ts";
 
 const _console = createConsole("ColorUtils", { log: false });
 

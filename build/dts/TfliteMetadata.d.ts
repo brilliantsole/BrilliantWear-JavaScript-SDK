@@ -1,4 +1,4 @@
-import { type MicrophoneSampleRate } from "./MicrophoneManager.ts";
+import { type MicrophoneSampleRate } from "./sensor/microphone/MicrophoneManager.ts";
 /**
  * Read and write the "bw_config" metadata entry of a .tflite model, plus general model inspection.
  *

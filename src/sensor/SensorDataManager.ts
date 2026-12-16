@@ -5,14 +5,14 @@ import PressureSensorDataManager, {
   PressureSensorEventDispatcher,
   PressureSensorEventMessages,
   PressureSensorEventTypes,
-} from "./PressureSensorDataManager.ts";
+} from "./pressure/PressureSensorDataManager.ts";
 import MotionSensorDataManager, {
   MotionSensorDataEventMessages,
   MotionSensorTypes,
   ContinuousMotionTypes,
   MotionSensorTypes2,
   ContinuousMotionTypes2,
-} from "./MotionSensorDataManager.ts";
+} from "./motion/MotionSensorDataManager.ts";
 import PpgSensorDataManager, {
   PpgSensorDataEventMessages,
   PpgSensorEventDispatcher,
@@ -21,60 +21,60 @@ import PpgSensorDataManager, {
   ContinuousPpgSensorTypes,
   CountablePpgSensorType,
   CountablePpgSensorTypes,
-} from "./PpgSensorDataManager.ts";
+} from "./ppg/PpgSensorDataManager.ts";
 import BarometerSensorDataManager, {
   BarometerSensorDataEventMessages,
-} from "./BarometerSensorDataManager.ts";
+} from "./barometer/BarometerSensorDataManager.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import {
   PressureSensorTypes,
   ContinuousPressureSensorTypes,
-} from "./PressureSensorDataManager.ts";
+} from "./pressure/PressureSensorDataManager.ts";
 import {
   BarometerSensorTypes,
   ContinuousBarometerSensorTypes,
-} from "./BarometerSensorDataManager.ts";
+} from "./barometer/BarometerSensorDataManager.ts";
 import ButtonSensorDataManager, {
   ButtonSensorDataEventMessages,
   ButtonSensorEventDispatcher,
   ButtonSensorEventMessages,
   ButtonSensorEventTypes,
   ButtonSensorTypes,
-} from "./ButtonSensorDataManager.ts";
+} from "./button/ButtonSensorDataManager.ts";
 import TouchSensorDataManager, {
   TouchSensorDataEventMessages,
   TouchSensorEventDispatcher,
   TouchSensorEventMessages,
   TouchSensorEventTypes,
   TouchSensorTypes,
-} from "./TouchSensorDataManager.ts";
+} from "./touch/TouchSensorDataManager.ts";
 import SwitchSensorDataManager, {
   SwitchSensorDataEventMessages,
   SwitchSensorEventDispatcher,
   SwitchSensorEventMessages,
   SwitchSensorEventTypes,
   SwitchSensorTypes,
-} from "./SwitchSensorDataManager.ts";
+} from "./switch/SwitchSensorDataManager.ts";
 import Device from "../Device.ts";
 import {
   AddKeysAsPropertyToInterface,
   ExtendInterfaceValues,
   ValueOf,
 } from "../utils/TypeScriptUtils.ts";
-import { CameraSensorTypes } from "../CameraManager.ts";
-import { MicrophoneSensorTypes } from "../MicrophoneManager.ts";
+import { CameraSensorTypes } from "./camera/CameraManager.ts";
+import { MicrophoneSensorTypes } from "./microphone/MicrophoneManager.ts";
 import autoBind from "auto-bind";
 import LightSensorDataManager, {
   ContinuousLightSensorTypes,
   LightSensorDataEventMessages,
   LightSensorTypes,
-} from "./LightSensorDataManager.ts";
+} from "./light/LightSensorDataManager.ts";
 import TemperatureSensorDataManager, {
   ContinuousTemperatureSensorTypes,
   TemperatureSensorDataEventMessages,
   TemperatureSensorTypes,
-} from "./TemperatureSensorDataManager.ts";
+} from "./temperature/TemperatureSensorDataManager.ts";
 import TrackpadSensorDataManager, {
   TrackpadMessageType,
   TrackpadSensorDataEventMessages,
@@ -82,7 +82,7 @@ import TrackpadSensorDataManager, {
   TrackpadSensorEventMessages,
   TrackpadSensorEventTypes,
   TrackpadSensorTypes,
-} from "./TrackpadSensorDataManager.ts";
+} from "./trackpad/TrackpadSensorDataManager.ts";
 
 const _console = createConsole("SensorDataManager", { log: false });
 

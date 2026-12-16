@@ -181,7 +181,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-16T09:12:59.645Z";
+const BuildTime = "2026-12-16T21:07:26.642Z";
 
 const getAllProperties = object => {
 	const properties = new Set();
@@ -2861,15 +2861,10 @@ class PpgSensorDataManager {
         _console$13.log("spo2R", spo2R);
         return spo2R;
     }
-    #isWearing = false;
-    get isWearing() {
-        return this.#isWearing;
-    }
     parsePpgWear(dataView) {
         _console$13.log("parsePpgWear", dataView);
         const isWearing = Boolean(dataView.getUint8(0));
         _console$13.log({ isWearing });
-        this.#isWearing = isWearing;
         if (isWearing) {
             this.dispatchEvent("ppgWearing", {});
         }
@@ -2913,7 +2908,6 @@ class PpgSensorDataManager {
     }
     clear() {
         _console$13.log("clear");
-        this.#isWearing = false;
         Object.keys(this.#numberOfSensors).forEach((key) => {
             delete this.#numberOfSensors[key];
         });
@@ -38756,9 +38750,6 @@ class Device {
     }
     get numberOfIrPPGSensors() {
         return (this.#sensorDataManager.ppgSensorDataManager.numberOfSensors["ppgIr"] ?? 0);
-    }
-    get ppgIsWearing() {
-        return this.#sensorDataManager.ppgSensorDataManager.isWearing;
     }
     get vibrationLocations() {
         return this.#vibrationManager.vibrationLocations;

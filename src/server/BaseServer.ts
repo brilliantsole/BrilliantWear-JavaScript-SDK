@@ -54,7 +54,7 @@ import DeviceManager, {
 import DisplayCanvasHelperManager, {
   BoundDisplayCanvasHelperManagerEventListeners,
   DisplayCanvasHelperManagerEventMap,
-} from "../utils/DisplayCanvasHelperManager.ts";
+} from "../actuator/display/DisplayCanvasHelperManager.ts";
 import { RequiredWifiMessageTypes } from "../WifiManager.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
 import {
@@ -75,24 +75,24 @@ import {
   FileTypes,
 } from "../FileTransferManager.ts";
 import { RequiredTfliteMessageTypes } from "../TfliteManager.ts";
-import { RequiredCameraMessageTypes } from "../CameraManager.ts";
-import { RequiredMicrophoneMessageTypes } from "../MicrophoneManager.ts";
+import { RequiredCameraMessageTypes } from "../sensor/camera/CameraManager.ts";
+import { RequiredMicrophoneMessageTypes } from "../sensor/microphone/MicrophoneManager.ts";
 import {
   DisplaySpriteSheetFileConfiguration,
   RequiredDisplayMessageTypes,
-} from "../DisplayManager.ts";
+} from "../actuator/display/DisplayManager.ts";
 import {
   DisplayContextCommand,
   parseDisplayContextCommands,
   serializeDisplayContextCommands,
   ShowDisplayContextCommandType,
   ShowDisplayContextCommandTypes,
-} from "../utils/DisplayContextCommand.ts";
+} from "../actuator/display/DisplayContextCommand.ts";
 import {
   parseVibrationConfigurations,
   serializeVibrationConfigurations,
   VibrationConfiguration,
-} from "../vibration/VibrationManager.ts";
+} from "../actuator/vibration/VibrationManager.ts";
 import { default as PubSubManager } from "../pubSub/PubSubManager.ts";
 
 const RequiredDeviceInformationMessageTypes: ConnectionMessageType[] = [
