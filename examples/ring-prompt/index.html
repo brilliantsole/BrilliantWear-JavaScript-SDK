@@ -1,0 +1,467 @@
+<html>
+  <head>
+    <title>Ring Prompt | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+
+    <!--
+      Moonshine's WASM build (and Kokoro's ONNX Runtime threads) need SharedArrayBuffer,
+      which only exists on cross-origin-isolated pages. server.js sends the
+      COOP/COEP headers for this folder; when the page is served from somewhere
+      that doesn't (e.g. a static host), this service worker adds them and
+      reloads the page once.
+    -->
+    <script src="./coi-serviceworker.js"></script>
+    <script type="module" src="./script.js"></script>
+  </head>
+
+  <style>
+    :root {
+      --accent: #c0392b;
+      --muted: #777;
+      --border: #ddd;
+      --tts: #2e86de;
+    }
+
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+
+    section {
+      border: 1px solid var(--border);
+      border-radius: 0.75rem;
+      padding: 0.75rem 1rem;
+      margin-bottom: 1rem;
+    }
+
+    section h2 {
+      font-size: 1rem;
+      margin: 0 0 0.5rem 0;
+    }
+
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      align-items: center;
+    }
+
+    .status {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .model {
+      display: grid;
+      grid-template-columns: 9rem 1fr 14rem;
+      gap: 0.5rem;
+      align-items: center;
+      font-size: 0.9rem;
+      margin: 0.25rem 0;
+    }
+
+    progress {
+      width: 100%;
+    }
+
+    #led {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #333;
+      vertical-align: middle;
+      transition: background 0.1s, box-shadow 0.1s;
+    }
+    #led.on {
+      background: red;
+      box-shadow: 0 0 10px 3px rgba(255, 0, 0, 0.7);
+    }
+
+    #state {
+      font-weight: 600;
+    }
+
+    #audioVisualization {
+      width: 100%;
+      height: 140px;
+      background: #111;
+      border-radius: 0.5rem;
+      display: block;
+    }
+
+    /* your words, transcribed live while you hold the trackpad */
+    .turn.user.pending .text::after {
+      content: "▍";
+      color: var(--accent);
+      animation: blink 1s steps(1) infinite;
+    }
+    .turn.user .partial {
+      color: var(--muted);
+    }
+    .turn.user.missed {
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    @keyframes blink {
+      50% {
+        opacity: 0;
+      }
+    }
+
+    /*
+      Always tall enough to scroll the waveform to the top of the screen, even
+      before there are any messages - handy for framing a demo recording.
+    */
+    #conversationSection {
+      min-height: 100vh;
+      box-sizing: border-box;
+    }
+
+    /* big chat text, readable in a screen recording */
+    #conversation {
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+      font-size: 2.25rem;
+      line-height: 1.3;
+    }
+
+    .turn {
+      border-radius: 1.5rem;
+      padding: 0.6rem 1.1rem;
+      max-width: 85%;
+    }
+    .turn.user {
+      align-self: flex-end;
+      background: #fdecea;
+    }
+    .turn.assistant {
+      align-self: flex-start;
+      background: #eef5fc;
+    }
+    .turn .text {
+      white-space: pre-wrap;
+    }
+    /* live sensor graph inside an assistant bubble */
+    .sensor-graph {
+      margin: 0.4rem 0;
+      width: min(32rem, 70vw);
+    }
+    .sensor-value {
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .sensor-graph.measuring .sensor-value::after {
+      content: " ●";
+      color: var(--accent);
+      animation: blink 1s steps(1) infinite;
+    }
+    .sensor-graph canvas {
+      display: block;
+      width: 100%;
+      height: 9rem; /* scales with the big chat text */
+      background: rgba(255, 255, 255, 0.7);
+      border-radius: 0.75rem;
+    }
+
+    /* heart rate readout (modelled on ring-polished) */
+    .heart-rate .sensor-value {
+      display: flex;
+      align-items: center;
+      gap: 0.35em;
+    }
+    .heart-rate .bpm {
+      font-size: 1.6em;
+      min-width: 2ch;
+    }
+    .heart {
+      width: 1em;
+      height: 1em;
+      color: #c0392b;
+      transform-origin: center;
+    }
+    .heart.beat {
+      animation: beat 0.45s ease-out;
+    }
+    @keyframes beat {
+      0% {
+        transform: scale(1);
+      }
+      20% {
+        transform: scale(1.35);
+        filter: drop-shadow(0 0 8px #c0392b);
+      }
+      100% {
+        transform: scale(1);
+      }
+    }
+    .heart-rate .quality {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 1rem;
+      color: var(--muted);
+      margin: 0.25rem 0 0.4rem;
+    }
+    .heart-rate .quality-bar {
+      flex: 0 0 8rem;
+      height: 0.5rem;
+      border-radius: 1rem;
+      background: rgba(0, 0, 0, 0.1);
+      overflow: hidden;
+    }
+    .heart-rate .quality-bar span {
+      display: block;
+      height: 100%;
+      width: 0;
+      transition: width 0.3s, background 0.3s;
+    }
+
+    /* battery readout */
+    .battery {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .battery-body {
+      position: relative;
+      width: 8rem;
+      height: 3.6rem;
+      border: 0.3rem solid #333;
+      border-radius: 0.7rem;
+      padding: 0.25rem;
+      box-sizing: border-box;
+      background: rgba(255, 255, 255, 0.7);
+    }
+    .battery-fill {
+      height: 100%;
+      width: 0;
+      border-radius: 0.35rem;
+    }
+    .battery-cap {
+      width: 0.45rem;
+      height: 1.4rem;
+      margin-left: -0.5rem;
+      background: #333;
+      border-radius: 0 0.3rem 0.3rem 0;
+    }
+    .battery-bolt {
+      display: none;
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      height: 70%;
+      fill: #f5c518;
+      stroke: #333;
+      stroke-width: 1.5;
+      stroke-linejoin: round;
+    }
+    .battery.charging .battery-bolt {
+      display: block;
+    }
+    .battery.charging .battery-fill {
+      animation: charging-pulse 1.6s ease-in-out infinite;
+    }
+    @keyframes charging-pulse {
+      50% {
+        filter: brightness(1.25);
+      }
+    }
+    .battery-text {
+      display: flex;
+      flex-direction: column;
+      margin-left: 0.75rem;
+      line-height: 1.1;
+    }
+    .battery .sensor-value {
+      font-size: 1.6em;
+    }
+    .battery-state {
+      font-size: 1rem;
+      color: var(--muted);
+    }
+
+    .ppg-lane {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-top: 0.25rem;
+    }
+    .ppg-lane[hidden] {
+      display: none;
+    }
+    .ppg-label {
+      flex: 0 0 3rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+      text-align: right;
+    }
+    .ppg-lane canvas {
+      flex: 1;
+      min-width: 0;
+      height: 4.5rem;
+    }
+
+    .turn.error {
+      font-size: 1.25rem;
+      background: #fff3cd;
+    }
+
+    /*
+      Assistant bubbles show the reply as it's spoken: each word appears when
+      it's said. (Word timings still drive this - see speaker.updateHighlight.)
+    */
+    .turn.assistant:has(.spoken .word.spoken-word) .text {
+      display: none; /* "…" until the first word is heard */
+    }
+    .spoken:empty {
+      display: none;
+    }
+    .word {
+      display: none; /* not said yet */
+    }
+    .word.spoken-word,
+    .word.dash {
+      display: inline;
+    }
+    .word .w::after {
+      content: " ";
+    }
+    .word .t {
+      display: none;
+    }
+    .word.cut .w {
+      text-decoration: line-through;
+      text-decoration-color: var(--accent);
+    }
+    .word.dash {
+      color: var(--accent);
+    }
+    .word.dash::after {
+      content: " ";
+    }
+    .word.interjection {
+      font-style: italic;
+    }
+
+    #systemPrompt {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.4rem;
+      font: inherit;
+      resize: vertical;
+      margin-bottom: 0.5rem;
+    }
+    .hint {
+      margin: 0.5rem 0 0 0;
+      font-size: 0.8rem;
+    }
+
+
+  </style>
+
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Ring Prompt | BrilliantWear JavaScript SDK</h1>
+    <p class="status">
+      Hold the ring's trackpad to talk, and let go to send. Speech is
+      transcribed with Moonshine, answered by Chrome's built-in Prompt API
+      (Gemini Nano), and spoken back with Kokoro. Everything runs on this
+      device.
+    </p>
+
+    <section>
+      <h2>Ring</h2>
+      <div class="row">
+        <button id="addDevice">add device</button>
+        <label>battery: <span id="batteryLevel">-</span>%</label>
+        <label>LED <span id="led"></span></label>
+        <label>mic: <span id="microphoneStatus">-</span></label>
+        <label>state: <span id="state">idle</span></label>
+        <label title="plays the ring's microphone through your speakers while you talk - use headphones to avoid feedback">
+          <input type="checkbox" id="monitorMicrophone" /> hear my mic
+        </label>
+        <label title="lets questions like &quot;what's my temperature?&quot; read the ring's sensors">
+          <input type="checkbox" id="useSensors" checked /> answer with sensor data
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Models</h2>
+      <div class="model">
+        <span>Speech to text</span>
+        <progress id="sttProgress" max="1" value="0"></progress>
+        <span>
+          <select id="sttModel">
+            <option value="tiny">tiny · fastest</option>
+            <option value="small" selected>small · balanced</option>
+            <option value="medium">medium · most accurate</option>
+          </select>
+          <span id="sttStatus" class="status">-</span>
+        </span>
+      </div>
+      <div class="model">
+        <span>Text to speech (Kokoro)</span>
+        <progress id="ttsProgress" max="1" value="0"></progress>
+        <span>
+          <select id="ttsVoice" disabled>
+            <option value="af_heart" selected>heart</option>
+          </select>
+          <span id="ttsStatus" class="status">-</span>
+        </span>
+      </div>
+      <div class="model">
+        <span>Prompt API</span>
+        <progress id="llmProgress" max="1" value="0"></progress>
+        <span>
+          <button id="loadLanguageModel" hidden>download model</button>
+          <span id="llmStatus" class="status">-</span>
+        </span>
+      </div>
+    </section>
+
+    <section>
+      <h2>System prompt <span class="status">(optional)</span></h2>
+      <textarea
+        id="systemPrompt"
+        rows="3"
+        placeholder="e.g. You are a physics professor who explains things with everyday examples."
+      ></textarea>
+      <div class="row">
+        <button id="applySystemPrompt" disabled>apply</button>
+        <button id="clearSystemPrompt" disabled>clear</button>
+        <span id="systemPromptStatus" class="status"></span>
+      </div>
+      <p class="status hint">
+        Replaces the default "helpful voice assistant" persona. Short,
+        plain-text answers for speaking aloud are still requested either way.
+        Applying starts a new conversation (⌘/Ctrl + Enter applies).
+      </p>
+    </section>
+
+    <section>
+      <h2>Voice</h2>
+      <canvas id="audioVisualization"></canvas>
+    </section>
+
+    <section id="conversationSection">
+      <h2>Conversation</h2>
+      <div id="conversation"></div>
+      <template id="turnTemplate">
+        <div class="turn">
+          <div class="text"></div>
+          <div class="spoken"></div>
+        </div>
+      </template>
+    </section>
+  </body>
+</html>

@@ -25,6 +25,11 @@ app.use(function (req, res, next) {
   //res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   //res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
   res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+  // Moonshine's threaded WASM (examples/ring-prompt) needs a cross-origin isolated page
+  if (req.path.startsWith("/examples/ring-prompt")) {
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Embedder-Policy", "credentialless");
+  }
   //res.setHeader("X-Frame-Options", "SAMEORIGIN");
 
   // Add CORS headers
