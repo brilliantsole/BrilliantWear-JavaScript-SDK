@@ -1,36 +1,36 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: false });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: false });
 
 /** @type {import("three")} */
 const THREE = window.THREE;
 
 // DEVICE
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let currentDevice;
 
-/** @param {(device: BS.Device)=>void} callback */
+/** @param {(device: BW.Device)=>void} callback */
 const onCurrentDevice = (callback) => {
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (event.message.device == currentDevice) {
       callback(currentDevice);
     }
   });
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (!currentDevice?.isConnected) {
     onDevice(device);
   }
 });
-BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   const { device } = event.message;
   if (currentDevice == device) {
     console.log("currentDevice is gone");
     currentDevice.removeAllEventListeners();
-    const nextConnectedDevice = BS.DeviceManager.connectedDevices[0];
+    const nextConnectedDevice = BW.DeviceManager.connectedDevices[0];
     console.log("nextConnectedDevice", nextConnectedDevice);
     if (nextConnectedDevice) {
       onDevice(nextConnectedDevice);
@@ -38,7 +38,7 @@ BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   }
 });
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 const onDevice = (device, replaceCurrentDevice = false) => {
   if (currentDevice?.isConnected) {
     if (!replaceCurrentDevice) {
@@ -59,7 +59,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BS.Device.Connect();
+    await BW.Device.Connect();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -111,7 +111,7 @@ onCurrentDevice((device) => {
 /** @type {HTMLSelectElement} */
 const orientationSelect = document.querySelector(".orientation");
 orientationSelect.addEventListener("input", () => {
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const configuration = {
     gameRotation: 0,
     rotation: 0,
@@ -162,7 +162,7 @@ orientationSelect.addEventListener("input", () => {
 onCurrentDevice((device) => {
   orientationSelect.querySelectorAll("option").forEach((option) => {
     option.hidden =
-      BS.SensorTypes.includes(option.value) &&
+      BW.SensorTypes.includes(option.value) &&
       !device.sensorTypes.includes(option.value);
   });
 });
@@ -185,7 +185,7 @@ onCurrentDevice((device) => {
 /** @type {HTMLSelectElement} */
 const positionSelect = document.querySelector(".position");
 positionSelect.addEventListener("input", () => {
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const configuration = {
     acceleration: 0,
     gravity: 0,
@@ -235,7 +235,7 @@ onCurrentDevice((device) => {
     () => {
       positionSelect.querySelectorAll("option").forEach((option) => {
         option.hidden =
-          BS.SensorTypes.includes(option.value) &&
+          BW.SensorTypes.includes(option.value) &&
           !device.sensorTypes.includes(option.value);
       });
     },
@@ -262,7 +262,7 @@ onCurrentDevice((device) => {
       let newPositionSelectValue = "none";
 
       for (const key in device.sensorConfiguration) {
-        /** @type {BS.SensorType} */
+        /** @type {BW.SensorType} */
         const sensorType = key;
         if (device.sensorConfiguration[sensorType] > 0) {
           switch (sensorType) {
@@ -298,7 +298,7 @@ onCurrentDevice((device) => {
 
 const _position = new THREE.Vector3();
 
-/** @param {BS.Vector3} position */
+/** @param {BW.Vector3} position */
 const updatePosition = (position) => {
   _position.copy(position).multiplyScalar(window.positionScalar);
   targetPositionEntity.object3D.position.lerp(
@@ -354,7 +354,7 @@ const _quaternion = new THREE.Quaternion();
 const targetQuaternion = new THREE.Quaternion();
 
 /**
- * @param {BS.Quaternion} quaternion
+ * @param {BW.Quaternion} quaternion
  * @param {boolean} applyOffset
  */
 const updateQuaternion = (quaternion, applyOffset = false) => {
@@ -401,7 +401,7 @@ onCurrentDevice((device) => {
 const gyroscopeVector3 = new THREE.Vector3();
 const gyroscopeEuler = new THREE.Euler();
 const gyroscopeQuaternion = new THREE.Quaternion();
-/** @param {BS.Vector3} gyroscope angular velocity in deg/s, shown as a rotation */
+/** @param {BW.Vector3} gyroscope angular velocity in deg/s, shown as a rotation */
 const updateGyroscope = (gyroscope) => {
   gyroscopeVector3.copy(gyroscope).multiplyScalar(Math.PI / 180);
   gyroscopeEuler.setFromVector3(gyroscopeVector3);
@@ -438,7 +438,7 @@ const { lerp, inverseLerp, clamp } = THREE.MathUtils;
 THREE.MathUtils.inverseLerp;
 
 window.pitchMax = 30;
-/** @param {BS.Euler} orientation */
+/** @param {BW.Euler} orientation */
 const getTilt = (orientation) => {
   const { pitch, roll } = orientation;
   const pitchAbs = Math.abs(pitch);
@@ -450,7 +450,7 @@ const getTilt = (orientation) => {
   return tilt;
 };
 
-/** @type {BS.Led[]} */
+/** @type {BW.Led[]} */
 let colorLeds = [];
 onCurrentDevice((device) => {
   device.addEventListener(
@@ -481,7 +481,7 @@ ledColorInput.addEventListener("input", (event) => {
   setColor(ledColorInput.value);
 });
 
-/** @param {BS.DisplayColorRGBOrString} color */
+/** @param {BW.DisplayColorRGBOrString} color */
 let setColor = (color, overwrite = false) => {
   if (!currentDevice?.isConnected) {
     return;
@@ -495,13 +495,13 @@ let setColor = (color, overwrite = false) => {
   currentDevice.setLeds(colorLeds.map((led) => ({ index: led.index, color })));
   ledColorInput.value = color;
 };
-setColor = BS.ThrottleUtils.throttle(setColor, 20, true);
+setColor = BW.ThrottleUtils.throttle(setColor, 20, true);
 
 onCurrentDevice((device) => {
   device.addEventListener("orientation", (event) => {
     const { orientation } = event.message;
     const tilt = getTilt(orientation);
-    /** @type {BS.DisplayColorRGBOrString} */
+    /** @type {BW.DisplayColorRGBOrString} */
     const color = `hsl(${lerp(120, 0, tilt)}, 100%, ${lerp(0, 50, tilt)}%)`;
     setColor(color, true);
   });
@@ -526,7 +526,7 @@ onCurrentDevice((device) => {
   });
 });
 
-/** @param {BS.VibrationConfiguration} vibrationConfiguration */
+/** @param {BW.VibrationConfiguration} vibrationConfiguration */
 let vibrate = (vibrationConfiguration) => {
   if (!currentDevice.isConnected) {
     return;
@@ -536,7 +536,7 @@ let vibrate = (vibrationConfiguration) => {
   }
   currentDevice.triggerVibration(vibrationConfiguration);
 };
-vibrate = BS.ThrottleUtils.throttle(vibrate, vibrationInterval, true);
+vibrate = BW.ThrottleUtils.throttle(vibrate, vibrationInterval, true);
 
 // permutation testing
 const quaternionPermutations = (() => {

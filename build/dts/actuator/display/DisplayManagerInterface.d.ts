@@ -1,7 +1,8 @@
+import type { DisplayImageOptions } from "./DisplayBitmapUtils.ts";
 import { DisplayBitmapColorPair, DisplaySpriteColorPair, DisplayBitmap, DisplayBezierCurve, DisplayBezierCurveType, DisplayWireframe } from "./DisplayManager.ts";
 import { DisplayContextCommand } from "./DisplayContextCommand.ts";
-import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayDirection, DisplaySegmentCap, PartialDisplayContextState } from "./DisplayContextState.ts";
-import { DisplaySprite, DisplaySpriteLines, DisplaySpriteLinesMetrics, DisplaySpritePaletteSwap, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpriteSheetPaletteSwap } from "./DisplaySpriteSheetUtils.ts";
+import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayDirection, DisplaySegmentCap, DisplayFillRule, PartialDisplayContextState } from "./DisplayContextState.ts";
+import { DisplaySprite, DisplaySpriteLines, DisplaySpriteLinesMetrics, DisplaySpriteSheet, DisplaySpriteSheetPalette } from "./DisplaySpriteSheetUtils.ts";
 import { DisplayScaleDirection, DisplayCropDirection, DisplayColorRGBOrString } from "./DisplayUtils.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
 import { default as Device } from "../../Device.ts";
@@ -44,6 +45,8 @@ export interface DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** how polygons and closed paths decide what's inside: "evenodd" (the default) or "nonzero" (see DisplayFillRules) */
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -125,16 +128,16 @@ export interface DisplayManagerInterface {
     drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         colors: string[];
         colorIndices: number[];
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
         blob: Blob;
         colors: string[];
         colorIndices: number[];
@@ -153,8 +156,6 @@ export interface DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number | undefined;
@@ -163,11 +164,7 @@ export interface DisplayManagerInterface {
     spriteSheetIndices: Record<string, number>;
     getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
     parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
     startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -182,14 +179,8 @@ export declare function assertAnySelectedSpriteSheet(displayManager: DisplayMana
 export declare function getSprite(displayManager: DisplayManagerInterface, spriteName: string, isSending?: boolean): DisplaySprite | undefined;
 export declare function assertSprite(displayManager: DisplayManagerInterface, spriteName: string, isSending?: boolean): void;
 export declare function getSpriteSheetPalette(displayManager: DisplayManagerInterface, paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-export declare function getSpriteSheetPaletteSwap(displayManager: DisplayManagerInterface, paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-export declare function getSpritePaletteSwap(displayManager: DisplayManagerInterface, spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
 export declare function assertSpriteSheetPalette(displayManagerInterface: DisplayManagerInterface, paletteName: string, isSending?: boolean): void;
-export declare function assertSpriteSheetPaletteSwap(displayManagerInterface: DisplayManagerInterface, paletteSwapName: string, isSending?: boolean): void;
-export declare function assertSpritePaletteSwap(displayManagerInterface: DisplayManagerInterface, spriteName: string, paletteSwapName: string, isSending?: boolean): void;
 export declare function selectSpriteSheetPalette(displayManagerInterface: DisplayManagerInterface, paletteName: string, offset?: number, indicesOnly?: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-export declare function selectSpriteSheetPaletteSwap(displayManagerInterface: DisplayManagerInterface, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-export declare function selectSpritePaletteSwap(displayManagerInterface: DisplayManagerInterface, spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
 export declare function drawSpriteFromSpriteSheet(displayManagerInterface: DisplayManagerInterface, offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
 export declare function getSpriteSheetByIndex(displayManagerInterface: DisplayManagerInterface, index: number): DisplaySpriteSheet | undefined;
 export declare function serializeColors(displayManager: DisplayManagerInterface, other?: string[]): DisplayContextCommand[];

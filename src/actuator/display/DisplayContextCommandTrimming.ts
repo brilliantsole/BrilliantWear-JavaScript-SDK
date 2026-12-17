@@ -55,6 +55,7 @@ const shapeFields = [
   "ignoreFill",
   "ignoreLine",
   "fillBackground",
+  "fillRule",
   "lineWidth",
   "rotation",
   "horizontalAlignment",
@@ -184,6 +185,9 @@ function getWrites(command: DisplayContextCommand): Writes | undefined {
       break;
     case "setFillBackground":
       set("fillBackground", c.fillBackground);
+      break;
+    case "setFillRule":
+      set("fillRule", c.fillRule);
       break;
     case "setLineWidth":
       set("lineWidth", c.lineWidth);

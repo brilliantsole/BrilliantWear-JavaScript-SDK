@@ -6,6 +6,14 @@ const _console = createConsole("DisplayContextState", { log: false });
 export const DisplaySegmentCaps = ["flat", "round"] as const;
 export type DisplaySegmentCap = (typeof DisplaySegmentCaps)[number];
 
+/**
+ * How polygons and closed paths decide what's inside (named like canvas's fill rules). "evenodd": inside where an odd
+ * number of edges are crossed getting there, so where a shape overlaps itself is a hole. "nonzero": inside unless the
+ * edges crossed (counted by direction) cancel out, so overlaps stay filled, as in fonts and canvas's default
+ */
+export const DisplayFillRules = ["evenodd", "nonzero"] as const;
+export type DisplayFillRule = (typeof DisplayFillRules)[number];
+
 export const DisplayAlignments = ["start", "center", "end"] as const;
 export type DisplayAlignment = (typeof DisplayAlignments)[number];
 
@@ -24,6 +32,7 @@ export type DisplayContextState = {
   ignoreFill: boolean;
   ignoreLine: boolean;
   fillBackground: boolean;
+  fillRule: DisplayFillRule;
 
   lineWidth: number;
   rotation: number;
@@ -76,6 +85,7 @@ export const DefaultDisplayContextState: DisplayContextState = {
   ignoreFill: false,
   ignoreLine: false,
   fillBackground: false,
+  fillRule: "evenodd",
 
   lineWidth: 0,
   rotation: 0,

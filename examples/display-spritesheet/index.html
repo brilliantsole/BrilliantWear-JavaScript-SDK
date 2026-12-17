@@ -67,9 +67,6 @@
       </label>
       <button id="addSprite">add sprite</button>
       <button id="addPalette">add palette</button>
-      <button id="addSpritePaletteSwap" disabled>
-        add sprite palette swap
-      </button>
       <button id="saveSpriteSheet">save</button>
       <label>
         load
@@ -231,33 +228,7 @@
 
     <hr />
 
-    <label>
-      sprite pallete swap index
-      <select id="selectSpritePaletteSwap" disabled>
-        <optgroup label="select sprite palette swap"></optgroup>
-      </select>
-    </label>
-
-    <label>
-      sprite palette swap name
-      <input
-        disabled
-        id="spritePaletteSwapName"
-        type="text"
-        minlength="1"
-        placeholder='e.g. "myPaletteSwap"'
-      />
-    </label>
-
-    <label>
-      number of sprite palette swap colors
-      <select disabled id="numberOfSpritePaletteSwapColors">
-        <optgroup label="number of sprite pallete swap colors"></optgroup>
-      </select>
-    </label>
-
-    <button disabled id="deleteSpritePaletteSwap">delete</button>
-    <br />
+    <p>sprite colors (what a sprite's colors are drawn as)</p>
 
     <div id="spriteColorIndices">
       <template id="spriteColorIndexTemplate">

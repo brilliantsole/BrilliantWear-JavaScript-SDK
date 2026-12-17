@@ -110,13 +110,14 @@ const RequiredDeviceInformationMessageTypes: ConnectionMessageType[] = [
 
 const _console = createConsole("BaseServer", { log: false });
 
-export const ServerTypes = ["window", "webSocket", "udp"] as const;
+export const ServerTypes = ["window", "webSocket", "udp", "broadcast"] as const;
 export type ServerType = (typeof ServerTypes)[number];
 
 export const serverMtus: Record<ServerType, number> = {
   udp: 1024,
   webSocket: 1024,
   window: 1024 * 5,
+  broadcast: 1024 * 5,
 };
 
 export interface BaseServerClient {

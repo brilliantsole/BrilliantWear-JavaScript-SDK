@@ -1,4 +1,4 @@
-import * as BS from "../../../build/brilliantwear.module.js";
+import * as BW from "../../../build/brilliantwear.module.js";
 
 AFRAME.registerComponent("bs-camera", {
   schema: {
@@ -9,20 +9,20 @@ AFRAME.registerComponent("bs-camera", {
     this.onDeviceIsConnected = this.onDeviceIsConnected.bind(this);
     this.onCameraImage = this.onCameraImage.bind(this);
 
-    BS.DeviceManager.addEventListener(
+    BW.DeviceManager.addEventListener(
       "deviceIsConnected",
       this.onDeviceIsConnected,
     );
   },
 
   remove: function () {
-    BS.DeviceManager.removeEventListener(
+    BW.DeviceManager.removeEventListener(
       "deviceIsConnected",
       this.onDeviceIsConnected,
     );
   },
 
-  /** @param {BS.DeviceManagerEventMap["deviceIsConnected"]} event */
+  /** @param {BW.DeviceManagerEventMap["deviceIsConnected"]} event */
   onDeviceIsConnected(event) {
     const device = event.message.device;
     if (!device.hasCamera) {
@@ -33,7 +33,7 @@ AFRAME.registerComponent("bs-camera", {
     device.addEventListener("cameraImage", this.onCameraImage);
   },
 
-  /** @param {BS.DeviceEventMap["cameraImage"]} event */
+  /** @param {BW.DeviceEventMap["cameraImage"]} event */
   onCameraImage: function (event) {
     const { url, blob } = event.message;
     let imageEntity = this.data.image;

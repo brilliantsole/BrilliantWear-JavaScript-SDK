@@ -4,7 +4,7 @@ import Device from "../Device.ts";
 import { ScannerEventMessages } from "../scanner/BaseScanner.ts";
 import { ClientConnectionType, ConnectionStatus } from "../connection/BaseConnectionManager.ts";
 import { DiscoveredDevicesMap } from "../scanner/DiscoveredDevice.ts";
-export declare const ClientTypes: readonly ["window", "webSocket", "udp"];
+export declare const ClientTypes: readonly ["window", "webSocket", "udp", "broadcast"];
 export type ClientType = (typeof ClientTypes)[number];
 export declare const ClientConnectionStatuses: readonly ["notConnected", "connecting", "connected", "disconnecting"];
 export type ClientConnectionStatus = (typeof ClientConnectionStatuses)[number];

@@ -7,6 +7,11 @@ import { DisplaySpriteSheetFileConfiguration, ExtendedDisplaySpriteSheetFileConf
 import { CameraImageFileConfiguration, ExtendedCameraImageFileConfiguration } from "./sensor/camera/CameraManager.ts";
 import { ExtendedWifiServerCertFileConfiguration, ExtendedWifiServerKeyFileConfiguration, WifiServerCertFileConfiguration, WifiServerKeyFileConfiguration } from "./WifiManager.ts";
 declare const emptyHeaderDataView: DataView<ArrayBuffer>;
+/**
+ * A file type's top bit: the file is compressed (as an LZ4 frame storing its size; the device tells the algorithm from
+ * the file's first bytes). A device's file types have it set on the types it can receive compressed
+ */
+export declare const FileTypeCompressedFlag = 128;
 export { emptyHeaderDataView };
 export declare const FileTransferMessageTypes: readonly ["getFileTypes", "maxFileLength", "getFileType", "setFileType", "getFileLength", "setFileLength", "getFileChecksum", "setFileChecksum", "setFileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred"];
 export type FileTransferMessageType = (typeof FileTransferMessageTypes)[number];
@@ -111,10 +116,16 @@ declare class FileTransferManager {
         signal?: AbortSignal;
     }) => Promise<import("./utils/EventDispatcher.ts").ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>>;
     get fileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** the file types the device can receive compressed (sent compressed when that saves enough, if compressFiles) */
+    get compressibleFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** compress files the device can receive compressed (default true) */
+    compressFiles: boolean;
     static get MaxLength(): number;
     /** kB */
     get maxLength(): number;
     get type(): "cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware" | undefined;
+    /** whether the current file transfer is of a compressed file */
+    get isCompressed(): boolean;
     get length(): number;
     get checksum(): number;
     get status(): "idle" | "sending" | "receiving";

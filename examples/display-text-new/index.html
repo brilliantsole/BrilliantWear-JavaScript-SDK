@@ -29,9 +29,40 @@
         display: inline-flex;
         flex-direction: column;
       }
-      #stats {
+      #stats,
+      #uploadsSummary,
+      #uploadsTable {
         font-family: ui-monospace, monospace;
         font-size: 0.9rem;
+      }
+      #uploadsSummary {
+        white-space: pre-line;
+      }
+      .uploadControls {
+        align-items: center;
+      }
+      .controls label.inline {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.3rem;
+      }
+      #compareCount {
+        width: 3.5rem;
+      }
+      .note {
+        color: #a60;
+      }
+      #uploadsTable {
+        border-collapse: collapse;
+      }
+      #uploadsTable th,
+      #uploadsTable td {
+        text-align: left;
+        padding: 0.15rem 0.75rem 0.15rem 0;
+        border-bottom: 1px solid #8884;
+      }
+      #uploadsTable tr.compressed td:nth-child(4) {
+        color: #2a7;
       }
     </style>
   </head>
@@ -80,6 +111,21 @@
         <input id="monospace" type="checkbox" />
       </label>
       <label>
+        joining
+        <input id="joining" type="checkbox" checked />
+      </label>
+      <label>
+        kerning
+        <input id="kerning" type="checkbox" />
+      </label>
+      <label>
+        accents
+        <select id="diacritics">
+          <option value="decomposed">decomposed (letter + accent sprites)</option>
+          <option value="precomposed">precomposed (a sprite per accented letter)</option>
+        </select>
+      </label>
+      <label>
         color
         <input id="color" type="color" value="#ffffff" />
       </label>
@@ -101,6 +147,10 @@
       <label>
         <span>rotation (<span id="rotationValue"></span>°)</span>
         <input id="rotation" type="range" min="-180" max="180" step="1" value="0" />
+      </label>
+      <label>
+        <span>scale (<span id="scaleValue"></span>×)</span>
+        <input id="scale" type="range" min="0.25" max="4" step="0.05" value="1" />
       </label>
       <label>
         <span>letter spacing (<span id="letterSpacingValue"></span>px)</span>
@@ -139,5 +189,36 @@
     <p id="stats"></p>
 
     <canvas id="display" width="640" height="400"></canvas>
+
+    <h2>Uploads</h2>
+    <div class="controls uploadControls">
+      <label class="inline">
+        <input id="compressUploads" type="checkbox" checked />
+        compress uploads
+      </label>
+      <button id="reupload">upload the base sheet again</button>
+      <span>
+        <button id="compareUploads">compare</button>
+        <label class="inline"
+          ><input id="compareCount" type="number" min="1" max="20" value="3" /> × each way</label
+        >
+      </span>
+      <button id="clearUploads">clear</button>
+    </div>
+    <p id="uploadsNote" class="note"></p>
+    <p id="uploadsSummary"></p>
+    <table id="uploadsTable">
+      <thead>
+        <tr>
+          <th>sheet</th>
+          <th>sprites</th>
+          <th>size</th>
+          <th>sent</th>
+          <th>time</th>
+          <th>speed (of the sheet)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
   </body>
 </html>

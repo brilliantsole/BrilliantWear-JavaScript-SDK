@@ -1,10 +1,10 @@
-import * as BS from "../../../build/brilliantwear.module.js";
+import * as BW from "../../../build/brilliantwear.module.js";
 
 AFRAME.registerComponent("bs-ankle", {
   schema: {
     type: {
       default: "generic",
-      oneOf: BS.DeviceTypes.slice(),
+      oneOf: BW.DeviceTypes.slice(),
     },
     name: { default: "" },
     angleThreshold: { default: THREE.MathUtils.degToRad(30) },
@@ -52,7 +52,7 @@ AFRAME.registerComponent("bs-ankle", {
     this.onDeviceIsConnected = this.onDeviceIsConnected.bind(this);
     this.onTfliteInference = this.onTfliteInference.bind(this);
 
-    BS.DeviceManager.addEventListener(
+    BW.DeviceManager.addEventListener(
       "deviceIsConnected",
       this.onDeviceIsConnected,
     );
@@ -79,13 +79,13 @@ AFRAME.registerComponent("bs-ankle", {
   },
 
   remove: function () {
-    BS.DeviceManager.removeEventListener(
+    BW.DeviceManager.removeEventListener(
       "deviceIsConnected",
       this.onDeviceIsConnected,
     );
   },
 
-  /** @param {BS.DeviceManagerEventMap["deviceIsConnected"]} event */
+  /** @param {BW.DeviceManagerEventMap["deviceIsConnected"]} event */
   onDeviceIsConnected(event) {
     const device = event.message.device;
     if (device.type != this.data.type) {
@@ -99,7 +99,7 @@ AFRAME.registerComponent("bs-ankle", {
     device.addEventListener("tfliteInference", this.onTfliteInference);
   },
 
-  /** @param {BS.DeviceEventMap["tfliteInference"]} event */
+  /** @param {BW.DeviceEventMap["tfliteInference"]} event */
   onTfliteInference: function (event) {
     const { maxClass, maxValue, timestamp } = event.message.tfliteInference;
     if (this.debug && this.debugGesture) {
@@ -268,7 +268,7 @@ AFRAME.registerComponent("bs-ankle", {
 
     if (!isDebug) {
       if (goombasToKick.length > 0) {
-        /** @type {BS.VibrationWaveformEffect} */
+        /** @type {BW.VibrationWaveformEffect} */
         let waveformEffect = "strongClick100";
         this.vibrate(waveformEffect);
       } else {
@@ -277,7 +277,7 @@ AFRAME.registerComponent("bs-ankle", {
     }
   },
   stomp: function () {
-    /** @type {BS.VibrationWaveformEffect} */
+    /** @type {BW.VibrationWaveformEffect} */
     let waveformEffect = "transitionRampDownMediumSmooth1_100";
     this.vibrate(waveformEffect);
 
@@ -315,7 +315,7 @@ AFRAME.registerComponent("bs-ankle", {
   },
 
   vibrate: function (waveformEffect) {
-    /** @type {BS.Device?} */
+    /** @type {BW.Device?} */
     const device = this.device;
     if (!device?.isConnected) {
       // console.log(

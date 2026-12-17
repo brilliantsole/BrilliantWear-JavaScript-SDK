@@ -32,12 +32,19 @@ import {
   DisplayDirections,
   DisplaySegmentCap,
   DisplaySegmentCaps,
+  DisplayFillRule,
+  DisplayFillRules,
   PartialDisplayContextState,
 } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import {
   DisplaySpriteSerializedLine,
   DisplaySpriteSerializedLines,
+  DisplaySpriteSerializedSubLine,
+  isSpriteOp,
+  parseSpriteOp,
+  serializeSpriteOp,
+  spriteOpIndex,
 } from "./DisplaySpriteSheetUtils.ts";
 import {
   assertValidAlignment,
@@ -48,6 +55,7 @@ import {
   assertValidOpacity,
   assertValidPath,
   assertValidSegmentCap,
+  assertValidFillRule,
   assertValidWireframe,
   formatRotation,
   formatScale,
@@ -61,6 +69,10 @@ import {
   parseScale,
   parsePoints,
   getNumberOfConrolPoints,
+  serializeSegmentRadius,
+  parseSegmentRadius,
+  assertValidPolygonNumberOfPoints,
+  maxNumberOfDisplaySegmentsPoints,
 } from "./DisplayUtils.ts";
 import {
   clamp,
@@ -180,6 +192,8 @@ export const DisplayContextCommandTypes = [
   "endSprite",
 
   "clearContext",
+
+  "setFillRule",
 ] as const;
 export type DisplayContextCommandType =
   (typeof DisplayContextCommandTypes)[number];
@@ -192,6 +206,7 @@ export const DisplaySpriteContextCommandTypes = [
   "setIgnoreFill",
   "setIgnoreLine",
   // "setFillBackground",
+  "setFillRule",
 
   "setLineWidth",
   "setRotation",
@@ -346,6 +361,10 @@ export interface SelectDisplayIgnoreLineCommand extends BaseDisplayContextComman
 export interface SelectDisplayFillBackgroundCommand extends BaseDisplayContextCommand {
   type: "setFillBackground";
   fillBackground: boolean;
+}
+export interface SetDisplayFillRuleCommand extends BaseDisplayContextCommand {
+  type: "setFillRule";
+  fillRule: DisplayFillRule;
 }
 export interface SetDisplayLineWidthCommand extends BaseDisplayContextCommand {
   type: "setLineWidth";
@@ -622,6 +641,7 @@ export interface StartDisplaySpriteCommand extends BaseDisplayCenterRectCommand 
 
 export type DisplayContextCommand =
   | SimpleDisplayCommand
+  | SetDisplayFillRuleCommand
   | SetDisplayColorCommand
   | SetDisplayColorOpacityCommand
   | SetDisplayOpacityCommand
@@ -788,6 +808,14 @@ export function serializeDisplayContextCommandData(
         dataView.setUint8(0, fillBackground ? 1 : 0);
       }
       break;
+    case "setFillRule":
+      {
+        const { fillRule } = command;
+        assertValidFillRule(fillRule);
+        dataView = new DataView(new ArrayBuffer(1));
+        dataView.setUint8(0, DisplayFillRules.indexOf(fillRule));
+      }
+      break;
     case "setLineWidth":
       {
         const { lineWidth } = command;
@@ -862,7 +890,7 @@ export function serializeDisplayContextCommandData(
         const { segmentStartRadius } = command;
         //_console.log({ segmentStartRadius });
         dataView = new DataView(new ArrayBuffer(2));
-        dataView.setUint16(0, segmentStartRadius, true);
+        dataView.setUint16(0, serializeSegmentRadius(segmentStartRadius), true);
       }
       break;
     case "setSegmentEndRadius":
@@ -870,7 +898,7 @@ export function serializeDisplayContextCommandData(
         const { segmentEndRadius } = command;
         //_console.log({ segmentEndRadius });
         dataView = new DataView(new ArrayBuffer(2));
-        dataView.setUint16(0, segmentEndRadius, true);
+        dataView.setUint16(0, serializeSegmentRadius(segmentEndRadius), true);
       }
       break;
     case "setSegmentRadius":
@@ -878,7 +906,7 @@ export function serializeDisplayContextCommandData(
         const { segmentRadius } = command;
         //_console.log({ segmentRadius });
         dataView = new DataView(new ArrayBuffer(2));
-        dataView.setUint16(0, segmentRadius, true);
+        dataView.setUint16(0, serializeSegmentRadius(segmentRadius), true);
       }
       break;
     case "setCropTop":
@@ -1193,6 +1221,7 @@ export function serializeDisplayContextCommandData(
     case "drawRegularPolygon":
       {
         const { offsetX, offsetY, radius, numberOfSides } = command;
+        assertValidPolygonNumberOfPoints(numberOfSides, "numberOfSides");
         dataView = new DataView(new ArrayBuffer(2 * 3 + 1));
         dataView.setInt16(0, offsetX, true);
         dataView.setInt16(2, offsetY, true);
@@ -1203,7 +1232,7 @@ export function serializeDisplayContextCommandData(
     case "drawPolygon":
       {
         const { points } = command;
-        _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+        assertValidPolygonNumberOfPoints(points.length);
         dataView = serializePoints(points);
       }
       break;
@@ -1333,7 +1362,7 @@ export function serializeDisplayContextCommandData(
     case "drawSegments":
       {
         const { points } = command;
-        _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+        _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
         dataView = serializePoints(points);
       }
       break;
@@ -1439,12 +1468,26 @@ export function serializeDisplayContextCommandData(
           const subLineArrayBuffers: ArrayBuffer[] = [];
           spriteLines.forEach((subSpriteLine) => {
             const { spriteSheetIndex, spriteIndices } = subSpriteLine;
-            const subLineSpriteIndicesDataView = new DataView(
-              new ArrayBuffer(spriteIndices.length * 1),
-            );
-            spriteIndices.forEach((spriteIndex, i) => {
-              subLineSpriteIndicesDataView.setUint8(i, spriteIndex);
+            // each entry is a sprite index byte, or an op (255 + op bytes)
+            const entryBytes: number[] = [];
+            spriteIndices.forEach((spriteIndex) => {
+              if (isSpriteOp(spriteIndex)) {
+                entryBytes.push(...serializeSpriteOp(spriteIndex));
+              } else {
+                _console.assertWithError(
+                  spriteIndex >= 0 && spriteIndex < spriteOpIndex,
+                  `invalid spriteIndex ${spriteIndex}`,
+                );
+                entryBytes.push(spriteIndex);
+              }
             });
+            _console.assertWithError(
+              spriteIndices.length <= 255,
+              `too many sprites in a sprite line (${spriteIndices.length}, max 255)`,
+            );
+            const subLineSpriteIndicesDataView = new DataView(
+              Uint8Array.from(entryBytes).buffer,
+            );
             const subLineHeaderDataView = new DataView(new ArrayBuffer(2));
             subLineHeaderDataView.setUint8(0, spriteSheetIndex);
             subLineHeaderDataView.setUint8(1, spriteIndices.length);
@@ -1644,6 +1687,13 @@ export function parseDisplayContextCommands(
           command = { type, fillBackground };
         }
         break;
+      case "setFillRule":
+        {
+          const fillRule = DisplayFillRules[dataView.getUint8(offset++)];
+          _console.assertEnumWithError(DisplayFillRules, fillRule);
+          command = { type, fillRule };
+        }
+        break;
       case "setLineWidth":
         {
           const lineWidth = dataView.getUint16(offset, true);
@@ -1702,21 +1752,21 @@ export function parseDisplayContextCommands(
         break;
       case "setSegmentStartRadius":
         {
-          const segmentStartRadius = dataView.getUint16(offset, true);
+          const segmentStartRadius = parseSegmentRadius(dataView.getUint16(offset, true));
           offset += 2;
           command = { type, segmentStartRadius };
         }
         break;
       case "setSegmentEndRadius":
         {
-          const segmentEndRadius = dataView.getUint16(offset, true);
+          const segmentEndRadius = parseSegmentRadius(dataView.getUint16(offset, true));
           offset += 2;
           command = { type, segmentEndRadius };
         }
         break;
       case "setSegmentRadius":
         {
-          const segmentRadius = dataView.getUint16(offset, true);
+          const segmentRadius = parseSegmentRadius(dataView.getUint16(offset, true));
           offset += 2;
           command = { type, segmentRadius };
         }
@@ -2257,10 +2307,18 @@ export function parseDisplayContextCommands(
               const spriteSheetIndex = dataView.getUint8(offset++);
               const spriteCount = dataView.getUint8(offset++);
 
-              const spriteIndices: number[] = [];
+              const spriteIndices: DisplaySpriteSerializedSubLine["spriteIndices"] =
+                [];
               for (let i = 0; i < spriteCount; i++) {
-                spriteIndices.push(dataView.getUint8(offset));
+                const spriteIndex = dataView.getUint8(offset);
                 offset += 1;
+                if (spriteIndex == spriteOpIndex) {
+                  const parsed = parseSpriteOp(dataView, offset);
+                  offset = parsed.offset;
+                  spriteIndices.push(parsed.op);
+                } else {
+                  spriteIndices.push(spriteIndex);
+                }
               }
 
               spriteLine.push({
@@ -2355,6 +2413,7 @@ const StateDisplayContextCommandTypes = [
   "setIgnoreFill",
   "setIgnoreLine",
   "setFillBackground",
+  "setFillRule",
 
   "setLineWidth",
   "setRotation",
@@ -2505,6 +2564,12 @@ export function serializeContextState(
         contextCommands.push({
           type: "setFillBackground",
           fillBackground: state[difference],
+        });
+        break;
+      case "fillRule":
+        contextCommands.push({
+          type: "setFillRule",
+          fillRule: state[difference],
         });
         break;
       case "ignoreFill":

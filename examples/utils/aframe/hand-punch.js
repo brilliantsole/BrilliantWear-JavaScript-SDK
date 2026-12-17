@@ -1,4 +1,4 @@
-import * as BS from "../../../build/brilliantwear.module.js";
+import * as BW from "../../../build/brilliantwear.module.js";
 
 AFRAME.registerComponent("hand-punch", {
   schema: {
@@ -88,7 +88,7 @@ AFRAME.registerComponent("hand-punch", {
 
       withEl.emit("punch", { velocity, position });
 
-      /** @type {BS.VibrationWaveformEffect} */
+      /** @type {BW.VibrationWaveformEffect} */
       let waveformEffect = "strongClick100";
       this.el.sceneEl.emit("bs-trigger-vibration", {
         side: this.side,

@@ -1,0 +1,38 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Display Playground | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="../utils/display-editor/editor.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="../../">home</a>
+      <h1>Display Playground</h1>
+      <button id="toggleConnection">connect</button>
+      <span class="spacer"></span>
+      <button id="undo" title="undo (Ctrl/Cmd+Z)">↶ undo</button>
+      <button id="redo" title="redo (Ctrl/Cmd+Shift+Z)">↷ redo</button>
+      <select id="examples" title="start from an example">
+        <option value="">examples…</option>
+      </select>
+      <button id="exportCode" title="copy the sequence as SDK code">copy code</button>
+      <button id="exportCommands" title="copy the sequence as DisplayContextCommands (for display.runContextCommands or a sprite's commands)">
+        copy commands
+      </button>
+      <button id="shareLink" title="copy a link to this sequence">copy link</button>
+      <button id="exportJson" title="save the sequence as a file">save</button>
+      <label class="button" title="open a saved sequence">
+        open <input id="importJson" type="file" accept=".json,application/json" hidden />
+      </label>
+    </header>
+
+    <main>
+      <div id="editor"></div>
+    </main>
+
+  </body>
+</html>

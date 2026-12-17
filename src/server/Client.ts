@@ -4,6 +4,7 @@
 
 /** BROWSER_START */
 import { WindowClient } from "./window/WindowClient.ts";
+import { BroadcastClient } from "./broadcast/BroadcastClient.ts";
 import { default as WebSocketClient } from "./websocket/WebSocketClient.ts";
 /** BROWSER_END */
 
@@ -11,6 +12,7 @@ export const Clients = [
   /** BROWSER_START */
   WindowClient,
   WebSocketClient,
+  BroadcastClient,
   /** BROWSER_END */
 
   /** NODE_START */

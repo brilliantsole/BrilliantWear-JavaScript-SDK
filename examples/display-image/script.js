@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -28,7 +28,7 @@ device.addEventListener("connectionStatus", () => {
 
 // WEBSOCKET CLIENT
 
-const client = new BS.WebSocketClient();
+const client = new BW.WebSocketClient();
 window.client = client;
 
 // WEBSOCKET URL SEARCH PARAMS
@@ -126,7 +126,7 @@ client.addEventListener("isScanning", () => {
   toggleScanButton.innerText = client.isScanning ? "stop scanning" : "scan";
 });
 
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let clientDevice;
 client.addEventListener("discoveredDevice", (event) => {
   console.log(event);
@@ -141,7 +141,7 @@ client.addEventListener("discoveredDevice", (event) => {
 });
 
 // DEVICE
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   if (event.message.device.connectionType != "client") {
     return;
   }
@@ -162,12 +162,12 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 displayCanvasHelper.setBrightness(20);
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -179,7 +179,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -575,7 +575,7 @@ drawOutputHeightInput.addEventListener("change", () => {
 
 // PIXEL DEPTH
 
-let pixelDepth = BS.DisplayPixelDepths[2];
+let pixelDepth = BW.DisplayPixelDepths[2];
 const setPixelDepth = (newPixelDepth) => {
   pixelDepth = newPixelDepth;
   console.log({ pixelDepth });
@@ -588,10 +588,10 @@ const pixelDepthOptgroup = pixelDepthSelect.querySelector("optgroup");
 pixelDepthSelect.addEventListener("input", () => {
   setPixelDepth(pixelDepthSelect.value);
 });
-BS.DisplayPixelDepths.forEach((pixelDepth) => {
+BW.DisplayPixelDepths.forEach((pixelDepth) => {
   pixelDepthOptgroup.appendChild(
     new Option(
-      `${BS.pixelDepthToNumberOfColors(pixelDepth)} colors`,
+      `${BW.pixelDepthToNumberOfColors(pixelDepth)} colors`,
       pixelDepth,
     ),
   );
@@ -603,7 +603,7 @@ let defaultMaxFileLength = 14 * 1024; // 14kb
 let defaultMtu = 247;
 let currentSpriteIndexBeingDrawn = 0;
 let isDrawing = false;
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 let spriteSheet;
 let drawWhenReady = false;
 
@@ -646,13 +646,13 @@ const draw = async () => {
       ? displayCanvasHelper.device.mtu
       : defaultMtu;
 
-    const resizedCanvas = BS.resizeImage(
+    const resizedCanvas = BW.resizeImage(
       canvas,
       outputImageWidth,
       outputImageHeight,
     );
 
-    const { bitmapRows, colors } = await BS.canvasToBitmaps(
+    const { bitmapRows, colors } = await BW.canvasToBitmaps(
       resizedCanvas,
       numberOfColors,
       mtu,
@@ -683,7 +683,7 @@ const draw = async () => {
       ? displayCanvasHelper.device.maxFileLength
       : defaultMaxFileLength;
 
-    spriteSheet = await BS.canvasToSpriteSheet(
+    spriteSheet = await BW.canvasToSpriteSheet(
       canvas,
       "image",
       "image",
@@ -696,7 +696,7 @@ const draw = async () => {
 
     await displayCanvasHelper.setSpriteScale(spriteScale);
     await displayCanvasHelper.resetSpriteColors();
-    /** @type {BS.DisplaySpriteColorPair[]} */
+    /** @type {BW.DisplaySpriteColorPair[]} */
     const spriteColorPairs = [];
     for (let i = 0; i < numberOfColors; i++) {
       spriteColorPairs.push({ colorIndex: i, spriteColorIndex: i });
@@ -884,7 +884,7 @@ const cameraConfigurationContainer = document.getElementById(
 const cameraConfigurationTypeTemplate = document.getElementById(
   "cameraConfigurationTypeTemplate",
 );
-BS.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
+BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const cameraConfigurationTypeContainer =
     cameraConfigurationTypeTemplate.content
       .cloneNode(true)
@@ -971,7 +971,7 @@ takePictureAfterUpdateCheckbox.addEventListener("input", () => {
 
 /** @type {HTMLInputElement} */
 const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-const updateWhiteBalance = BS.ThrottleUtils.throttle(
+const updateWhiteBalance = BW.ThrottleUtils.throttle(
   (config) => {
     if (device.cameraStatus != "idle") {
       return;

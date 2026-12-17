@@ -94,6 +94,9 @@ class WindowManagerServer {
   static readonly shared: WindowManagerServer;
 
   constructor() {
+    if (typeof window == "undefined" || typeof document == "undefined") {
+      return; // eg in a web worker (the SDK's bitmap and font functions still work there)
+    }
     addEventListeners(window, this.#boundWindowEventListeners);
 
     this.#iframeObserver = new MutationObserver((mutations) => {
@@ -295,7 +298,7 @@ class WindowManagerServer {
   }
 
   // IFRAME
-  #iframeObserver: MutationObserver;
+  #iframeObserver?: MutationObserver;
   #collectIframes(node: Node): HTMLIFrameElement[] {
     if (node.nodeType !== Node.ELEMENT_NODE) return [];
 

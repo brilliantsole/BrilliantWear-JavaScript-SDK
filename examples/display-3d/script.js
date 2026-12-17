@@ -1,17 +1,17 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Quaternion} TQuaternion */
 /** @typedef {import("../utils/three/three.module.min").Euler} TEuler */
 
-BS.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
-const rotationDevice = new BS.Device();
+const rotationDevice = new BW.Device();
 window.rotationDevice = rotationDevice;
 
 // CONNECT
@@ -61,12 +61,12 @@ rotationDevice.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -81,7 +81,7 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
+BW.DisplayBrightnesses.forEach((displayBrightness) => {
   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
 });
 setDisplayBrightnessSelect.addEventListener("input", () => {
@@ -95,7 +95,7 @@ setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -349,7 +349,7 @@ async function captureEntityRotations(
   }
   if (!skipPicture) {
     await waitForFrame();
-    await BS.wait(waitTime);
+    await BW.wait(waitTime);
     const canvas = await captureModelSnapshot();
     captures.push({
       euler: modelEntity.object3D.rotation.clone(),
@@ -382,7 +382,7 @@ async function captureEntityRotations(
 
       // Wait for next frame so rotation is applied
       await waitForFrame();
-      await BS.wait(waitTime);
+      await BW.wait(waitTime);
 
       if (!skipPicture) {
         // Take picture
@@ -404,7 +404,7 @@ async function captureEntityRotations(
   }
   if (!skipPicture) {
     await waitForFrame();
-    await BS.wait(waitTime);
+    await BW.wait(waitTime);
     const canvas = await captureModelSnapshot();
     captures.push({
       euler: modelEntity.object3D.rotation.clone(),
@@ -425,7 +425,7 @@ let skipVoidColor = false;
 /** @type {import("../utils/three/three.module.min")} */
 const THREE = window.THREE;
 
-/** @type {{sprite: BS.DisplaySprite, euler: TEuler, quaternion: TQuaternion, image: HTMLImageElement}[]} */
+/** @type {{sprite: BW.DisplaySprite, euler: TEuler, quaternion: TQuaternion, image: HTMLImageElement}[]} */
 const spriteCaptures = [];
 window.spriteCaptures = spriteCaptures;
 const generateSpriteSheet = async (numberOfSteps, waitTime) => {
@@ -454,17 +454,17 @@ const generateSpriteSheet = async (numberOfSteps, waitTime) => {
     const height = canvas.height * scalar;
     const width = canvas.width * scalar;
 
-    const resizedCanvas = BS.resizeImage(canvas, width, height);
+    const resizedCanvas = BW.resizeImage(canvas, width, height);
 
-    const { sprite, blob } = await BS.canvasToSprite(
+    const { sprite, blob } = await BW.canvasToSprite(
       resizedCanvas,
       i,
       skipVoidColor
         ? Math.min(
-            BS.pixelDepthToNumberOfColors(pixelDepth),
+            BW.pixelDepthToNumberOfColors(pixelDepth),
             displayCanvasHelper.numberOfColors - 1,
           )
-        : BS.pixelDepthToNumberOfColors(pixelDepth),
+        : BW.pixelDepthToNumberOfColors(pixelDepth),
       createSinglePalette ? "palette" : i,
       !createSinglePalette,
       spriteSheet,
@@ -932,7 +932,7 @@ const setDrawOutputHeight = (newDrawOutputHeight) => {
 
 // PIXEL DEPTH
 
-let pixelDepth = BS.DisplayPixelDepths[1];
+let pixelDepth = BW.DisplayPixelDepths[1];
 const setPixelDepth = (newPixelDepth) => {
   pixelDepth = newPixelDepth;
   // console.log({ pixelDepth });
@@ -942,10 +942,10 @@ const pixelDepthOptgroup = pixelDepthSelect.querySelector("optgroup");
 pixelDepthSelect.addEventListener("input", () => {
   setPixelDepth(pixelDepthSelect.value);
 });
-BS.DisplayPixelDepths.forEach((pixelDepth) => {
+BW.DisplayPixelDepths.forEach((pixelDepth) => {
   pixelDepthOptgroup.appendChild(
     new Option(
-      `${BS.pixelDepthToNumberOfColors(pixelDepth)} colors`,
+      `${BW.pixelDepthToNumberOfColors(pixelDepth)} colors`,
       pixelDepth,
     ),
   );
@@ -955,7 +955,7 @@ pixelDepthSelect.value = pixelDepth;
 // DRAW
 let defaultMaxFileLength = 14 * 1024; // 14kb
 let isDrawing = false;
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 let spriteSheet;
 let uploadWholeSpriteSheet = true;
 let jitRender = false;
@@ -999,21 +999,21 @@ const draw = async () => {
       const canvas = await captureModelSnapshot(10, false);
       const width = canvas.width * (drawInputHeight / canvas.height);
 
-      const resizedCanvas = BS.resizeImage(canvas, width, drawInputHeight);
+      const resizedCanvas = BW.resizeImage(canvas, width, drawInputHeight);
       const maxFileLength = displayCanvasHelper.device?.isConnected
         ? displayCanvasHelper.device.maxFileLength
         : defaultMaxFileLength;
 
-      spriteSheet = await BS.canvasToSpriteSheet(
+      spriteSheet = await BW.canvasToSpriteSheet(
         resizedCanvas,
         "model",
         "model",
         skipVoidColor
           ? Math.min(
-              BS.pixelDepthToNumberOfColors(pixelDepth),
+              BW.pixelDepthToNumberOfColors(pixelDepth),
               displayCanvasHelper.numberOfColors - 1,
             )
-          : BS.pixelDepthToNumberOfColors(pixelDepth),
+          : BW.pixelDepthToNumberOfColors(pixelDepth),
         "palette",
         maxFileLength,
       );
@@ -1174,7 +1174,7 @@ const _quaternion = new THREE.Quaternion();
 /** @type {TQuaternion} */
 const targetQuaternion = new THREE.Quaternion();
 /**
- * @param {BS.Quaternion} quaternion
+ * @param {BW.Quaternion} quaternion
  * @param {boolean} applyOffset
  */
 const updateQuaternion = (quaternion, applyOffset = false) => {
@@ -1204,7 +1204,7 @@ window.positionScalar = 0.2;
 /** @type {TVector3} */
 const _position = new THREE.Vector3();
 
-/** @param {BS.Vector3} position */
+/** @param {BW.Vector3} position */
 const updatePosition = (position) => {
   _position.copy(position).multiplyScalar(window.positionScalar);
   targetPositionEntity.object3D.position.lerp(

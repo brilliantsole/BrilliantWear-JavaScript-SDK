@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: false });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: false });
 
-// BS.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.setConsoleLevelFlagsForType("Device", { log: true });
 
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
@@ -17,7 +17,7 @@ const availableDeviceTemplate = document.getElementById(
   "availableDeviceTemplate",
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -63,14 +63,14 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
   onAvailableDevices(devices);
 });
@@ -80,10 +80,10 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
-const devicePair = BS.DevicePair.gloves;
+const devicePair = BW.DevicePair.gloves;
 devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
@@ -115,7 +115,7 @@ devicePair.sides.forEach((side) => {
 
 /** @param {HTMLElement} gloveContainer */
 function onIFrameLoaded(gloveContainer) {
-  /** @type {BS.Side} */
+  /** @type {BW.Side} */
   const side = gloveContainer.dataset.side;
   /** @type {HTMLIFrameElement} */
   const iframe = gloveContainer.querySelector("iframe");
@@ -187,7 +187,7 @@ function onIFrameLoaded(gloveContainer) {
   /** @type {HTMLSelectElement} */
   const orientationSelect = gloveContainer.querySelector(".orientation");
   orientationSelect.addEventListener("input", () => {
-    /** @type {BS.SensorConfiguration} */
+    /** @type {BW.SensorConfiguration} */
     const configuration = {
       gameRotation: 0,
       rotation: 0,
@@ -239,7 +239,7 @@ function onIFrameLoaded(gloveContainer) {
   /** @type {HTMLSelectElement} */
   const positionSelect = gloveContainer.querySelector(".position");
   positionSelect.addEventListener("input", () => {
-    /** @type {BS.SensorConfiguration} */
+    /** @type {BW.SensorConfiguration} */
     const configuration = {
       acceleration: 0,
       gravity: 0,
@@ -289,7 +289,7 @@ function onIFrameLoaded(gloveContainer) {
     let newPositionSelectValue = "none";
 
     for (const key in device.sensorConfiguration) {
-      /** @type {BS.SensorType} */
+      /** @type {BW.SensorType} */
       const sensorType = key;
       if (device.sensorConfiguration[sensorType] > 0) {
         switch (sensorType) {
@@ -318,7 +318,7 @@ function onIFrameLoaded(gloveContainer) {
   /** @type {TVector3} */
   const _position = new THREE.Vector3();
 
-  /** @param {BS.Vector3} position */
+  /** @param {BW.Vector3} position */
   const updatePosition = (position) => {
     _position.copy(position).multiplyScalar(window.positionScalar);
     targetPositionEntity.object3D.position.lerp(
@@ -365,7 +365,7 @@ function onIFrameLoaded(gloveContainer) {
   /** @type {TQuaternion} */
   const targetQuaternion = new THREE.Quaternion();
   /**
-   * @param {BS.Quaternion} quaternion
+   * @param {BW.Quaternion} quaternion
    * @param {boolean} applyOffset
    */
   const updateQuaternion = (quaternion, applyOffset = false) => {
@@ -446,7 +446,7 @@ function onIFrameLoaded(gloveContainer) {
     togglePressure();
   });
   const setIsPressureEnabled = (newIsPressureEnabled) => {
-    /** @type {BS.SensorConfiguration} */
+    /** @type {BW.SensorConfiguration} */
     const configuration = { pressure: newIsPressureEnabled ? 20 : 0 };
     devicePair[side]?.setSensorConfiguration(configuration);
   };
@@ -589,7 +589,7 @@ function onIFrameLoaded(gloveContainer) {
       ]);
       //console.log("draggingEntity", draggingEntity);
       if (isCursorDown && !draggingEntity) {
-        await BS.wait(100);
+        await BW.wait(100);
         setIsCursorDown(false);
       }
     }
@@ -819,7 +819,7 @@ function onIFrameLoaded(gloveContainer) {
 
 // SERVER
 
-const websocketClient = new BS.WebSocketClient();
+const websocketClient = new BW.WebSocketClient();
 /** @type {HTMLButtonElement} */
 const toggleServerConnectionButton = document.getElementById(
   "toggleServerConnection",
@@ -850,15 +850,15 @@ websocketClient.addEventListener("connectionStatus", () => {
 // PINCH CONFIG
 
 const pinchSensorRate = 20;
-/** @type {BS.TfliteSensorType[]} */
+/** @type {BW.TfliteSensorType[]} */
 const pinchSensorTypes = ["linearAcceleration", "gyroscope"];
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const pinchSensorConfiguration = {};
 pinchSensorTypes.forEach((sensorType) => {
   pinchSensorConfiguration[sensorType] = pinchSensorRate;
 });
 
-/** @param {BS.DeviceEventMap["sensorData"]} event */
+/** @param {BW.DeviceEventMap["sensorData"]} event */
 const onDeviceSensorData = (event) => {
   let data = [];
   if (!pinchSensorTypes.includes(event.message.sensorType)) {
@@ -954,7 +954,7 @@ function classify(features) {
 const time = 600; // ms
 const numberOfSamples = time / pinchSensorRate;
 const numberOfFeaturesInEachSensorType = {};
-BS.TfliteSensorTypes.forEach((sensorType) => {
+BW.TfliteSensorTypes.forEach((sensorType) => {
   switch (sensorType) {
     case "pressure":
       numberOfFeaturesInEachSensorType[sensorType] = 16; // change to 16 for ukaton
@@ -986,7 +986,7 @@ let gestureDelay = 1000;
 let isClassifying = false;
 /**
  * @param {number} timestamp
- * @param {BS.TfliteSensorType} sensorType
+ * @param {BW.TfliteSensorType} sensorType
  * @param {number[]} data
  */
 function appendData(timestamp, sensorType, data) {

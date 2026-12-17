@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: false });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: false });
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Quaternion} TQuaternion */
@@ -14,7 +14,7 @@ const availableDeviceTemplate = document.getElementById(
   "availableDeviceTemplate",
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -60,14 +60,14 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
   onAvailableDevices(devices);
 });
@@ -77,10 +77,10 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
@@ -172,7 +172,7 @@ function onIFrameLoaded(insoleContainer) {
   /** @type {HTMLSelectElement} */
   const orientationSelect = insoleContainer.querySelector(".orientation");
   orientationSelect.addEventListener("input", () => {
-    /** @type {BS.SensorConfiguration} */
+    /** @type {BW.SensorConfiguration} */
     const configuration = {
       gameRotation: 0,
       rotation: 0,
@@ -223,7 +223,7 @@ function onIFrameLoaded(insoleContainer) {
   /** @type {HTMLSelectElement} */
   const positionSelect = insoleContainer.querySelector(".position");
   positionSelect.addEventListener("input", () => {
-    /** @type {BS.SensorConfiguration} */
+    /** @type {BW.SensorConfiguration} */
     const configuration = {
       acceleration: 0,
       gravity: 0,
@@ -273,7 +273,7 @@ function onIFrameLoaded(insoleContainer) {
     let newPositionSelectValue = "none";
 
     for (const key in device.sensorConfiguration) {
-      /** @type {BS.SensorType} */
+      /** @type {BW.SensorType} */
       const sensorType = key;
       if (device.sensorConfiguration[sensorType] > 0) {
         switch (sensorType) {
@@ -299,7 +299,7 @@ function onIFrameLoaded(insoleContainer) {
   /** @type {TVector3} */
   const _position = new THREE.Vector3();
 
-  /** @param {BS.Vector3} position */
+  /** @param {BW.Vector3} position */
   const updatePosition = (position) => {
     _position.copy(position).multiplyScalar(window.positionScalar);
     targetPositionEntity.object3D.position.lerp(
@@ -346,7 +346,7 @@ function onIFrameLoaded(insoleContainer) {
   /** @type {TQuaternion} */
   const targetQuaternion = new THREE.Quaternion();
   /**
-   * @param {BS.Quaternion} quaternion
+   * @param {BW.Quaternion} quaternion
    * @param {boolean} applyOffset
    */
   const updateQuaternion = (quaternion, applyOffset = false) => {
@@ -422,7 +422,7 @@ function onIFrameLoaded(insoleContainer) {
 
 // SERVER
 
-const websocketClient = new BS.WebSocketClient();
+const websocketClient = new BW.WebSocketClient();
 /** @type {HTMLButtonElement} */
 const toggleServerConnectionButton = document.getElementById(
   "toggleServerConnection",
@@ -452,8 +452,8 @@ websocketClient.addEventListener("connectionStatus", () => {
 
 // /**
 //  *
-//  * @param {BS.Quaternion} quaternion
-//  * @returns {BS.Quaternion}
+//  * @param {BW.Quaternion} quaternion
+//  * @returns {BW.Quaternion}
 //  */
 // function permuteQuaternion(quaternion) {
 //   const newQuaternion = {};

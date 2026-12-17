@@ -15,6 +15,7 @@ import {
 import {
   assertValidBitmapPixels,
   imageToBitmap,
+  type DisplayImageOptions,
   quantizeImage,
   resizeAndQuantizeImage,
 } from "./DisplayBitmapUtils.ts";
@@ -29,6 +30,7 @@ import {
   DisplayContextStateKey,
   DisplayDirection,
   DisplaySegmentCap,
+  DisplayFillRule,
   isDirectionHorizontal,
   isDirectionPositive,
   PartialDisplayContextState,
@@ -39,22 +41,16 @@ import {
   assertLoadedSpriteSheet,
   assertSelectedSpriteSheet,
   assertSprite,
-  assertSpritePaletteSwap,
   assertSpriteSheetPalette,
-  assertSpriteSheetPaletteSwap,
   DisplayDrawCallback,
   DisplayManagerInterface,
   drawSpriteFromSpriteSheet,
   getSprite,
-  getSpritePaletteSwap,
   getSpriteSheetByIndex,
   getSpriteSheetPalette,
-  getSpriteSheetPaletteSwap,
   runDisplayContextCommand,
   runDisplayContextCommands,
-  selectSpritePaletteSwap,
   selectSpriteSheetPalette,
-  selectSpriteSheetPaletteSwap,
   serializeColors,
   serializeOpacities,
 } from "./DisplayManagerInterface.ts";
@@ -62,6 +58,7 @@ import {
   assertValidColor,
   assertValidOpacity,
   assertValidSegmentCap,
+  assertValidFillRule,
   DisplayScaleDirection,
   DisplayColorRGB,
   DisplayCropDirection,
@@ -82,6 +79,7 @@ import {
   assertValidPath,
   displayCurveTypeToNumberOfControlPoints,
   maxNumberOfDisplayCurvePoints,
+  assertValidPolygonNumberOfPoints,
   displayCurveToleranceSquared,
   assertValidWireframe,
   isWireframePolygon,
@@ -107,20 +105,21 @@ import {
   DisplayContextCommand,
   parseDisplayContextCommands,
   serializeContextState,
+  serializeDisplayContextCommand,
 } from "./DisplayContextCommand.ts";
 import {
   assertValidSpriteLines,
   DisplaySprite,
   DisplaySpriteLines,
-  DisplaySpritePaletteSwap,
   DisplaySpriteSheet,
   DisplaySpriteSheetPalette,
-  DisplaySpriteSheetPaletteSwap,
   getSpriteLinesMetrics,
   parseSpriteSheet,
   serializeSpriteSheet,
   stringToSpriteLines,
   stringToSpriteLinesMetrics,
+  isSpriteOp,
+  layoutExpandedSpriteLine,
   verifySpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
 import {
@@ -816,7 +815,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       "colorIndex",
       colorIndex,
       0,
-      this.numberOfColors,
+      this.numberOfColors - 1,
     );
   }
   #pendingColors: string[] = [];
@@ -1096,7 +1095,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     const numberOfSprites = spriteLines
       .flat()
-      .reduce((sum, subLine) => sum + subLine.spriteNames.length, 0);
+      .reduce(
+        (sum, subLine) =>
+          sum +
+          subLine.spriteNames.filter((spriteName) => !isSpriteOp(spriteName))
+            .length,
+        0,
+      );
     if (numberOfSprites == 0) {
       return;
     }
@@ -1588,6 +1593,31 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setFillBackground(
         fillBackground,
+        sendImmediately,
+        isSending,
+        this,
+      );
+    } else {
+      if (sendImmediately) {
+        this.#onSentContextCommands();
+      }
+    }
+    this.#onContextStateUpdate(differences);
+  }
+  @ForwardToDeviceIfClient(2)
+  async setFillRule(
+    fillRule: DisplayFillRule,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    assertValidFillRule(fillRule);
+    const differences = this.#contextStateHelper.update({
+      fillRule,
+    });
+
+    if (this.device?.isConnected && !this.#ignoreDevice) {
+      await this.deviceDisplayManager!.setFillRule(
+        fillRule,
         sendImmediately,
         isSending,
         this,
@@ -3562,11 +3592,36 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
     this.context.closePath();
 
-    this.context.fill();
+    // by the context's fill rule, like the firmware's scanline fill: "evenodd" pairs up each scanline's crossings,
+    // "nonzero" fills where their directions don't cancel out
+    this.context.fill(contextState.fillRule ?? "evenodd");
     if (contextState.lineWidth > 0) {
       this.context.stroke();
     }
     this.#restore();
+  }
+  /** bytes a context command takes in a message (its type included), or undefined if it sends nothing */
+  getContextCommandLength(command: DisplayContextCommand) {
+    return serializeDisplayContextCommand(this, command)?.byteLength;
+  }
+  /** the largest context command the connected device takes in one message (undefined with no device connected) */
+  get maxContextCommandLength() {
+    return this.device?.isConnected
+      ? this.deviceDisplayManager!.getMaxCommandDataLength(true)
+      : undefined;
+  }
+  /**
+   * With a device connected: throws if this command can't be sent in one message (it can't be split), before the
+   * preview draws it, so the preview doesn't show what the device won't
+   */
+  #assertFitsInOneMessage(command: DisplayContextCommand) {
+    if (!this.device?.isConnected || this.#ignoreDevice) {
+      return;
+    }
+    const length = this.getContextCommandLength(command);
+    if (length != undefined) {
+      this.deviceDisplayManager!.assertFitsInOneMessage(length, command.type);
+    }
   }
   @ForwardToDeviceIfClient(2)
   async drawPolygon(
@@ -3574,6 +3629,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     sendImmediately?: boolean,
     isSending?: boolean,
   ) {
+    assertValidPolygonNumberOfPoints(points.length);
+    this.#assertFitsInOneMessage({ type: "drawPolygon", points });
     const contextState = structuredClone(this.contextState);
     this.#addDrawWeight({
       type: "polygon",
@@ -3832,6 +3889,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     assertValidNumberOfControlPoints(curveType, controlPoints);
+    this.#assertFitsInOneMessage({
+      type:
+        curveType == "cubic"
+          ? "drawCubicBezierCurve"
+          : "drawQuadraticBezierCurve",
+      controlPoints,
+    });
     const contextState = structuredClone(this.contextState);
     this.#addDrawWeight({
       type: "curves",
@@ -3895,6 +3959,13 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
+    this.#assertFitsInOneMessage({
+      type:
+        curveType == "cubic"
+          ? "drawCubicBezierCurves"
+          : "drawQuadraticBezierCurves",
+      controlPoints,
+    });
     const contextState = structuredClone(this.contextState);
     this.#addDrawWeight({
       type: "curves",
@@ -4000,6 +4071,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     assertValidPath(curves);
+    this.#assertFitsInOneMessage({
+      type: isClosed ? "drawClosedPath" : "drawPath",
+      curves,
+    });
     const contextState = structuredClone(this.contextState);
     this.#addDrawWeight({
       type: "curves",
@@ -4628,7 +4703,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     const startX = localBox.x;
     const startY = localBox.y;
+    const isZeroTransparent = this.#isDrawingOverlaySprite;
     bitmap.pixels.forEach((pixel, pixelIndex) => {
+      if (isZeroTransparent && pixel == 0) {
+        return; // stays fully transparent (createImageData is zeroed)
+      }
       let colorIndex = contextState.bitmapColorIndices[pixel];
       if (this.#useSpriteColorIndices) {
         colorIndex = contextState.spriteColorIndices[colorIndex];
@@ -4789,21 +4868,6 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ): DisplaySpriteSheetPalette | undefined {
     return getSpriteSheetPalette(this, paletteName, isSending);
-  }
-  @ForwardToDeviceIfClient(1)
-  getSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpriteSheetPaletteSwap | undefined {
-    return getSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
-  }
-  @ForwardToDeviceIfClient(2)
-  getSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpritePaletteSwap | undefined {
-    return getSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
   }
   @ForwardToDeviceIfClient(0)
   getSelectedSpriteSheet(isSending?: boolean) {
@@ -5127,11 +5191,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
             break;
         }
       }
-      _spritesLine.forEach((sprite) => {
+      const lineStart = spriteOffset[breadthOffsetKey];
+      const { placements, breadth: lineLayoutBreadth } =
+        layoutExpandedSpriteLine(_spritesLine, contextState);
+      placements.forEach(({ sprite, along, across, isOverlay }) => {
         const _spriteOffset = {
           x: spriteOffset.x,
           y: spriteOffset.y,
         };
+        _spriteOffset[breadthOffsetKey] =
+          lineStart + spritesBreadthSign * along;
 
         const spriteAlignmentOffsetKey = isSpritesDirectionHorizontal
           ? "y"
@@ -5153,7 +5222,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
               spritesDepthSign * (contextState.spritesLineHeight - spriteDepth);
             break;
         }
+        _spriteOffset[spriteAlignmentOffsetKey] += spritesDepthSign * across;
 
+        // like the firmware, bitmap 0 values are transparent in overlaid sprites
+        this.#isDrawingOverlaySprite = isOverlay;
         const spriteContextState = structuredClone(this.contextState);
         this.#saveContextForSprite(
           _spriteOffset.x,
@@ -5165,14 +5237,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
           this.#runSpriteCommand(command, spriteContextState);
         });
         this.#restoreContextForSprite();
-
-        spriteOffset[breadthOffsetKey] +=
-          spritesBreadthSign *
-          (isSpritesDirectionHorizontal ? sprite.width : sprite.height);
-        spriteOffset[breadthOffsetKey] += signedSpritesSpacing;
+        this.#isDrawingOverlaySprite = false;
       });
 
-      spriteOffset[breadthOffsetKey] -= signedSpritesSpacing;
+      spriteOffset[breadthOffsetKey] =
+        lineStart + spritesBreadthSign * lineLayoutBreadth;
       if (areSpritesDirectionsOrthogonal) {
         spriteOffset[depthOffsetKey] += signedSpriteLineHeight;
       }
@@ -5672,16 +5741,6 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   assertSpriteSheetPalette(paletteName: string, isSending?: boolean) {
     assertSpriteSheetPalette(this, paletteName, isSending);
   }
-  assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean) {
-    assertSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
-  }
-  assertSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ) {
-    assertSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
-  }
   @ForwardToDeviceIfClient(4)
   async selectSpriteSheetPalette(
     paletteName: string,
@@ -5695,38 +5754,6 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       paletteName,
       offset,
       indicesOnly,
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToDeviceIfClient(3)
-  async selectSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ) {
-    await selectSpriteSheetPaletteSwap(
-      this,
-      paletteSwapName,
-      offset,
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToDeviceIfClient(4)
-  async selectSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ) {
-    await selectSpritePaletteSwap(
-      this,
-      spriteName,
-      paletteSwapName,
-      offset,
       sendImmediately,
       isSending,
     );
@@ -5749,10 +5776,11 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   }
 
   async imageToBitmap(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors?: number,
+    options?: DisplayImageOptions,
   ) {
     return imageToBitmap(
       image,
@@ -5761,25 +5789,34 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       this.colors,
       this.bitmapColorIndices,
       numberOfColors,
+      options,
     );
   }
   async quantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
+    options?: DisplayImageOptions,
   ) {
-    return quantizeImage(image, width, height, numberOfColors);
+    return quantizeImage(image, { width, height, numberOfColors, ...options });
   }
 
   async resizeAndQuantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
     colors?: string[],
+    options?: DisplayImageOptions,
   ) {
-    return resizeAndQuantizeImage(image, width, height, numberOfColors, colors);
+    return resizeAndQuantizeImage(image, {
+      width,
+      height,
+      numberOfColors,
+      colors,
+      ...options,
+    });
   }
 
   serializeSpriteSheet(
@@ -5817,6 +5854,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.log("#blankSpriteColorIndices", this.#blankSpriteColorIndices);
   }
   #isDrawingSprite = false;
+  /** drawing a combining sprite / attached sprite in drawSprites (bitmap 0 values are transparent) */
+  #isDrawingOverlaySprite = false;
   #isDrawingSpriteCounter = 0;
   #setIsDrawingSprite(newIsDrawingSprite: boolean, override = false) {
     if (override) {
@@ -5935,18 +5974,29 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.log("draw");
     this.#dispatchEvent("draw", {});
 
-    if (this.#drawCallback) {
-      await this.#drawCallback(this);
-    } else {
-      _console.log("no drawCallback defined");
+    // a draw callback that throws still ends the frame (showing what it drew), and doesn't stop later draws
+    let callbackError: unknown;
+    try {
+      if (this.#drawCallback) {
+        await this.#drawCallback(this);
+      } else {
+        _console.log("no drawCallback defined");
+      }
+    } catch (error) {
+      callbackError = error;
     }
-    await this.show(true, true);
-    _console.log("finished draw");
-
-    this.#isDrawing = false;
-    if (this.#isWaitingToDraw) {
-      _console.log("drawing again due to flagged isWaitingToDraw");
-      this.draw();
+    try {
+      await this.show(true, true);
+      _console.log("finished draw");
+    } finally {
+      this.#isDrawing = false;
+      if (this.#isWaitingToDraw) {
+        _console.log("drawing again due to flagged isWaitingToDraw");
+        this.draw();
+      }
+    }
+    if (callbackError) {
+      throw callbackError;
     }
   }
 }

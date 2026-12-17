@@ -1,32 +1,32 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
-// BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-// BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-// BS.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
-// BS.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
+// BW.setConsoleLevelFlagsForType("Device", { log: true });
 
-BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-window.BS = BS;
+BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+window.BW = BW;
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
 /** @typedef {import("../utils/three/three.module.min").Quaternion} TQuaternion */
 /** @typedef {import("../utils/three/three.module.min").Euler} TEuler */
 
-/** @typedef {(device: BS.Device)=>void} DeviceCallback */
-/** @typedef {(device: BS.Device)=>boolean} DeviceFilterCallback */
+/** @typedef {(device: BW.Device)=>void} DeviceCallback */
+/** @typedef {(device: BW.Device)=>boolean} DeviceFilterCallback */
 
 /** @param {DeviceFilterCallback} deviceFilter */
 const createDeviceStore = (deviceFilter) => {
-  /** @type {BS.Device?} */
+  /** @type {BW.Device?} */
   let currentDevice;
 
   /** @type {DeviceCallback[]} */
   const onDeviceCallbacks = [];
 
-  /** @param {BS.Device} device */
+  /** @param {BW.Device} device */
   const onDevice = (device, replaceCurrentDevice = false) => {
     console.log("onDevice", device, { replaceCurrentDevice });
     if (currentDevice?.isConnected) {
@@ -41,7 +41,7 @@ const createDeviceStore = (deviceFilter) => {
     onDeviceCallbacks.forEach((callback) => callback(device));
   };
 
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     const { device } = event.message;
     console.log("deviceConnected", device);
     if (deviceFilter(device) && !currentDevice?.isConnected) {
@@ -49,12 +49,12 @@ const createDeviceStore = (deviceFilter) => {
     }
   });
 
-  BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
     const { device } = event.message;
     if (currentDevice == device) {
       console.log("currentDevice is gone");
       currentDevice.removeAllEventListeners();
-      const nextConnectedDevice = BS.DeviceManager.connectedDevices.find(
+      const nextConnectedDevice = BW.DeviceManager.connectedDevices.find(
         (device) => deviceFilter(device),
       );
       console.log("nextConnectedDevice", nextConnectedDevice);
@@ -95,7 +95,7 @@ const hasAllDevices = () => {
   Object.values(deviceStores).some(({ getDevice }) => getDevice());
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   const isDeviceUsed = Object.values(deviceStores).some(({ getDevice }) => {
     return getDevice() == device;
@@ -110,9 +110,9 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
-BS.DeviceManager.addEventListener("deviceIsConnected", () => {
+BW.DeviceManager.addEventListener("deviceIsConnected", () => {
   addDeviceButton.disabed = hasAllDevices();
 });
 
@@ -161,7 +161,7 @@ toggleGlassesConnectionButton.addEventListener("click", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
@@ -175,7 +175,7 @@ deviceStores.glasses.addListener((device) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -318,7 +318,7 @@ const scene = document.getElementById("scene");
 let _cameraRig;
 window.scene = scene;
 const entitiesToDraw = ["a-box", "a-plane", "a-sphere", "a-cylinder"];
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 const spriteSheet = {
   name: "scene",
   sprites: [],
@@ -344,7 +344,7 @@ const drawScene = async (scene, filterCallback) => {
     if (!wireframe) {
       wireframe = _wireframe;
     } else {
-      wireframe = BS.mergeWireframes(wireframe, _wireframe);
+      wireframe = BW.mergeWireframes(wireframe, _wireframe);
     }
   }
   //console.log("wireframe", wireframe);
@@ -519,7 +519,7 @@ function getWireframe(entity) {
   const culledWireframe = getWireframeCulled(entity);
   const edgesWireframe = getWireframeEdges(entity);
   // console.log(culledWireframe.points, edgesWireframe.points);
-  return BS.intersectWireframes(culledWireframe, edgesWireframe);
+  return BW.intersectWireframes(culledWireframe, edgesWireframe);
   return culledWireframe;
 }
 window.getWireframe = getWireframe;
@@ -997,7 +997,7 @@ const drawHand = async () => {
   console.log("drawHand");
   for (const landmarks of result.landmarks) {
     // console.log("landmarks", landmarks);
-    /** @type {BS.DisplayWireframe} */
+    /** @type {BW.DisplayWireframe} */
     const wireframe = {
       points: [],
       edges: [],
@@ -1172,7 +1172,7 @@ const drawFace = async () => {
   console.log("drawFace");
   for (const landmarks of result.faceLandmarks) {
     // console.log("landmarks", landmarks);
-    /** @type {BS.DisplayWireframe} */
+    /** @type {BW.DisplayWireframe} */
     const wireframe = {
       points: [],
       edges: [],
@@ -1240,7 +1240,7 @@ const drawPose = async () => {
   console.log("drawPose");
   for (const landmarks of result.landmarks) {
     // console.log("landmarks", landmarks);
-    /** @type {BS.DisplayWireframe} */
+    /** @type {BW.DisplayWireframe} */
     const wireframe = {
       points: [],
       edges: [],

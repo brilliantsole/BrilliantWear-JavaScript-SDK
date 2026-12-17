@@ -1,14 +1,14 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: false });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: false });
 
 // ADD DEVICE
 
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  const device = new BS.Device();
+  const device = new BW.Device();
   device.connect();
 });
 window.addEventListener("isSensorDataEnabled", () => {
@@ -23,8 +23,8 @@ const connectedDeviceTemplate = document.getElementById(
   "connectedDeviceTemplate",
 );
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
-  /** @type {BS.Device} */
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
+  /** @type {BW.Device} */
   const device = event.message.device;
   console.log("deviceConnected", device);
   const connectedDeviceContainer = connectedDeviceTemplate.content
@@ -100,7 +100,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
       }
 
       if (sensorType == "pressure") {
-        /** @type {BS.PressureData} */
+        /** @type {BW.PressureData} */
         const pressure = data;
         const pressureSensorData = pressure.sensors.map((sensor) => {
           const { normalizedValue, rawValue, scaledValue } = sensor;
@@ -118,7 +118,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 // SENSOR CONFIGURATION
 
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const sensorConfiguration = {};
 const sensorConfigurationContainer = document.getElementById(
   "sensorConfiguration",
@@ -129,7 +129,7 @@ const sensorTypeConfigurationTemplate = document.getElementById(
 );
 /** @type {Object.<string, HTMLElement>} */
 const sensorTypeConfigurationContainers = {};
-BS.ContinuousSensorTypes.forEach((sensorType) => {
+BW.ContinuousSensorTypes.forEach((sensorType) => {
   sensorConfiguration[sensorType] = 0;
 
   const sensorTypeConfigurationContainer =
@@ -143,8 +143,8 @@ BS.ContinuousSensorTypes.forEach((sensorType) => {
   const sensorRateInput =
     sensorTypeConfigurationContainer.querySelector(".sensorRate");
   sensorRateInput.value = 0;
-  sensorRateInput.max = BS.MaxSensorRate;
-  sensorRateInput.step = BS.SensorRateStep;
+  sensorRateInput.max = BW.MaxSensorRate;
+  sensorRateInput.step = BW.SensorRateStep;
   sensorRateInput.addEventListener("input", () => {
     sensorConfiguration[sensorType] = Number(sensorRateInput.value);
     console.log({ sensorConfiguration });
@@ -174,7 +174,7 @@ function setIsSensorDataEnabled(newIsSensorDataEnabled) {
   }
   isSensorDataEnabled = newIsSensorDataEnabled;
 
-  BS.DeviceManager.connectedDevices.forEach((device) => {
+  BW.DeviceManager.connectedDevices.forEach((device) => {
     if (isSensorDataEnabled) {
       console.log(device, sensorConfiguration);
       device.setSensorConfiguration(sensorConfiguration);
@@ -198,13 +198,13 @@ function updateToggleSensorDataCheckbox() {
     (sensorRate) => sensorRate == 0,
   );
   toggleSensorDataCheckbox.disabled =
-    isSensorConfigurationZero || BS.DeviceManager.connectedDevices.length == 0;
+    isSensorConfigurationZero || BW.DeviceManager.connectedDevices.length == 0;
 }
 window.addEventListener("sensorConfiguration", (event) => {
   updateToggleSensorDataCheckbox();
 });
 
-BS.DeviceManager.addEventListener("deviceIsConnected", () => {
+BW.DeviceManager.addEventListener("deviceIsConnected", () => {
   updateToggleSensorDataCheckbox();
 });
 
@@ -259,14 +259,14 @@ let isRecording = false;
  * @type {Object}
  * @property {string} id
  * @property {string} name
- * @property {BS.DeviceType} type
+ * @property {BW.DeviceType} type
  * @property {SensorTypeData[]} sensorData
  */
 
 /**
  * @typedef SensorTypeData
  * @type {Object}
- * @property {BS.ContinuousSensorType} sensorType
+ * @property {BW.ContinuousSensorType} sensorType
  * @property {number} initialTimestamp ms
  * @property {number} dataRate ms
  * @property {Object[]} data
@@ -429,10 +429,10 @@ function updateRecordingCountdown(recordingCountdown) {
 
 /**
  * vibrates all connected insoles with a single waveformEffect
- * @param {BS.VibrationWaveformEffect} effect
+ * @param {BW.VibrationWaveformEffect} effect
  */
 function vibrate(effect) {
-  BS.DeviceManager.connectedDevices.forEach((device) => {
+  BW.DeviceManager.connectedDevices.forEach((device) => {
     device.triggerVibration([
       {
         type: "waveformEffect",
@@ -606,7 +606,12 @@ window.addEventListener("recordingsUpdate", () => {
 
 // LOCAL STORAGE
 
-const localStorageKey = "BS.Recordings";
+const localStorageKey = "BW.Recordings";
+// (saved under "BS.Recordings" before the rename to BrilliantWear: moved to the new key once)
+if (localStorage.getItem(localStorageKey) == null && localStorage.getItem("BS.Recordings") != null) {
+  localStorage.setItem(localStorageKey, localStorage.getItem("BS.Recordings"));
+  localStorage.removeItem("BS.Recordings");
+}
 
 function loadRecordingsFromLocalStorage() {
   const recordingsString = localStorage.getItem(localStorageKey);

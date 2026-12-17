@@ -1,18 +1,18 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 import * as THREE from "../utils/three/three.module.min.js";
-window.BS = BS;
-console.log({ BS });
-BS.setAllConsoleLevelFlags({ log: false });
-//BS.setConsoleLevelFlagsForType("EventDispatcher", { log: true });
+window.BW = BW;
+console.log({ BW });
+BW.setAllConsoleLevelFlags({ log: false });
+//BW.setConsoleLevelFlagsForType("EventDispatcher", { log: true });
 
 // VIBRATION
 
 /**
  * vibrates all connected insoles with a single waveformEffect - use to indicate stuff
- * @param {BS.VibrationWaveformEffect} effect
+ * @param {BW.VibrationWaveformEffect} effect
  */
 function vibrate(effect) {
-  BS.DeviceManager.connectedDevices.forEach((device) => {
+  BW.DeviceManager.connectedDevices.forEach((device) => {
     device.triggerVibration([
       {
         type: "waveformEffect",
@@ -29,7 +29,7 @@ const availableDeviceTemplate = document.getElementById(
   "availableDeviceTemplate",
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -78,14 +78,14 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const { availableDevices } = event.message;
   onAvailableDevices(availableDevices);
 });
@@ -95,7 +95,7 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  const device = new BS.Device();
+  const device = new BW.Device();
   device.connect();
 });
 window.addEventListener("createNeuralNetwork", () => {
@@ -110,7 +110,7 @@ const connectedDeviceTemplate = document.getElementById(
   "connectedDeviceTemplate",
 );
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   console.log("deviceConnected", device);
   const connectedDeviceContainer = connectedDeviceTemplate.content
@@ -169,14 +169,14 @@ const selectedDeviceTemplate = document.getElementById(
 /** @type {Object.<string, HTMLElement>} */
 const selectedDeviceContainers = {};
 
-/** @type {BS.Device[]} */
+/** @type {BW.Device[]} */
 const selectedDevices = [];
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function isDeviceSelected(device) {
   return selectedDevices.includes(device);
 }
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function selectDevice(device) {
   if (isDeviceSelected(device)) {
     console.log("device already selected");
@@ -230,7 +230,7 @@ function selectDevice(device) {
   );
 }
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function deselectDevice(device) {
   if (!isDeviceSelected(device)) {
     console.log("device already not selected");
@@ -250,7 +250,7 @@ function deselectDevice(device) {
   );
 }
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function toggleDeviceSelection(device) {
   if (isDeviceSelected(device)) {
     deselectDevice(device);
@@ -261,14 +261,14 @@ function toggleDeviceSelection(device) {
 
 // TASK
 
-/** @type {BS.TfliteTask} */
+/** @type {BW.TfliteTask} */
 let task = "classification";
 
 /** @type {HTMLSelectElement} */
 const taskSelect = document.getElementById("task");
 /** @type {HTMLOptGroupElement} */
 const taskSelectOptgroup = taskSelect.querySelector("optgroup");
-BS.TfliteTasks.forEach((task) => {
+BW.TfliteTasks.forEach((task) => {
   taskSelectOptgroup.appendChild(new Option(task));
 });
 taskSelect.addEventListener("input", () => {
@@ -289,7 +289,7 @@ window.addEventListener("loadConfig", () => {
 
 // INPUTS
 
-/** @type {BS.ContinuousSensorType[]} */
+/** @type {BW.ContinuousSensorType[]} */
 let sensorTypes = [];
 function getInputs() {
   /** @type {string[]} */
@@ -299,7 +299,7 @@ function getInputs() {
       case "pressure":
         for (
           let index = 0;
-          index < BS.DefaultNumberOfPressureSensors;
+          index < BW.DefaultNumberOfPressureSensors;
           index++
         ) {
           _inputs.push(`${sensorType}.${index}`);
@@ -343,7 +343,7 @@ const sensorTypeTemplate = document.getElementById("sensorTypeTemplate");
 /** @type {Object.<string, HTMLElement>} */
 const sensorTypeContainers = {};
 
-BS.TfliteSensorTypes.forEach((sensorType) => {
+BW.TfliteSensorTypes.forEach((sensorType) => {
   const sensorTypeContainer = sensorTypeTemplate.content
     .cloneNode(true)
     .querySelector(".sensorType");
@@ -359,8 +359,8 @@ BS.TfliteSensorTypes.forEach((sensorType) => {
     }
     sensorTypes.sort(
       (a, b) =>
-        BS.ContinuousSensorTypes.indexOf(a) -
-        BS.ContinuousSensorTypes.indexOf(b),
+        BW.ContinuousSensorTypes.indexOf(a) -
+        BW.ContinuousSensorTypes.indexOf(b),
     );
     console.log("sensorTypes", sensorTypes);
     window.dispatchEvent(
@@ -674,7 +674,7 @@ window.addEventListener("createNeuralNetwork", () => {
 
 // ADD DATA
 
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const sensorConfiguration = {};
 window.addEventListener("createNeuralNetwork", () => {
   sensorTypes.forEach((sensorType) => {
@@ -711,7 +711,7 @@ toggleSensorDataInputs.forEach((toggleSensorDataInput) => {
   });
 });
 
-/** @param {BS.SensorConfiguration} sensorConfiguration */
+/** @param {BW.SensorConfiguration} sensorConfiguration */
 function setSensorConfiguration(sensorConfiguration) {
   selectedDevices.forEach((device) => {
     device.setSensorConfiguration(sensorConfiguration);
@@ -773,21 +773,21 @@ async function addData() {
 
 /** @typedef {Object.<string, number>} SensorData */
 /** @typedef {Object.<string, SensorData[]>} DeviceData */
-/** @typedef {BS.DeviceData[]} DevicesData */
+/** @typedef {BW.DeviceData[]} DevicesData */
 
-/** @param {BS.DeviceData} deviceData */
+/** @param {BW.DeviceData} deviceData */
 function didFinishCollectingDeviceData(deviceData) {
   return Object.values(deviceData).every(
     (sensorData) => sensorData.length >= numberOfSamples,
   );
 }
-/** @param {BS.DevicesData} devicesData */
+/** @param {BW.DevicesData} devicesData */
 function didFinishCollectingDevicesData(devicesData) {
   return devicesData.every((deviceData) => {
     return didFinishCollectingDeviceData(deviceData);
   });
 }
-/** @param {BS.DevicesData} devicesData */
+/** @param {BW.DevicesData} devicesData */
 function flattenDevicesData(devicesData) {
   /** @type {number[]} */
   const flattenedDevicesData = [];
@@ -804,7 +804,7 @@ const scalars = {
   gyroscope: 1 / 720,
   magnetometer: 1 / 2500,
 };
-/** @param {BS.DeviceData} deviceData */
+/** @param {BW.DeviceData} deviceData */
 function flattenDeviceData(deviceData) {
   /** @type {number[]} */
   const flattenedDeviceData = [];
@@ -819,7 +819,7 @@ function flattenDeviceData(deviceData) {
         case "gyroscope":
         case "magnetometer":
           {
-            /** @type {BS.Vector3} */
+            /** @type {BW.Vector3} */
             const vector3 = sensorData;
             const { x, y, z } = vector3;
 
@@ -831,7 +831,7 @@ function flattenDeviceData(deviceData) {
         case "gameRotation":
         case "rotation":
           {
-            /** @type {BS.Quaternion} */
+            /** @type {BW.Quaternion} */
             const quaternion = sensorData;
             const { x, y, z, w } = quaternion;
             flattenedDeviceData.push(
@@ -841,7 +841,7 @@ function flattenDeviceData(deviceData) {
           break;
         case "pressure":
           {
-            /** @type {BS.PressureData} */
+            /** @type {BW.PressureData} */
             const pressure = sensorData;
             flattenedDeviceData.push(
               ...pressure.sensors.map((sensor) => sensor.rawValue * scalar),
@@ -865,11 +865,11 @@ function flattenDeviceData(deviceData) {
 async function collectData() {
   console.log("collecting data...");
   return new Promise((resolve) => {
-    /** @type {BS.DevicesData} */
+    /** @type {BW.DevicesData} */
     const devicesData = [];
 
     selectedDevices.forEach((device, index) => {
-      /** @type {BS.DeviceData} */
+      /** @type {BW.DeviceData} */
       const deviceData = {};
       sensorTypes.forEach((sensorType) => {
         deviceData[sensorType] = [];
@@ -879,7 +879,7 @@ async function collectData() {
       const onDeviceSensorData = (event) => {
         console.log(`received sensorData data from device #${index}`);
 
-        /** @type {BS.ContinuousSensorType} */
+        /** @type {BW.ContinuousSensorType} */
         const sensorType = event.message.sensorType;
 
         if (!(sensorType in deviceData)) {
@@ -1001,7 +1001,7 @@ window.addEventListener("loadConfig", () => {
   captureDelayInput.dispatchEvent(new Event("input"));
 });
 
-/** @type {BS.ContinuousSensorType[]} */
+/** @type {BW.ContinuousSensorType[]} */
 const thresholdSensorTypes = ["linearAcceleration"];
 
 const thresholdsContainer = document.getElementById("thresholds");
@@ -1117,7 +1117,7 @@ thresholdSensorTypes.forEach((sensorType) => {
 });
 
 const thresholdVector = new THREE.Vector3();
-/** @param {BS.Vector3} vector */
+/** @param {BW.Vector3} vector */
 function getVectorMagnitude(vector) {
   const { x, y, z } = vector;
   thresholdVector.set(x, y, z);
@@ -1127,7 +1127,7 @@ function getVectorMagnitude(vector) {
 const thresholdEuler = new THREE.Euler();
 const thresholdQuaternion = new THREE.Quaternion();
 const identityQuaternion = new THREE.Quaternion();
-/** @param {BS.Vector3} euler */
+/** @param {BW.Vector3} euler */
 function getEulerMagnitude(euler) {
   const { x, y, z } = euler;
   thresholdEuler.set(
@@ -1146,7 +1146,7 @@ window.addEventListener(
           return;
         }
 
-        /** @type {BS.ContinuousSensorType} */
+        /** @type {BW.ContinuousSensorType} */
         const sensorType = event.message.sensorType;
         if (!thresholdSensorTypes.includes(sensorType)) {
           return;
@@ -1812,7 +1812,7 @@ window.addEventListener(
 
 // CONFIG
 
-const configLocalStorageKey = "BS.MachineLearning.Config";
+const configLocalStorageKey = "BW.MachineLearning.Config";
 
 const config = {
   task,

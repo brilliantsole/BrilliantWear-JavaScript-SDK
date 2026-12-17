@@ -92,6 +92,9 @@ class WindowManagerClient {
   static readonly shared: WindowManagerClient;
 
   constructor() {
+    if (typeof window == "undefined") {
+      return; // eg in a web worker
+    }
     addEventListeners(window, this.#boundWindowEventListeners);
 
     this.connect();

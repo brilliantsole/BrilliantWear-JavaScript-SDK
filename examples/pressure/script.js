@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: true });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: true });
 
 // GET DEVICES
 
@@ -11,7 +11,7 @@ const availableDeviceTemplate = document.getElementById(
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
 
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -57,14 +57,14 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const { availableDevices } = event.message;
   onAvailableDevices(availableDevices);
 });
@@ -74,10 +74,10 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
@@ -330,7 +330,7 @@ devicePair.addEventListener("deviceIsConnected", async (event) => {
   if (device.isConnected) {
     console.log(getPressureCalibrationModelIndexeddbKey(device.side));
     loadPressureCalibratonModelButtons[device.side].disabled =
-      !(await BS.isTensorFlowModelAvailable(
+      !(await BW.isTensorFlowModelAvailable(
         getPressureCalibrationModelIndexeddbKey(device.side),
       ));
   } else {
@@ -565,7 +565,7 @@ devicePair.addEventListener(
 
 // SERVER
 
-const websocketClient = new BS.WebSocketClient();
+const websocketClient = new BW.WebSocketClient();
 /** @type {HTMLButtonElement} */
 const toggleServerConnectionButton = document.getElementById(
   "toggleServerConnection",

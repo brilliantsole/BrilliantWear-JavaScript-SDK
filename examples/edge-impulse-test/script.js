@@ -1,6 +1,6 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log(BS);
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log(BW);
 
 // MODEL
 var classifier = new EdgeImpulseClassifier();
@@ -63,7 +63,7 @@ function classify(features) {
 
 // DEVICE
 
-const device = new BS.Device();
+const device = new BW.Device();
 console.log({ device });
 window.device = device;
 
@@ -91,7 +91,7 @@ device.addEventListener("connectionStatus", () => {
 // SENSOR CONFIG
 
 const sensorRate = 20;
-/** @type {BS.TfliteSensorType[]} */
+/** @type {BW.TfliteSensorType[]} */
 const sensorTypes = [];
 if (properties.sensor == 3) {
   sensorTypes.push("camera");
@@ -101,7 +101,7 @@ if (properties.sensor == 3) {
   sensorTypes.push("linearAcceleration", "gyroscope");
 }
 console.log("sensorTypes", sensorTypes);
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const sensorConfiguration = {};
 sensorTypes.forEach((sensorType) => {
   sensorConfiguration[sensorType] = sensorRate;
@@ -297,7 +297,7 @@ const sensorScalars = {
 const time = 600; // ms
 const numberOfSamples = time / sensorRate;
 const numberOfFeaturesInEachSensorType = {};
-BS.TfliteSensorTypes.forEach((sensorType) => {
+BW.TfliteSensorTypes.forEach((sensorType) => {
   switch (sensorType) {
     case "pressure":
       numberOfFeaturesInEachSensorType[sensorType] = 8; // change to 16 for ukaton
@@ -329,7 +329,7 @@ let gestureDelay = 500;
 let isClassifying = false;
 /**
  * @param {number} timestamp
- * @param {BS.TfliteSensorType} sensorType
+ * @param {BW.TfliteSensorType} sensorType
  * @param {number[]} data
  */
 function appendData(timestamp, sensorType, data) {

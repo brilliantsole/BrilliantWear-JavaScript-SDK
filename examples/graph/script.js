@@ -1,39 +1,39 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 import * as three from "../utils/three/three.module.min.js";
 /** @type {import("../utils/three/three.module.min")} */
 const THREE = three;
 window.THREE = THREE;
 
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: true });
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: true });
 
 // DEVICE
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let currentDevice;
 
-/** @param {(device: BS.Device)=>void} callback */
+/** @param {(device: BW.Device)=>void} callback */
 const onCurrentDevice = (callback) => {
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (event.message.device == currentDevice) {
       callback(currentDevice);
     }
   });
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (!currentDevice?.isConnected) {
     onDevice(device);
   }
 });
-BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   const { device } = event.message;
   if (currentDevice == device) {
     console.log("currentDevice is gone");
     currentDevice.removeAllEventListeners();
-    const nextConnectedDevice = BS.DeviceManager.connectedDevices[0];
+    const nextConnectedDevice = BW.DeviceManager.connectedDevices[0];
     console.log("nextConnectedDevice", nextConnectedDevice);
     if (nextConnectedDevice) {
       onDevice(nextConnectedDevice);
@@ -41,7 +41,7 @@ BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   }
 });
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 const onDevice = (device, replaceCurrentDevice = false) => {
   if (currentDevice?.isConnected) {
     if (!replaceCurrentDevice) {
@@ -62,7 +62,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BS.Device.Connect();
+    await BW.Device.Connect();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -112,7 +112,7 @@ onCurrentDevice((device) => {
 const sensorTypeConfigurationTemplate = document.getElementById(
   "sensorTypeConfigurationTemplate",
 );
-BS.ContinuousSensorTypes.forEach((sensorType) => {
+BW.ContinuousSensorTypes.forEach((sensorType) => {
   const sensorTypeConfigurationContainer =
     sensorTypeConfigurationTemplate.content
       .cloneNode(true)
@@ -124,8 +124,8 @@ BS.ContinuousSensorTypes.forEach((sensorType) => {
   const sensorRateInput =
     sensorTypeConfigurationContainer.querySelector(".sensorRate");
   sensorRateInput.value = 0;
-  sensorRateInput.max = BS.MaxSensorRate;
-  sensorRateInput.step = BS.SensorRateStep;
+  sensorRateInput.max = BW.MaxSensorRate;
+  sensorRateInput.step = BW.SensorRateStep;
   sensorRateInput.addEventListener("input", () => {
     const sensorRate = Number(sensorRateInput.value);
     console.log({ sensorType, sensorRate });
@@ -137,9 +137,9 @@ BS.ContinuousSensorTypes.forEach((sensorType) => {
   );
   sensorTypeConfigurationContainer.dataset.sensorType = sensorType;
 });
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function onSensorConfiguration(device) {
-  BS.SensorTypes.forEach((sensorType) => {
+  BW.SensorTypes.forEach((sensorType) => {
     const sensorRate = device.sensorConfiguration[sensorType] ?? 0;
 
     /** @type {HTMLInputElement?} */
@@ -208,9 +208,9 @@ function onSensorConfiguration(device) {
     }
   });
 }
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function updateSensorRateInputs(device) {
-  BS.SensorTypes.forEach((sensorType) => {
+  BW.SensorTypes.forEach((sensorType) => {
     /** @type {HTMLInputElement?} */
     const input = document.querySelector(
       `[data-sensor-type="${sensorType}"] .input`,
@@ -339,7 +339,7 @@ window.chartContainers = chartContainers;
 
 /** @type {HTMLTemplateElement} */
 const chartTemplate = document.getElementById("chartTemplate");
-BS.ContinuousSensorTypes.forEach((sensorType) => {
+BW.ContinuousSensorTypes.forEach((sensorType) => {
   const chartContainer = chartTemplate.content
     .cloneNode(true)
     .querySelector(".chart");
@@ -666,9 +666,9 @@ document.addEventListener("keypress", (event) => {
   }
 });
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function addSensorDataEventListeners(device) {
-  BS.ContinuousSensorTypes.forEach((sensorType) => {
+  BW.ContinuousSensorTypes.forEach((sensorType) => {
     const chart = charts[sensorType];
     if (!chart) {
       return;
@@ -678,7 +678,7 @@ function addSensorDataEventListeners(device) {
       let { timestamp, [sensorType]: data } = event.message;
 
       if (sensorType == "pressure") {
-        /** @type {BS.PressureData} */
+        /** @type {BW.PressureData} */
         let pressure = data;
         data = pressure.sensors.map((sensor) => sensor.normalizedValue);
       }
@@ -707,7 +707,7 @@ function addSensorDataEventListeners(device) {
           break;
         case "pressure":
           {
-            /** @type {BS.PressureData} */
+            /** @type {BW.PressureData} */
             let pressure = event.message.pressure;
             charts.pressureMetadata._appendData(timestamp, {
               sum: pressure.normalizedSum,

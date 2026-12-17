@@ -1,0 +1,254 @@
+/* the editor's styles (and the shared colors, buttons, panels) are in ../utils/display-editor/editor.css */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-wrap: wrap;
+}
+header h1 {
+  font-size: 17px;
+  margin: 0 8px;
+}
+.spacer {
+  flex: 1;
+}
+.stats {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+label.inline,
+label.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+main {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+}
+#previewSection {
+  grid-column: 1 / -1;
+}
+
+/* SHEET PANEL */
+
+#sheetPanel label {
+  display: block;
+  margin: 4px 0;
+  font-size: 13px;
+}
+#sheetPanel label.check {
+  display: flex;
+}
+#sheetPanel input[type="text"],
+#sheetPanel input[type="search"],
+#sheetPanel select,
+#sheetPanel textarea {
+  width: 100%;
+}
+#sheetPanel input[type="number"] {
+  width: 5em;
+}
+textarea,
+input[type="text"],
+input[type="search"],
+input[type="number"] {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+textarea {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 4px 0;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 8px;
+}
+.grid2 select {
+  width: 100%;
+}
+details summary {
+  cursor: pointer;
+  margin: 10px 0 4px;
+}
+details summary h2 {
+  display: inline;
+}
+.spritesHeader {
+  margin-top: 12px;
+}
+
+#sprites {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 4px;
+  margin-top: 6px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.spriteTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--panel);
+  min-width: 0;
+}
+.spriteTile:hover {
+  border-color: var(--accent);
+}
+.spriteTile.selected {
+  outline: 2px solid var(--accent);
+}
+.spriteTile canvas {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  background: black;
+  border-radius: 3px;
+  image-rendering: pixelated;
+}
+.spriteTile span {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spriteTile.combining span {
+  color: var(--cat-sprite);
+}
+
+/* EDITOR */
+
+#spriteProperties {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+#spriteProperties h2 {
+  margin: 0;
+}
+#spriteProperties input[type="number"] {
+  width: 4.5em;
+}
+#editorSection .displayEditor {
+  grid-template-columns: 170px minmax(300px, 1fr) minmax(340px, 1.2fr);
+}
+@media (max-width: 1400px) {
+  #editorSection .displayEditor {
+    grid-template-columns: minmax(300px, 1fr) minmax(340px, 1.2fr);
+  }
+  #editorSection .displayEditor .palettePanel {
+    grid-column: 1 / -1;
+  }
+  #editorSection .displayEditor [data-part="blockPalette"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+  #editorSection .displayEditor [data-part="blockPalette"] h3 {
+    margin: 0 4px 0 8px;
+  }
+  #editorSection .displayEditor .paletteBlock {
+    width: auto;
+    margin: 0;
+  }
+}
+#editorSection .displayPanel {
+  position: static;
+  max-height: none;
+}
+
+/* PREVIEW */
+
+.previewLayout {
+  display: grid;
+  grid-template-columns: minmax(300px, 1fr) minmax(360px, 1.4fr);
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .previewLayout {
+    grid-template-columns: 1fr;
+  }
+}
+.previewControls textarea {
+  width: 100%;
+  font-size: 14px;
+  font-family: system-ui, sans-serif;
+}
+.previewControls label {
+  font-size: 13px;
+}
+.previewControls select {
+  max-width: 100%;
+}
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px 10px;
+}
+.grid3 label {
+  display: flex;
+  flex-direction: column;
+}
+.grid3 label.check {
+  flex-direction: row;
+}
+.grid3 input[type="number"] {
+  width: 100%;
+}
+#preview {
+  width: 100%;
+  background: black;
+  border-radius: 6px;
+}
+#status {
+  position: fixed;
+  bottom: 8px;
+  left: 12px;
+  background: var(--panel);
+  padding: 2px 8px;
+  border-radius: 6px;
+  margin: 0;
+}
+#status:empty {
+  display: none;
+}

@@ -1,6 +1,6 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log(BS);
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log(BW);
 
 // MODEL
 var classifier = new EdgeImpulseClassifier();
@@ -58,7 +58,7 @@ function classify(features) {
 
 // DEVICE
 
-const device = new BS.Device();
+const device = new BW.Device();
 console.log({ device });
 window.device = device;
 
@@ -86,9 +86,9 @@ device.addEventListener("connectionStatus", () => {
 // SENSOR CONFIG
 
 const sensorRate = 20;
-/** @type {BS.SensorType[]} */
+/** @type {BW.SensorType[]} */
 const sensorTypes = ["acceleration"];
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const sensorConfiguration = {};
 sensorTypes.forEach((sensorType) => {
   sensorConfiguration[sensorType] = sensorRate;
@@ -145,7 +145,7 @@ const sensorScalars = {
 const time = 600; // ms
 const numberOfSamples = time / sensorRate;
 const numberOfFeaturesInEachSensorType = {};
-BS.SensorTypes.forEach((sensorType) => {
+BW.SensorTypes.forEach((sensorType) => {
   switch (sensorType) {
     case "pressure":
       numberOfFeaturesInEachSensorType[sensorType] = 8; // change to 16 for ukaton
@@ -178,7 +178,7 @@ let gestureDelay = 1000;
 let isClassifying = false;
 /**
  * @param {number} timestamp
- * @param {BS.SensorType} sensorType
+ * @param {BW.SensorType} sensorType
  * @param {number[]} data
  */
 function appendData(timestamp, sensorType, data) {

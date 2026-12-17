@@ -1,6 +1,6 @@
 import { DisplayBezierCurve, DisplayBezierCurveType, DisplayPixelDepth, DisplayPointDataType, DisplayWireframe } from "./DisplayManager.ts";
 import { DisplayContextCommandType } from "./DisplayContextCommand.ts";
-import { DisplayAlignment, DisplayAlignmentDirection, DisplayDirection, DisplaySegmentCap } from "./DisplayContextState.ts";
+import { DisplayAlignment, DisplayAlignmentDirection, DisplayDirection, DisplaySegmentCap, DisplayFillRule } from "./DisplayContextState.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
 export declare function formatRotation(rotation: number, isRadians?: boolean, isSigned?: boolean): number;
 export declare function parseRotation(formattedRotation: number, isRadians?: boolean, isSigned?: boolean): number;
@@ -11,6 +11,7 @@ export declare const displayScaleStep = 0.002;
 export declare function formatScale(scale: number): number;
 export declare function parseScale(scale: number): number;
 export declare function roundScale(scale: number): number;
+export declare function assertValidFillRule(fillRule: DisplayFillRule): void;
 export declare function assertValidSegmentCap(segmentCap: DisplaySegmentCap): void;
 export declare function assertValidColorValue(name: string, value: number): void;
 export declare function assertValidColor(color: DisplayColorRGB): void;
@@ -60,7 +61,19 @@ export declare function assertValidAlignmentDirection(direction: DisplayAlignmen
 export declare const displayCurveTypeToNumberOfControlPoints: Record<DisplayBezierCurveType, number>;
 export declare const displayCurveTolerance = 2;
 export declare const displayCurveToleranceSquared: number;
-export declare const maxNumberOfDisplayCurvePoints = 200;
+export declare const minNumberOfDisplayPolygonPoints = 3;
+export declare const maxNumberOfDisplayPolygonPoints = 255;
+export declare const maxNumberOfDisplayCurvePoints = 255;
+export declare const maxNumberOfDisplaySegmentsPoints = 255;
+/**
+ * Segment radii are sent in 1/16 px (uint16), so strokes can be thinner than 2px (eg 1px: radius 0.5), up to
+ * 4095.9375 px. The firmware divides by the same (DISPLAY_SEGMENT_RADIUS_SCALE)
+ */
+export declare const displaySegmentRadiusScale = 16;
+export declare const maxDisplaySegmentRadius: number;
+export declare function serializeSegmentRadius(segmentRadius: number): number;
+export declare function parseSegmentRadius(value: number): number;
+export declare function assertValidPolygonNumberOfPoints(numberOfPoints: number, name?: string): void;
 export declare function assertValidNumberOfControlPoints(curveType: DisplayBezierCurveType, controlPoints: Vector2[], isPath?: boolean): void;
 export declare function getNumberOfConrolPoints(curveType: DisplayBezierCurveType, isPath?: boolean): number;
 export declare function assertValidPathNumberOfControlPoints(curveType: DisplayBezierCurveType, controlPoints: Vector2[]): void;

@@ -1,14 +1,14 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: true });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: true });
 
-const client = new BS.WebSocketClient();
+const client = new BW.WebSocketClient();
 console.log({ client });
 
 window.client = client;
 
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 window.devicePair = devicePair;
 
 // SCENE SETUP
@@ -416,7 +416,7 @@ toggleShowDiscoveredDevicesEntity.addEventListener("click", () => {
 });
 
 client.addEventListener("discoveredDevice", (event) => {
-  /** @type {BS.DiscoveredDevice} */
+  /** @type {BW.DiscoveredDevice} */
   const discoveredDevice = event.message.discoveredDevice;
   let discoveredDeviceEntity =
     discoveredDeviceEntities[discoveredDevice.bluetoothId];
@@ -439,7 +439,7 @@ client.addEventListener("discoveredDevice", (event) => {
     });
 
     const deviceIsConnectedListener = (event) => {
-      /** @type {BS.Device} */
+      /** @type {BW.Device} */
       const device = event.message.device;
       console.log("deviceIsConnected", device);
       if (device.bluetoothId != discoveredDevice.bluetoothId) {
@@ -447,13 +447,13 @@ client.addEventListener("discoveredDevice", (event) => {
       }
       onDevice(device);
     };
-    BS.DeviceManager.addEventListener(
+    BW.DeviceManager.addEventListener(
       "deviceIsConnected",
       deviceIsConnectedListener,
     );
 
     let addedEventListeners = false;
-    /** @param {BS.Device} device */
+    /** @param {BW.Device} device */
     const onDevice = (device) => {
       if (addedEventListeners) {
         return;
@@ -465,7 +465,7 @@ client.addEventListener("discoveredDevice", (event) => {
         updateDiscoveredDeviceEntity(discoveredDevice);
       });
       updateDiscoveredDeviceEntity(discoveredDevice);
-      BS.DeviceManager.removeEventListener(
+      BW.DeviceManager.removeEventListener(
         "deviceIsConnected",
         deviceIsConnectedListener,
       );
@@ -484,7 +484,7 @@ client.addEventListener("discoveredDevice", (event) => {
   updateDiscoveredDeviceEntity(discoveredDevice);
 });
 
-/** @param {BS.DiscoveredDevice} discoveredDevice */
+/** @param {BW.DiscoveredDevice} discoveredDevice */
 function updateDiscoveredDeviceEntity(discoveredDevice) {
   const discoveredDeviceEntity =
     discoveredDeviceEntities[discoveredDevice.bluetoothId];
@@ -554,7 +554,7 @@ window.addEventListener("screenMode", () => {
   );
 });
 
-/** @param {BS.DiscoveredDevice} discoveredDevice */
+/** @param {BW.DiscoveredDevice} discoveredDevice */
 function removeDiscoveredDeviceEntity(discoveredDevice) {
   const discoveredDeviceEntity =
     discoveredDeviceEntities[discoveredDevice.bluetoothId];
@@ -570,7 +570,7 @@ function removeDiscoveredDeviceEntity(discoveredDevice) {
 }
 
 client.addEventListener("expiredDiscoveredDevice", (event) => {
-  /** @type {BS.DiscoveredDevice} */
+  /** @type {BW.DiscoveredDevice} */
   const discoveredDevice = event.message.discoveredDevice;
   removeDiscoveredDeviceEntity(discoveredDevice);
 });
@@ -619,8 +619,8 @@ toggleShowAvailableDevicesEntity.addEventListener("click", () => {
   }
 });
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
-  /** @type {BS.Device[]} */
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
+  /** @type {BW.Device[]} */
   const availableDevices = event.message.availableDevices;
   console.log({ availableDevices });
 
@@ -652,7 +652,7 @@ BS.DeviceManager.addEventListener("availableDevices", (event) => {
   });
 });
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 function updateAvailableDeviceEntity(device) {
   const availableDeviceEntity = availableDeviceEntities[device.bluetoothId];
   if (!availableDeviceEntity) {
@@ -709,7 +709,7 @@ window.addEventListener("screenMode", () => {
     text,
   });
   availableDevicesEntity.object3D.visible = isAvailableDevicesMode;
-  BS.DeviceManager.availableDevices.forEach((availableDevice) => {
+  BW.DeviceManager.availableDevices.forEach((availableDevice) => {
     updateAvailableDeviceEntity(availableDevice);
   });
 });
@@ -749,7 +749,7 @@ function setPositionMode(newPositionMode) {
   }
   positionMode = newPositionMode;
 
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const sensorConfiguration = {
     linearAcceleration: 0,
     acceleration: 0,
@@ -787,7 +787,7 @@ function setOrientationMode(newOrientationMode) {
   }
   orientationMode = newOrientationMode;
 
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const sensorConfiguration = {
     gameRotation: 0,
     rotation: 0,
@@ -825,7 +825,7 @@ function setPressureMode(newPressureMode) {
   }
   pressureMode = newPressureMode;
 
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const sensorConfiguration = {
     pressure: 0,
   };
@@ -845,7 +845,7 @@ function setPressureMode(newPressureMode) {
 
 const devicePairEntity = scene.querySelector(".devicePair");
 
-/** @type {BS.SensorType[]} */
+/** @type {BW.SensorType[]} */
 const sensorTypes = [
   "pressure",
   "linearAcceleration",
@@ -1022,7 +1022,7 @@ devicePair.sides.forEach((side) => {
 
   const interpolatedPosition = new THREE.Vector3();
 
-  /** @param {BS.Vector3} position */
+  /** @param {BW.Vector3} position */
   const updatePosition = (position) => {
     interpolatedPosition.copy(position).multiplyScalar(positionScalar);
     insolePositionEntity.object3D.position.lerp(
@@ -1042,7 +1042,7 @@ devicePair.sides.forEach((side) => {
 
   const targetQuaternion = new THREE.Quaternion();
   /**
-   * @param {BS.Quaternion} quaternion
+   * @param {BW.Quaternion} quaternion
    * @param {boolean} applyOffset
    */
   const updateOrientation = (quaternion, applyOffset = false) => {
@@ -1064,14 +1064,14 @@ devicePair.sides.forEach((side) => {
   const gyroscopeQuaternion = new THREE.Quaternion();
 
   devicePair.addEventListener("deviceSensorData", (event) => {
-    /** @type {BS.Device} */
+    /** @type {BW.Device} */
     const device = event.message.device;
 
     if (device.side != side) {
       return;
     }
 
-    /** @type {BS.SensorType} */
+    /** @type {BW.SensorType} */
     const sensorType = event.message.sensorType;
 
     if (sensorType == positionMode) {
@@ -1080,7 +1080,7 @@ devicePair.sides.forEach((side) => {
         case "gravity":
         case "linearAcceleration":
           {
-            /** @type {BS.Vector3} */
+            /** @type {BW.Vector3} */
             const position = event.message[sensorType];
             updatePosition(position);
           }
@@ -1213,14 +1213,14 @@ devicePair.sides.forEach((side) => {
   });
 
   devicePair.addEventListener("devicePressure", (event) => {
-    /** @type {BS.Device} */
+    /** @type {BW.Device} */
     const device = event.message.device;
 
     if (device.side != side) {
       return;
     }
 
-    /** @type {BS.PressureData} */
+    /** @type {BW.PressureData} */
     const pressure = event.message.pressure;
 
     pressure.sensors.forEach((sensor, index) => {

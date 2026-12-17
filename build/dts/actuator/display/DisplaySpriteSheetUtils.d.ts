@@ -1,37 +1,61 @@
 import { DisplayBezierCurve, DisplaySize } from "./DisplayManager.ts";
 import { DisplayContextCommand } from "./DisplayContextCommand.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
-import opentype, { type Font } from "opentype.js";
+import * as opentype from "opentype.js";
+import type { Font } from "opentype.js";
 import { Vector2 } from "../../utils/MathUtils.ts";
 import { DisplayContextState } from "./DisplayContextState.ts";
+/** offset in unscaled sprite pixels: `along` the sprites direction, `across` toward the next line */
+export type DisplaySpriteOffset = {
+    along?: number;
+    across?: number;
+};
+/**
+ * moves the cursor for the rest of the line (e.g. kerning, or a baseline shift with `across`).
+ * A number is an `along` offset: negative pulls the next sprites closer
+ */
+export type DisplaySpriteShiftOp = {
+    shift: number | DisplaySpriteOffset;
+};
+/**
+ * draws the next sprite centered over the previous sprite without advancing (like a combining sprite),
+ * optionally offset - e.g. to place a diacritic by hand
+ */
+export type DisplaySpriteAttachOp = {
+    attach: true | DisplaySpriteOffset;
+};
+/** a positioning op inside a sprite line (sent as the reserved sprite index 255) */
+export type DisplaySpriteOp = DisplaySpriteShiftOp | DisplaySpriteAttachOp;
+/** a sprite name, or a positioning op */
+export type DisplaySpriteLineEntry = string | DisplaySpriteOp;
 export type DisplaySpriteSubLine = {
     spriteSheetName: string;
-    spriteNames: string[];
+    /** sprite names, optionally mixed with positioning ops ({shift} / {attach}) */
+    spriteNames: DisplaySpriteLineEntry[];
 };
 export type DisplaySpriteLine = DisplaySpriteSubLine[];
 export type DisplaySpriteLines = DisplaySpriteLine[];
 export type DisplaySpriteSerializedSubLine = {
     spriteSheetIndex: number;
-    spriteIndices: number[];
+    /** sprite indices, optionally mixed with positioning ops */
+    spriteIndices: (number | DisplaySpriteOp)[];
 };
 export type DisplaySpriteSerializedLine = DisplaySpriteSerializedSubLine[];
 export type DisplaySpriteSerializedLines = DisplaySpriteSerializedLine[];
-export type DisplaySpritePaletteSwap = {
-    name: string;
-    numberOfColors: number;
-    spriteColorIndices: number[];
-};
 export type DisplaySprite = {
     name: string;
     width: number;
     height: number;
-    paletteSwaps?: DisplaySpritePaletteSwap[];
+    /**
+     * drawn centered over the previous sprite in a sprite line, without advancing
+     * (e.g. a diacritic) - so "é" can be "e" + a combining "´"
+     */
+    combining?: boolean;
+    /** (combining sprites from fontToSpriteSheet) sits above its base, so it's raised over tall bases and other marks */
+    markAbove?: boolean;
+    /** (letters from fontToSpriteSheet) taller than the x-height (capitals, ascenders): marks above it are raised */
+    tall?: boolean;
     commands: DisplayContextCommand[];
-};
-export type DisplaySpriteSheetPaletteSwap = {
-    name: string;
-    numberOfColors: number;
-    spriteColorIndices: number[];
 };
 export type DisplaySpriteSheetPalette = {
     name: string;
@@ -50,15 +74,42 @@ export type DisplaySpriteSheetMetrics = {
      * Use it for setSpritesLineHeight, times a factor for looser lines (like a unitless CSS line-height)
      */
     lineHeight: number;
+    /**
+     * px a combining mark above is raised over a tall base (or over another mark above): the font's
+     * cap height - x-height. Set when the sheet has combining marks above
+     */
+    markRaise?: number;
 };
+/** px to add between two sprites (usually negative, eg "A" then "V"): kerning[leftName][rightName] */
+export type DisplaySpriteSheetKerning = Record<string, Record<string, number>>;
 export type DisplaySpriteSheet = {
     name: string;
     metrics?: DisplaySpriteSheetMetrics;
+    /** set by fontToSpriteSheet with `kerning: true`: drawing text with the sheet then applies it */
+    kerning?: DisplaySpriteSheetKerning;
     palettes?: DisplaySpriteSheetPalette[];
-    paletteSwaps?: DisplaySpriteSheetPaletteSwap[];
     sprites: DisplaySprite[];
 };
 export declare const spriteHeaderLength: number;
+/** top bit of a sprite's serialized width marks it as combining */
+export declare const spriteCombiningFlag = 32768;
+export declare const spriteWidthMask = 32767;
+export declare const spriteOpIndex = 255;
+export declare function isSpriteOp(entry: unknown): entry is DisplaySpriteOp;
+export type DisplayResolvedSpriteOp = {
+    attach: boolean;
+    along: number;
+    across: number;
+};
+/** normalizes an op into integer along/across offsets */
+export declare function resolveSpriteOp(op: DisplaySpriteOp): DisplayResolvedSpriteOp;
+/** the bytes for an op, including the leading 255 */
+export declare function serializeSpriteOp(op: DisplaySpriteOp): number[];
+/** parses an op after its leading 255 */
+export declare function parseSpriteOp(dataView: DataView, offset: number): {
+    op: DisplaySpriteOp;
+    offset: number;
+};
 export declare function calculateSpriteSheetHeaderLength(numberOfSprites: number): number;
 export declare function getCurvesPoints(curves: DisplayBezierCurve[]): Vector2[];
 export declare function serializeSpriteSheet(displayManager: DisplayManagerInterface, spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
@@ -95,6 +146,29 @@ export type FontToSpriteSheetOptions = {
      * to keep them from being as wide as "W".
      */
     monospace?: boolean;
+    /**
+     * How accented characters (é, ệ, Ñ...) are included:
+     * "decomposed" (default): as their base letter plus separate accent sprites (combining marks) that the display
+     * draws over the letter, like Unicode's NFD form. Far fewer sprites (e.g. Vietnamese needs ~25 instead of ~135),
+     * and each accent adds 1 byte when drawing. Falls back to "precomposed" for characters whose parts the font
+     * doesn't have, and for marks that attach to a side of the letter (the horn in ơ/ư, the ogonek in ą).
+     * "precomposed": one sprite per accented character, like Unicode's NFC form (the original behavior)
+     */
+    diacritics?: "decomposed" | "precomposed";
+    /**
+     * Store the font's kerning (eg "AV", "To" pulled closer) in the sheet, so drawing text with it nudges those pairs,
+     * like canvas text does. Each nudge costs 2 bytes when drawing (typically 5-10% of character pairs in Latin
+     * text). Default false. Ignored with monospace. Only pairs the font's `kern` table or simple GPOS kerning cover
+     * (opentype.js doesn't read every font's kerning)
+     */
+    kerning?: boolean;
+    /**
+     * Letters that connect to their neighbors (Arabic, Persian, Urdu...) get a sprite for each joined form they need
+     * (initial, medial, final), and drawn text picks the right one, so words are connected like canvas text.
+     * Default true. false: just the separate (isolated) letters - a smaller sheet, with unconnected text.
+     * In the text, a zero-width non-joiner (U+200C) keeps two letters apart, a zero-width joiner (U+200D) connects them
+     */
+    joining?: boolean;
     /** like ctx.fillText / ctx.strokeText (default "fill") */
     style?: "fill" | "stroke";
     /** outline width for style "stroke", like ctx.lineWidth (default 1) */
@@ -137,6 +211,54 @@ export declare const defaultFontToSpriteSheetOptions: FontToSpriteSheetOptions;
 export declare function parseFont(arrayBuffer: ArrayBuffer): Promise<opentype.Font>;
 export declare function getFontUnicodeRange(font: Font): import("../../utils/RangeHelper.ts").Range | undefined;
 export declare const englishRegex: RegExp;
+export type DisplayJoiningForm = "isol" | "init" | "medi" | "fina";
+/** a letter with joined forms (joins its neighbors) */
+export declare function isJoiningCharacter(character: string): boolean;
+/** the sprite name of a letter's joined form, eg "ب.init" (the isolated form is just the letter) */
+export declare function getJoinedFormName(name: string, form: DisplayJoiningForm): string;
+/** lam + alef is drawn as one mandatory ligature (لا) */
+export declare const lamCharacter = "\u0644";
+export declare const alefCharacters: string[];
+/**
+ * the form of each letter (by its index in the string) from its neighbors, like a text shaper.
+ * Letters without joined forms (not Arabic script) are left out
+ */
+export declare function getJoiningForms(string: string): Map<number, DisplayJoiningForm>;
+/** a Unicode combining mark (accents etc, U+0300-036F and others) */
+export declare function isCombiningMark(character: string): boolean;
+/** dotless forms, used under marks above (so "í" isn't drawn with a dot under the accent) */
+export declare const dotlessCharacters: Record<string, string>;
+export type DecomposedCharacter = {
+    /** the base letter (with any side-attached marks still composed, eg "ơ") */
+    base: string;
+    /** combining marks drawn over/under the base, in order */
+    marks: string[];
+};
+/**
+ * splits an accented character into a base letter + combining marks (Unicode NFD), keeping side-attached marks
+ * (horn, ogonek) in the base. Undefined if it doesn't decompose, or if `fonts` are given and lack a part
+ */
+export declare function decomposeCharacter(character: string, fonts?: Font[]): DecomposedCharacter | undefined;
+/** where a combining mark goes relative to the default (centered over/under its base, at its font height) */
+export type DisplayMarkPlacement = {
+    /** raised this many steps (metrics.markRaise each): over tall bases, and stacked over other marks above */
+    level: number;
+    /** beside the previous mark above instead of over it (Vietnamese tone marks next to a circumflex) */
+    side?: "left" | "right";
+};
+/** the marks above drawn so far over the current base */
+export type DisplayMarkCluster = {
+    isTall: boolean;
+    marksAbove: string[];
+};
+/** where the next mark goes in a cluster (and adds it to the cluster) */
+export declare function placeMark(cluster: DisplayMarkCluster, mark: string, isAbove: boolean): DisplayMarkPlacement;
+/** the sprite name of a mark's variant, eg "\u0301.raised.right" */
+export declare function getMarkVariantName(mark: string, { level, side }: DisplayMarkPlacement): string;
+/** how far (px) a mark beside a circumflex is moved from center: its ink starts about where the circumflex ends */
+export declare function getMarkSideOffset(circumflexWidth: number, markWidth: number): number;
+/** how far (px) a mark beside a circumflex is lifted (like fonts' precomposed ấ ầ ẩ) */
+export declare function getMarkSideLift(markRaise: number): number;
 export declare function contourArea(points: Vector2[]): number;
 export type FontMetrics = {
     /** px above the baseline */
@@ -166,12 +288,44 @@ export declare function fontToSpriteSheet(font: Font | Font[], fontSize: number,
 export declare function stringToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
 export declare function getReferencedSprites(sprite: DisplaySprite, spriteSheet: DisplaySpriteSheet): DisplaySprite[];
 export declare function reduceSpriteSheet(spriteSheet: DisplaySpriteSheet, spriteNames: string | string[], requireAll?: boolean): DisplaySpriteSheet;
-export declare function stringToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
+export declare function stringToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+/** called for each character no sprite (or base + marks, or joined form) draws */
+onMissingCharacter?: (character: string) => void): DisplaySpriteLines;
+/**
+ * The characters in `text` these sprite sheets can't draw (each once, in order), eg to make a small sheet with
+ * just those, next to a sheet with a whole alphabet. Accented letters count as covered when their letter and accents
+ * are (diacritics "decomposed"), and invisible characters (zero-width joiners...) are never missing
+ * @example
+ * const missing = getMissingSpriteCharacters("Hello 你好", { english: englishSheet }); // "你好"
+ */
+export declare function getMissingSpriteCharacters(text: string, spriteSheets: Record<string, DisplaySpriteSheet> | DisplaySpriteSheet[]): string;
 export declare function getFontMaxHeight(font: Font, fontSize: number): number;
 export declare function getMaxSpriteSheetSize(spriteSheet: DisplaySpriteSheet): DisplaySize;
 export declare function assertValidSpriteLines(displayManager: DisplayManagerInterface, spriteLines: DisplaySpriteLines): void;
-export declare function getExpandedSpriteLines(spriteLines: DisplaySpriteLines, spriteSheets: Record<string, DisplaySpriteSheet>): DisplaySprite[][];
-export declare function getExpandedSpriteLinesSize(expandedSpritesLines: DisplaySprite[][], contextState: DisplayContextState): {
+/** a sprite, or a positioning op */
+export type DisplayExpandedSpriteLineEntry = DisplaySprite | DisplaySpriteOp;
+export type DisplaySpritePlacement = {
+    sprite: DisplaySprite;
+    /** position of the sprite's start edge along the line, from the line's start (unscaled sprite pixels) */
+    along: number;
+    /** offset toward the next line (from shift/attach ops) */
+    across: number;
+    /** drawn over the previous sprite (combining sprite or attach op) */
+    isOverlay: boolean;
+};
+/**
+ * lays out one sprite line the same way the firmware does:
+ * - sprites advance by their breadth + spritesSpacing
+ * - shift ops move the cursor (along) or the rest of the line (across)
+ * - combining sprites, and the sprite after an attach op, are centered over the previous
+ *   non-overlay sprite without advancing (so several can stack on one base)
+ */
+export declare function layoutExpandedSpriteLine(entries: DisplayExpandedSpriteLineEntry[], contextState: DisplayContextState): {
+    placements: DisplaySpritePlacement[];
+    breadth: number;
+};
+export declare function getExpandedSpriteLines(spriteLines: DisplaySpriteLines, spriteSheets: Record<string, DisplaySpriteSheet>): DisplayExpandedSpriteLineEntry[][];
+export declare function getExpandedSpriteLinesSize(expandedSpritesLines: DisplayExpandedSpriteLineEntry[][], contextState: DisplayContextState): {
     localSize: {
         width: number;
         height: number;
@@ -186,14 +340,14 @@ export declare function getSpriteLinesMetrics(spriteLines: DisplaySpriteLines, s
     };
     size: DisplaySize;
     lineBreadths: number[];
-    expandedSpritesLines: DisplaySprite[][];
+    expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
     numberOfLines: number;
 };
 export type DisplaySpriteLinesMetrics = {
     localSize: DisplaySize;
     size: DisplaySize;
     lineBreadths: number[];
-    expandedSpritesLines: DisplaySprite[][];
+    expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
     numberOfLines: number;
 };
 export declare function stringToSpriteLinesMetrics(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;

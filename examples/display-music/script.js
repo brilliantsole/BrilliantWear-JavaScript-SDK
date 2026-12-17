@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -31,12 +31,12 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -48,7 +48,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -88,6 +88,9 @@ const getTextColorIndex = () => 1;
 const cursorColor = "#009900";
 
 // DRAW
+// The music is drawn in the canvas helper's draw callback, so every frame the helper draws shows it, including the one
+// it draws itself once a device connects and the sprite sheets are uploaded to it. draw() asks for a frame (the helper
+// draws one at a time, and draws again after the current one if asked meanwhile)
 let isDrawing = false;
 let isWaitingToRedraw = false;
 
@@ -97,25 +100,31 @@ displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
 });
 displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
+  // a frame asked for during the upload
+  if (isWaitingToRedraw) {
+    isWaitingToRedraw = false;
+    draw();
+  }
 });
 
 let didLoad = false;
 const draw = async () => {
-  if (isUploading) {
-    return;
-  }
   if (!didLoad) {
     console.log("hasn't loaded yet");
     return;
   }
-
-  if (isDrawing) {
-    console.warn("busy drawing");
+  if (isUploading) {
     isWaitingToRedraw = true;
     return;
   }
-  isDrawing = true;
+  await displayCanvasHelper.draw();
+};
+window.draw = draw;
 
+displayCanvasHelper.setDrawCallback(() => {
+  if (!didLoad) {
+    return;
+  }
   displayCanvasHelper.setColor(getTextColorIndex(), "white");
 
   displayCanvasHelper.setVerticalAlignment("start");
@@ -206,20 +215,17 @@ const draw = async () => {
       cursorColor,
     );
   }
-  displayCanvasHelper.show();
-};
-window.draw = draw;
+});
 let latestDrawTime = 0;
 
+displayCanvasHelper.addEventListener("draw", () => {
+  isDrawing = true;
+});
 displayCanvasHelper.addEventListener("ready", async () => {
   const now = Date.now();
   console.log(`drawTime: ${now - latestDrawTime}ms`);
 
   isDrawing = false;
-  if (isWaitingToRedraw) {
-    isWaitingToRedraw = false;
-    await draw();
-  }
   if (updateCurrentTime) {
     updateCurrentTime = false;
     onCurrentTimeUpdate();
@@ -403,7 +409,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -502,22 +508,22 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 window.fonts = fonts;
 const fontSize = 36;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
 let fontMetrics;
-/** @type {BS.FontToSpriteSheetOptions} */
+/** @type {BW.FontToSpriteSheetOptions} */
 const fontOptions = {
   render: "vector",
   characterSet: "ascii",
 };
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
-  const range = BS.getFontUnicodeRange(font);
+  const range = BW.getFontUnicodeRange(font);
   if (!range) {
     return;
   }
@@ -534,7 +540,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BS.fontToSpriteSheet(
+    const spriteSheet = await BW.fontToSpriteSheet(
       font,
       fontSize,
       "english",
@@ -561,7 +567,7 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
 const selectFont = async (newFontName) => {
@@ -574,8 +580,8 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   //await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
   await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
@@ -1063,7 +1069,7 @@ const setIsPlaying = async (newIsPlaying) => {
 
 // SPRITE SHEET
 
-/** @type {Record<number, BS.DisplaySpriteSheet>} */
+/** @type {Record<number, BW.DisplaySpriteSheet>} */
 const spriteSheets = [];
 /** @param {number} systemIndex */
 const createOsmdSystemSpriteSheet = async (systemIndex) => {
@@ -1120,17 +1126,21 @@ const createOsmdSystemSpriteSheet = async (systemIndex) => {
   // testDiv.style.left = `${box.left + window.scrollX}px`;
   // testDiv.style.top = `${box.top + window.scrollY}px`;
 
-  const spriteSheet = await BS.svgToSpriteSheet(
-    systemSvg,
-    `system-${systemIndex}`,
-    "svg",
-    2,
-    "palette",
-    {
-      height: box.height,
-      width: box.width,
-    },
-  );
+  // a copy without display="none" to convert (the one on the page stays hidden, but an SVG that isn't displayed
+  // converts to nothing)
+  const svgToConvert = systemSvg.cloneNode(true);
+  svgToConvert.removeAttribute("display");
+
+  // white on the display's black (the music's own black would be black on black)
+  const spriteSheet = await BW.svgToSpriteSheet(svgToConvert, {
+    name: `system-${systemIndex}`,
+    spriteName: "svg",
+    numberOfColors: 2,
+    paletteName: "palette",
+    colors: ["black", "white"],
+    height: box.height,
+    width: box.width,
+  });
   //console.log("spriteSheet", spriteSheet);
   spriteSheets[systemIndex] = spriteSheet;
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
@@ -1271,7 +1281,7 @@ const getCursorByTime = (time) => {
 window.getCursorByTime = getCursorByTime;
 
 // INSOLE
-const insoleDevice = new BS.Device();
+const insoleDevice = new BW.Device();
 const toggleInsoleConnectionButton = document.getElementById(
   "toggleInsoleConnection",
 );
@@ -1291,7 +1301,7 @@ insoleDevice.addEventListener("connectionStatus", (event) => {
   }
   toggleInsoleConnectionButton.innerText = text;
 });
-/** @type {BS.TfliteFileConfiguration} */
+/** @type {BW.TfliteFileConfiguration} */
 const tfliteConfiguration = {
   name: "kickStompTap",
   task: "classification",

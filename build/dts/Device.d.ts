@@ -151,6 +151,13 @@ declare class Device {
     get _fileTransferManager(): FileTransferManager;
     get fileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
     get maxFileLength(): number;
+    /** send files LZ4-compressed when the device accepts their type compressed and it saves at least 10% (default true) */
+    get compressFiles(): boolean;
+    set compressFiles(compressFiles: boolean);
+    /** the file types the device accepts compressed */
+    get compressibleFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** whether the current (or last) file transfer is of a compressed file */
+    get isFileTransferCompressed(): boolean;
     get validFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
     sendFile(fileType: FileType, file: FileLike): Promise<boolean>;
     receiveFile(fileType: FileType): Promise<boolean>;
@@ -294,6 +301,7 @@ declare class Device {
     get setDisplayIgnoreFill(): (ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get setDisplayIgnoreLine(): (ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get setDisplayFillBackground(): (fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
+    get setDisplayFillRule(): (fillRule: import("./index.ts").DisplayFillRule, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get setDisplayLineWidth(): (lineWidth: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get setDisplayRotation(): (rotation: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get clearDisplayRotation(): (sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
@@ -329,19 +337,21 @@ declare class Device {
     get drawDisplayArc(): (offsetX: number, offsetY: number, radius: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get drawDisplayArcEllipse(): (offsetX: number, offsetY: number, radiusX: number, radiusY: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get drawDisplayBitmap(): (offsetX: number, offsetY: number, bitmap: import("./index.ts").DisplayBitmap, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
-    get imageToDisplayBitmap(): (image: HTMLImageElement, width: number, height: number, numberOfColors?: number) => Promise<{
+    get imageToDisplayBitmap(): (image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: import("./index.ts").DisplayImageOptions) => Promise<{
         blob: Blob;
         bitmap: import("./index.ts").DisplayBitmap;
     }>;
-    get quantizeDisplayImage(): (image: HTMLImageElement, width: number, height: number, numberOfColors: number) => Promise<{
-        blob: Blob;
+    get quantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: import("./index.ts").DisplayImageOptions) => Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    get resizeAndQuantizeDisplayImage(): (image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]) => Promise<{
-        blob: Blob;
+    get resizeAndQuantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: import("./index.ts").DisplayImageOptions) => Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     get setDisplayContextState(): (newState: import("./actuator/display/DisplayContextState.ts").PartialDisplayContextState, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;
     get selectDisplayBitmapColor(): (bitmapColorIndex: number, colorIndex: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: import("./index.ts").DisplayCanvasHelper) => Promise<void>;

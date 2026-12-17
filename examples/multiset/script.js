@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
 
 // CONNECTION START
@@ -596,8 +596,8 @@ const queryMultiSetMapMulti = async (query) => {
  * @property {string[]?} objectCodes
  * @property {string[]?} mapCodes
  * @property {string[]?} mapIds
- * @property {BS.Quaternion} rotation
- * @property {BS.Vector3} position
+ * @property {BW.Quaternion} rotation
+ * @property {BW.Vector3} position
  * @property {string?} message
  */
 
@@ -695,8 +695,8 @@ const multiSetAframeConfig = {
 };
 
 /**
- * @param {BS.Vector3} position
- * @param {BS.Quaternion} rotation
+ * @param {BW.Vector3} position
+ * @param {BW.Quaternion} rotation
  */
 const onMultiSetPose = (position, rotation) => {
   console.log("onMultiSetPose", position, rotation);

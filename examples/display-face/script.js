@@ -1,4 +1,4 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 import * as three from "../utils/three/three.module.min.js";
 
@@ -7,9 +7,9 @@ const THREE = three;
 window.THREE = THREE;
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -37,7 +37,7 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
@@ -50,7 +50,7 @@ device.addEventListener("connected", async () => {
     device.disconnect();
   }
 });
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -62,7 +62,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     //console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -945,7 +945,7 @@ const cameraConfigurationTypeTemplate = document.getElementById(
   "cameraConfigurationTypeTemplate",
 );
 
-BS.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
+BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   switch (cameraConfigurationType) {
     case "redGain":
     case "greenGain":
@@ -1509,7 +1509,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -1608,13 +1608,13 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 const fontSize = 36;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
   const fullName = font.getEnglishName("fullName");
 
@@ -1623,7 +1623,7 @@ const addFont = async (font) => {
 
   console.log(`added font "${fullName}"`);
 
-  const spriteSheet = await BS.fontToSpriteSheet(font, fontSize, "english", {
+  const spriteSheet = await BW.fontToSpriteSheet(font, fontSize, "english", {
     render: "vector",
     characterSet: "ascii",
   });
@@ -1647,7 +1647,7 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
 const selectFont = async (newFontName) => {
@@ -1662,7 +1662,7 @@ const selectFont = async (newFontName) => {
   const spriteSheet = fontSpriteSheets[newFontName];
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight }, selectedFont, fontSize);
   await draw();
 };
@@ -1671,7 +1671,7 @@ await loadFontUrl("https://fonts.googleapis.com/css2?family=Roboto");
 
 // IMAGES
 const imageHeight = 150;
-/** @type {Record<number, {spriteSheet: BS.DisplaySpriteSheet, profileImage: HTMLImageElement}>} */
+/** @type {Record<number, {spriteSheet: BW.DisplaySpriteSheet, profileImage: HTMLImageElement}>} */
 const profileImageSpriteSheets = {};
 /** @param {Profile} profile */
 const createProfileImageSpriteSheet = async (profile) => {
@@ -1701,7 +1701,7 @@ const createProfileImageSpriteSheet = async (profile) => {
       25,
     );
     console.log("roundProfileImage", roundProfileImage);
-    spriteSheet = await BS.canvasToSpriteSheet(
+    spriteSheet = await BW.canvasToSpriteSheet(
       roundProfileImage,
       profile.id,
       profile.id,
@@ -1710,7 +1710,7 @@ const createProfileImageSpriteSheet = async (profile) => {
     );
     console.log("spriteSheet", spriteSheet);
   } else {
-    spriteSheet = await BS.imageToSpriteSheet(
+    spriteSheet = await BW.imageToSpriteSheet(
       profileImage,
       profile.id,
       profile.id,

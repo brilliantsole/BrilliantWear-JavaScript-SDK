@@ -1,14 +1,14 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
-BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-BS.setConsoleLevelFlagsForType("BaseServer", { log: false });
-// BS.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+BW.setConsoleLevelFlagsForType("BaseServer", { log: false });
+// BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
 
 // CONNECT
 
@@ -36,12 +36,12 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -59,7 +59,7 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
+BW.DisplayBrightnesses.forEach((displayBrightness) => {
   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
 });
 setDisplayBrightnessSelect.addEventListener("input", () => {
@@ -73,7 +73,7 @@ setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -442,7 +442,7 @@ const updateClosestPlace = () => {
         });
         //console.log("nodePositions", nodePositions);
         let distance = Infinity;
-        const angleRange = new BS.RangeHelper();
+        const angleRange = new BW.RangeHelper();
         nodePositions.forEach((position) => {
           const { x, y } = position;
           const dx = x - cx;
@@ -781,7 +781,7 @@ const fetchMapData = async () => {
   isFetchingMapData = false;
 };
 
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 const mapSpriteSheet = {
   name: "map",
   sprites: [],
@@ -967,7 +967,7 @@ const createMapDataSprites = async () => {
     });
   } while (didMergeWays);
 
-  /** @type {BS.DisplayContextCommand[]} */
+  /** @type {BW.DisplayContextCommand[]} */
   const drawRoadCommands = [];
   allMergedWays.forEach((mergedWay) => {
     const nodeIndices = mergedWay.flatMap((way) => way.nodes);
@@ -981,19 +981,19 @@ const createMapDataSprites = async () => {
     if (useCurves) {
       drawRoadCommands.push({
         type: "drawCubicBezierCurves",
-        controlPoints: BS.simplifyPointsAsCubicCurveControlPoints(points),
+        controlPoints: BW.simplifyPointsAsCubicCurveControlPoints(points),
       });
     } else {
       drawRoadCommands.push({
         type: "drawSegments",
-        points: BS.simplifyPoints(points, 1),
+        points: BW.simplifyPoints(points, 1),
       });
     }
   });
 
   console.log("drawRoadCommands", drawRoadCommands);
 
-  /** @type {BS.DisplayContextCommand[]} */
+  /** @type {BW.DisplayContextCommand[]} */
   const drawBuildingCommands = [];
   mapData.elements.forEach((el) => {
     if (el.type === "way" && el.nodes) {
@@ -1011,7 +1011,7 @@ const createMapDataSprites = async () => {
         });
         drawBuildingCommands.push({
           type: "drawPolygon",
-          points: BS.simplifyPoints(points),
+          points: BW.simplifyPoints(points),
         });
       }
     }
@@ -1145,7 +1145,7 @@ const keyDownCallback = () => {
 };
 /** @type {Set<string>} */
 const downKeys = new Set();
-const keyDownTimer = new BS.Timer(keyDownCallback, keyDownTimerInterval);
+const keyDownTimer = new BW.Timer(keyDownCallback, keyDownTimerInterval);
 /** @param {KeyboardEvent} event */
 const onKey = (event) => {
   const { key, type } = event;
@@ -1229,7 +1229,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -1328,13 +1328,13 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 const fontSize = 42;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
   const fullName = font.getEnglishName("fullName");
 
@@ -1343,7 +1343,7 @@ const addFont = async (font) => {
 
   console.log(`added font "${fullName}"`);
 
-  const spriteSheet = await BS.fontToSpriteSheet(font, fontSize, "english", {
+  const spriteSheet = await BW.fontToSpriteSheet(font, fontSize, "english", {
     render: "vector",
     characterSet: "ascii",
   });
@@ -1367,10 +1367,10 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 let fontSpriteSheet;
 const selectFont = async (newFontName) => {
   const newFont = fonts[newFontName][0];
@@ -1385,7 +1385,7 @@ const selectFont = async (newFontName) => {
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
   fontSpriteSheet = spriteSheet;
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   //console.log({ spritesLineHeight }, selectedFont, fontSize);
 };
 

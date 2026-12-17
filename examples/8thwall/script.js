@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
 
 // CONNECTION START
@@ -275,7 +275,7 @@ const toggleXR = () => {
   updateToggleXRButton();
 };
 const updateToggleXRButton = async () => {
-  await BS.wait(500);
+  await BW.wait(500);
   toggleXRButton.innerText = XR.isPaused() ? "resume XR" : "pause XR";
 };
 const toggleXRButton = document.getElementById("toggleXR");
@@ -345,7 +345,7 @@ device.addEventListener("isConnected", () => {
 });
 
 const gravityScalar = 9.81;
-/** @type {{acceleration?: BS.Vector3, linearAcceleration: BS.Vector3, gyroscope: BS.Vector3, timestamp: number}} */
+/** @type {{acceleration?: BW.Vector3, linearAcceleration: BW.Vector3, gyroscope: BW.Vector3, timestamp: number}} */
 let latestSensorData;
 
 const deviceOrientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
@@ -361,7 +361,7 @@ const deviceOrientationCorrectionQuaternion = new THREE.Quaternion(
   0,
   Math.sqrt(0.5),
 ).invert();
-/** @param {BS.Quaternion} quaternion */
+/** @param {BW.Quaternion} quaternion */
 const quaternionToDeviceOrientation = (quaternion) => {
   deviceOrientationQuaternion
     .copy(quaternion)
@@ -395,7 +395,7 @@ const dispatchNativeMotionEvents = true;
 const _quaternion = new THREE.Quaternion();
 const _euler = new THREE.Euler(0, 0, 0, "YXZ");
 /**
- * @param {BS.Quaternion} quaternion
+ * @param {BW.Quaternion} quaternion
  * @param {number} timestamp
  * @param {boolean} absolute
  */

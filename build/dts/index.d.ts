@@ -35,6 +35,12 @@ import { default as WindowServer } from "./server/window/WindowServer.ts";
 export { WindowServer };
 import { default as WindowClient } from "./server/window/WindowClient.ts";
 export { WindowClient };
+import { default as BroadcastManager, BroadcastRole, BroadcastManagerClient } from "./broadcast/BroadcastManager.ts";
+export { BroadcastManager, BroadcastRole, BroadcastManagerClient };
+import { default as BroadcastServer } from "./server/broadcast/BroadcastServer.ts";
+export { BroadcastServer };
+import { default as BroadcastClient } from "./server/broadcast/BroadcastClient.ts";
+export { BroadcastClient };
 /** BROWSER_END */
 import { DeviceInformation } from "./DeviceInformationManager.ts";
 export { DeviceInformation };
@@ -62,6 +68,8 @@ import { VibrationWaveformEffect, VibrationWaveformEffects } from "./actuator/vi
 export { VibrationWaveformEffect, VibrationWaveformEffects };
 import { FileType, FileTypes, FileTransferDirection, FileTransferDirections } from "./FileTransferManager.ts";
 export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
+import { compressLz4Frame, decompressLz4Frame, isLz4Frame } from "./utils/Lz4.ts";
+export { compressLz4Frame, decompressLz4Frame, isLz4Frame };
 import { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration } from "./tflite/TfliteManager.ts";
 export { TfliteSensorType, TfliteSensorTypes, TfliteTask, TfliteTasks, TfliteFileConfiguration, };
 import { CameraConfiguration, CameraCommand, CameraCommands, CameraConfigurationType, CameraConfigurationTypes, CameraImageIncomplete, DefaultIncompleteImageTimeout } from "./sensor/camera/CameraManager.ts";
@@ -74,20 +82,21 @@ import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterf
 export { DisplayManagerInterface };
 import { wait, Timer } from "./utils/Timer.ts";
 export { wait, Timer };
-import { DisplaySegmentCap, DisplaySegmentCaps, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections } from "./actuator/display/DisplayContextState.ts";
-export { DisplaySegmentCap, DisplaySegmentCaps, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections, };
+import { DisplaySegmentCap, DisplaySegmentCaps, DisplayFillRule, DisplayFillRules, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections } from "./actuator/display/DisplayContextState.ts";
+export { DisplaySegmentCap, DisplaySegmentCaps, DisplayFillRule, DisplayFillRules, DisplayAlignment, DisplayAlignments, DisplayDirection, DisplayDirections, };
 import { maxDisplayScale, DisplayColorRGB, DisplayColorRGBOrString, pixelDepthToNumberOfColors, displayCurveTypeToNumberOfControlPoints, mergeWireframes, intersectWireframes, isWireframePolygon } from "./actuator/display/DisplayUtils.ts";
 export { maxDisplayScale, DisplayColorRGB, DisplayColorRGBOrString, pixelDepthToNumberOfColors, displayCurveTypeToNumberOfControlPoints, mergeWireframes, intersectWireframes, isWireframePolygon, };
-/** BROWSER_START */
 import { svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, isValidSVG, getSvgStringFromDataUrl } from "./actuator/display/SvgUtils.ts";
 export { svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, isValidSVG, getSvgStringFromDataUrl, };
-/** BROWSER_END */
+export type { ParseSvgOptions, SvgToDisplayContextCommandsOptions, SvgToSpriteOptions, SvgToSpriteSheetOptions, SvgRenderMode, SvgRenderOptions, } from "./actuator/display/SvgUtils.ts";
 import { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes } from "./actuator/display/DisplayContextCommand.ts";
 export { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes, };
 import { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints } from "./actuator/display/PathUtils.ts";
 export { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints, };
-import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
-export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
+import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, stringToSprites, stringToSpriteLines, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
+import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
+export { setHarfBuzzUrl };
+export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, stringToSprites, stringToSpriteLines, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
 import { WildcardEventType, wildcardEventType, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
 /** BROWSER_START */
@@ -100,10 +109,13 @@ export { DisplayCanvasHelperManager, DisplayCanvasHelperManagerEvent, DisplayCan
 import { Font, Glyph } from "opentype.js";
 export { Font, Glyph };
 /** BROWSER_END */
-/** BROWSER_START */
-import { resizeAndQuantizeImage, quantizeImage, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps } from "./actuator/display/DisplayBitmapUtils.ts";
-export { resizeAndQuantizeImage, quantizeImage, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps, };
-/** BROWSER_END */
+import { resizeAndQuantizeImage, quantizeImage, quantizePixels, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps } from "./actuator/display/DisplayBitmapUtils.ts";
+export { resizeAndQuantizeImage, quantizeImage, quantizePixels, imageToSprite, imageToSpriteSheet, canvasToSprite, canvasToSpriteSheet, resizeImage, imageToBitmaps, canvasToBitmaps, };
+import { createCanvas, loadImage } from "./utils/CanvasUtils.ts";
+export { createCanvas, loadImage };
+import type { DisplayImageOptions, DisplayImageSize, QuantizePixelsOptions, QuantizeImageOptions, ResizeImageOptions, CanvasToBitmapsOptions, ImageToBitmapsOptions, CanvasToSpriteOptions, ImageToSpriteOptions, CanvasToSpriteSheetOptions, ImageToSpriteSheetOptions } from "./actuator/display/DisplayBitmapUtils.ts";
+import type { DitherMode } from "./utils/ColorQuantization.ts";
+export type { DisplayImageOptions, DisplayImageSize, QuantizePixelsOptions, QuantizeImageOptions, ResizeImageOptions, CanvasToBitmapsOptions, ImageToBitmapsOptions, CanvasToSpriteOptions, ImageToSpriteOptions, CanvasToSpriteSheetOptions, ImageToSpriteSheetOptions, DitherMode, };
 import { rgbToHex, hexToRGB, projectColor } from "./utils/ColorUtils.ts";
 export { rgbToHex, hexToRGB, projectColor };
 import { default as DevicePair, DevicePairEvent, DevicePairEventMap, DevicePairEventListenerMap, BoundDevicePairEventListeners, DevicePairType, DevicePairTypes } from "./devicePair/DevicePair.ts";

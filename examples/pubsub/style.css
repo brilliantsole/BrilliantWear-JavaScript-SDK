@@ -1,0 +1,195 @@
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --border: color-mix(in srgb, currentColor 20%, transparent);
+  --dim: color-mix(in srgb, currentColor 60%, transparent);
+  --accent: #3b7ddd;
+}
+body {
+  margin: 0;
+  padding: 1rem;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-bottom: 1rem;
+}
+h1 {
+  margin: 0;
+}
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+h3 {
+  margin: 1rem 0 0.4rem;
+  font-size: 0.95rem;
+}
+.pageName {
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.4rem;
+  color: white;
+  background: var(--accent);
+}
+.hint,
+.dim {
+  color: var(--dim);
+}
+.small {
+  font-size: 0.85em;
+}
+.warning {
+  color: #c83;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 1rem;
+}
+@media (max-width: 640px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+section {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  min-width: 0;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+}
+input:not([type="checkbox"]),
+select,
+textarea {
+  font: inherit;
+  padding: 0.25rem 0.4rem;
+}
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+}
+#subscribeType,
+#publishType {
+  flex: 1;
+  min-width: 8rem;
+}
+button {
+  font: inherit;
+  cursor: pointer;
+}
+.badge {
+  display: inline-block;
+  padding: 0 0.4rem;
+  border-radius: 0.3rem;
+  border: 1px solid var(--border);
+  font-size: 0.85em;
+}
+.badge[data-value="server"],
+.badge[data-value="connected"] {
+  border-color: #3a3;
+  color: #3a3;
+}
+.badge[data-value="client"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#peers,
+.chips {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#peers li {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--border);
+}
+#peers:empty::after {
+  content: "no peers yet";
+  color: var(--dim);
+  font-size: 0.85em;
+}
+.chips {
+  display: flex;
+  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.chips li {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.2rem 0.1rem 0.5rem;
+  border-radius: 1rem;
+  border: 1px solid var(--accent);
+}
+.chips li button {
+  border: none;
+  background: none;
+  padding: 0 0.3rem;
+  color: inherit;
+}
+.chips:empty::after {
+  content: "not subscribed to anything";
+  color: var(--dim);
+  font-size: 0.85em;
+}
+#logSection {
+  grid-column: 1 / -1;
+}
+#logSection h2 {
+  margin: 0;
+  margin-right: auto;
+}
+#log {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 40vh;
+  overflow: auto;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+#log li {
+  padding: 0.2rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+#log li.event {
+  color: var(--dim);
+}
+#log li.sent {
+  color: var(--accent);
+}
+#log .time {
+  color: var(--dim);
+  margin-right: 0.5rem;
+}
+#log:empty::after {
+  content: "nothing yet";
+  color: var(--dim);
+}
+#iframes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+#iframes iframe {
+  width: 100%;
+  height: 640px;
+  border: 2px dashed var(--border);
+  border-radius: 0.5rem;
+}

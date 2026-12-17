@@ -1,6 +1,6 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-//BS.setAllConsoleLevelFlags({ log: true });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+//BW.setAllConsoleLevelFlags({ log: true });
 
 // THREE START
 /** @type {import("three")} */
@@ -9,7 +9,7 @@ const THREE = window.THREE;
 // THREE END
 
 // CLIENT
-const client = new BS.WebSocketClient();
+const client = new BW.WebSocketClient();
 console.log({ client });
 
 window.client = client;
@@ -128,7 +128,7 @@ client.addEventListener("discoveredDevice", (event) => {
     client.connectToDevice(discoveredDevice.bluetoothId);
   }
 });
-BS.DeviceManager.addEventListener("deviceConnected", (e) => console.log(e));
+BW.DeviceManager.addEventListener("deviceConnected", (e) => console.log(e));
 
 // GET DEVICES
 
@@ -137,7 +137,7 @@ const availableDeviceTemplate = document.getElementById(
   "availableDeviceTemplate",
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -183,20 +183,20 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
   onAvailableDevices(devices);
 });
 
 // CONNECTION START
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 window.devicePair = devicePair;
 
 /** @type {HTMLButtonElement} */
@@ -205,7 +205,7 @@ devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 // CONNECTION END
 
@@ -348,7 +348,7 @@ const didStep = {
   right: true,
   /**
    * @param {boolean} newDidStep
-   * @param {BS.Side} side
+   * @param {BW.Side} side
    */
   set(newDidStep, side) {
     if (this[side] == newDidStep) {
@@ -367,7 +367,7 @@ const didStep = {
     left: 0,
     right: 0,
   },
-  /** @param {BS.Side} side */
+  /** @param {BW.Side} side */
   async takeStep(side) {
     const now = Date.now();
     this.latestStepTime[side] = now;
@@ -387,7 +387,7 @@ const didStep = {
       const { x, y } = stepOffset;
       applyCameraOffset(x, y);
       stepOffset.multiplyScalar(0.9);
-      await BS.wait(10);
+      await BW.wait(10);
     }
     applyCameraOffset(0, 0);
   },
@@ -403,13 +403,13 @@ const didStep = {
     left: false,
     right: false,
   },
-  /** @param {BS.Side} side */
+  /** @param {BW.Side} side */
   getRelativeYaw(side) {
     return this.latestYaw[side] - this.offsetYaw[side];
   },
   /**
    * @param {number} yaw
-   * @param {BS.Side} side
+   * @param {BW.Side} side
    */
   setYaw(yaw, side) {
     this.latestYaw[side] = yaw;
@@ -418,20 +418,20 @@ const didStep = {
       this.tareYaw(side);
     }
   },
-  /** @param {BS.Side?} side */
+  /** @param {BW.Side?} side */
   tareYaw(side) {
     console.log("tareYaw");
-    BS.Sides.forEach((_side) => {
+    BW.Sides.forEach((_side) => {
       if (side && side != _side) {
         return;
       }
       this.offsetYaw[_side] = this.latestYaw[_side];
     });
   },
-  /** @param {BS.Side?} side */
+  /** @param {BW.Side?} side */
   tarePitch(side) {
     console.log("tarePitch");
-    BS.Sides.forEach((_side) => {
+    BW.Sides.forEach((_side) => {
       if (side && side != _side) {
         return;
       }
@@ -523,9 +523,9 @@ let centerOfPressureOffsets = {
     y: 0.5,
   },
 };
-/** @type {BS.CenterOfPressure?}  */
+/** @type {BW.CenterOfPressure?}  */
 let latestCenterOfPressure;
-/** @type {Record<BS.Side, BS.CenterOfPressure>?}  */
+/** @type {Record<BW.Side, BW.CenterOfPressure>?}  */
 let latestCentersOfPressure;
 const setCenterOfPressureOffset = async () => {
   if (!latestCenterOfPressure || !latestCentersOfPressure) {
@@ -536,7 +536,7 @@ const setCenterOfPressureOffset = async () => {
   if (false) {
     for (let i = 3; i > 0; i--) {
       setCenterOfPressureOffsetButton.innerText = i;
-      await BS.wait(1000);
+      await BW.wait(1000);
     }
   }
   setCenterOfPressureOffsetButton.innerText = "set centerOfPressure offset";
@@ -556,8 +556,8 @@ setCenterOfPressureOffsetButton.addEventListener("click", () => {
   setCenterOfPressureOffset();
 });
 /**
- * @param {BS.CenterOfPressure} centerOfPressure
- * @param {BS.CenterOfPressure} offset
+ * @param {BW.CenterOfPressure} centerOfPressure
+ * @param {BW.CenterOfPressure} offset
  */
 const applyCenterOfPressureOffset = (
   centerOfPressure,
@@ -584,7 +584,7 @@ const applyCenterOfPressureOffset = (
   }
   return _centerOfPressure;
 };
-/** @param {BS.CenterOfPressure} */
+/** @param {BW.CenterOfPressure} */
 const getCenterOfPressureAngle = (centerOfPressure, useDegrees = true) => {
   let angle = Math.atan2(centerOfPressure.y, centerOfPressure.x);
   angle -= Math.PI / 2;
@@ -599,16 +599,16 @@ const getCenterOfPressureAngle = (centerOfPressure, useDegrees = true) => {
   }
   return angle;
 };
-/** @param {BS.CenterOfPressure} centerOfPressure */
+/** @param {BW.CenterOfPressure} centerOfPressure */
 const getCenterOfPressureMagnitude = (centerOfPressure) => {
   const { x, y } = centerOfPressure;
   const magnitude = Math.sqrt(x ** 2 + y ** 2);
   return magnitude;
 };
-/** @typedef {{angle: number, magnitude: number, centerOfPressure: BS.CenterOfPressure}} PolarCenterOfPressure */
+/** @typedef {{angle: number, magnitude: number, centerOfPressure: BW.CenterOfPressure}} PolarCenterOfPressure */
 /**
- * @param {BS.CenterOfPressure} centerOfPressure
- * @param {BS.Side?} side
+ * @param {BW.CenterOfPressure} centerOfPressure
+ * @param {BW.Side?} side
  */
 const getPolarCenterOfPressure = (centerOfPressure, side) => {
   centerOfPressure = applyCenterOfPressureOffset(
@@ -636,13 +636,13 @@ const locomotionParams = {
 };
 window.locomotionParams = locomotionParams;
 /**
- * @param {BS.CenterOfPressure} centerOfPressure
- * @param {Record<BS.Side, BS.CenterOfPressure>} centersOfPressure
+ * @param {BW.CenterOfPressure} centerOfPressure
+ * @param {Record<BW.Side, BW.CenterOfPressure>} centersOfPressure
  */
 const onCenterOfPressure = (centerOfPressure, centersOfPressure) => {
   // console.log("onCenterOfPressure", centerOfPressure, centersOfPressure);
   centerOfPressureInput.value = centerOfPressure;
-  BS.Sides.forEach((side) => {
+  BW.Sides.forEach((side) => {
     centerOfPressureInputs[side].value = centersOfPressure[side];
   });
 
@@ -650,9 +650,9 @@ const onCenterOfPressure = (centerOfPressure, centersOfPressure) => {
   latestCentersOfPressure = centersOfPressure;
 
   const polarCenterOfPressure = getPolarCenterOfPressure(centerOfPressure);
-  /** @type {Record<BS.Side, PolarCenterOfPressure>} */
+  /** @type {Record<BW.Side, PolarCenterOfPressure>} */
   const polarCentersOfPressure = {};
-  BS.Sides.forEach((side) => {
+  BW.Sides.forEach((side) => {
     polarCentersOfPressure[side] = getPolarCenterOfPressure(
       centersOfPressure[side],
       side,
@@ -679,7 +679,7 @@ const onCenterOfPressure = (centerOfPressure, centersOfPressure) => {
     const isMagnitudePositive =
       polarCenterOfPressure.magnitude > locomotionParams.magnitudeThreshold;
 
-    const areMagnitudesPositive = BS.Sides.every((side) => {
+    const areMagnitudesPositive = BW.Sides.every((side) => {
       return (
         polarCentersOfPressure[side].magnitude >
         locomotionParams.magnitudeThreshold
@@ -713,7 +713,7 @@ const onCenterOfPressure = (centerOfPressure, centersOfPressure) => {
     if (areCentersOpposed && areMagnitudesPositive && useStrafing) {
       yaw = 0;
       // FIX - tweak yaw
-      BS.Sides.forEach((side) => {
+      BW.Sides.forEach((side) => {
         const scalar = side == "left" ? -1 : 1;
         const { centerOfPressure, magnitude } = polarCentersOfPressure[side];
         yaw +=
@@ -742,7 +742,7 @@ devicePair.addEventListener("pressure", (event) => {
     right: sides.right.normalizedCenter,
   };
 
-  BS.Sides.forEach((side) => {
+  BW.Sides.forEach((side) => {
     const { normalizedCenter, motionCenter, calibratedCenter } = sides[side];
     normalizedCenters[side] =
       calibratedCenter ?? motionCenter ?? normalizedCenter;
@@ -770,7 +770,7 @@ const rightFootDominantCheckbox = document.getElementById("rightFootDominant");
 rightFootDominantCheckbox.addEventListener("input", () => {
   setDominantFoot(rightFootDominantCheckbox.checked ? "right" : "left");
 });
-/** @param {BS.Side} side */
+/** @param {BW.Side} side */
 const setDominantFoot = (side) => {
   pedalsParams.dominantFoot = side;
   rightFootDominantCheckbox.checked = side == "right";
@@ -778,7 +778,7 @@ const setDominantFoot = (side) => {
 };
 
 const pedalsParams = {
-  /** @type {BS.Side} */
+  /** @type {BW.Side} */
   dominantFoot: "right",
   scalar: {
     y: 3,
@@ -844,8 +844,8 @@ devicePair.addEventListener("deviceGameRotation", (event) => {
 });
 
 /**
- * @param {BS.Euler} euler
- * @param {BS.Side} side
+ * @param {BW.Euler} euler
+ * @param {BW.Side} side
  */
 const onSideEuler = (euler, side) => {
   //console.log("onSideEuler", euler, { side });
@@ -943,7 +943,7 @@ window.applyCameraYaw = applyCameraYaw;
 // LOCOMOTION END
 
 // MODELS START
-/** @typedef {{src: string, position?: BS.Vector3, scale?: number}} Model */
+/** @typedef {{src: string, position?: BW.Vector3, scale?: number}} Model */
 /** @type {Model[]} */
 const models = [
   {
@@ -1139,7 +1139,7 @@ const controls = {
         return "T";
     }
   },
-  /** @type {BS.Side} */
+  /** @type {BW.Side} */
   dominantSide: "right",
   get nonDominantSide() {
     return this.dominantSide == "right" ? "left" : "right";
@@ -1516,7 +1516,7 @@ let onGamepadTick = (event) => {
     onCenterOfPressure(centerOfPressure, centersOfPressure);
   }
 };
-onGamepadTick = BS.ThrottleUtils.throttle(onGamepadTick, sensorRate);
+onGamepadTick = BW.ThrottleUtils.throttle(onGamepadTick, sensorRate);
 window.addEventListener("gamepadtick", onGamepadTick);
 window.addEventListener("gamepadbuttonchange", (event) => {
   const { buttonChange } = event.detail;
@@ -1597,7 +1597,7 @@ vrChat2DInput.addEventListener("input", () => {
 vrChat2DInput.addEventListener("change", () => {
   setVrChat2DInput(0, 0);
 });
-const throttledSetVrChat2DInput = BS.ThrottleUtils.throttle(
+const throttledSetVrChat2DInput = BW.ThrottleUtils.throttle(
   (horizontal, vertical) =>
     sendVrChatMessage({
       type: "set2DInput",
@@ -1636,7 +1636,7 @@ vrChatLookHorizontalInput.addEventListener("input", () => {
 vrChatLookHorizontalInput.addEventListener("change", () => {
   setVrChatLookHorizontal(0);
 });
-const throttledSetVrChatLookHorizontal = BS.ThrottleUtils.throttle(
+const throttledSetVrChatLookHorizontal = BW.ThrottleUtils.throttle(
   (lookHorizontal) =>
     sendVrChatMessage({
       type: "setLookHorizontal",
@@ -1740,7 +1740,7 @@ devicePair.addEventListener("deviceIsConnected", async (event) => {
   const { device, side } = event.message;
 
   if (device.isConnected) {
-    const isTensorFlowModelAvailable = await BS.isTensorFlowModelAvailable(
+    const isTensorFlowModelAvailable = await BW.isTensorFlowModelAvailable(
       getPressureCalibrationModelIndexeddbKey(side),
     );
     console.log({ isTensorFlowModelAvailable, side });
@@ -1764,7 +1764,7 @@ const loadPressureCalibratonModel = async () => {
     if (!devicePair[side]?.isConnected) {
       continue;
     }
-    const isTensorFlowModelAvailable = await BS.isTensorFlowModelAvailable(
+    const isTensorFlowModelAvailable = await BW.isTensorFlowModelAvailable(
       getPressureCalibrationModelIndexeddbKey(side),
     );
     console.log({ isTensorFlowModelAvailable, side });

@@ -1,4 +1,4 @@
-import * as BS from "../../../build/brilliantwear.module.js";
+import * as BW from "../../../build/brilliantwear.module.js";
 
 AFRAME.registerComponent("bs-vibration", {
   schema: {
@@ -26,7 +26,7 @@ AFRAME.registerComponent("bs-vibration", {
 
     switch (this.type) {
       case "glove":
-        this.devicePair = BS.DevicePair.gloves;
+        this.devicePair = BW.DevicePair.gloves;
 
         this.el.addEventListener("grabstarted", () =>
           this.setGrabEnabled(true),
@@ -48,7 +48,7 @@ AFRAME.registerComponent("bs-vibration", {
         );
         break;
       case "insole":
-        this.devicePair = BS.DevicePair.insoles;
+        this.devicePair = BW.DevicePair.insoles;
         break;
     }
 
@@ -67,12 +67,12 @@ AFRAME.registerComponent("bs-vibration", {
   },
 
   onGrabStarted: function (event) {
-    /** @type {BS.VibrationWaveformEffect} */
+    /** @type {BW.VibrationWaveformEffect} */
     const waveformEffect = "sharpClick100";
     this.vibrate(waveformEffect);
   },
   onGrabEnded: function (event) {
-    /** @type {BS.VibrationWaveformEffect} */
+    /** @type {BW.VibrationWaveformEffect} */
     const waveformEffect = "shortDoubleSharpTick100";
     this.vibrate(waveformEffect);
   },
@@ -82,7 +82,7 @@ AFRAME.registerComponent("bs-vibration", {
     if (side != this.side) {
       return;
     }
-    /** @type {BS.VibrationWaveformEffect} */
+    /** @type {BW.VibrationWaveformEffect} */
     const waveformEffect = "transitionHum40";
     this.vibrate(waveformEffect, true);
   },
@@ -91,7 +91,7 @@ AFRAME.registerComponent("bs-vibration", {
     if (side != this.side) {
       return;
     }
-    /** @type {BS.VibrationWaveformEffect} */
+    /** @type {BW.VibrationWaveformEffect} */
     const waveformEffect = "none";
     this.vibrate(waveformEffect);
   },
@@ -112,7 +112,7 @@ AFRAME.registerComponent("bs-vibration", {
       console.log("devicePair not defined");
       return;
     }
-    /** @type {BS.Device?} */
+    /** @type {BW.Device?} */
     const device = this.devicePair[this.side];
     if (!device?.isConnected) {
       // console.log(
@@ -130,7 +130,7 @@ AFRAME.registerComponent("bs-vibration", {
             type: "waveformEffect",
             locations: ["rear"],
             segments: new Array(
-              BS.MaxNumberOfVibrationWaveformEffectSegments,
+              BW.MaxNumberOfVibrationWaveformEffectSegments,
             ).fill({ effect: waveformEffect }),
           },
         ]);

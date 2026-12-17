@@ -1706,6 +1706,21 @@ class Device {
   get maxFileLength() {
     return this.#fileTransferManager.maxLength;
   }
+  /** send files LZ4-compressed when the device accepts their type compressed and it saves at least 10% (default true) */
+  get compressFiles() {
+    return this.#fileTransferManager.compressFiles;
+  }
+  set compressFiles(compressFiles: boolean) {
+    this.#fileTransferManager.compressFiles = compressFiles;
+  }
+  /** the file types the device accepts compressed */
+  get compressibleFileTypes() {
+    return this.#fileTransferManager.compressibleFileTypes;
+  }
+  /** whether the current (or last) file transfer is of a compressed file */
+  get isFileTransferCompressed() {
+    return this.#fileTransferManager.isCompressed;
+  }
   get validFileTypes() {
     return FileTypes.filter((fileType) => {
       if (fileType.includes("wifi") && !this.isWifiAvailable) {
@@ -2368,6 +2383,10 @@ class Device {
   get setDisplayFillBackground() {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.setFillBackground;
+  }
+  get setDisplayFillRule() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.setFillRule;
   }
   get setDisplayLineWidth() {
     this.#assertDisplayIsAvailable();

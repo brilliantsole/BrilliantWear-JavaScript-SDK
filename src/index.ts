@@ -101,6 +101,20 @@ export { WindowServer };
 import { default as WindowClient } from "./server/window/WindowClient.ts";
 export { WindowClient };
 
+// other pages of this origin using the SDK: one is the server of the others (see BroadcastManager)
+import {
+  default as BroadcastManager,
+  BroadcastRole,
+  BroadcastManagerClient,
+} from "./broadcast/BroadcastManager.ts";
+export { BroadcastManager, BroadcastRole, BroadcastManagerClient };
+
+import { default as BroadcastServer } from "./server/broadcast/BroadcastServer.ts";
+export { BroadcastServer };
+
+import { default as BroadcastClient } from "./server/broadcast/BroadcastClient.ts";
+export { BroadcastClient };
+
 /** BROWSER_END */
 
 import { DeviceInformation } from "./DeviceInformationManager.ts";
@@ -230,6 +244,10 @@ import {
 } from "./FileTransferManager.ts";
 export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
 
+import { compressLz4Frame, decompressLz4Frame, isLz4Frame } from "./utils/Lz4.ts";
+// LZ4 frames: how files are compressed when sent to devices that accept it (eg sprite sheets on the Frame)
+export { compressLz4Frame, decompressLz4Frame, isLz4Frame };
+
 import {
   TfliteSensorType,
   TfliteSensorTypes,
@@ -327,6 +345,8 @@ export { wait, Timer };
 import {
   DisplaySegmentCap,
   DisplaySegmentCaps,
+  DisplayFillRule,
+  DisplayFillRules,
   DisplayAlignment,
   DisplayAlignments,
   DisplayDirection,
@@ -335,6 +355,8 @@ import {
 export {
   DisplaySegmentCap,
   DisplaySegmentCaps,
+  DisplayFillRule,
+  DisplayFillRules,
   DisplayAlignment,
   DisplayAlignments,
   DisplayDirection,
@@ -362,7 +384,7 @@ export {
   isWireframePolygon,
 };
 
-/** BROWSER_START */
+// (no DOM needed: also in Node and web workers)
 import {
   svgToDisplayContextCommands,
   svgToSprite,
@@ -377,7 +399,14 @@ export {
   isValidSVG,
   getSvgStringFromDataUrl,
 };
-/** BROWSER_END */
+export type {
+  ParseSvgOptions,
+  SvgToDisplayContextCommandsOptions,
+  SvgToSpriteOptions,
+  SvgToSpriteSheetOptions,
+  SvgRenderMode,
+  SvgRenderOptions,
+} from "./actuator/display/SvgUtils.ts";
 
 import {
   DisplayContextCommand,
@@ -409,36 +438,52 @@ import {
   DisplaySprite,
   DisplaySpriteSheet,
   DisplaySpriteSheetMetrics,
+  DisplaySpriteSheetKerning,
   DisplaySpriteSheetPalette,
-  DisplaySpritePaletteSwap,
   parseFont,
   getFontUnicodeRange,
   stringToSprites,
+  stringToSpriteLines,
+  getMissingSpriteCharacters,
   fontToSpriteSheet,
   getFontMetrics,
   DisplaySpriteSubLine,
   DisplaySpriteLine,
   DisplaySpriteLines,
+  DisplaySpriteLineEntry,
+  DisplaySpriteOp,
+  DisplaySpriteShiftOp,
+  DisplaySpriteAttachOp,
+  DisplaySpriteOffset,
   getFontMaxHeight,
   getMaxSpriteSheetSize,
   englishRegex,
   FontToSpriteSheetOptions,
   FontMetrics,
 } from "./actuator/display/DisplaySpriteSheetUtils.ts";
+import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
+export { setHarfBuzzUrl };
 export {
   DisplaySprite,
   DisplaySpriteSheet,
   DisplaySpriteSheetMetrics,
+  DisplaySpriteSheetKerning,
   DisplaySpriteSheetPalette,
-  DisplaySpritePaletteSwap,
   parseFont,
   getFontUnicodeRange,
   stringToSprites,
+  stringToSpriteLines,
+  getMissingSpriteCharacters,
   fontToSpriteSheet,
   getFontMetrics,
   DisplaySpriteSubLine,
   DisplaySpriteLine,
   DisplaySpriteLines,
+  DisplaySpriteLineEntry,
+  DisplaySpriteOp,
+  DisplaySpriteShiftOp,
+  DisplaySpriteAttachOp,
+  DisplaySpriteOffset,
   getFontMaxHeight,
   getMaxSpriteSheetSize,
   englishRegex,
@@ -492,10 +537,11 @@ import { Font, Glyph } from "opentype.js";
 export { Font, Glyph };
 /** BROWSER_END */
 
-/** BROWSER_START */
+// images -> bitmaps: in browsers, workers and Node (with @napi-rs/canvas for decoding and resizing images)
 import {
   resizeAndQuantizeImage,
   quantizeImage,
+  quantizePixels,
   imageToSprite,
   imageToSpriteSheet,
   canvasToSprite,
@@ -507,6 +553,7 @@ import {
 export {
   resizeAndQuantizeImage,
   quantizeImage,
+  quantizePixels,
   imageToSprite,
   imageToSpriteSheet,
   canvasToSprite,
@@ -515,7 +562,36 @@ export {
   imageToBitmaps,
   canvasToBitmaps,
 };
-/** BROWSER_END */
+import { createCanvas, loadImage } from "./utils/CanvasUtils.ts";
+export { createCanvas, loadImage };
+import type {
+  DisplayImageOptions,
+  DisplayImageSize,
+  QuantizePixelsOptions,
+  QuantizeImageOptions,
+  ResizeImageOptions,
+  CanvasToBitmapsOptions,
+  ImageToBitmapsOptions,
+  CanvasToSpriteOptions,
+  ImageToSpriteOptions,
+  CanvasToSpriteSheetOptions,
+  ImageToSpriteSheetOptions,
+} from "./actuator/display/DisplayBitmapUtils.ts";
+import type { DitherMode } from "./utils/ColorQuantization.ts";
+export type {
+  DisplayImageOptions,
+  DisplayImageSize,
+  QuantizePixelsOptions,
+  QuantizeImageOptions,
+  ResizeImageOptions,
+  CanvasToBitmapsOptions,
+  ImageToBitmapsOptions,
+  CanvasToSpriteOptions,
+  ImageToSpriteOptions,
+  CanvasToSpriteSheetOptions,
+  ImageToSpriteSheetOptions,
+  DitherMode,
+};
 
 import { rgbToHex, hexToRGB, projectColor } from "./utils/ColorUtils.ts";
 export { rgbToHex, hexToRGB, projectColor };

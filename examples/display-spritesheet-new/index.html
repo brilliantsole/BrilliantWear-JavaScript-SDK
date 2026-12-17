@@ -1,0 +1,200 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Display Sprite Sheet | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="../utils/display-editor/editor.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="../../">home</a>
+      <h1>Display Sprite Sheet</h1>
+      <button id="toggleConnection">connect</button>
+      <label class="inline">
+        sheet
+        <input id="sheetName" type="text" size="12" title="the sheet's name (the device keeps a sheet per name)" />
+      </label>
+      <span class="spacer"></span>
+      <span id="sheetStats" class="stats"></span>
+      <button id="upload" title="send the sheet to the connected device">upload</button>
+      <progress id="uploadProgress" max="1" value="0" hidden></progress>
+      <label class="inline" title="upload the sheet again whenever it changes"
+        ><input id="autoUpload" type="checkbox" checked /> auto upload</label
+      >
+    </header>
+
+    <main>
+      <section id="sheetPanel">
+        <h2>New sheet</h2>
+        <div class="row">
+          <button id="newBlank" title="an empty sheet to draw your own sprites in">blank</button>
+          <button id="newFromFont" title="a sheet from the font settings below">from font</button>
+        </div>
+
+        <details id="fontSection" open>
+          <summary><h2>Font</h2></summary>
+          <label>
+            characters
+            <select id="characterPreset"></select>
+          </label>
+          <label>
+            <textarea id="characters" rows="2" spellcheck="false" placeholder="every printable ASCII character"></textarea>
+          </label>
+          <label>
+            Google font
+            <input id="fontFamily" type="text" list="fontFamilies" />
+            <datalist id="fontFamilies"></datalist>
+          </label>
+          <label class="file">
+            or a font file
+            <input id="fontFile" type="file" accept=".ttf,.otf,.woff,font/ttf,font/otf,font/woff" />
+          </label>
+          <div class="grid2">
+            <label>size <input id="fontSize" type="number" min="6" max="200" value="32" /></label>
+            <label
+              >render
+              <select id="render">
+                <option value="vector">vector (outlines)</option>
+                <option value="bitmap">bitmap (pixels)</option>
+              </select>
+            </label>
+            <label
+              >style
+              <select id="style">
+                <option value="fill">fill</option>
+                <option value="stroke">outline</option>
+              </select>
+            </label>
+            <label>outline width <input id="lineWidth" type="number" min="1" max="10" value="1" /></label>
+            <label
+              >spacing
+              <select id="spacing">
+                <option value="font">font (like canvas text)</option>
+                <option value="centered">centered</option>
+              </select>
+            </label>
+            <label
+              >accents
+              <select id="diacritics">
+                <option value="decomposed">decomposed (letter + accent)</option>
+                <option value="precomposed">precomposed (a sprite each)</option>
+              </select>
+            </label>
+            <label
+              >height
+              <select id="verticalMetrics">
+                <option value="font">the font's (sheets line up)</option>
+                <option value="glyphs">just the glyphs'</option>
+              </select>
+            </label>
+          </div>
+          <label class="check"><input id="monospace" type="checkbox" /> monospace (every sprite as wide)</label>
+          <label class="check"><input id="kerning" type="checkbox" checked /> kerning (pairs like "AV" pulled closer)</label>
+          <label class="check"
+            ><input id="joining" type="checkbox" checked /> joining (connected letters, like Arabic)</label
+          >
+          <p class="hint" id="fontHint"></p>
+        </details>
+
+        <div class="spritesHeader">
+          <h2>Sprites <span class="hint" id="spriteCount"></span></h2>
+          <div class="row">
+            <button id="addSprite" title="a new, empty sprite">+ add</button>
+            <button id="duplicateSprite" title="a copy of the selected sprite">duplicate</button>
+            <button id="deleteSprite" title="delete the selected sprite">delete</button>
+          </div>
+          <input id="spriteFilter" type="search" placeholder="find a sprite" />
+        </div>
+        <div id="sprites"></div>
+      </section>
+
+      <section id="editorSection">
+        <div id="spriteProperties">
+          <h2>Sprite</h2>
+          <label>name <input id="spriteName" type="text" size="8" /></label>
+          <label>width <input id="spriteWidth" type="number" min="1" max="640" /></label>
+          <label>height <input id="spriteHeight" type="number" min="1" max="640" /></label>
+          <label class="check" title="drawn over the previous sprite in text, without advancing (eg an accent)"
+            ><input id="spriteCombining" type="checkbox" /> combining</label
+          >
+          <span class="hint" id="spriteInfo"></span>
+          <span class="spacer"></span>
+          <button id="undo" title="undo (Ctrl/Cmd+Z)">↶</button>
+          <button id="redo" title="redo (Ctrl/Cmd+Shift+Z)">↷</button>
+        </div>
+        <div id="editor"></div>
+      </section>
+
+      <section id="previewSection">
+        <h2>Preview <span class="hint">on the connected device too</span></h2>
+        <div class="previewLayout">
+          <div class="previewControls">
+            <div class="row">
+              <label class="check"><input type="radio" name="previewMode" value="text" checked /> text</label>
+              <label class="check"><input type="radio" name="previewMode" value="sprites" /> every sprite</label>
+            </div>
+            <label>
+              sample
+              <select id="sample"></select>
+            </label>
+            <textarea id="text" rows="3" spellcheck="false"></textarea>
+            <p class="hint" id="textStats"></p>
+            <div class="grid3">
+              <label>color <input id="textColor" type="color" value="#ffffff" /></label>
+              <label>scale <input id="textScale" type="number" min="0.25" max="8" step="0.25" value="1" /></label>
+              <label>rotation <input id="textRotation" type="number" min="-180" max="180" value="0" /></label>
+              <label>wrap at <input id="wrapWidth" type="number" min="0" max="2000" value="600" /></label>
+              <label>line height × <input id="lineHeight" type="number" min="0.5" max="4" step="0.1" value="1" /></label>
+              <label>letter spacing <input id="letterSpacing" type="number" min="-20" max="50" value="0" /></label>
+              <label>line spacing <input id="lineSpacing" type="number" min="-20" max="100" value="0" /></label>
+              <label
+                >direction
+                <select id="direction">
+                  <option>right</option>
+                  <option>left</option>
+                  <option>down</option>
+                  <option>up</option>
+                </select>
+              </label>
+              <label
+                >lines go
+                <select id="lineDirection">
+                  <option>down</option>
+                  <option>up</option>
+                  <option>right</option>
+                  <option>left</option>
+                </select>
+              </label>
+              <label
+                >align lines
+                <select id="lineAlignment">
+                  <option>start</option>
+                  <option>center</option>
+                  <option>end</option>
+                </select>
+              </label>
+              <label
+                >place at
+                <select id="placement">
+                  <option value="start">top left</option>
+                  <option value="center">center</option>
+                </select>
+              </label>
+              <label class="check" title="use the sheet's kerning (if it has any)"
+                ><input id="useKerning" type="checkbox" checked /> kerning</label
+              >
+            </div>
+          </div>
+          <div class="previewDisplay">
+            <canvas id="preview" width="640" height="400"></canvas>
+            <p class="hint" id="previewStats"></p>
+          </div>
+        </div>
+      </section>
+    </main>
+    <p id="status" class="hint"></p>
+  </body>
+</html>

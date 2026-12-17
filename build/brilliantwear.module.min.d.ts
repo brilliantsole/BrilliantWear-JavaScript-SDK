@@ -1,4 +1,5 @@
-import opentype, { Font } from 'opentype.js';
+import * as opentype from 'opentype.js';
+import { Font } from 'opentype.js';
 export { Font, Glyph } from 'opentype.js';
 import * as _tensorflow_tfjs_core_dist_io_types from '@tensorflow/tfjs-core/dist/io/types';
 import * as _tensorflow_tfjs_layers from '@tensorflow/tfjs-layers';
@@ -355,6 +356,13 @@ declare class RangeHelper {
 
 declare const DisplaySegmentCaps: readonly ["flat", "round"];
 type DisplaySegmentCap = (typeof DisplaySegmentCaps)[number];
+/**
+ * How polygons and closed paths decide what's inside (named like canvas's fill rules). "evenodd": inside where an odd
+ * number of edges are crossed getting there, so where a shape overlaps itself is a hole. "nonzero": inside unless the
+ * edges crossed (counted by direction) cancel out, so overlaps stay filled, as in fonts and canvas's default
+ */
+declare const DisplayFillRules: readonly ["evenodd", "nonzero"];
+type DisplayFillRule = (typeof DisplayFillRules)[number];
 declare const DisplayAlignments: readonly ["start", "center", "end"];
 type DisplayAlignment = (typeof DisplayAlignments)[number];
 declare const DisplayAlignmentDirections: readonly ["horizontal", "vertical"];
@@ -368,6 +376,7 @@ type DisplayContextState = {
     ignoreFill: boolean;
     ignoreLine: boolean;
     fillBackground: boolean;
+    fillRule: DisplayFillRule;
     lineWidth: number;
     rotation: number;
     horizontalAlignment: DisplayAlignment;
@@ -401,6 +410,198 @@ type DisplayContextState = {
 };
 type DisplayContextStateKey = keyof DisplayContextState;
 type PartialDisplayContextState = Partial<DisplayContextState>;
+
+/**
+ * How pixels between palette colors are drawn:
+ * - "none": each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
+ * - "ordered": a fixed 8x8 Bayer pattern mixes neighboring colors (stable between frames, so camera or video frames
+ *   don't shimmer)
+ * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
+ * - "atkinson": spreads only 3/4 of the error (higher contrast, cleaner on very few colors, like the original Mac)
+ */
+type DitherMode = "none" | "ordered" | "floyd-steinberg" | "atkinson";
+
+/** how images become bitmaps (all optional; the defaults match how it's always worked) */
+type DisplayImageOptions = {
+    /**
+     * How pixels between the palette's colors are drawn. Bitmaps aren't compressed, so dithering costs no extra bytes.
+     * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
+     * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
+     * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
+     * - "atkinson": spreads 3/4 of the error (higher contrast, cleaner with very few colors)
+     */
+    dither?: DitherMode;
+    /**
+     * How images are scaled to the bitmap's size:
+     * "pixelated" (default): nearest pixel, keeps hard edges (pixel art, icons).
+     * "smooth": averages pixels, like a browser shows a resized photo (no jagged or shimmering edges)
+     */
+    resize?: "pixelated" | "smooth";
+    /** what semi-transparent pixels are blended over (default "#000000", the display's off) */
+    background?: string;
+    /**
+     * Mostly transparent pixels (alpha < 128) get color index 0, the background (left out of the palette), eg for
+     * sprites drawn over other things. Default false: they're blended over the background like any pixel
+     */
+    transparent?: boolean;
+};
+/**
+ * Reduces RGBA pixels (eg ImageData.data) to numberOfColors colors, or to the given colors: each pixel's index in
+ * the returned colors, plus the reduced pixels. No canvas needed (works in workers and Node). Pixels that aren't
+ * fully opaque count as black
+ */
+declare function _quantizePixels(pixels: Uint8ClampedArray | Uint8Array, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): {
+    /** the quantized image as a PNG (made the first time it's read) */
+    readonly blob: Blob;
+    colors: string[];
+    colorIndices: number[];
+    /** the reduced pixels (RGBA) */
+    pixels: Uint8ClampedArray<ArrayBuffer>;
+};
+declare function _quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): Promise<{
+    /** the quantized image as a PNG (made the first time it's read) */
+    readonly blob: Blob;
+    colors: string[];
+    colorIndices: number[];
+    /** the reduced pixels (RGBA) */
+    pixels: Uint8ClampedArray<ArrayBuffer>;
+}>;
+declare function _resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): Promise<{
+    /** the quantized image as a PNG (made the first time it's read) */
+    readonly blob: Blob;
+    colors: string[];
+    colorIndices: number[];
+    /** the reduced pixels (RGBA) */
+    pixels: Uint8ClampedArray<ArrayBuffer>;
+}>;
+declare function _canvasToBitmaps(canvas: HTMLCanvasElement, numberOfColors: number, mtu: number, options?: DisplayImageOptions): Promise<{
+    bitmapRows: DisplayBitmap[][];
+    colors: string[];
+}>;
+declare function _imageToBitmaps(image: CanvasImageSource, width: number, height: number, numberOfColors: number, mtu: number, options?: DisplayImageOptions): Promise<{
+    bitmapRows: DisplayBitmap[][];
+    colors: string[];
+}>;
+declare function _canvasToSprite(canvas: HTMLCanvasElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): Promise<{
+    sprite: DisplaySprite;
+    blob: Blob;
+}>;
+declare function _imageToSprite(image: CanvasImageSource, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): Promise<{
+    sprite: DisplaySprite;
+    blob: Blob;
+}>;
+declare function _canvasToSpriteSheet(canvas: HTMLCanvasElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): Promise<DisplaySpriteSheet>;
+declare function _imageToSpriteSheet(image: CanvasImageSource, spriteSheetName: string, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): Promise<DisplaySpriteSheet>;
+/** the size to draw an image at (px) */
+type DisplayImageSize = {
+    width: number;
+    height: number;
+};
+type QuantizePixelsOptions = DisplayImageOptions & DisplayImageSize & {
+    /** how many colors (2-16) */
+    numberOfColors: number;
+    /** colors to use (hex), instead of picking the best ones for the image */
+    colors?: string[];
+};
+type QuantizeImageOptions = QuantizePixelsOptions & {
+    /** a canvas to draw on (eg one to show the result); one is made if left out */
+    canvas?: HTMLCanvasElement;
+};
+type ResizeImageOptions = DisplayImageSize & Pick<DisplayImageOptions, "resize"> & {
+    canvas?: HTMLCanvasElement;
+};
+type CanvasToBitmapsOptions = DisplayImageOptions & {
+    numberOfColors: number;
+    /** the largest message (bytes) a bitmap must fit in: the image is split into bitmaps that each fit */
+    mtu: number;
+};
+type ImageToBitmapsOptions = CanvasToBitmapsOptions & DisplayImageSize;
+type CanvasToSpriteOptions = DisplayImageOptions & {
+    /** the sheet to add the sprite to (a sprite with the same name is replaced) */
+    spriteSheet: DisplaySpriteSheet;
+    spriteName: string;
+    numberOfColors: number;
+    /** the sheet's palette to use (made if missing). Default: the sheet's name */
+    paletteName?: string;
+    /** set the palette's colors from this image (default true), or draw it with the palette's current colors */
+    overridePalette?: boolean;
+    /** where in the palette this image's colors start (default 0) */
+    paletteOffset?: number;
+};
+type ImageToSpriteOptions = CanvasToSpriteOptions & DisplayImageSize;
+type CanvasToSpriteSheetOptions = DisplayImageOptions & {
+    /** the sprite sheet's name */
+    name: string;
+    /** the sprite's name (default "image"). An image split to fit maxFileLength is sprites "image0", "image1"... */
+    spriteName?: string;
+    numberOfColors: number;
+    /** default: the sheet's name */
+    paletteName?: string;
+    /** the largest sheet (bytes): bigger images are split into horizontal strips, one sprite each */
+    maxFileLength?: number;
+};
+type ImageToSpriteSheetOptions = CanvasToSpriteSheetOptions & DisplayImageSize;
+/**
+ * Reduces RGBA pixels (eg ImageData.data) to a few colors: no canvas needed (works in workers and Node)
+ * @example const { colors, colorIndices } = quantizePixels(imageData.data, { width, height, numberOfColors: 4 });
+ */
+declare function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, options: QuantizePixelsOptions): ReturnType<typeof _quantizePixels>;
+/** @deprecated use quantizePixels(pixels, { width, height, numberOfColors, colors, ...options }) */
+declare function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): ReturnType<typeof _quantizePixels>;
+/**
+ * Draws an image at a size, on a canvas (made if not given)
+ * @example const canvas = resizeImage(image, { width: 160, height: 100, resize: "smooth" });
+ */
+declare function resizeImage(image: CanvasImageSource, options: ResizeImageOptions): HTMLCanvasElement;
+/** @deprecated use resizeImage(image, { width, height, canvas, resize }) */
+declare function resizeImage(image: CanvasImageSource, width: number, height: number, canvas?: HTMLCanvasElement, options?: Pick<DisplayImageOptions, "resize">): HTMLCanvasElement;
+/**
+ * Draws an image at a size and reduces it to a few colors: each pixel's color index, the colors, and a PNG preview
+ * @example const { colors, colorIndices } = await resizeAndQuantizeImage(image, { width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg" });
+ */
+declare function resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): ReturnType<typeof _resizeAndQuantizeImage>;
+/** @deprecated use resizeAndQuantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
+declare function resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): ReturnType<typeof _resizeAndQuantizeImage>;
+/** the same as resizeAndQuantizeImage */
+declare function quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): ReturnType<typeof _quantizeImage>;
+/** @deprecated use quantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
+declare function quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): ReturnType<typeof _quantizeImage>;
+/**
+ * Reduces a canvas to a few colors, split into bitmaps that each fit in a message of mtu bytes (rows of bitmaps)
+ * @example const { bitmapRows, colors } = await canvasToBitmaps(canvas, { numberOfColors: 4, mtu: 247 });
+ */
+declare function canvasToBitmaps(canvas: HTMLCanvasElement, options: CanvasToBitmapsOptions): ReturnType<typeof _canvasToBitmaps>;
+/** @deprecated use canvasToBitmaps(canvas, { numberOfColors, mtu, ...options }) */
+declare function canvasToBitmaps(canvas: HTMLCanvasElement, numberOfColors: number, mtu: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToBitmaps>;
+/** canvasToBitmaps for an image drawn at a size */
+declare function imageToBitmaps(image: CanvasImageSource, options: ImageToBitmapsOptions): ReturnType<typeof _imageToBitmaps>;
+/** @deprecated use imageToBitmaps(image, { width, height, numberOfColors, mtu, ...options }) */
+declare function imageToBitmaps(image: CanvasImageSource, width: number, height: number, numberOfColors: number, mtu: number, options?: DisplayImageOptions): ReturnType<typeof _imageToBitmaps>;
+/**
+ * Adds a canvas to a sprite sheet as a sprite (a bitmap, with its colors in one of the sheet's palettes)
+ * @example await canvasToSprite(canvas, { spriteSheet, spriteName: "logo", numberOfColors: 4 });
+ */
+declare function canvasToSprite(canvas: HTMLCanvasElement, options: CanvasToSpriteOptions): ReturnType<typeof _canvasToSprite>;
+/** @deprecated use canvasToSprite(canvas, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
+declare function canvasToSprite(canvas: HTMLCanvasElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToSprite>;
+/** canvasToSprite for an image drawn at a size */
+declare function imageToSprite(image: CanvasImageSource, options: ImageToSpriteOptions): ReturnType<typeof _imageToSprite>;
+/** @deprecated use imageToSprite(image, { spriteSheet, spriteName, width, height, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
+declare function imageToSprite(image: CanvasImageSource, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): ReturnType<typeof _imageToSprite>;
+/**
+ * A sprite sheet with a canvas as its sprite (split into strips if it's bigger than maxFileLength)
+ * @example const spriteSheet = await canvasToSpriteSheet(canvas, { name: "photo", numberOfColors: 4 });
+ */
+declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, options: CanvasToSpriteSheetOptions): ReturnType<typeof _canvasToSpriteSheet>;
+/** @deprecated use canvasToSpriteSheet(canvas, { name, spriteName, numberOfColors, paletteName, maxFileLength, ...options }) */
+declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToSpriteSheet>;
+/**
+ * A sprite sheet with an image drawn at a size as its sprite (split into strips if it's bigger than maxFileLength)
+ * @example const spriteSheet = await imageToSpriteSheet(image, { name: "photo", width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg", resize: "smooth" });
+ */
+declare function imageToSpriteSheet(image: CanvasImageSource, options: ImageToSpriteSheetOptions): ReturnType<typeof _imageToSpriteSheet>;
+/** @deprecated use imageToSpriteSheet(image, { name, spriteName, width, height, numberOfColors, paletteName, maxFileLength, ...options }) */
+declare function imageToSpriteSheet(image: CanvasImageSource, spriteSheetName: string, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): ReturnType<typeof _imageToSpriteSheet>;
 
 type DisplayDrawCallback = (displayManager: DisplayManagerInterface) => Promise<void>;
 interface DisplayManagerInterface {
@@ -441,6 +642,8 @@ interface DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** how polygons and closed paths decide what's inside: "evenodd" (the default) or "nonzero" (see DisplayFillRules) */
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -522,16 +725,16 @@ interface DisplayManagerInterface {
     drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         colors: string[];
         colorIndices: number[];
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
         blob: Blob;
         colors: string[];
         colorIndices: number[];
@@ -550,8 +753,6 @@ interface DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number | undefined;
@@ -560,11 +761,7 @@ interface DisplayManagerInterface {
     spriteSheetIndices: Record<string, number>;
     getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
     parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
     startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -572,9 +769,9 @@ interface DisplayManagerInterface {
     clearContext(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
 }
 
-declare const DisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity", "setOpacity", "saveContext", "restoreContext", "selectBackgroundColor", "selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillBackground", "setLineWidth", "setRotation", "clearRotation", "setHorizontalAlignment", "setVerticalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "setSpritesLineHeight", "setSpritesDirection", "setSpritesLineDirection", "setSpritesSpacing", "setSpritesLineSpacing", "setSpritesAlignment", "setSpritesLineAlignment", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawArc", "drawEllipse", "drawArcEllipse", "drawSegment", "drawSegments", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawBitmap", "selectSpriteSheet", "drawSprite", "drawSprites", "startSprite", "endSprite", "clearContext"];
+declare const DisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity", "setOpacity", "saveContext", "restoreContext", "selectBackgroundColor", "selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillBackground", "setLineWidth", "setRotation", "clearRotation", "setHorizontalAlignment", "setVerticalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "setSpritesLineHeight", "setSpritesDirection", "setSpritesLineDirection", "setSpritesSpacing", "setSpritesLineSpacing", "setSpritesAlignment", "setSpritesLineAlignment", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawArc", "drawEllipse", "drawArcEllipse", "drawSegment", "drawSegments", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawBitmap", "selectSpriteSheet", "drawSprite", "drawSprites", "startSprite", "endSprite", "clearContext", "setFillRule"];
 type DisplayContextCommandType = (typeof DisplayContextCommandTypes)[number];
-declare const DisplaySpriteContextCommandTypes: readonly ["selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setLineWidth", "setRotation", "clearRotation", "setVerticalAlignment", "setHorizontalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawSegment", "drawSegments", "drawArc", "drawArcEllipse", "drawBitmap", "drawSprite"];
+declare const DisplaySpriteContextCommandTypes: readonly ["selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillRule", "setLineWidth", "setRotation", "clearRotation", "setVerticalAlignment", "setHorizontalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawSegment", "drawSegments", "drawArc", "drawArcEllipse", "drawBitmap", "drawSprite"];
 type DisplaySpriteContextCommandType = (typeof DisplaySpriteContextCommandTypes)[number];
 interface BaseDisplayContextCommand {
     type: DisplayContextCommandType | "runDisplayContextCommands";
@@ -628,6 +825,10 @@ interface SelectDisplayIgnoreLineCommand extends BaseDisplayContextCommand {
 interface SelectDisplayFillBackgroundCommand extends BaseDisplayContextCommand {
     type: "setFillBackground";
     fillBackground: boolean;
+}
+interface SetDisplayFillRuleCommand extends BaseDisplayContextCommand {
+    type: "setFillRule";
+    fillRule: DisplayFillRule;
 }
 interface SetDisplayLineWidthCommand extends BaseDisplayContextCommand {
     type: "setLineWidth";
@@ -865,36 +1066,59 @@ interface DrawDisplaySpritesCommand extends BaseOffsetPositionDisplayContextComm
 interface StartDisplaySpriteCommand extends BaseDisplayCenterRectCommand {
     type: "startSprite";
 }
-type DisplayContextCommand = SimpleDisplayCommand | SetDisplayColorCommand | SetDisplayColorOpacityCommand | SetDisplayOpacityCommand | SelectDisplayBackgroundColorCommand | SelectDisplayFillColorCommand | SelectDisplayLineColorCommand | SetDisplayLineWidthCommand | SetDisplayRotationCommand | SetDisplaySegmentStartCapCommand | SetDisplaySegmentEndCapCommand | SetDisplaySegmentCapCommand | SetDisplaySegmentStartRadiusCommand | SetDisplaySegmentEndRadiusCommand | SetDisplaySegmentRadiusCommand | SetDisplayCropTopCommand | SetDisplayCropRightCommand | SetDisplayCropBottomCommand | SetDisplayCropLeftCommand | SetDisplayRotationCropTopCommand | SetDisplayRotationCropRightCommand | SetDisplayRotationCropBottomCommand | SetDisplayRotationCropLeftCommand | SelectDisplayBitmapColorIndexCommand | SelectDisplayBitmapColorIndicesCommand | SetDisplayBitmapScaleXCommand | SetDisplayBitmapScaleYCommand | SetDisplayBitmapScaleCommand | SelectDisplaySpriteColorIndexCommand | SelectDisplaySpriteColorIndicesCommand | SetDisplaySpriteScaleXCommand | SetDisplaySpriteScaleYCommand | SetDisplaySpriteScaleCommand | ClearDisplayRectCommand | DrawDisplayRectCommand | DrawDisplayRoundedRectCommand | DrawDisplayCircleCommand | DrawDisplayEllipseCommand | DrawDisplayRegularPolygonCommand | DrawDisplayPolygonCommand | DrawDisplaySegmentCommand | DrawDisplaySegmentsCommand | DrawDisplayArcCommand | DrawDisplayArcEllipseCommand | DrawDisplayBitmapCommand | DrawDisplaySpriteCommand | DrawDisplaySpritesCommand | SelectDisplaySpriteSheetCommand | SetDisplayHorizontalAlignmentCommand | SetDisplayVerticalAlignmentCommand | SetDisplaySpritesDirectionCommand | SetDisplaySpritesLineDirectionCommand | SetDisplaySpritesSpacingCommand | SetDisplaySpritesLineSpacingCommand | SetDisplaySpritesAlignmentCommand | SetDisplaySpritesLineAlignmentCommand | SetDisplaySpritesLineHeightCommand | DrawDisplayWireframeCommand | DrawDisplayBezierCurveCommand | DrawDisplayPathCommand | SelectDisplayIgnoreFillCommand | SelectDisplayIgnoreLineCommand | SelectDisplayFillBackgroundCommand | StartDisplaySpriteCommand;
+type DisplayContextCommand = SimpleDisplayCommand | SetDisplayFillRuleCommand | SetDisplayColorCommand | SetDisplayColorOpacityCommand | SetDisplayOpacityCommand | SelectDisplayBackgroundColorCommand | SelectDisplayFillColorCommand | SelectDisplayLineColorCommand | SetDisplayLineWidthCommand | SetDisplayRotationCommand | SetDisplaySegmentStartCapCommand | SetDisplaySegmentEndCapCommand | SetDisplaySegmentCapCommand | SetDisplaySegmentStartRadiusCommand | SetDisplaySegmentEndRadiusCommand | SetDisplaySegmentRadiusCommand | SetDisplayCropTopCommand | SetDisplayCropRightCommand | SetDisplayCropBottomCommand | SetDisplayCropLeftCommand | SetDisplayRotationCropTopCommand | SetDisplayRotationCropRightCommand | SetDisplayRotationCropBottomCommand | SetDisplayRotationCropLeftCommand | SelectDisplayBitmapColorIndexCommand | SelectDisplayBitmapColorIndicesCommand | SetDisplayBitmapScaleXCommand | SetDisplayBitmapScaleYCommand | SetDisplayBitmapScaleCommand | SelectDisplaySpriteColorIndexCommand | SelectDisplaySpriteColorIndicesCommand | SetDisplaySpriteScaleXCommand | SetDisplaySpriteScaleYCommand | SetDisplaySpriteScaleCommand | ClearDisplayRectCommand | DrawDisplayRectCommand | DrawDisplayRoundedRectCommand | DrawDisplayCircleCommand | DrawDisplayEllipseCommand | DrawDisplayRegularPolygonCommand | DrawDisplayPolygonCommand | DrawDisplaySegmentCommand | DrawDisplaySegmentsCommand | DrawDisplayArcCommand | DrawDisplayArcEllipseCommand | DrawDisplayBitmapCommand | DrawDisplaySpriteCommand | DrawDisplaySpritesCommand | SelectDisplaySpriteSheetCommand | SetDisplayHorizontalAlignmentCommand | SetDisplayVerticalAlignmentCommand | SetDisplaySpritesDirectionCommand | SetDisplaySpritesLineDirectionCommand | SetDisplaySpritesSpacingCommand | SetDisplaySpritesLineSpacingCommand | SetDisplaySpritesAlignmentCommand | SetDisplaySpritesLineAlignmentCommand | SetDisplaySpritesLineHeightCommand | DrawDisplayWireframeCommand | DrawDisplayBezierCurveCommand | DrawDisplayPathCommand | SelectDisplayIgnoreFillCommand | SelectDisplayIgnoreLineCommand | SelectDisplayFillBackgroundCommand | StartDisplaySpriteCommand;
 
+/** offset in unscaled sprite pixels: `along` the sprites direction, `across` toward the next line */
+type DisplaySpriteOffset = {
+    along?: number;
+    across?: number;
+};
+/**
+ * moves the cursor for the rest of the line (e.g. kerning, or a baseline shift with `across`).
+ * A number is an `along` offset: negative pulls the next sprites closer
+ */
+type DisplaySpriteShiftOp = {
+    shift: number | DisplaySpriteOffset;
+};
+/**
+ * draws the next sprite centered over the previous sprite without advancing (like a combining sprite),
+ * optionally offset - e.g. to place a diacritic by hand
+ */
+type DisplaySpriteAttachOp = {
+    attach: true | DisplaySpriteOffset;
+};
+/** a positioning op inside a sprite line (sent as the reserved sprite index 255) */
+type DisplaySpriteOp = DisplaySpriteShiftOp | DisplaySpriteAttachOp;
+/** a sprite name, or a positioning op */
+type DisplaySpriteLineEntry = string | DisplaySpriteOp;
 type DisplaySpriteSubLine = {
     spriteSheetName: string;
-    spriteNames: string[];
+    /** sprite names, optionally mixed with positioning ops ({shift} / {attach}) */
+    spriteNames: DisplaySpriteLineEntry[];
 };
 type DisplaySpriteLine = DisplaySpriteSubLine[];
 type DisplaySpriteLines = DisplaySpriteLine[];
 type DisplaySpriteSerializedSubLine = {
     spriteSheetIndex: number;
-    spriteIndices: number[];
+    /** sprite indices, optionally mixed with positioning ops */
+    spriteIndices: (number | DisplaySpriteOp)[];
 };
 type DisplaySpriteSerializedLine = DisplaySpriteSerializedSubLine[];
 type DisplaySpriteSerializedLines = DisplaySpriteSerializedLine[];
-type DisplaySpritePaletteSwap = {
-    name: string;
-    numberOfColors: number;
-    spriteColorIndices: number[];
-};
 type DisplaySprite = {
     name: string;
     width: number;
     height: number;
-    paletteSwaps?: DisplaySpritePaletteSwap[];
+    /**
+     * drawn centered over the previous sprite in a sprite line, without advancing
+     * (e.g. a diacritic) - so "é" can be "e" + a combining "´"
+     */
+    combining?: boolean;
+    /** (combining sprites from fontToSpriteSheet) sits above its base, so it's raised over tall bases and other marks */
+    markAbove?: boolean;
+    /** (letters from fontToSpriteSheet) taller than the x-height (capitals, ascenders): marks above it are raised */
+    tall?: boolean;
     commands: DisplayContextCommand[];
-};
-type DisplaySpriteSheetPaletteSwap = {
-    name: string;
-    numberOfColors: number;
-    spriteColorIndices: number[];
 };
 type DisplaySpriteSheetPalette = {
     name: string;
@@ -913,12 +1137,20 @@ type DisplaySpriteSheetMetrics = {
      * Use it for setSpritesLineHeight, times a factor for looser lines (like a unitless CSS line-height)
      */
     lineHeight: number;
+    /**
+     * px a combining mark above is raised over a tall base (or over another mark above): the font's
+     * cap height - x-height. Set when the sheet has combining marks above
+     */
+    markRaise?: number;
 };
+/** px to add between two sprites (usually negative, eg "A" then "V"): kerning[leftName][rightName] */
+type DisplaySpriteSheetKerning = Record<string, Record<string, number>>;
 type DisplaySpriteSheet = {
     name: string;
     metrics?: DisplaySpriteSheetMetrics;
+    /** set by fontToSpriteSheet with `kerning: true`: drawing text with the sheet then applies it */
+    kerning?: DisplaySpriteSheetKerning;
     palettes?: DisplaySpriteSheetPalette[];
-    paletteSwaps?: DisplaySpriteSheetPaletteSwap[];
     sprites: DisplaySprite[];
 };
 type FontToSpriteSheetOptions = {
@@ -953,6 +1185,29 @@ type FontToSpriteSheetOptions = {
      * to keep them from being as wide as "W".
      */
     monospace?: boolean;
+    /**
+     * How accented characters (é, ệ, Ñ...) are included:
+     * "decomposed" (default): as their base letter plus separate accent sprites (combining marks) that the display
+     * draws over the letter, like Unicode's NFD form. Far fewer sprites (e.g. Vietnamese needs ~25 instead of ~135),
+     * and each accent adds 1 byte when drawing. Falls back to "precomposed" for characters whose parts the font
+     * doesn't have, and for marks that attach to a side of the letter (the horn in ơ/ư, the ogonek in ą).
+     * "precomposed": one sprite per accented character, like Unicode's NFC form (the original behavior)
+     */
+    diacritics?: "decomposed" | "precomposed";
+    /**
+     * Store the font's kerning (eg "AV", "To" pulled closer) in the sheet, so drawing text with it nudges those pairs,
+     * like canvas text does. Each nudge costs 2 bytes when drawing (typically 5-10% of character pairs in Latin
+     * text). Default false. Ignored with monospace. Only pairs the font's `kern` table or simple GPOS kerning cover
+     * (opentype.js doesn't read every font's kerning)
+     */
+    kerning?: boolean;
+    /**
+     * Letters that connect to their neighbors (Arabic, Persian, Urdu...) get a sprite for each joined form they need
+     * (initial, medial, final), and drawn text picks the right one, so words are connected like canvas text.
+     * Default true. false: just the separate (isolated) letters - a smaller sheet, with unconnected text.
+     * In the text, a zero-width non-joiner (U+200C) keeps two letters apart, a zero-width joiner (U+200D) connects them
+     */
+    joining?: boolean;
     /** like ctx.fillText / ctx.strokeText (default "fill") */
     style?: "fill" | "stroke";
     /** outline width for style "stroke", like ctx.lineWidth (default 1) */
@@ -1020,13 +1275,26 @@ declare function fontToSpriteSheet(font: Font | Font[], options: FontToSpriteShe
 /** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
 declare function fontToSpriteSheet(font: Font | Font[], fontSize: number, spriteSheetName?: string, options?: FontToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
 declare function stringToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
+declare function stringToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+/** called for each character no sprite (or base + marks, or joined form) draws */
+onMissingCharacter?: (character: string) => void): DisplaySpriteLines;
+/**
+ * The characters in `text` these sprite sheets can't draw (each once, in order), eg to make a small sheet with
+ * just those, next to a sheet with a whole alphabet. Accented letters count as covered when their letter and accents
+ * are (diacritics "decomposed"), and invisible characters (zero-width joiners...) are never missing
+ * @example
+ * const missing = getMissingSpriteCharacters("Hello 你好", { english: englishSheet }); // "你好"
+ */
+declare function getMissingSpriteCharacters(text: string, spriteSheets: Record<string, DisplaySpriteSheet> | DisplaySpriteSheet[]): string;
 declare function getFontMaxHeight(font: Font, fontSize: number): number;
 declare function getMaxSpriteSheetSize(spriteSheet: DisplaySpriteSheet): DisplaySize;
+/** a sprite, or a positioning op */
+type DisplayExpandedSpriteLineEntry = DisplaySprite | DisplaySpriteOp;
 type DisplaySpriteLinesMetrics = {
     localSize: DisplaySize;
     size: DisplaySize;
     lineBreadths: number[];
-    expandedSpritesLines: DisplaySprite[][];
+    expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
     numberOfLines: number;
 };
 
@@ -1964,10 +2232,16 @@ declare class FileTransferManager {
         signal?: AbortSignal;
     }) => Promise<ListenerEvent<Device, "getFileTypes" | "maxFileLength" | "getFileType" | "setFileType" | "getFileLength" | "setFileLength" | "getFileChecksum" | "setFileChecksum" | "setFileTransferCommand" | "fileTransferStatus" | "getFileBlock" | "setFileBlock" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent", FileTransferEventMessages, T>>;
     get fileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** the file types the device can receive compressed (sent compressed when that saves enough, if compressFiles) */
+    get compressibleFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** compress files the device can receive compressed (default true) */
+    compressFiles: boolean;
     static get MaxLength(): number;
     /** kB */
     get maxLength(): number;
     get type(): "cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware" | undefined;
+    /** whether the current file transfer is of a compressed file */
+    get isCompressed(): boolean;
     get length(): number;
     get checksum(): number;
     get status(): "idle" | "sending" | "receiving";
@@ -2212,6 +2486,7 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
     setLineWidth(lineWidth: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -2279,6 +2554,10 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     drawCircle(offsetX: number, offsetY: number, radius: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawRegularPolygon(offsetX: number, offsetY: number, radius: number, numberOfSides: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** bytes a context command takes in a message (its type included), or undefined if it sends nothing */
+    getContextCommandLength(command: DisplayContextCommand): number | undefined;
+    /** the largest context command the connected device takes in one message (undefined with no device connected) */
+    get maxContextCommandLength(): number | undefined;
     drawPolygon(points: Vector2[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawWireframe(wireframe: DisplayWireframe, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawCurve(curveType: DisplayBezierCurveType, controlPoints: Vector2[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -2308,8 +2587,6 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number;
     getSelectedSpriteSheetName(isSending?: boolean): string | undefined;
@@ -2329,24 +2606,22 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     previewSprite(offsetX: number, offsetY: number, sprite: DisplaySprite, spriteSheet: DisplaySpriteSheet): void;
     previewSpriteCommands(commands: DisplayContextCommand[]): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, indicesOnly?: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number): Promise<{
-        blob: Blob;
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]): Promise<{
-        blob: Blob;
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
     parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
@@ -2512,6 +2787,11 @@ declare class DisplayManager implements DisplayManagerInterface {
     get brightness(): number;
     setBrightness(newDisplayBrightness: number, sendImmediately?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     getMaxCommandDataLength(single?: boolean): number;
+    /**
+     * throws if a context command this long (in bytes, its type included) can't be sent in one message. Commands that
+     * can be split (drawSegments, drawSprites) are split before this; the others (eg a polygon with too many points) can't
+     */
+    assertFitsInOneMessage(byteLength: number, commandType: DisplayContextCommandType): void;
     flushContextCommands(isSending?: boolean): Promise<void>;
     show(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
@@ -2532,6 +2812,7 @@ declare class DisplayManager implements DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
     setLineWidth(lineWidth: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
@@ -2615,19 +2896,21 @@ declare class DisplayManager implements DisplayManagerInterface {
     assertValidNumberOfColors(numberOfColors: number): void;
     assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
     drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number): Promise<{
-        blob: Blob;
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]): Promise<{
-        blob: Blob;
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -2660,8 +2943,6 @@ declare class DisplayManager implements DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number;
     getSelectedSpriteSheetName(isSending?: boolean): string | undefined;
@@ -2675,11 +2956,7 @@ declare class DisplayManager implements DisplayManagerInterface {
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     parseMessage(messageType: DisplayMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, indicesOnly?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     endSprite(sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     get displayCanvasHelper(): DisplayCanvasHelper | undefined;
@@ -2809,7 +3086,7 @@ declare class NullScanner extends BaseScanner {
         [bluetoothId: string]: Device;
     };
 }
-declare const _default$a: NullScanner;
+declare const _default$d: NullScanner;
 
 /** NODE_START import { default as NobleScanner } from "./NobleScanner.ts"; NODE_END */
 type ScannerLike = BaseScanner | Client;
@@ -2963,7 +3240,7 @@ declare abstract class BaseScanner {
     reset(): void;
 }
 
-declare const ClientTypes: readonly ["window", "webSocket", "udp"];
+declare const ClientTypes: readonly ["window", "webSocket", "udp", "broadcast"];
 type ClientType = (typeof ClientTypes)[number];
 declare const ClientConnectionStatuses: readonly ["notConnected", "connecting", "connected", "disconnecting"];
 type ClientConnectionStatus$1 = (typeof ClientConnectionStatuses)[number];
@@ -3060,7 +3337,28 @@ declare class WindowClient extends BaseClient {
     sendToServer(...messages: ServerMessageOrMessageType[]): void;
 }
 
-declare const _default$9: WindowClient;
+declare const _default$c: WindowClient;
+
+/**
+ * A client of the broadcast server (another page of this origin), while this page is a broadcast client (see
+ * BroadcastManager): its devices appear here as client devices. Connecting is automatic
+ */
+declare class BroadcastClient extends BaseClient {
+    #private;
+    static type: "broadcast";
+    readonly type: "broadcast";
+    static readonly shared: BroadcastClient;
+    constructor();
+    get isConnected(): boolean;
+    get isDisconnected(): boolean;
+    connect(): void;
+    disconnect(): void;
+    reconnect(): void;
+    toggleConnection(): void;
+    sendToServer(...messages: ServerMessageOrMessageType[]): void;
+}
+
+declare const _default$b: BroadcastClient;
 
 declare class WebSocketClient extends BaseClient {
     #private;
@@ -3083,7 +3381,7 @@ NODE_END */
 
 
 
-declare const Clients: readonly [typeof WindowClient, typeof WebSocketClient];
+declare const Clients: readonly [typeof WindowClient, typeof WebSocketClient, typeof BroadcastClient];
 type Client = InstanceType<(typeof Clients)[number]>;
 
 type SendClientMessageCallback = (...messages: ClientDeviceMessage[]) => void;
@@ -3533,6 +3831,13 @@ declare class Device {
     get _fileTransferManager(): FileTransferManager;
     get fileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
     get maxFileLength(): number;
+    /** send files LZ4-compressed when the device accepts their type compressed and it saves at least 10% (default true) */
+    get compressFiles(): boolean;
+    set compressFiles(compressFiles: boolean);
+    /** the file types the device accepts compressed */
+    get compressibleFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
+    /** whether the current (or last) file transfer is of a compressed file */
+    get isFileTransferCompressed(): boolean;
     get validFileTypes(): ("cameraImage" | "tflite" | "wifiServerCert" | "wifiServerKey" | "spriteSheet" | "firmware")[];
     sendFile(fileType: FileType, file: FileLike): Promise<boolean>;
     receiveFile(fileType: FileType): Promise<boolean>;
@@ -3676,6 +3981,7 @@ declare class Device {
     get setDisplayIgnoreFill(): (ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get setDisplayIgnoreLine(): (ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get setDisplayFillBackground(): (fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
+    get setDisplayFillRule(): (fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get setDisplayLineWidth(): (lineWidth: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get setDisplayRotation(): (rotation: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get clearDisplayRotation(): (sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
@@ -3711,19 +4017,21 @@ declare class Device {
     get drawDisplayArc(): (offsetX: number, offsetY: number, radius: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get drawDisplayArcEllipse(): (offsetX: number, offsetY: number, radiusX: number, radiusY: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get drawDisplayBitmap(): (offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
-    get imageToDisplayBitmap(): (image: HTMLImageElement, width: number, height: number, numberOfColors?: number) => Promise<{
+    get imageToDisplayBitmap(): (image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions) => Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    get quantizeDisplayImage(): (image: HTMLImageElement, width: number, height: number, numberOfColors: number) => Promise<{
-        blob: Blob;
+    get quantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions) => Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    get resizeAndQuantizeDisplayImage(): (image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]) => Promise<{
-        blob: Blob;
+    get resizeAndQuantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions) => Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     get setDisplayContextState(): (newState: PartialDisplayContextState, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
     get selectDisplayBitmapColor(): (bitmapColorIndex: number, colorIndex: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper) => Promise<void>;
@@ -3859,9 +4167,9 @@ declare class DeviceManager {
     }) => Promise<ListenerEvent<DeviceManager, "deviceOrientation" | "deviceIsConnected" | "deviceConnected" | "deviceNotConnected" | "connectedDevices" | "deviceDisplayContextState" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "devicePressureMotionAutoRangeEnabled" | "devicePressureMotionAutoRangeDisabled" | "devicePressureMotionAutoRange" | "deviceIsRecordingPressureCalibrationData" | "devicePressureCalibrationDataRecordStart" | "devicePressureCalibrationDataRecordStop" | "devicePressureCalibrationDataRecordingProgress" | "deviceIsTrainingPressureCalibration" | "devicePressureCalibrationTrainStart" | "devicePressureCalibrationTrainEnd" | "devicePressureCalibrationTrainProgress" | "deviceCalibratedPressureModel" | "devicePressure" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceActivity" | "deviceStepCounter" | "deviceStepDetector" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBarometer" | "deviceButtons" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceTouches" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceSwitches" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceLight" | "deviceTemperature" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTrackpadsInformation" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceSensorData" | "deviceIsLast" | "deviceGetSensorConfiguration" | "deviceGetTfliteName" | "deviceGetTfliteTask" | "deviceGetTfliteSampleRate" | "deviceGetTfliteSensorTypes" | "deviceTfliteIsReady" | "deviceGetTfliteCaptureDelay" | "deviceGetTfliteThreshold" | "deviceGetTfliteInferencingEnabled" | "deviceTfliteInference" | "deviceConnectionMessage" | "deviceConnecting" | "deviceDisconnecting" | "deviceConnectionStatus" | "deviceBatteryLevel" | "deviceIsCharging" | "deviceGetBatteryCurrent" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceManufacturerName" | "deviceModelNumber" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "deviceSoftwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceGetFileTypes" | "deviceMaxFileLength" | "deviceGetFileType" | "deviceGetFileLength" | "deviceGetFileChecksum" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileBytesTransferred" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceIsWifiAvailable" | "deviceGetWifiSSID" | "deviceGetWifiPassword" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceDisplayInformation" | "deviceGetDisplayBrightness" | "deviceDisplayContextCommands" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceGetLedInformation" | "deviceSetLed" | "deviceSmp" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "deviceGetEnableWifiConnection" | "device*" | "availableDevice" | "unavailableDevice" | "availableDevices", DeviceManagerEventMessages, T>>;
     private _checkDeviceAvailability;
 }
-declare const _default$8: DeviceManager;
+declare const _default$a: DeviceManager;
 
-declare const ServerTypes: readonly ["window", "webSocket", "udp"];
+declare const ServerTypes: readonly ["window", "webSocket", "udp", "broadcast"];
 type ServerType = (typeof ServerTypes)[number];
 interface BaseServerClient {
     readonly type: ServerType;
@@ -3947,7 +4255,7 @@ declare class WindowManagerServer {
     sendToClient(client: WindowManagerServerClient, arrayBuffer: ArrayBuffer): boolean;
     addIframe(iframe: HTMLIFrameElement): void;
 }
-declare const _default$7: WindowManagerServer;
+declare const _default$9: WindowManagerServer;
 
 interface WindowServerClient extends BaseServerClient, WindowManagerServerClient {
     type: "window";
@@ -3962,13 +4270,110 @@ declare class WindowServer extends BaseServer<WindowServerClient> {
     _sendToClient(client: WindowServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
 }
 
-declare const _default$6: WindowServer;
+declare const _default$8: WindowServer;
 
-declare const Servers: readonly [typeof WindowServer, ];
+declare const BroadcastRoles: readonly ["none", "server", "client"];
+type BroadcastRole = (typeof BroadcastRoles)[number];
+declare const BroadcastManagerConnectionStatuses: readonly ["notConnected", "connecting", "connected"];
+type BroadcastManagerConnectionStatus = (typeof BroadcastManagerConnectionStatuses)[number];
+/** a client page, as the server sees it */
+interface BroadcastManagerClient {
+    type: "broadcast";
+    /** the client page's id */
+    id: string;
+}
+interface BroadcastManagerEventMessages {
+    role: {
+        role: BroadcastRole;
+        previousRole: BroadcastRole;
+    };
+    connectionStatus: {
+        connectionStatus: BroadcastManagerConnectionStatus;
+    };
+    isConnected: {
+        isConnected: boolean;
+    };
+    clientConnected: {
+        client: BroadcastManagerClient;
+    };
+    clientNotConnected: {
+        client: BroadcastManagerClient;
+    };
+    clientMessage: {
+        client: BroadcastManagerClient;
+        dataView: DataView<ArrayBuffer>;
+    };
+    serverMessage: {
+        dataView: DataView<ArrayBuffer>;
+    };
+}
+declare class BroadcastManager {
+    #private;
+    static readonly shared: BroadcastManager;
+    get addEventListener(): <T extends "*" | "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage">(type: T, listener: (event: ListenerEvent<BroadcastManager, "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage", BroadcastManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
+    get removeEventListener(): <T extends "*" | "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage">(type: T, listener: (event: ListenerEvent<BroadcastManager, "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage", BroadcastManagerEventMessages, T>) => void) => void;
+    get waitForEvent(): <T extends "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage">(type: T, options?: {
+        immediate?: boolean;
+        signal?: AbortSignal;
+    }) => Promise<ListenerEvent<BroadcastManager, "isConnected" | "connectionStatus" | "clientNotConnected" | "clientConnected" | "serverMessage" | "role" | "clientMessage", BroadcastManagerEventMessages, T>>;
+    /** join other pages automatically when the SDK loads (off by default: call start() to join) */
+    autoStart: boolean;
+    /** when the server page goes away, another page takes over as the server (off by default: its clients just disconnect) */
+    takeOver: boolean;
+    /** join in iframes too (by default they don't: their parent page serves them, through the window client) */
+    joinInIframes: boolean;
+    /** a page that takes over as the server reconnects to the devices the old server had (if the browser allows: see DeviceManager.getDevices()) */
+    reconnectDevicesOnTakeOver: boolean;
+    /** BroadcastChannel and Web Locks (secure contexts: https or localhost) */
+    get isSupported(): boolean;
+    constructor();
+    /** this page's id */
+    readonly id: string;
+    get role(): "none" | "client" | "server";
+    get isServer(): boolean;
+    get isClient(): boolean;
+    get serverId(): string | undefined;
+    get isStarted(): boolean;
+    /** joins the other pages: as their server if there's none, else as a client */
+    start(): Promise<void>;
+    /** leaves the other pages (a server page's clients then go to the next server, if they take over) */
+    stop(): void;
+    get clients(): BroadcastManagerClient[];
+    /** (as the server) sends a wrapped message to a client */
+    sendToClient(client: BroadcastManagerClient, arrayBuffer: ArrayBuffer): boolean;
+    get connectionStatus(): "notConnected" | "connecting" | "connected";
+    get isConnected(): boolean;
+    /** how often a client that isn't connected yet says hello again (eg the server page is busy loading) */
+    helloInterval: number;
+    /** (as a client) sends a wrapped message to the server */
+    sendToServer(arrayBuffer: ArrayBuffer): boolean;
+}
+
+declare const _default$7: BroadcastManager;
+
+interface BroadcastServerClient extends BaseServerClient, BroadcastManagerClient {
+    type: "broadcast";
+}
+/**
+ * The server of the other pages of this origin, while this page is the broadcast server (see BroadcastManager).
+ * Messages are wrapped like the window server's (WindowManagerUtils), so broadcasts between the two pass as they are
+ */
+declare class BroadcastServer extends BaseServer<BroadcastServerClient> {
+    #private;
+    static type: "broadcast";
+    readonly type: "broadcast";
+    static readonly shared: BroadcastServer;
+    constructor();
+    _sendToClient(client: BroadcastServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
+}
+
+declare const _default$6: BroadcastServer;
+
+declare const Servers: readonly [typeof WindowServer, typeof BroadcastServer, ];
 type Server = InstanceType<NonNullable<(typeof Servers)[number]>>;
 type ServerClient = 
 
-WindowServerClient
+WindowServerClient | BroadcastServerClient
 
 /** NODE_START
  | WebSocketServerClient | UDPServerClient
@@ -4167,7 +4572,17 @@ type PubSubEventMessage = {
 type PubSubListener = (event: PubSubEvent) => void;
 type PubSubPeerOrType = PubSubPeer | ServerType;
 type BasePubSubManagerOptions = {
+    /**
+     * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection)
+     * and/or peer types (eg "broadcast", "window").
+     *
+     * When publishing: only send to these peers.
+     *
+     * When subscribing: only ask these peers, out of the ones connected right now, to send this type. It doesn't filter
+     * what the listener gets (it gets this type from any peer that sends it), and peers that connect later are asked too.
+     */
     peers?: PubSubPeerOrType[];
+    /** the opposite of peers: skip these (when publishing, don't send to them; when subscribing, don't ask them) */
     ignorePeers?: PubSubPeerOrType[];
 };
 type PubSubManagerPublishOptions = BasePubSubManagerOptions;
@@ -4277,6 +4692,13 @@ declare class WindowManagerClient {
 }
 declare const _default$1: WindowManagerClient;
 
+/** data as an LZ4 frame (independent blocks, content size, no checksums) */
+declare function compressLz4Frame(data: Uint8Array): Uint8Array;
+/** whether the bytes start like an LZ4 frame */
+declare function isLz4Frame(data: Uint8Array): boolean;
+/** an LZ4 frame's data (any block options; checksums are skipped, not checked) */
+declare function decompressLz4Frame(frame: Uint8Array): Uint8Array;
+
 declare function wait(delay: number, signal?: AbortSignal): Promise<void>;
 declare class Timer {
     #private;
@@ -4291,31 +4713,144 @@ declare class Timer {
     restart(startImmediately?: boolean): void;
 }
 
+/** how an SVG is sized and placed */
 type ParseSvgOptions = {
+    /** crop to the shapes (removes empty space around them). Default false */
     fit?: boolean;
+    /** scale to this width (px). With height too, the SVG is stretched to both */
     width?: number;
+    /** scale to this height (px) */
     height?: number;
+    /** width / height, used if only one of width and height is given */
     aspectRatio?: number;
     offsetX?: number;
     offsetY?: number;
+    /** around (0, 0), as sprites are drawn (default true), or from (0, 0) */
     centered?: boolean;
+    /** for <text>: drawn with this display's sprite sheets (eg a font), if includeText */
     displayManager?: DisplayManagerInterface;
     includeText?: boolean;
 };
-declare function svgToDisplayContextCommands(svgString: string | SVGSVGElement, numberOfColors: number, paletteOffset: number, colors?: string[], options?: ParseSvgOptions): Promise<{
+type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
+    /** how many colors (2-16), including color 0, the background */
+    numberOfColors: number;
+    /** where the SVG's color indices start (default 0) */
+    paletteOffset?: number;
+    /** draw with these colors (matched to the SVG's, index 0 is the background) instead of the SVG's own */
+    colors?: string[];
+};
+/**
+ * How an SVG becomes a sprite:
+ * - "vector" (default): shapes, drawn by the display. Small, scales sharply, but within the display's limits (curves
+ *   flattened to 2px, strokes at least 2px wide, 200 points per shape, text only with a font sprite sheet)
+ * - "bitmap": pixels, drawn by the browser (main thread, not workers) or @napi-rs/canvas (Node). What the browser
+ *   shows (gradients, text, small curves), and quick for the display to draw, but bigger, and fixed at its size.
+ *   Lines much thinner than a pixel at that size (eg a 1px line in an SVG drawn at a quarter of its size) can vanish
+ * - "auto": the bitmap if it's smaller than the vector shapes, or if the shapes would lose detail (simplified to fit,
+ *   or text dropped); else the shapes. Shapes where bitmaps can't be drawn (eg in a worker)
+ */
+type SvgRenderMode = "vector" | "bitmap" | "auto";
+type SvgRenderOptions = {
+    /** default "vector" */
+    render?: SvgRenderMode;
+    /** for bitmaps: how in-between colors are drawn (default "none": crisp, as fits most SVGs) */
+    dither?: DitherMode;
+};
+type SvgToSpriteOptions = ParseSvgOptions & SvgRenderOptions & {
+    /** the sheet to add the sprite to (a sprite with the same name is replaced) */
+    spriteSheet: DisplaySpriteSheet;
+    spriteName: string;
+    numberOfColors: number;
+    /** the sheet's palette to use (made if missing). Default: the sheet's name */
+    paletteName?: string;
+    /** set the palette's colors from the SVG (default true), or draw it with the palette's current colors */
+    overridePalette?: boolean;
+    /** where in the palette the SVG's colors start (default 0) */
+    paletteOffset?: number;
+};
+type SvgToSpriteSheetOptions = ParseSvgOptions & SvgRenderOptions & {
+    /** for bitmaps: the largest sheet (bytes). Bigger bitmaps are split into strips, sprites "svg0", "svg1"... */
+    maxFileLength?: number;
+    /** the sprite sheet's name */
+    name: string;
+    /** the sprite's name (default "svg") */
+    spriteName?: string;
+    numberOfColors: number;
+    /** default: the sheet's name */
+    paletteName?: string;
+    /**
+     * the palette's colors (index 0 is the background): the SVG is drawn with the nearest of them, eg
+     * ["black", "white"] for white shapes on the display's black. Default: the SVG's own colors
+     */
+    colors?: string[];
+};
+declare function _svgToDisplayContextCommands(svgString: string | SVGSVGElement, numberOfColors: number, paletteOffset: number, colors?: string[], options?: ParseSvgOptions): Promise<{
     commands: DisplayContextCommand[];
     colors: string[];
     width: number;
     height: number;
+    approximations: Set<"text" | "simplified">;
 }>;
-declare function svgToSprite(svgString: string | SVGSVGElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: ParseSvgOptions): Promise<DisplaySprite>;
-declare function svgToSpriteSheet(svgString: string, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, options?: ParseSvgOptions): Promise<DisplaySpriteSheet>;
+declare function _svgToSprite(svgString: string | SVGSVGElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: ParseSvgOptions, renderOptions?: SvgRenderOptions): Promise<DisplaySprite>;
+declare function _svgToSpriteSheet(svgString: string | SVGSVGElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, options?: ParseSvgOptions, colors?: string[], renderOptions?: SvgRenderOptions & {
+    maxFileLength?: number;
+}): Promise<DisplaySpriteSheet>;
+/**
+ * An SVG as display commands (eg a sprite's), with the colors they use (index 0 is the background)
+ * @example const { commands, colors, width, height } = await svgToDisplayContextCommands(svg, { numberOfColors: 4, height: 100 });
+ */
+declare function svgToDisplayContextCommands(svg: string | SVGSVGElement, options: SvgToDisplayContextCommandsOptions): ReturnType<typeof _svgToDisplayContextCommands>;
+/** @deprecated use svgToDisplayContextCommands(svg, { numberOfColors, paletteOffset, colors, ...options }) */
+declare function svgToDisplayContextCommands(svg: string | SVGSVGElement, numberOfColors: number, paletteOffset: number, colors?: string[], options?: ParseSvgOptions): ReturnType<typeof _svgToDisplayContextCommands>;
+/**
+ * Adds an SVG to a sprite sheet as a sprite (its colors in the sheet's palette, unless overridePalette is false)
+ * @example await svgToSprite(svg, { spriteSheet, spriteName: "icon", numberOfColors: 4, height: 50 });
+ */
+declare function svgToSprite(svg: string | SVGSVGElement, options: SvgToSpriteOptions): ReturnType<typeof _svgToSprite>;
+/** @deprecated use svgToSprite(svg, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette }) */
+declare function svgToSprite(svg: string | SVGSVGElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: ParseSvgOptions): ReturnType<typeof _svgToSprite>;
+/**
+ * An SVG as a sprite sheet with one sprite
+ * @example const spriteSheet = await svgToSpriteSheet(svg, { name: "logo", numberOfColors: 4, height: 100 });
+ * @example // white on the display's black, whatever the SVG's colors
+ * const spriteSheet = await svgToSpriteSheet(svg, { name: "music", numberOfColors: 2, colors: ["black", "white"] });
+ */
+declare function svgToSpriteSheet(svg: string | SVGSVGElement, options: SvgToSpriteSheetOptions): ReturnType<typeof _svgToSpriteSheet>;
+/** @deprecated use svgToSpriteSheet(svg, { name, spriteName, numberOfColors, paletteName, ...options }) */
+declare function svgToSpriteSheet(svg: string | SVGSVGElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, options?: ParseSvgOptions): ReturnType<typeof _svgToSpriteSheet>;
 declare function getSvgStringFromDataUrl(string: string): string;
+/** whether the string parses as SVG markup (no DOM needed) */
 declare function isValidSVG(svgString: string): boolean;
 
-declare function simplifyCurves(curves: DisplayBezierCurve[], epsilon?: number): DisplayBezierCurve[];
-declare function simplifyPoints(points: Vector2[], tolerance?: number): Vector2[];
+/**
+ * Fewer points along the same line: every dropped point is within `tolerance` (px) of the result (Douglas-Peucker).
+ * `closed`: the points are a ring (a polygon), whose start point is no more special than any other: the result may
+ * start at another point of the ring
+ */
+declare function simplifyPoints(points: Vector2[], tolerance?: number, closed?: boolean): Vector2[];
+/** points -> a smooth run of cubic curves near them (least-squares fitting, Schneider's algorithm): the control points */
 declare function simplifyPointsAsCubicCurveControlPoints(points: Vector2[], error?: number): Vector2[];
+/**
+ * The same path in fewer, simpler curves, within `epsilon` px:
+ * - curves that stay within epsilon of the straight line between their ends become segments (worked out exactly,
+ *   from where the curve is farthest from it)
+ * - cubic curves within epsilon of a quadratic one become that quadratic: a control point less to send, and the display
+ *   flattens a quadratic into fewer edges (it allows a quadratic's edges up to its curve tolerance from the curve, about
+ *   twice what it allows a cubic's), so it fills faster. Large arcs look more faceted: speed over smoothness
+ * - runs of segments lose the points that keep them within epsilon / 2 of where they were (Douglas-Peucker), so straight
+ *   runs drawn as many short segments become a few, and nearly straight joins merge
+ * - zero-length curves are dropped
+ * - `closed`: the path is filled as a closed shape, so a last segment back to the start point is dropped (the display
+ *   closes it)
+ * Returns the curves unchanged if nothing would be left
+ */
+declare function simplifyCurves(curves: DisplayBezierCurve[], epsilon?: number, closed?: boolean): DisplayBezierCurve[];
+
+/**
+ * Where the browser loads HarfBuzz from: harfbuzzjs's dist/index.mjs, with harfbuzz.js and harfbuzz.wasm next to
+ * it (eg to self-host it). Node uses the "harfbuzzjs" package instead
+ */
+declare function setHarfBuzzUrl(url: string): void;
 
 interface BaseDisplayCanvasHelperManagerDisplayCanvasHelperEventMessage {
     displayCanvasHelper: DisplayCanvasHelper;
@@ -4357,35 +4892,16 @@ declare class DisplayCanvasHelperManager {
 }
 declare const _default: DisplayCanvasHelperManager;
 
-declare function quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
-    blob: Blob;
-    colors: string[];
-    colorIndices: number[];
-}>;
-declare function resizeImage(image: CanvasImageSource, width: number, height: number, canvas?: HTMLCanvasElement): HTMLCanvasElement;
-declare function resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement): Promise<{
-    blob: Blob;
-    colors: string[];
-    colorIndices: number[];
-}>;
-declare function canvasToBitmaps(canvas: HTMLCanvasElement, numberOfColors: number, mtu: number): Promise<{
-    bitmapRows: DisplayBitmap[][];
-    colors: string[];
-}>;
-declare function imageToBitmaps(image: HTMLImageElement, width: number, height: number, numberOfColors: number, mtu: number): Promise<{
-    bitmapRows: DisplayBitmap[][];
-    colors: string[];
-}>;
-declare function canvasToSprite(canvas: HTMLCanvasElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number): Promise<{
-    sprite: DisplaySprite;
-    blob: Blob;
-}>;
-declare function imageToSprite(image: HTMLImageElement, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number): Promise<{
-    sprite: DisplaySprite;
-    blob: Blob;
-}>;
-declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, maxFileLength?: number): Promise<DisplaySpriteSheet>;
-declare function imageToSpriteSheet(image: HTMLImageElement, spriteSheetName: string, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, maxFileLength?: number): Promise<DisplaySpriteSheet>;
+/**
+ * A canvas with a 2D context (getContext("2d"), getImageData...), in a browser, a worker, or Node (with
+ * @napi-rs/canvas installed). Typed as a <canvas> for convenience: only use what all three have
+ */
+declare function createCanvas(width?: number, height?: number): Promise<HTMLCanvasElement>;
+/**
+ * An image to draw on a canvas (eg to turn into a bitmap), from a URL, a file's bytes or a Blob: an ImageBitmap in
+ * browsers and workers, an @napi-rs/canvas Image in Node (where a URL can also be a file path)
+ */
+declare function loadImage(source: string | URL | ArrayBuffer | Uint8Array | Blob): Promise<CanvasImageSource>;
 
 declare function hexToRGB(hex: string): DisplayColorRGB;
 declare function projectColor(color: DisplayColorRGB, maxColor: DisplayColorRGB): number;
@@ -4557,5 +5073,5 @@ declare const ThrottleUtils: {
     debounce: typeof debounce;
 };
 
-export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs_d as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, _default$4 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, _default$8 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayCanvasHelper, _default as DisplayCanvasHelperManager, DisplayContextCommandTypes, DisplayDirections, DisplayPixelDepths, DisplaySegmentCaps, DisplaySimulatedLatencyPresets, DisplaySpriteContextCommandTypes, environment_d as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, _default$a as NullScanner, _default$3 as PubSubManager, RangeHelper, RangeHelper2, _default$2 as ScannerManager, SensorRateStep, SensorTypes, _default$5 as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketClient, _default$9 as WindowClient, _default$1 as WindowManagerClient, _default$7 as WindowManagerServer, _default$6 as WindowServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, concatenateArrayBuffers, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait, wildcardEventType };
-export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CenterOfPressure, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayCanvasHelperEvent, DisplayCanvasHelperEventListenerMap, DisplayCanvasHelperEventMap, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventListenerMap, DisplayCanvasHelperManagerEventMap, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayManagerInterface, DisplaySegmentCap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySize, DisplaySprite, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLines, DisplaySpritePaletteSwap, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpriteSubLine, DisplayWireframe, DisplayWireframeEdge, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, PressureData, PressureSensorPosition, PressureSensorValue, Quaternion, Range, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType, WindowManagerServerClient };
+export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs_d as BluetoothUUIDs, _default$b as BroadcastClient, _default$7 as BroadcastManager, _default$6 as BroadcastServer, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, _default$4 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, _default$a as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayCanvasHelper, _default as DisplayCanvasHelperManager, DisplayContextCommandTypes, DisplayDirections, DisplayFillRules, DisplayPixelDepths, DisplaySegmentCaps, DisplaySimulatedLatencyPresets, DisplaySpriteContextCommandTypes, environment_d as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, _default$d as NullScanner, _default$3 as PubSubManager, RangeHelper, RangeHelper2, _default$2 as ScannerManager, SensorRateStep, SensorTypes, _default$5 as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketClient, _default$c as WindowClient, _default$1 as WindowManagerClient, _default$9 as WindowManagerServer, _default$8 as WindowServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, compressLz4Frame, concatenateArrayBuffers, createCanvas, decompressLz4Frame, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getMissingSpriteCharacters, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isLz4Frame, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, loadImage, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, quantizePixels, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, setHarfBuzzUrl, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSpriteLines, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait, wildcardEventType };
+export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, BroadcastManagerClient, BroadcastRole, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CanvasToBitmapsOptions, CanvasToSpriteOptions, CanvasToSpriteSheetOptions, CenterOfPressure, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayCanvasHelperEvent, DisplayCanvasHelperEventListenerMap, DisplayCanvasHelperEventMap, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventListenerMap, DisplayCanvasHelperManagerEventMap, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayFillRule, DisplayImageOptions, DisplayImageSize, DisplayManagerInterface, DisplaySegmentCap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySize, DisplaySprite, DisplaySpriteAttachOp, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLineEntry, DisplaySpriteLines, DisplaySpriteOffset, DisplaySpriteOp, DisplaySpriteSheet, DisplaySpriteSheetKerning, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpriteShiftOp, DisplaySpriteSubLine, DisplayWireframe, DisplayWireframeEdge, DitherMode, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, ImageToBitmapsOptions, ImageToSpriteOptions, ImageToSpriteSheetOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, ParseSvgOptions, PressureData, PressureSensorPosition, PressureSensorValue, QuantizeImageOptions, QuantizePixelsOptions, Quaternion, Range, ResizeImageOptions, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, SvgRenderMode, SvgRenderOptions, SvgToDisplayContextCommandsOptions, SvgToSpriteOptions, SvgToSpriteSheetOptions, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType, WindowManagerServerClient };

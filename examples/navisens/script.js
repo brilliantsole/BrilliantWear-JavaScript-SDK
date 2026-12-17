@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
 
 // CONNECTION START
@@ -128,7 +128,7 @@ device.addEventListener("isConnected", () => {
 });
 
 const gravityScalar = 9.81;
-/** @type {{acceleration: BS.Vector3, gyroscope: BS.Vector3, magnetometer?: BS.Vector3, timestamp: number}} */
+/** @type {{acceleration: BW.Vector3, gyroscope: BW.Vector3, magnetometer?: BW.Vector3, timestamp: number}} */
 let latestSensorData;
 /** @type {HTMLPreElement} */
 const sensorDataPre = document.getElementById("sensorData");
@@ -398,9 +398,9 @@ const inputMotionPre = document.getElementById("inputMotion");
 /**
  *
  * @param {number} timestampMs
- * @param {BS.Vector3} gyroscope
- * @param {BS.Vector3} acceleration
- * @param {BS.Vector3?} magnetometer
+ * @param {BW.Vector3} gyroscope
+ * @param {BW.Vector3} acceleration
+ * @param {BW.Vector3?} magnetometer
  */
 const inputMotion = (timestampMs, gyroscope, acceleration, magnetometer) => {
   const timestampS = timestampMs / 1000;

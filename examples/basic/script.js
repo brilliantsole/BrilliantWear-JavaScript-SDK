@@ -1,5 +1,10 @@
 import * as BW from "../../build/brilliantwear.module.js";
 window.BW = BW;
+// (saved under "BS.inferenceClasses" before the rename to BrilliantWear: moved to the new key once)
+if (localStorage.getItem("BW.inferenceClasses") == null && localStorage.getItem("BS.inferenceClasses") != null) {
+  localStorage.setItem("BW.inferenceClasses", localStorage.getItem("BS.inferenceClasses"));
+  localStorage.removeItem("BS.inferenceClasses");
+}
 // console.log(BW);
 
 // const device = new BW.Device();
@@ -1510,11 +1515,11 @@ inferenceClassesTextArea.addEventListener("input", () => {
   inferenceClasses = inferenceClassesTextArea.value.split("\n").filter(Boolean);
   console.log("inferenceClasses", inferenceClasses);
   currentDevice.setTfliteClasses(inferenceClasses);
-  localStorage.setItem("BS.inferenceClasses", JSON.stringify(inferenceClasses));
+  localStorage.setItem("BW.inferenceClasses", JSON.stringify(inferenceClasses));
 });
 onCurrentDevice(() => {
-  if (localStorage.getItem("BS.inferenceClasses")) {
-    inferenceClasses = JSON.parse(localStorage.getItem("BS.inferenceClasses"));
+  if (localStorage.getItem("BW.inferenceClasses")) {
+    inferenceClasses = JSON.parse(localStorage.getItem("BW.inferenceClasses"));
     currentDevice.setTfliteClasses(inferenceClasses);
     inferenceClassesTextArea.value = inferenceClasses.join("\n");
   }

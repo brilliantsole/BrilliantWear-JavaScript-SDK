@@ -16,6 +16,7 @@ import { rgbToHex, stringToRGB } from "../../utils/ColorUtils.ts";
 import DisplayContextStateHelper from "./DisplayContextStateHelper.ts";
 import {
   assertValidSegmentCap,
+  assertValidFillRule,
   DisplayScaleDirection,
   DisplayBitmapScaleDirectionToCommandType,
   DisplayColorRGB,
@@ -40,12 +41,15 @@ import {
   assertValidPath,
   isWireframePolygon,
   DisplayColorRGBOrString,
+  assertValidPolygonNumberOfPoints,
+  maxNumberOfDisplaySegmentsPoints,
 } from "./DisplayUtils.ts";
 import {
   assertValidBitmapPixels,
   drawBitmapHeaderLength,
   getBitmapNumberOfBytes,
   imageToBitmap,
+  type DisplayImageOptions,
   quantizeImage,
   resizeAndQuantizeImage,
 } from "./DisplayBitmapUtils.ts";
@@ -57,6 +61,7 @@ import {
   DisplayContextStateKey,
   DisplayDirection,
   DisplaySegmentCap,
+  DisplayFillRule,
   isDirectionHorizontal,
   isDirectionPositive,
   PartialDisplayContextState,
@@ -74,22 +79,16 @@ import {
   assertLoadedSpriteSheet,
   assertSelectedSpriteSheet,
   assertSprite,
-  assertSpritePaletteSwap,
   assertSpriteSheetPalette,
-  assertSpriteSheetPaletteSwap,
   DisplayDrawCallback,
   DisplayManagerInterface,
   drawSpriteFromSpriteSheet,
   getSprite,
-  getSpritePaletteSwap,
   getSpriteSheetByIndex,
   getSpriteSheetPalette,
-  getSpriteSheetPaletteSwap,
   runDisplayContextCommand,
   runDisplayContextCommands,
-  selectSpritePaletteSwap,
   selectSpriteSheetPalette,
-  selectSpriteSheetPaletteSwap,
   serializeColors,
   serializeOpacities,
 } from "./DisplayManagerInterface.ts";
@@ -102,9 +101,7 @@ import {
 import { textDecoder, textEncoder } from "../../utils/Text.ts";
 import {
   DisplaySprite,
-  DisplaySpritePaletteSwap,
   DisplaySpriteSheetPalette,
-  DisplaySpriteSheetPaletteSwap,
   serializeSpriteSheet,
   DisplaySpriteSheet,
   DisplaySpriteLines,
@@ -581,7 +578,7 @@ class DisplayManager implements DisplayManagerInterface {
     return this.#displayInformation?.width!;
   }
   get height() {
-    return this.#displayInformation?.width!;
+    return this.#displayInformation?.height!;
   }
   get size() {
     return {
@@ -700,6 +697,17 @@ class DisplayManager implements DisplayManagerInterface {
     }
     return this.mtu - 7;
   }
+  /**
+   * throws if a context command this long (in bytes, its type included) can't be sent in one message. Commands that
+   * can be split (drawSegments, drawSprites) are split before this; the others (eg a polygon with too many points) can't
+   */
+  assertFitsInOneMessage(byteLength: number, commandType: DisplayContextCommandType) {
+    const maxLength = this.getMaxCommandDataLength(true);
+    _console.assertWithError(
+      byteLength <= maxLength,
+      `${commandType} is too large to send (${byteLength} bytes, max ${maxLength}): use fewer points, or draw it from a sprite sheet`,
+    );
+  }
   #contextCommandBuffers: ArrayBuffer[] = [];
   #contextCommandBufferCommands: DisplayContextCommand[] = [];
   #contextCommands: DisplayContextCommand[] = [];
@@ -724,16 +732,11 @@ class DisplayManager implements DisplayManagerInterface {
         return;
       }
 
-      if (
-        serializedContextCommand.byteLength > this.getMaxCommandDataLength(true)
-      ) {
-        _console.error(
-          `serializedContextCommand ${serializedContextCommand.byteLength} too large (max ${this.getMaxCommandDataLength(
-            true,
-          )})`,
-        );
-        return;
-      }
+      // (thrown, not logged: a command that doesn't fit would otherwise be drawn in the preview but never sent)
+      this.assertFitsInOneMessage(
+        serializedContextCommand.byteLength,
+        contextCommand.type,
+      );
 
       const newLength = this.#contextCommandBuffers.reduce(
         (sum, buffer) => sum + buffer.byteLength,
@@ -947,7 +950,7 @@ class DisplayManager implements DisplayManagerInterface {
       "colorIndex",
       colorIndex,
       0,
-      this.numberOfColors,
+      this.numberOfColors - 1,
     );
   }
   #colors: string[] = [];
@@ -1416,6 +1419,41 @@ class DisplayManager implements DisplayManagerInterface {
     }
 
     await this.#setFillBackground(fillBackground, sendImmediately, isSending);
+    this.#onContextStateUpdate(differences);
+  }
+  async #setFillRule(
+    fillRule: DisplayFillRule,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    await this.#sendContextCommand(
+      { type: "setFillRule", fillRule },
+      sendImmediately,
+      isSending,
+    );
+  }
+  @ForwardToHelper
+  async setFillRule(
+    fillRule: DisplayFillRule,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+    displayCanvasHelper?: DisplayCanvasHelper,
+  ) {
+    assertValidFillRule(fillRule);
+    const partialState: PartialDisplayContextState = { fillRule };
+
+    if (this.#shouldWait(isSending)) {
+      this.#pendingContextStateHelper.update(partialState);
+      await this.#setFillRule(fillRule, sendImmediately, isSending);
+      return;
+    }
+
+    const differences = this.#contextStateHelper.update(partialState);
+    if (differences.length == 0) {
+      return;
+    }
+
+    await this.#setFillRule(fillRule, sendImmediately, isSending);
     this.#onContextStateUpdate(differences);
   }
   assertValidLineWidth(lineWidth: number) {
@@ -3105,7 +3143,7 @@ class DisplayManager implements DisplayManagerInterface {
     isSending?: boolean,
     displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+    assertValidPolygonNumberOfPoints(points.length);
     await this.#sendContextCommand(
       { type: "drawPolygon", points },
       sendImmediately,
@@ -3141,14 +3179,7 @@ class DisplayManager implements DisplayManagerInterface {
       return;
     }
     // TODO: - split into sub-wireframes
-    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
-      _console.error(
-        `wireframe data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
-          true,
-        )})`,
-      );
-      return;
-    }
+    this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
     await this.#sendContextCommand(
       {
         type: "drawWireframe",
@@ -3201,14 +3232,7 @@ class DisplayManager implements DisplayManagerInterface {
       return;
     }
     // TODO: - split into sub-curves
-    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
-      _console.error(
-        `curve data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
-          true,
-        )})`,
-      );
-      return;
-    }
+    this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
     await this.#sendContextCommand(
       {
         type: commandType,
@@ -3286,14 +3310,7 @@ class DisplayManager implements DisplayManagerInterface {
       return;
     }
     // TODO: - split into sub-curves if not closed
-    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
-      _console.error(
-        `path data ${dataView.byteLength} too large (max ${this.getMaxCommandDataLength(
-          true,
-        )})`,
-      );
-      return;
-    }
+    this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
     await this.#sendContextCommand(
       {
         type: commandType,
@@ -3348,7 +3365,7 @@ class DisplayManager implements DisplayManagerInterface {
     isSending?: boolean,
     displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+    _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
     const commandType: DisplayContextCommandType = "drawSegments";
     const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
@@ -3362,10 +3379,18 @@ class DisplayManager implements DisplayManagerInterface {
       const firstHalf = points.slice(0, mid + 1);
       const secondHalf = points.slice(mid);
       _console.log({ firstHalf, secondHalf });
-      _console.log("sending first half", firstHalf);
-      await this.drawSegments(firstHalf, false);
-      _console.log("sending second half", secondHalf);
-      await this.drawSegments(secondHalf, sendImmediately);
+      // both halves are queued before awaiting either, so calls made right after this one (without await, eg in a draw
+      // callback) are queued after both. (displayCanvasHelper passed on, so the halves go to the device only: the
+      // preview already drew the whole thing)
+      await Promise.all([
+        this.drawSegments(firstHalf, false, isSending, displayCanvasHelper),
+        this.drawSegments(
+          secondHalf,
+          sendImmediately,
+          isSending,
+          displayCanvasHelper,
+        ),
+      ]);
     } else {
       await this.#sendContextCommand(
         {
@@ -3475,10 +3500,11 @@ class DisplayManager implements DisplayManagerInterface {
   }
 
   async imageToBitmap(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors?: number,
+    options?: DisplayImageOptions,
   ) {
     return imageToBitmap(
       image,
@@ -3487,24 +3513,33 @@ class DisplayManager implements DisplayManagerInterface {
       this.colors,
       this.bitmapColorIndices,
       numberOfColors,
+      options,
     );
   }
   async quantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
+    options?: DisplayImageOptions,
   ) {
-    return quantizeImage(image, width, height, numberOfColors);
+    return quantizeImage(image, { width, height, numberOfColors, ...options });
   }
   async resizeAndQuantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
     colors?: string[],
+    options?: DisplayImageOptions,
   ) {
-    return resizeAndQuantizeImage(image, width, height, numberOfColors, colors);
+    return resizeAndQuantizeImage(image, {
+      width,
+      height,
+      numberOfColors,
+      colors,
+      ...options,
+    });
   }
 
   // CONTEXT COMMANDS
@@ -3868,19 +3903,6 @@ class DisplayManager implements DisplayManagerInterface {
   ): DisplaySpriteSheetPalette | undefined {
     return getSpriteSheetPalette(this, paletteName, isSending);
   }
-  getSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpriteSheetPaletteSwap | undefined {
-    return getSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
-  }
-  getSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpritePaletteSwap | undefined {
-    return getSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
-  }
 
   getSelectedSpriteSheet(isSending?: boolean) {
     const pending = this.#shouldWait(isSending);
@@ -4023,6 +4045,18 @@ class DisplayManager implements DisplayManagerInterface {
     }
     if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
       _console.log("breaking up sprites...");
+      // split by lines: a single line that's too large can't be split (it would split into itself forever)
+      _console.assertWithError(
+        spriteLines.length > 1,
+        `a line of sprites is too large to send (${dataView.byteLength + 1} bytes, max ${this.getMaxCommandDataLength(
+          true,
+        )}): break it into more lines (eg maxLineBreadth)`,
+      );
+      // Every part is queued before awaiting any, so calls made right after this one (without await, eg in a draw
+      // callback) are queued after all of it, not inside the sprite. Each part is called with displayCanvasHelper (and
+      // the generic setters, which take it) so it goes to the device only: the preview already drew the whole thing,
+      // and forwarding a setter to the preview could skip it there as unchanged)
+      const promises: Promise<unknown>[] = [];
       const mid = Math.floor(spriteLines.length / 2);
       const firstHalf = spriteLines.slice(0, mid);
       const secondHalf = spriteLines.slice(mid);
@@ -4065,35 +4099,79 @@ class DisplayManager implements DisplayManagerInterface {
           horizontalAlignment,
           verticalAlignment,
         });
-        await this.startSprite(
-          offsetX,
-          offsetY,
-          localSize.width,
-          localSize.height,
-          false,
-          isSending,
+        promises.push(
+          this.startSprite(
+            offsetX,
+            offsetY,
+            localSize.width,
+            localSize.height,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesLineHeight(
+            spritesLineHeight,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesDirectionGeneric(
+            spritesDirection,
+            false,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesDirectionGeneric(
+            spritesLineDirection,
+            true,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesAlignmentGeneric(
+            spritesAlignment,
+            false,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesAlignmentGeneric(
+            spritesLineAlignment,
+            true,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesSpacingGeneric(
+            spritesSpacing,
+            false,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setSpritesSpacingGeneric(
+            spritesLineSpacing,
+            true,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setAlignment(
+            "horizontal",
+            horizontalAlignment,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
+          this.setAlignment(
+            "vertical",
+            verticalAlignment,
+            false,
+            isSending,
+            displayCanvasHelper,
+          ),
         );
-        await this.setSpritesLineHeight(spritesLineHeight, false, isSending);
-        await this.setSpritesDirection(spritesDirection, false, isSending);
-        await this.setSpritesLineDirection(
-          spritesLineDirection,
-          false,
-          isSending,
-        );
-        await this.setSpritesAlignment(spritesAlignment, false, isSending);
-        await this.setSpritesLineAlignment(
-          spritesLineAlignment,
-          false,
-          isSending,
-        );
-        await this.setSpritesSpacing(spritesSpacing, false, isSending);
-        await this.setSpritesLineSpacing(spritesLineSpacing, false, isSending);
-        await this.setHorizontalAlignment(
-          horizontalAlignment,
-          false,
-          isSending,
-        );
-        await this.setVerticalAlignment(verticalAlignment, false, isSending);
 
         switch (horizontalAlignment) {
           case "start":
@@ -4124,12 +4202,15 @@ class DisplayManager implements DisplayManagerInterface {
       }
 
       _console.log("sending first half sprites", firstHalf);
-      await this.drawSprites(
-        firstHalfOffsetX,
-        firstHalfOffsetY,
-        firstHalf,
-        false,
-        isSending,
+      promises.push(
+        this.drawSprites(
+          firstHalfOffsetX,
+          firstHalfOffsetY,
+          firstHalf,
+          false,
+          isSending,
+          displayCanvasHelper,
+        ),
       );
 
       const { localSize: firstHalfSize } = getSpriteLinesMetrics(
@@ -4154,17 +4235,23 @@ class DisplayManager implements DisplayManagerInterface {
       }
 
       _console.log("sending second half sprites", secondHalf);
-      await this.drawSprites(
-        secondHalfOffsetX,
-        secondHalfOffsetY,
-        secondHalf,
-        false,
-        isSending,
+      promises.push(
+        this.drawSprites(
+          secondHalfOffsetX,
+          secondHalfOffsetY,
+          secondHalf,
+          false,
+          isSending,
+          displayCanvasHelper,
+        ),
       );
       if (didStartSprite) {
         _console.log("ending sprites sprite...");
-        await this.endSprite(sendImmediately, isSending);
+        promises.push(
+          this.endSprite(sendImmediately, isSending, displayCanvasHelper),
+        );
       }
+      await Promise.all(promises);
     } else {
       await this.#sendContextCommand(
         { type: "drawSprites", spriteSerializedLines, offsetX, offsetY },
@@ -4398,16 +4485,6 @@ class DisplayManager implements DisplayManagerInterface {
   assertSpriteSheetPalette(paletteName: string, isSending?: boolean) {
     assertSpriteSheetPalette(this, paletteName, isSending);
   }
-  assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean) {
-    assertSpriteSheetPaletteSwap(this, paletteSwapName, isSending);
-  }
-  assertSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ) {
-    assertSpritePaletteSwap(this, spriteName, paletteSwapName, isSending);
-  }
   @ForwardToHelper
   async selectSpriteSheetPalette(
     paletteName: string,
@@ -4422,40 +4499,6 @@ class DisplayManager implements DisplayManagerInterface {
       paletteName,
       offset,
       indicesOnly,
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToHelper
-  async selectSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
-  ) {
-    await selectSpriteSheetPaletteSwap(
-      this,
-      paletteSwapName,
-      offset,
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToHelper
-  async selectSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
-  ) {
-    await selectSpritePaletteSwap(
-      this,
-      spriteName,
-      paletteSwapName,
-      offset,
       sendImmediately,
       isSending,
     );
@@ -4600,18 +4643,29 @@ class DisplayManager implements DisplayManagerInterface {
     _console.log("draw");
     this.#dispatchEvent("displayDraw", {});
 
-    if (this.#drawCallback) {
-      await this.#drawCallback(this);
-    } else {
-      _console.log("no drawCallback defined");
+    // a draw callback that throws still ends the frame (showing what it drew), and doesn't stop later draws
+    let callbackError: unknown;
+    try {
+      if (this.#drawCallback) {
+        await this.#drawCallback(this);
+      } else {
+        _console.log("no drawCallback defined");
+      }
+    } catch (error) {
+      callbackError = error;
     }
-    await this.show(true, true);
-    _console.log("finished draw");
-
-    this.#isDrawing = false;
-    if (this.#isWaitingToDraw) {
-      _console.log("drawing again due to flagged isWaitingToDraw");
-      this.draw(displayCanvasHelper);
+    try {
+      await this.show(true, true);
+      _console.log("finished draw");
+    } finally {
+      this.#isDrawing = false;
+      if (this.#isWaitingToDraw) {
+        _console.log("drawing again due to flagged isWaitingToDraw");
+        this.draw(displayCanvasHelper);
+      }
+    }
+    if (callbackError) {
+      throw callbackError;
     }
   }
 }

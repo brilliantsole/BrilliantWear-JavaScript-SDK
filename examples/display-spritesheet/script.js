@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -27,7 +27,7 @@ device.addEventListener("connectionStatus", () => {
 });
 
 // DEVICE
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   if (event.message.device.connectionType != "client") {
     return;
   }
@@ -48,7 +48,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
@@ -61,7 +61,7 @@ displayCanvasHelper.addEventListener("resize", () => {
 displayCanvasHelper.canvas.style.width = `${displayCanvasHelper.width}px`;
 displayCanvasHelper.canvas.style.height = `${displayCanvasHelper.height}px`;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -72,7 +72,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -121,7 +121,7 @@ const displayColorOpacityTemplate = document.getElementById(
 const displayColorOpacitiesContainer = document.getElementById(
   "displayColorOpacities",
 );
-const setDisplayColorOpacity = BS.ThrottleUtils.throttle(
+const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
     displayCanvasHelper.setColorOpacity(colorIndex, opacity, true);
@@ -171,7 +171,7 @@ const displayOpacityContainer = document.getElementById("displayOpacity");
 const displayOpacitySpan = displayOpacityContainer.querySelector("span");
 const displayOpacityInput = displayOpacityContainer.querySelector("input");
 
-const setDisplayOpacity = BS.ThrottleUtils.throttle(
+const setDisplayOpacity = BW.ThrottleUtils.throttle(
   (opacity) => {
     console.log({ opacity });
     displayCanvasHelper.setOpacity(opacity, true);
@@ -201,7 +201,7 @@ const spriteColorIndexTemplate = document.getElementById(
 );
 const spriteColorIndicesContainer =
   document.getElementById("spriteColorIndices");
-const setSpriteColorIndex = BS.ThrottleUtils.throttle(
+const setSpriteColorIndex = BW.ThrottleUtils.throttle(
   (spriteColorIndex, colorIndex) => {
     //console.log({ spriteColorIndex, colorIndex });
     displayCanvasHelper.selectSpriteColor(spriteColorIndex, colorIndex, true);
@@ -276,7 +276,7 @@ const updateSpriteColorIndices = () => {
 
 // SPRITESHEET
 
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 const spriteSheet = {
   name: "mySpriteSheet",
   sprites: [],
@@ -310,21 +310,13 @@ addPaletteButton.addEventListener("click", () => {
   addPalette();
 });
 
-/** @type {HTMLButtonElement} */
-const addSpritePaletteSwapButton = document.getElementById(
-  "addSpritePaletteSwap",
-);
-addSpritePaletteSwapButton.addEventListener("click", () => {
-  addSpritePaletteSwap();
-});
-
 // PALETTE
 let selectedPaletteIndex = -1;
-/** @type {BS.DisplaySpriteSheetPalette?} */
+/** @type {BW.DisplaySpriteSheetPalette?} */
 let selectedPalette;
 const addPalette = () => {
   //console.log("addPalette");
-  spriteSheet.palettes = spriteSheet.paletteSwaps ?? [];
+  spriteSheet.palettes = spriteSheet.palettes ?? [];
   spriteSheet.palettes.push({
     name: `myPalette ${Object.keys(spriteSheet.palettes).length}`,
     numberOfColors: 0,
@@ -452,15 +444,6 @@ const onNumberOfPaletteColorsUpdate = () => {
     let enabled = selectedPalette
       ? spriteColorIndex < selectedPalette.numberOfColors
       : true;
-    if (selectedSpritePaletteSwap) {
-      console.log({
-        spriteColorIndex,
-        "selectedSpritePaletteSwap.numberOfColors":
-          selectedSpritePaletteSwap.numberOfColors,
-      });
-      enabled =
-        enabled && spriteColorIndex < selectedSpritePaletteSwap.numberOfColors;
-    }
     const spriteColorIndexContainer =
       spriteColorIndicesContainer.querySelectorAll(".spriteColorIndex")[
         spriteColorIndex
@@ -543,7 +526,7 @@ const deleteSelectedPalette = () => {
 
 // SPRITE
 let selectedSpriteIndex = -1;
-/** @type {BS.DisplaySprite?} */
+/** @type {BW.DisplaySprite?} */
 let selectedSprite;
 const addSprite = () => {
   //console.log("addSprite");
@@ -552,7 +535,6 @@ const addSprite = () => {
     width: 50,
     height: 50,
     commands: [],
-    paletteSwaps: [],
   });
   const spriteIndex = spriteSheet.sprites.length - 1;
   updateSelectSpriteSelect();
@@ -570,9 +552,6 @@ const setSpriteIndex = (spriteIndex) => {
 
   deleteSpriteButton.disabled = !selectedSprite;
 
-  selectSpritePaletteSwapSelect.disabled = !selectedSprite;
-  addSpritePaletteSwapButton.disabled = !selectedSprite;
-
   addSpriteCommandButton.disabled = !selectedSprite;
   updateSpriteCommands();
 
@@ -583,16 +562,9 @@ const setSpriteIndex = (spriteIndex) => {
     setSpriteWidth(selectedSprite.width);
   }
 
-  if (!selectedSprite) {
-    setSpritePaletteSwapIndex(-1);
-    updateSelectSpritePaletteSwapSelect();
-  }
-
   drawSpriteButton.disabled = !selectedSprite;
 
   spriteImageInput.disabled = !selectedSprite;
-
-  updateSelectSpritePaletteSwapSelect();
 
   draw();
 };
@@ -667,187 +639,6 @@ const setSpriteHeight = (spriteHeight) => {
   }
   spriteHeightInput.value = spriteHeight;
   spriteHeightSpan.innerText = spriteHeight;
-  draw();
-};
-
-// SPRITE PALETTE SWAP
-
-let selectedSpritePaletteSwapIndex = -1;
-/** @type {BS.DisplaySpritePaletteSwap?} */
-let selectedSpritePaletteSwap;
-const addSpritePaletteSwap = () => {
-  //console.log("addSpritePaletteSwap");
-  selectedSprite.paletteSwaps.push({
-    name: `myPaletteSwap ${Object.keys(selectedSprite.paletteSwaps).length}`,
-    numberOfColors: 0,
-    spriteColorIndices: [],
-  });
-  const spritePaletteSwapIndex = selectedSprite.paletteSwaps.length - 1;
-  updateSelectSpritePaletteSwapSelect();
-  setSpritePaletteSwapIndex(spritePaletteSwapIndex);
-  setNumberOfSpritePaletteSwapColors(
-    selectedPalette?.numberOfColors ?? displayCanvasHelper.numberOfColors,
-  );
-};
-const setSpritePaletteSwapIndex = (spritePaletteSwapIndex) => {
-  selectedSpritePaletteSwapIndex = spritePaletteSwapIndex;
-  console.log({ selectedSpritePaletteSwapIndex });
-  selectedSpritePaletteSwap =
-    selectedSprite?.paletteSwaps?.[selectedSpritePaletteSwapIndex];
-  console.log("selectedSpritePaletteSwap", selectedSpritePaletteSwap);
-
-  spritePaletteSwapNameInput.value = selectedSpritePaletteSwap?.name ?? "";
-  spritePaletteSwapNameInput.disabled = !selectedSpritePaletteSwap;
-  selectSpritePaletteSwapSelect.value = selectedSpritePaletteSwapIndex;
-
-  deleteSpritePaletteSwapButton.disabled = !selectedSpritePaletteSwap;
-
-  updateNumberOfSpritePaletteSwapColorsSelect();
-
-  draw();
-};
-
-/** @type {HTMLSelectElement} */
-const selectSpritePaletteSwapSelect = document.getElementById(
-  "selectSpritePaletteSwap",
-);
-const selectSpritePaletteSwapOptgroup =
-  selectSpritePaletteSwapSelect.querySelector("optgroup");
-selectSpritePaletteSwapSelect.addEventListener("input", () => {
-  const selectedSpritePaletteSwapIndex = Number(
-    selectSpritePaletteSwapSelect.value,
-  );
-  setSpritePaletteSwapIndex(selectedSpritePaletteSwapIndex);
-});
-const updateSelectSpritePaletteSwapSelect = () => {
-  selectSpritePaletteSwapOptgroup.innerHTML = "";
-  selectSpritePaletteSwapOptgroup.appendChild(new Option("none", -1));
-  selectedSprite?.paletteSwaps?.forEach((paletteSwap, index) => {
-    selectSpritePaletteSwapOptgroup.appendChild(
-      new Option(paletteSwap.name, index),
-    );
-  });
-  selectSpritePaletteSwapSelect.value = selectedSpritePaletteSwapIndex;
-};
-updateSelectSpritePaletteSwapSelect();
-
-const spritePaletteSwapNameInput = document.getElementById(
-  "spritePaletteSwapName",
-);
-spritePaletteSwapNameInput.addEventListener("input", () => {
-  let spritePaletteSwapName = spritePaletteSwapNameInput.value;
-  selectedSpritePaletteSwap.name = spritePaletteSwapName;
-});
-spritePaletteSwapNameInput.addEventListener("focusout", () => {
-  updateSelectSpritePaletteSwapSelect();
-});
-
-/** @type {HTMLSelectElement} */
-const numberOfSpritePaletteSwapColorsSelect = document.getElementById(
-  "numberOfSpritePaletteSwapColors",
-);
-const numberOfSpritePaletteSwapColorsOptgroup =
-  numberOfSpritePaletteSwapColorsSelect.querySelector("optgroup");
-numberOfSpritePaletteSwapColorsSelect.addEventListener("input", () => {
-  const numberOfSpritePaletteSwapColors = Number(
-    numberOfSpritePaletteSwapColorsSelect.value,
-  );
-  setNumberOfSpritePaletteSwapColors(numberOfSpritePaletteSwapColors);
-});
-const setNumberOfSpritePaletteSwapColors = (
-  numberOfSpritePaletteSwapColors,
-) => {
-  console.log({ numberOfSpritePaletteSwapColors });
-
-  if (selectedSpritePaletteSwap) {
-    selectedSpritePaletteSwap.numberOfColors = numberOfSpritePaletteSwapColors;
-
-    selectedSpritePaletteSwap.spriteColorIndices.length =
-      numberOfSpritePaletteSwapColors;
-    for (
-      let spriteColorIndex = 0;
-      spriteColorIndex < numberOfSpritePaletteSwapColors;
-      spriteColorIndex++
-    ) {
-      const colorIndex =
-        selectedSpritePaletteSwap.spriteColorIndices[spriteColorIndex];
-      if (colorIndex == undefined) {
-        selectedSpritePaletteSwap.spriteColorIndices[spriteColorIndex] =
-          spriteColorIndex;
-      }
-    }
-  }
-
-  onNumberOfSpritePaletteSwapColorsUpdate();
-};
-const onNumberOfSpritePaletteSwapColorsUpdate = () => {
-  if (!selectedSpritePaletteSwap) {
-    return;
-  }
-
-  for (
-    let spriteColorIndex = 0;
-    spriteColorIndex < selectedSpritePaletteSwap.numberOfColors;
-    spriteColorIndex++
-  ) {
-    const enabled = selectedSpritePaletteSwap
-      ? spriteColorIndex < selectedSpritePaletteSwap.numberOfColors
-      : true;
-    const spriteColorIndexContainer =
-      spriteColorIndicesContainer.querySelectorAll(".spriteColorIndex")[
-        spriteColorIndex
-      ];
-    spriteColorIndexContainer
-      .querySelectorAll("option")
-      .forEach((option, colorIndex) => {
-        option.hidden = selectedSpritePaletteSwap
-          ? colorIndex >= selectedSpritePaletteSwap.numberOfColors
-          : false;
-      });
-    spriteColorIndexContainer.style.display = enabled ? "" : "none";
-  }
-
-  onNumberOfPaletteColorsUpdate(); // FIX
-  updateNumberOfSpritePaletteSwapColorsSelect();
-};
-const updateNumberOfSpritePaletteSwapColorsSelect = () => {
-  numberOfSpritePaletteSwapColorsOptgroup.innerHTML = "";
-  for (
-    let colorIndex = 1;
-    colorIndex < displayCanvasHelper.numberOfColors;
-    colorIndex++
-  ) {
-    numberOfSpritePaletteSwapColorsOptgroup.appendChild(
-      new Option(colorIndex + 1),
-    );
-  }
-
-  numberOfSpritePaletteSwapColorsSelect.disabled =
-    selectedSpritePaletteSwap == undefined;
-  numberOfSpritePaletteSwapColorsSelect.value =
-    selectedSpritePaletteSwap?.numberOfColors ??
-    selectedPalette?.numberOfColors ??
-    displayCanvasHelper.numberOfColors;
-};
-updateNumberOfSpritePaletteSwapColorsSelect();
-displayCanvasHelper.addEventListener("numberOfColors", () => {
-  updateNumberOfSpritePaletteSwapColorsSelect();
-});
-
-const deleteSpritePaletteSwapButton = document.getElementById(
-  "deleteSpritePaletteSwap",
-);
-deleteSpritePaletteSwapButton.addEventListener("click", () => {
-  deleteSelectedSpritePaletteSwap();
-});
-const deleteSelectedSpritePaletteSwap = () => {
-  if (!selectedSpritePaletteSwap) {
-    return;
-  }
-  console.log("deleting spritePaletteSwap");
-  selectedSprite.paletteSwaps.splice(selectedSpritePaletteSwapIndex, 1);
-  setSpritePaletteSwapIndex(-1);
-  updateSelectSpritePaletteSwapSelect();
   draw();
 };
 
@@ -942,7 +733,7 @@ let draw = async () => {
     drawSprite();
   }
 };
-draw = BS.ThrottleUtils.throttle(draw, 100, true);
+draw = BW.ThrottleUtils.throttle(draw, 100, true);
 
 let xSpacing = 0;
 let ySpacing = 0;
@@ -1120,7 +911,7 @@ const drawSpriteHorizontalAlignmentSelect =
   drawSpriteHorizontalAlignmentContainer.querySelector("select");
 const drawSpriteHorizontalAlignmentOptgroup =
   drawSpriteHorizontalAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((horizontalAlignment) => {
+BW.DisplayAlignments.forEach((horizontalAlignment) => {
   drawSpriteHorizontalAlignmentOptgroup.appendChild(
     new Option(horizontalAlignment),
   );
@@ -1144,7 +935,7 @@ const drawSpriteVerticalAlignmentSelect =
   drawSpriteVerticalAlignmentContainer.querySelector("select");
 const drawSpriteVerticalAlignmentOptgroup =
   drawSpriteVerticalAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((verticalAlignment) => {
+BW.DisplayAlignments.forEach((verticalAlignment) => {
   drawSpriteVerticalAlignmentOptgroup.appendChild(
     new Option(verticalAlignment),
   );
@@ -1388,7 +1179,7 @@ const drawSpritesDirectionSelect =
   drawSpritesDirectionContainer.querySelector("select");
 const drawSpritesDirectionOptgroup =
   drawSpritesDirectionContainer.querySelector("optgroup");
-BS.DisplayDirections.forEach((horizontalAlignment) => {
+BW.DisplayDirections.forEach((horizontalAlignment) => {
   drawSpritesDirectionOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesDirectionSelect.value = drawSpriteParams.spritesDirection;
@@ -1411,7 +1202,7 @@ const drawSpritesLineDirectionSelect =
   drawSpritesLineDirectionContainer.querySelector("select");
 const drawSpritesLineDirectionOptgroup =
   drawSpritesLineDirectionContainer.querySelector("optgroup");
-BS.DisplayDirections.forEach((horizontalAlignment) => {
+BW.DisplayDirections.forEach((horizontalAlignment) => {
   drawSpritesLineDirectionOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesLineDirectionSelect.value = drawSpriteParams.spritesLineDirection;
@@ -1434,7 +1225,7 @@ const drawSpritesAlignmentSelect =
   drawSpritesAlignmentContainer.querySelector("select");
 const drawSpritesAlignmentOptgroup =
   drawSpritesAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((horizontalAlignment) => {
+BW.DisplayAlignments.forEach((horizontalAlignment) => {
   drawSpritesAlignmentOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesAlignmentSelect.value = drawSpriteParams.spritesAlignment;
@@ -1457,7 +1248,7 @@ const drawSpritesLineAlignmentSelect =
   drawSpritesLineAlignmentContainer.querySelector("select");
 const drawSpritesLineAlignmentOptgroup =
   drawSpritesLineAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((horizontalAlignment) => {
+BW.DisplayAlignments.forEach((horizontalAlignment) => {
   drawSpritesLineAlignmentOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesLineAlignmentSelect.value = drawSpriteParams.spritesLineAlignment;
@@ -1567,7 +1358,7 @@ const onSpriteSheetString = (spriteSheetString) => {
   console.log("spriteSheetString", spriteSheetString);
 
   try {
-    /** @type {BS.DisplaySpriteSheet} */
+    /** @type {BW.DisplaySpriteSheet} */
     const _spriteSheet = JSON.parse(spriteSheetString);
     setSpriteSheetName(_spriteSheet.name);
 
@@ -1581,7 +1372,12 @@ const onSpriteSheetString = (spriteSheetString) => {
   }
 };
 
-const localStorageKey = "BS.SpriteSheets";
+const localStorageKey = "BW.SpriteSheets";
+// (saved under "BS.SpriteSheets" before the rename to BrilliantWear: moved to the new key once)
+if (localStorage.getItem(localStorageKey) == null && localStorage.getItem("BS.SpriteSheets") != null) {
+  localStorage.setItem(localStorageKey, localStorage.getItem("BS.SpriteSheets"));
+  localStorage.removeItem("BS.SpriteSheets");
+}
 const saveToLocalStorage = () => {
   console.log("saveToLocalStorage");
   localStorage.setItem(localStorageKey, JSON.stringify(spriteSheet));
@@ -2640,7 +2436,7 @@ const updateSpriteCommands = () => {
           const typeContainer = curveContainer.querySelector(".type");
           const typeSelect = typeContainer.querySelector("select");
           const typeOptgroup = typeSelect.querySelector("optgroup");
-          BS.DisplayBezierCurveTypes.forEach((curveType) => {
+          BW.DisplayBezierCurveTypes.forEach((curveType) => {
             typeOptgroup.appendChild(new Option(curveType));
           });
           const typeSpan = typeContainer.querySelector(".value");
@@ -2653,7 +2449,7 @@ const updateSpriteCommands = () => {
             const curve = command.curves[curveIndex];
             curve.type = typeSelect.value;
             let numberOfControlPoints =
-              BS.displayCurveTypeToNumberOfControlPoints[curve.type];
+              BW.displayCurveTypeToNumberOfControlPoints[curve.type];
             if (curveIndex != 0) {
               numberOfControlPoints -= 1;
             }
@@ -2989,15 +2785,12 @@ const updateSpriteCommands = () => {
         };
         const bitmapImage = new Image();
         bitmapImage.addEventListener("load", async () => {
-          const { colorIndices } = await BS.resizeAndQuantizeImage(
-            bitmapImage,
-            command.bitmap.width,
-            command.bitmap.height,
-            displayCanvasHelper.spriteColors.slice(
-              0,
-              command.bitmap.numberOfColors,
-            ),
-          );
+          const { colorIndices } = await BW.resizeAndQuantizeImage(bitmapImage, {
+            width: command.bitmap.width,
+            height: command.bitmap.height,
+            numberOfColors: command.bitmap.numberOfColors,
+            colors: displayCanvasHelper.spriteColors.slice(0, command.bitmap.numberOfColors),
+          });
 
           command.bitmap.pixels = colorIndices;
           updateBitmapCanvasPixels();
@@ -3601,7 +3394,7 @@ const updateSpriteCommands = () => {
         segmentCapContainer.removeAttribute("hidden");
         const segmentCapSelect = segmentCapContainer.querySelector("select");
         const segmentCapOptgroup = segmentCapSelect.querySelector("optgroup");
-        BS.DisplaySegmentCaps.forEach((segmentCap) => {
+        BW.DisplaySegmentCaps.forEach((segmentCap) => {
           segmentCapOptgroup.appendChild(new Option(segmentCap));
         });
         segmentCapSelect.value = command.segmentCap;
@@ -3620,7 +3413,7 @@ const updateSpriteCommands = () => {
           segmentEndCapContainer.querySelector("select");
         const segmentEndCapOptgroup =
           segmentEndCapSelect.querySelector("optgroup");
-        BS.DisplaySegmentCaps.forEach((segmentCap) => {
+        BW.DisplaySegmentCaps.forEach((segmentCap) => {
           segmentEndCapOptgroup.appendChild(new Option(segmentCap));
         });
         segmentEndCapSelect.value = command.segmentEndCap;
@@ -3639,7 +3432,7 @@ const updateSpriteCommands = () => {
           segmentStartCapContainer.querySelector("select");
         const segmentStartCapOptgroup =
           segmentStartCapSelect.querySelector("optgroup");
-        BS.DisplaySegmentCaps.forEach((segmentCap) => {
+        BW.DisplaySegmentCaps.forEach((segmentCap) => {
           segmentStartCapOptgroup.appendChild(new Option(segmentCap));
         });
         segmentStartCapSelect.value = command.segmentStartCap;
@@ -3678,7 +3471,7 @@ const updateSpriteCommands = () => {
           horizontalAlignmentContainer.querySelector("select");
         const horizontalAlignmentOptgroup =
           horizontalAlignmentSelect.querySelector("optgroup");
-        BS.DisplayAlignments.forEach((alignment) => {
+        BW.DisplayAlignments.forEach((alignment) => {
           horizontalAlignmentOptgroup.appendChild(new Option(alignment));
         });
         horizontalAlignmentSelect.value = command.horizontalAlignment;
@@ -3697,7 +3490,7 @@ const updateSpriteCommands = () => {
           verticalAlignmentContainer.querySelector("select");
         const verticalAlignmentOptgroup =
           verticalAlignmentSelect.querySelector("optgroup");
-        BS.DisplayAlignments.forEach((alignment) => {
+        BW.DisplayAlignments.forEach((alignment) => {
           verticalAlignmentOptgroup.appendChild(new Option(alignment));
         });
         verticalAlignmentSelect.value = command.verticalAlignment;
@@ -3991,10 +3784,10 @@ const updateLineColorInputs = () => {
 const spriteCommandTypeSelect = document.getElementById("spriteCommandType");
 const spriteCommandTypeOptgroup =
   spriteCommandTypeSelect.querySelector("optgroup");
-BS.DisplaySpriteContextCommandTypes.forEach((command) => {
+BW.DisplaySpriteContextCommandTypes.forEach((command) => {
   spriteCommandTypeOptgroup.appendChild(new Option(command));
 });
-/** @type {BS.DisplaySpriteContextCommandType} */
+/** @type {BW.DisplaySpriteContextCommandType} */
 let spriteCommandType = spriteCommandTypeSelect.value;
 spriteCommandTypeSelect.addEventListener("input", () => {
   spriteCommandType = spriteCommandTypeSelect.value;
@@ -4097,12 +3890,11 @@ paletteImageInput.addEventListener("input", () => {
 });
 const paletteImage = new Image();
 paletteImage.addEventListener("load", async () => {
-  const { colors, colorIndices } = await BS.quantizeImage(
-    paletteImage,
-    paletteImage.naturalWidth,
-    paletteImage.naturalHeight,
-    selectedPalette?.numberOfColors || displayCanvasHelper.numberOfColors,
-  );
+  const { colors, colorIndices } = await BW.quantizeImage(paletteImage, {
+    width: paletteImage.naturalWidth,
+    height: paletteImage.naturalHeight,
+    numberOfColors: selectedPalette?.numberOfColors || displayCanvasHelper.numberOfColors,
+  });
 
   colors.forEach((color, colorIndex) => {
     displayCanvasHelper.setColor(colorIndex, color);
@@ -4140,30 +3932,24 @@ spriteImage.addEventListener("load", async () => {
   const isSvg = spriteImage.src.startsWith("data:image/svg+xml;");
   console.log({ isSvg });
   if (isSvg) {
-    await BS.svgToSprite(
-      spriteImage.src,
-      name,
-      selectedPalette.numberOfColors,
-      selectedPalette.name,
-      spriteImageOverridePalette,
+    await BW.svgToSprite(spriteImage.src, {
       spriteSheet,
-      0,
-      {
-        height,
-      },
-    );
+      spriteName: name,
+      numberOfColors: selectedPalette.numberOfColors,
+      paletteName: selectedPalette.name,
+      overridePalette: spriteImageOverridePalette,
+      height,
+    });
   } else {
-    await BS.imageToSprite(
-      spriteImage,
-      name,
+    await BW.imageToSprite(spriteImage, {
+      spriteSheet,
+      spriteName: name,
       width,
       height,
-      selectedPalette.numberOfColors,
-      selectedPalette.name,
-      spriteImageOverridePalette,
-      spriteSheet,
-      0,
-    );
+      numberOfColors: selectedPalette.numberOfColors,
+      paletteName: selectedPalette.name,
+      overridePalette: spriteImageOverridePalette,
+    });
   }
   setSpriteIndex(selectedSpriteIndex);
   setPaletteIndex(selectedPaletteIndex);
@@ -4204,8 +3990,8 @@ loadFontInput.addEventListener("input", async () => {
   const file = loadFontInput.files[0];
   if (!file) return;
   const arrayBuffer = await file.arrayBuffer();
-  const font = await BS.parseFont(arrayBuffer);
-  const fontSpriteSheet = await BS.fontToSpriteSheet(
+  const font = await BW.parseFont(arrayBuffer);
+  const fontSpriteSheet = await BW.fontToSpriteSheet(
     font,
     fontSize,
     undefined,

@@ -99,11 +99,10 @@
     "fflate": "^0.8.2",
     "fit-curve": "^0.2.0",
     "fluent-ffmpeg": "^2.1.3",
+    "harfbuzzjs": "1.6.4",
     "opentype.js": "1.3.4",
     "os": "^0.1.2",
-    "rgbquant": "^1.1.2",
     "sharp": "^0.34.5",
-    "simplify-js": "^1.2.4",
     "svg-pathdata": "^8.0.0",
     "svgson": "^5.3.1",
     "webbluetooth": "3.2.1",
@@ -114,5 +113,13 @@
     "README.md",
     "LICENSE",
     "build"
-  ]
+  ],
+  "peerDependencies": {
+    "@napi-rs/canvas": ">=0.1.50"
+  },
+  "peerDependenciesMeta": {
+    "@napi-rs/canvas": {
+      "optional": true
+    }
+  }
 }

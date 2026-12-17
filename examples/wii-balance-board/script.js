@@ -1,5 +1,5 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
 // UTILS START
 import { setupLocalStorage } from "../utils/misc/localStorage.js";
@@ -10,10 +10,10 @@ import { setupIndexedDB } from "../utils/misc/indexedDB.js";
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
@@ -81,8 +81,8 @@ window.addEventListener("load", () => {
 // CENTER OF PRESSURE END
 
 // DATA COLLECTION START
-/** @typedef {Record<BS.Side, BS.PressureSensorValue>} PairPressureData */
-/** @typedef {{pressureData: PairPressureData, position: BS.Vector2}} PairPressureDataMap */
+/** @typedef {Record<BW.Side, BW.PressureSensorValue>} PairPressureData */
+/** @typedef {{pressureData: PairPressureData, position: BW.Vector2}} PairPressureDataMap */
 
 /** @type {PairPressureDataMap[]} */
 let pairPressureDataMaps = [];
@@ -90,7 +90,7 @@ let pairPressureDataMaps = [];
 const maxPairPressureDataMapsLength = 10000;
 /**
  * @param {PairPressureData} pressureData
- * @param {BS.Vector2} position
+ * @param {BW.Vector2} position
  */
 const addPairPressureDataMap = (pressureData, position) => {
   pairPressureDataMaps.push({ pressureData, position });
@@ -193,16 +193,16 @@ const {
 // DATA COLLECTION END
 
 // PAIR PRESSURE VISUALIZATION START
-/** @type {Record<BS.Side, {canvas: HTMLCanvasElement, context: CanvasRenderingContext2D}>} */
+/** @type {Record<BW.Side, {canvas: HTMLCanvasElement, context: CanvasRenderingContext2D}>} */
 const pairPressureVisualizationCanvases = {};
-BS.Sides.forEach((side) => {
+BW.Sides.forEach((side) => {
   /** @type {HTMLCanvasElement} */
   const canvas = document.querySelector(`canvas.${side}`);
   const context = canvas.getContext("2d");
   pairPressureVisualizationCanvases[side] = { canvas, context };
 });
 
-/** @param {BS.Side} side */
+/** @param {BW.Side} side */
 const drawPairPressureVisualization = (side) => {
   const { canvas, context } = pairPressureVisualizationCanvases[side];
   context.clearRect(0, 0, canvas.width, canvas.height);
@@ -212,7 +212,7 @@ devicePair.addEventListener("devicePressure", (event) => {
   drawPairPressureVisualization(event.message.side);
 });
 const drawPairPressureVisualizations = () => {
-  BS.Sides.forEach((side) => {
+  BW.Sides.forEach((side) => {
     drawPairPressureVisualization(side);
   });
 };

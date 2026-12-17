@@ -14,11 +14,16 @@ import {
 
 /** BROWSER_START */
 import { WindowServer, WindowServerClient } from "./window/WindowServer.ts";
+import {
+  BroadcastServer,
+  BroadcastServerClient,
+} from "./broadcast/BroadcastServer.ts";
 /** BROWSER_END */
 
 export const Servers = [
   /** BROWSER_START */
   WindowServer,
+  BroadcastServer,
   /** BROWSER_END */
 
   /** NODE_START */
@@ -32,6 +37,7 @@ export type Server = InstanceType<NonNullable<(typeof Servers)[number]>>;
 export type ServerClient =
   /** BROWSER_START */
   | WindowServerClient
+  | BroadcastServerClient
   /** BROWSER_END */
 
   /** NODE_START */

@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: true });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: true });
 
-const client = new BS.WebSocketClient();
+const client = new BW.WebSocketClient();
 console.log({ client });
 
 window.client = client;
@@ -104,12 +104,12 @@ client.addEventListener("isScanning", () => {
 // DEVICE
 const connectToDeviceButton = document.getElementById("connectToDevice");
 connectToDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
 // DEVICES
 
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let device;
 
 client.addEventListener("discoveredDevice", (event) => {
@@ -123,7 +123,7 @@ client.addEventListener("discoveredDevice", (event) => {
   }
 });
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   if (event.message.device.hasCamera) {
     device = event.message.device;
     onDevice();
@@ -294,7 +294,7 @@ const onDevice = () => {
   const cameraConfigurationTypeTemplate = document.getElementById(
     "cameraConfigurationTypeTemplate",
   );
-  BS.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
+  BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     const cameraConfigurationTypeContainer =
       cameraConfigurationTypeTemplate.content
         .cloneNode(true)
@@ -397,7 +397,7 @@ const onDevice = () => {
 
   /** @type {HTMLInputElement} */
   const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-  const updateWhiteBalance = BS.ThrottleUtils.throttle(
+  const updateWhiteBalance = BW.ThrottleUtils.throttle(
     (config) => {
       if (device.cameraStatus != "idle") {
         return;

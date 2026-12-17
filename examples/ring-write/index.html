@@ -1,0 +1,448 @@
+<html>
+  <head>
+    <title>Ring Write | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <script type="module" src="./script.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --muted: #888;
+        --accent: #e5484d;
+        --panel: rgba(127, 127, 127, 0.08);
+        --border: rgba(127, 127, 127, 0.3);
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 0 1rem 3rem;
+      }
+      h1 {
+        margin-bottom: 0.25rem;
+      }
+      .subtitle {
+        color: var(--muted);
+        margin-top: 0;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 1.25rem;
+        align-items: start;
+      }
+      @media (max-width: 800px) {
+        .layout {
+          grid-template-columns: 1fr;
+        }
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        padding: 0.9rem 1rem;
+        margin-bottom: 1rem;
+      }
+      .panel h2 {
+        font-size: 1rem;
+        margin: 0 0 0.6rem;
+      }
+      #pad {
+        background: #111;
+        border-radius: 0.75rem;
+        display: block;
+        touch-action: none;
+      }
+      .legend {
+        font-size: 0.8rem;
+        color: var(--muted);
+        margin-top: 0.4rem;
+      }
+      .legend span::before {
+        content: "";
+        display: inline-block;
+        width: 0.7em;
+        height: 0.7em;
+        border-radius: 50%;
+        margin: 0 0.3em 0 0.6em;
+        background: var(--c);
+      }
+      .tabs button {
+        font-size: 1rem;
+        padding: 0.4rem 1rem;
+      }
+      .tabs button.active {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+      #prompt {
+        font-size: 5rem;
+        font-weight: 700;
+        line-height: 1;
+        min-width: 1.2em;
+        text-align: center;
+      }
+      .status {
+        color: var(--muted);
+        min-height: 1.3em;
+      }
+      #labelGrid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+      }
+      #labelGrid button {
+        min-width: 3.2rem;
+        font-family: ui-monospace, monospace;
+      }
+      #labelGrid button.done {
+        border-color: #3a3;
+      }
+      #labelGrid button.selected {
+        outline: 2px solid var(--accent);
+      }
+      #gallery {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.6rem;
+      }
+      .thumb {
+        position: relative;
+      }
+      .thumb canvas {
+        background: #111;
+        border-radius: 0.4rem;
+        display: block;
+      }
+      .thumb button {
+        position: absolute;
+        top: 2px;
+        right: 2px;
+        padding: 0 0.3rem;
+        font-size: 0.7rem;
+        line-height: 1.2;
+      }
+      #predictions {
+        display: flex;
+        gap: 0.4rem;
+        flex-wrap: wrap;
+        min-height: 2.6rem;
+      }
+      #predictions button {
+        font-size: 1.3rem;
+        font-family: ui-monospace, monospace;
+      }
+      #predictions button small {
+        font-size: 0.7rem;
+        color: var(--muted);
+        margin-left: 0.3rem;
+      }
+      #predictions button:first-child {
+        border-color: var(--accent);
+      }
+      #output {
+        width: 100%;
+        font-size: 1.6rem;
+        font-family: ui-monospace, monospace;
+        min-height: 4rem;
+      }
+      .settings {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 0.5rem 1rem;
+      }
+      .settings label {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      .settings input[type="number"] {
+        width: 5rem;
+      }
+      #labelsInput {
+        width: 100%;
+        font-family: ui-monospace, monospace;
+      }
+      .guide {
+        text-align: center;
+      }
+      .guide canvas {
+        background: #111;
+        border-radius: 0.5rem;
+        display: block;
+        width: 110px;
+        height: 110px;
+      }
+      .guide .hint {
+        font-size: 0.75rem;
+        margin-top: 0.2rem;
+      }
+      .tip {
+        font-style: italic;
+        min-height: 1.2em;
+      }
+      .warning {
+        background: rgba(229, 72, 77, 0.12);
+        border: 1px solid var(--accent);
+        border-radius: 0.5rem;
+        padding: 0.4rem 0.6rem;
+        margin-top: 0.4rem;
+      }
+      .thumb.risky canvas {
+        outline: 2px solid orange;
+      }
+      .thumb.wrong canvas {
+        outline: 2px solid var(--accent);
+      }
+      #pairs {
+        display: grid;
+        gap: 0.3rem;
+        margin-top: 0.6rem;
+      }
+      #pairs .pair {
+        display: flex;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      #pairs .pair button {
+        font-family: ui-monospace, monospace;
+        min-width: 2.5rem;
+      }
+      #pairs .ratio {
+        font-family: ui-monospace, monospace;
+        font-weight: 600;
+      }
+      .hidden {
+        display: none !important;
+      }
+      .hint {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a> · <a href="../ring/">ring</a>
+    </nav>
+
+    <h1>Ring Write</h1>
+    <p class="subtitle">
+      Write letters with your thumb on the ring trackpad. Collect a few
+      samples per letter, then test recognition live.
+    </p>
+
+    <div class="panel row">
+      <button id="connect" disabled>connect ring</button>
+      <span id="connectionStatus" class="status">not connected</span>
+      <span id="dataStatus" class="status"></span>
+    </div>
+
+    <div class="layout">
+      <div>
+        <canvas id="pad" width="300" height="340"></canvas>
+        <div class="legend">
+          <span style="--c: #ff4d4d">position</span>
+          <span style="--c: #ffd24d">heatmap centroid</span>
+          <span style="--c: #fff">stroke (selected source)</span>
+        </div>
+        <p class="hint">
+          Lift your thumb and pause to finish a letter (letter timeout in
+          settings). Multi-stroke letters are fine, but single-stroke
+          letters are easier to recognize.
+        </p>
+      </div>
+
+      <div>
+        <div class="row tabs" style="margin-bottom: 0.8rem">
+          <button id="collectTab" class="active">collect</button>
+          <button id="testTab">test</button>
+          <span id="datasetStats" class="status"></span>
+        </div>
+
+        <!-- COLLECT -->
+        <div id="collectView">
+          <div class="panel">
+            <div class="row">
+              <div id="prompt">–</div>
+              <div class="guide">
+                <canvas id="guide" width="110" height="110"></canvas>
+                <div id="guideCaption" class="hint"></div>
+              </div>
+              <div style="flex: 1">
+                <div>Write this letter</div>
+                <div id="guideTip" class="tip"></div>
+                <div id="collectStatus" class="status"></div>
+                <div id="collectWarning" class="warning hidden">
+                  <span id="collectWarningText"></span>
+                  <button id="redo">redo it</button>
+                  <button id="keepAmbiguous">keep</button>
+                </div>
+                <div class="row" style="margin-top: 0.5rem">
+                  <button id="skip">skip</button>
+                  <button id="undo" disabled>undo last</button>
+                  <label
+                    >paused <input type="checkbox" id="collectPaused"
+                  /></label>
+                  <label
+                    >suggested forms <input type="checkbox" id="showGuides"
+                  /></label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Samples per label</h2>
+            <div id="labelGrid"></div>
+            <div id="galleryTitle" class="hint" style="margin-top: 0.6rem">
+              Click a label to see its samples and collect it next.
+            </div>
+            <div id="gallery"></div>
+          </div>
+          <div class="panel">
+            <h2>Confusable pairs</h2>
+            <div class="row">
+              <button id="findPairs">find confusable pairs</button>
+              <span id="pairsStatus" class="status"></span>
+            </div>
+            <div id="pairs"></div>
+            <p class="hint">
+              For each pair, the worst sample's distance to its own letter ÷
+              its distance to the other letter. Above 1 means a sample is
+              closer to the other letter (red in the gallery); 0.85–1 is
+              borderline (orange). Make those letters differ in stroke
+              shape, then delete the bad samples.
+            </p>
+          </div>
+        </div>
+
+        <!-- TEST -->
+        <div id="testView" class="hidden">
+          <div class="panel">
+            <h2>Prediction</h2>
+            <div id="predictions"></div>
+            <div id="testStatus" class="status"></div>
+            <p class="hint">
+              Tap another candidate to correct the last letter<span
+                id="learnHint"
+              >
+                (and save it as a training sample)</span
+              >.
+            </p>
+            <textarea id="output" readonly></textarea>
+            <div class="row">
+              <button id="clearOutput">clear text</button>
+              <label
+                >learn from corrections
+                <input type="checkbox" id="learnFromCorrections"
+              /></label>
+            </div>
+          </div>
+          <div class="panel">
+            <h2>Accuracy</h2>
+            <div class="row">
+              <button id="evaluate">run leave-one-out test</button>
+              <span id="evalStatus" class="status"></span>
+            </div>
+            <pre id="evalResult" style="white-space: pre-wrap"></pre>
+          </div>
+        </div>
+
+        <!-- SETTINGS -->
+        <div class="panel">
+          <h2>Settings</h2>
+          <label class="hint" for="labelsInput"
+            >Labels (space separated; <code>space</code>,
+            <code>backspace</code> and <code>enter</code> act as keys in
+            test mode)</label
+          >
+          <input id="labelsInput" />
+          <div class="settings" style="margin-top: 0.6rem">
+            <label
+              >samples per label
+              <input type="number" id="samplesPerLabel" min="1" max="50"
+            /></label>
+            <label
+              >sensor interval
+              <select id="sensorRate">
+                <option value="10">10 ms (100 Hz)</option>
+                <option value="15">15 ms (~67 Hz)</option>
+                <option value="20">20 ms (50 Hz)</option>
+                <option value="30">30 ms (~33 Hz)</option>
+              </select></label
+            >
+            <label
+              >input source
+              <select id="source">
+                <option value="position">trackpad position</option>
+                <option value="heatmap">heatmap centroid</option>
+              </select></label
+            >
+            <label
+              >stream heatmap
+              <input type="checkbox" id="streamHeatmap"
+            /></label>
+            <label
+              >letter timeout (ms)
+              <input type="number" id="letterTimeout" min="100" step="50"
+            /></label>
+            <label
+              >heatmap touch threshold
+              <input
+                type="number"
+                id="heatmapThreshold"
+                min="0.01"
+                step="0.01"
+            /></label>
+            <label
+              >pad width stretch
+              <input type="number" id="xStretch" min="1" max="6" step="0.5"
+            /></label>
+            <label
+              >neighbours (k)
+              <input type="number" id="k" min="1" max="15"
+            /></label>
+            <label
+              >reject distance (0 = off)
+              <input type="number" id="rejectDistance" min="0" step="0.05"
+            /></label>
+            <label
+              >rotate
+              <select id="rotation">
+                <option value="0">0°</option>
+                <option value="90">90°</option>
+                <option value="180">180°</option>
+                <option value="270">270°</option>
+              </select></label
+            >
+            <label>flip x <input type="checkbox" id="flipX" /></label>
+            <label>flip y <input type="checkbox" id="flipY" /></label>
+          </div>
+          <p class="hint">
+            Rotate/flip so letters look upright on screen while you write.
+            They're applied to saved samples too, so changing them doesn't
+            invalidate your data.
+          </p>
+          <div class="row">
+            <button id="export">export dataset</button>
+            <label
+              ><button id="importButton">import dataset</button
+              ><input type="file" id="import" accept=".json" class="hidden"
+            /></label>
+            <button id="clearAll">delete all samples</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

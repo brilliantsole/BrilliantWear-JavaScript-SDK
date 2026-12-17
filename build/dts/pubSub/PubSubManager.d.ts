@@ -64,7 +64,17 @@ export type PubSubListener = (event: PubSubEvent) => void;
 export type PubSubManagerLatestEventMap = Record<string, PubSubEvent>;
 export type PubSubPeerOrType = PubSubPeer | ServerType;
 export type BasePubSubManagerOptions = {
+    /**
+     * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection)
+     * and/or peer types (eg "broadcast", "window").
+     *
+     * When publishing: only send to these peers.
+     *
+     * When subscribing: only ask these peers, out of the ones connected right now, to send this type. It doesn't filter
+     * what the listener gets (it gets this type from any peer that sends it), and peers that connect later are asked too.
+     */
     peers?: PubSubPeerOrType[];
+    /** the opposite of peers: skip these (when publishing, don't send to them; when subscribing, don't ask them) */
     ignorePeers?: PubSubPeerOrType[];
 };
 export declare const DefaultBasePubSubManagerOptions: BasePubSubManagerOptions;

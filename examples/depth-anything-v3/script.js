@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
 // DEVICE
 
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
 
 // CONNECT
@@ -214,7 +214,7 @@ webcamSelect.addEventListener("cameraStreamStart", (event) => {
   webcamVideo.addEventListener(
     "loadeddata",
     async () => {
-      await BS.wait(100);
+      await BW.wait(100);
       grabWebcamFrame();
       // setMirrorCamera(true);
     },
@@ -342,7 +342,7 @@ const setLEDs = async (sendImmediately) => {
       break;
   }
 
-  /** @type {BS.LedConfiguration[]} */
+  /** @type {BW.LedConfiguration[]} */
   const ledConfigs = device.leds
     .filter((led) => led.isRGB)
     .map((led) => ({ index: led.index, color }));
@@ -357,7 +357,7 @@ const setVibration = async (sendImmediately) => {
     return;
   }
 
-  /** @type {BS.VibrationWaveformSegment[]} */
+  /** @type {BW.VibrationWaveformSegment[]} */
   const segments = [];
   switch (depthStatus) {
     case "safe":

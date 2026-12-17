@@ -1,7 +1,7 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log({ BS });
-//BS.setAllConsoleLevelFlags({ log: true });
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log({ BW });
+//BW.setAllConsoleLevelFlags({ log: true });
 
 // GET DEVICES
 
@@ -10,7 +10,7 @@ const availableDeviceTemplate = document.getElementById(
   "availableDeviceTemplate",
 );
 const availableDevicesContainer = document.getElementById("availableDevices");
-/** @param {BS.Device[]} availableDevices */
+/** @param {BW.Device[]} availableDevices */
 function onAvailableDevices(availableDevices) {
   availableDevicesContainer.innerHTML = "";
   if (availableDevices.length == 0) {
@@ -56,20 +56,20 @@ function onAvailableDevices(availableDevices) {
   }
 }
 async function getDevices() {
-  const availableDevices = await BS.DeviceManager.getDevices();
+  const availableDevices = await BW.DeviceManager.getDevices();
   if (!availableDevices) {
     return;
   }
   onAvailableDevices(availableDevices);
 }
 
-BS.DeviceManager.addEventListener("availableDevices", (event) => {
+BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const { availableDevices } = event.message;
   onAvailableDevices(availableDevices);
 });
 
 // CONNECTION
-const devicePair = BS.DevicePair.insoles;
+const devicePair = BW.DevicePair.insoles;
 
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
@@ -77,7 +77,7 @@ devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
 
 // BALANCE VISUALIZATION
@@ -272,12 +272,12 @@ devicePair.addEventListener("pressure", (event) => {
   }
 });
 
-/** @type {BS.CenterOfPressure} */
+/** @type {BW.CenterOfPressure} */
 let currentCenter = { x: 0, y: 0 };
 let isInsideStartTime = 0;
 const insideTimeDuration = 1500;
 
-/** @param {BS.CenterOfPressure} center */
+/** @param {BW.CenterOfPressure} center */
 function onCenterOfPressure(center) {
   currentCenter = center;
   updateUIOnCenterOfPressure();
@@ -307,7 +307,7 @@ window.onCenterOfPressure = onCenterOfPressure; // for manual testing
 
 // SERVER
 
-const websocketClient = new BS.WebSocketClient();
+const websocketClient = new BW.WebSocketClient();
 /** @type {HTMLButtonElement} */
 const toggleServerConnectionButton = document.getElementById(
   "toggleServerConnection",
@@ -343,12 +343,12 @@ centerOfPressureInput.addEventListener("input", () => {
 
 // GLASSES START
 const glassesDisplayTargetColors = ["yellow", "limegreen"];
-const glassesDisplayCanvasHelper = new BS.DisplayCanvasHelper();
+const glassesDisplayCanvasHelper = new BW.DisplayCanvasHelper();
 const glassesDisplayCanvas = document.getElementById("glassesDisplay");
 glassesDisplayCanvasHelper.canvas = glassesDisplayCanvas;
 window.glassesDisplayCanvasHelper = glassesDisplayCanvasHelper;
 
-const glassesDevice = new BS.Device();
+const glassesDevice = new BW.Device();
 const toggleGlassesConnectionButton = document.getElementById(
   "toggleGlassesConnection",
 );
@@ -624,7 +624,7 @@ const setGlassesDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setGlassesDisplayBrightnessOptgroup =
   setGlassesDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
+BW.DisplayBrightnesses.forEach((displayBrightness) => {
   setGlassesDisplayBrightnessOptgroup.appendChild(
     new Option(displayBrightness),
   );

@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -28,7 +28,7 @@ device.addEventListener("connectionStatus", () => {
 
 // WEBSOCKET CLIENT
 
-const client = new BS.WebSocketClient();
+const client = new BW.WebSocketClient();
 window.client = client;
 
 // WEBSOCKET URL SEARCH PARAMS
@@ -126,7 +126,7 @@ client.addEventListener("isScanning", () => {
   toggleScanButton.innerText = client.isScanning ? "stop scanning" : "scan";
 });
 
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let clientDevice;
 client.addEventListener("discoveredDevice", (event) => {
   console.log(event);
@@ -141,7 +141,7 @@ client.addEventListener("discoveredDevice", (event) => {
 });
 
 // DEVICE
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   if (event.message.device.connectionType != "client") {
     return;
   }
@@ -162,12 +162,12 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -182,7 +182,7 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
+BW.DisplayBrightnesses.forEach((displayBrightness) => {
   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
 });
 setDisplayBrightnessSelect.addEventListener("input", () => {
@@ -196,7 +196,7 @@ setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -243,7 +243,7 @@ const displayColorOpacityTemplate = document.getElementById(
 const displayColorOpacitiesContainer = document.getElementById(
   "displayColorOpacities",
 );
-const setDisplayColorOpacity = BS.ThrottleUtils.throttle(
+const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
     displayCanvasHelper.setColorOpacity(colorIndex, opacity, true);
@@ -286,7 +286,7 @@ const displayOpacityContainer = document.getElementById("displayOpacity");
 const displayOpacitySpan = displayOpacityContainer.querySelector("span");
 const displayOpacityInput = displayOpacityContainer.querySelector("input");
 
-const setDisplayOpacity = BS.ThrottleUtils.throttle(
+const setDisplayOpacity = BW.ThrottleUtils.throttle(
   (opacity) => {
     console.log({ opacity });
     displayCanvasHelper.setOpacity(opacity, true);
@@ -705,15 +705,15 @@ const faceParams = {
   yawWidthScalars: { min: 0.6, max: 0.1 },
   pupilYawWidthScalars: { min: 0.4, max: 0.1 },
   cheekCap: {
-    /** @type {BS.DisplaySegmentCap} */
+    /** @type {BW.DisplaySegmentCap} */
     start: "round",
-    /** @type {BS.DisplaySegmentCap} */
+    /** @type {BW.DisplaySegmentCap} */
     end: "round",
   },
   eyebrowCap: {
-    /** @type {BS.DisplaySegmentCap} */
+    /** @type {BW.DisplaySegmentCap} */
     start: "round",
-    /** @type {BS.DisplaySegmentCap} */
+    /** @type {BW.DisplaySegmentCap} */
     end: "round",
   },
   eyebrowRadius: {
@@ -1871,16 +1871,16 @@ setShowFaceTracking(true);
 let lastFaceTrackingTime;
 let drawingUtils;
 const eyeBlinkRangeHelpers = {
-  left: new BS.RangeHelper(),
-  right: new BS.RangeHelper(),
+  left: new BW.RangeHelper(),
+  right: new BW.RangeHelper(),
 };
 eyeBlinkRangeHelpers.left.update(0.01);
 eyeBlinkRangeHelpers.right.update(0.01);
 eyeBlinkRangeHelpers.left.update(0.6);
 eyeBlinkRangeHelpers.right.update(0.6);
 const eyebrowRangeHelpers = {
-  left: new BS.RangeHelper(),
-  right: new BS.RangeHelper(),
+  left: new BW.RangeHelper(),
+  right: new BW.RangeHelper(),
 };
 eyebrowRangeHelpers.left.update(0.0);
 eyebrowRangeHelpers.right.update(0.0);
@@ -1888,8 +1888,8 @@ eyebrowRangeHelpers.left.update(0.6);
 eyebrowRangeHelpers.right.update(0.6);
 
 const cheekRangeHelpers = {
-  left: new BS.RangeHelper(),
-  right: new BS.RangeHelper(),
+  left: new BW.RangeHelper(),
+  right: new BW.RangeHelper(),
 };
 cheekRangeHelpers.left.update(0.0);
 cheekRangeHelpers.left.update(0.032);

@@ -1,21 +1,21 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
-console.log(BS);
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
+console.log(BW);
 
 // DEVICE
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let currentDevice;
 
-/** @param {(device: BS.Device)=>void} callback */
+/** @param {(device: BW.Device)=>void} callback */
 const onCurrentDevice = (callback) => {
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (event.message.device == currentDevice) {
       callback(currentDevice);
     }
   });
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.type != "rightGlove") {
     return;
@@ -24,12 +24,12 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
     onDevice(device);
   }
 });
-BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   const { device } = event.message;
   if (currentDevice == device) {
     console.log("currentDevice is gone");
     currentDevice.removeAllEventListeners();
-    const nextConnectedDevice = BS.DeviceManager.connectedDevices[0];
+    const nextConnectedDevice = BW.DeviceManager.connectedDevices[0];
     console.log("nextConnectedDevice", nextConnectedDevice);
     if (nextConnectedDevice) {
       onDevice(nextConnectedDevice);
@@ -37,7 +37,7 @@ BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   }
 });
 
-/** @param {BS.Device} device */
+/** @param {BW.Device} device */
 const onDevice = (device, replaceCurrentDevice = false) => {
   if (currentDevice?.isConnected) {
     if (!replaceCurrentDevice) {
@@ -58,7 +58,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection(false);
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BS.Device.Connect();
+    await BW.Device.Connect();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -138,7 +138,7 @@ onCurrentDevice((device) => {
 });
 
 // GLOVE
-/** @type {BS.TfliteFileConfiguration} */
+/** @type {BW.TfliteFileConfiguration} */
 const punchConfiguration = {
   name: "punch",
   task: "classification",
@@ -230,7 +230,7 @@ function uppercut() {
   triggerWaveformEffect("pulsingStrong100");
 }
 
-/** @param {BS.VibrationWaveformEffect} waveformEffect */
+/** @param {BW.VibrationWaveformEffect} waveformEffect */
 function triggerWaveformEffect(waveformEffect) {
   if (!currentDevice?.isConnected) {
     return;

@@ -2,11 +2,12 @@ import Device, { SendMessagesCallback } from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
 import { DisplayScaleDirection, DisplayColorRGB, DisplayCropDirection, DisplayColorRGBOrString } from "./DisplayUtils.ts";
-import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, PartialDisplayContextState } from "./DisplayContextState.ts";
-import { DisplayContextCommand } from "./DisplayContextCommand.ts";
+import { type DisplayImageOptions } from "./DisplayBitmapUtils.ts";
+import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, DisplayFillRule, PartialDisplayContextState } from "./DisplayContextState.ts";
+import { DisplayContextCommand, DisplayContextCommandType } from "./DisplayContextCommand.ts";
 import { DisplayDrawCallback, DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import { BaseExtendedFileConfiguration, BaseFileConfiguration, OnParseFileCallback, SendFileCallback } from "../../FileTransferManager.ts";
-import { DisplaySprite, DisplaySpritePaletteSwap, DisplaySpriteSheetPalette, DisplaySpriteSheetPaletteSwap, DisplaySpriteSheet, DisplaySpriteLines } from "./DisplaySpriteSheetUtils.ts";
+import { DisplaySprite, DisplaySpriteSheetPalette, DisplaySpriteSheet, DisplaySpriteLines } from "./DisplaySpriteSheetUtils.ts";
 import { default as DisplayCanvasHelper } from "./DisplayCanvasHelper.ts";
 import { ConnectionType } from "../../connection/BaseConnectionManager.ts";
 export declare const DefaultNumberOfDisplayColors = 16;
@@ -186,6 +187,11 @@ declare class DisplayManager implements DisplayManagerInterface {
     get brightness(): number;
     setBrightness(newDisplayBrightness: number, sendImmediately?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     getMaxCommandDataLength(single?: boolean): number;
+    /**
+     * throws if a context command this long (in bytes, its type included) can't be sent in one message. Commands that
+     * can be split (drawSegments, drawSprites) are split before this; the others (eg a polygon with too many points) can't
+     */
+    assertFitsInOneMessage(byteLength: number, commandType: DisplayContextCommandType): void;
     flushContextCommands(isSending?: boolean): Promise<void>;
     show(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
@@ -206,6 +212,7 @@ declare class DisplayManager implements DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
     setLineWidth(lineWidth: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
@@ -289,19 +296,21 @@ declare class DisplayManager implements DisplayManagerInterface {
     assertValidNumberOfColors(numberOfColors: number): void;
     assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
     drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number): Promise<{
-        blob: Blob;
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]): Promise<{
-        blob: Blob;
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -334,8 +343,6 @@ declare class DisplayManager implements DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number;
     getSelectedSpriteSheetName(isSending?: boolean): string | undefined;
@@ -349,11 +356,7 @@ declare class DisplayManager implements DisplayManagerInterface {
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     parseMessage(messageType: DisplayMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, indicesOnly?: boolean, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     endSprite(sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     get displayCanvasHelper(): DisplayCanvasHelper | undefined;

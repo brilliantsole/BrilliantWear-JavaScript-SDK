@@ -1,0 +1,140 @@
+<html>
+  <head>
+    <title>PubSub | BrilliantWear JavaScript SDK</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+
+  <body>
+    <header>
+      <h1>PubSub</h1>
+      <span id="pageName" class="pageName"></span>
+      <span class="hint"
+        >Send messages between windows and iframes. Open a few windows (or add
+        iframes), subscribe to a type in some, and publish to it from
+        others.</span
+      >
+    </header>
+
+    <main>
+      <section id="connections">
+        <h2>Connections</h2>
+
+        <div id="broadcastSection">
+          <h3>Other windows (broadcast)</h3>
+          <div class="row">
+            <span>role:</span>
+            <span id="broadcastRole" class="badge">none</span>
+            <span id="broadcastServer" class="dim"></span>
+          </div>
+          <div class="row">
+            <button id="toggleBroadcast">Join other windows</button>
+            <label
+              title="when the server window closes, this window takes over as the server (else it just disconnects)"
+              ><input type="checkbox" id="takeOver" /> take over if the server
+              closes</label
+            >
+          </div>
+          <div class="row">
+            <button id="openWindow">Open another window</button>
+            <label title="the new window joins as soon as it loads"
+              ><input type="checkbox" id="openJoined" checked /> joined</label
+            >
+          </div>
+          <p id="broadcastUnsupported" class="warning" hidden>
+            This browser can't connect windows (it needs BroadcastChannel and
+            Web Locks, on https or localhost).
+          </p>
+        </div>
+
+        <div id="windowSection">
+          <h3>Iframes (window)</h3>
+          <div class="row" id="parentRow" hidden>
+            <span>parent window:</span>
+            <span id="parentStatus" class="badge">notConnected</span>
+          </div>
+          <div class="row">
+            <button id="addIframe">Add iframe</button>
+            <button id="removeIframe" disabled>Remove last iframe</button>
+          </div>
+        </div>
+
+        <h3>Peers</h3>
+        <p class="dim small">
+          The connections this page can send to directly. A message published
+          here goes to the peers that subscribed to its type, and each passes it
+          on to its own peers.
+        </p>
+        <ul id="peers"></ul>
+        <template id="peerTemplate">
+          <li>
+            <span class="badge peerType"></span>
+            <span class="peerLabel"></span>
+            <div class="peerTypes dim small"></div>
+          </li>
+        </template>
+      </section>
+
+      <section id="subscribeSection">
+        <h2>Subscribe</h2>
+        <form id="subscribeForm" class="row">
+          <input
+            id="subscribeType"
+            list="knownTypes"
+            placeholder="type, eg chat"
+            maxlength="255"
+            required
+          />
+          <label
+            title="also get the last message of this type this page saw, if any"
+            ><input type="checkbox" id="subscribeImmediate" /> latest</label
+          >
+          <button>Subscribe</button>
+        </form>
+        <ul id="subscriptions" class="chips"></ul>
+
+        <h2>Publish</h2>
+        <form id="publishForm">
+          <div class="row">
+            <input
+              id="publishType"
+              list="knownTypes"
+              placeholder="type, eg chat"
+              maxlength="255"
+              required
+            />
+            <select id="publishPeers" title="which peers to send to">
+              <option value="">all peers</option>
+              <option value="broadcast">windows only (broadcast)</option>
+              <option value="window">iframes/parent only (window)</option>
+            </select>
+          </div>
+          <textarea id="publishText" rows="3" placeholder="message">hello</textarea>
+          <div class="row">
+            <button>Publish</button>
+            <span id="publishResult" class="dim small"></span>
+          </div>
+        </form>
+        <datalist id="knownTypes">
+          <option value="chat"></option>
+        </datalist>
+      </section>
+
+      <section id="logSection">
+        <div class="row">
+          <h2>Log</h2>
+          <label><input type="checkbox" id="logEvents" checked /> events</label>
+          <button id="clearLog">Clear</button>
+        </div>
+        <ol id="log"></ol>
+      </section>
+    </main>
+
+    <div id="iframes"></div>
+  </body>
+</html>

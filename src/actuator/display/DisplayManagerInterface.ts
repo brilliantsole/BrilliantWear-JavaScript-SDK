@@ -1,3 +1,4 @@
+import type { DisplayImageOptions } from "./DisplayBitmapUtils.ts";
 import DisplayManager, {
   DisplayBitmapColorPair,
   DisplaySpriteColorPair,
@@ -15,6 +16,7 @@ import {
   DisplayContextState,
   DisplayDirection,
   DisplaySegmentCap,
+  DisplayFillRule,
   PartialDisplayContextState,
 } from "./DisplayContextState.ts";
 import {
@@ -22,11 +24,10 @@ import {
   DisplaySpriteLine,
   DisplaySpriteLines,
   DisplaySpriteLinesMetrics,
-  DisplaySpritePaletteSwap,
   DisplaySpriteSheet,
   DisplaySpriteSheetPalette,
-  DisplaySpriteSheetPaletteSwap,
   DisplaySpriteSubLine,
+  isSpriteOp,
   reduceSpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
 import {
@@ -152,6 +153,12 @@ export interface DisplayManagerInterface {
   ): Promise<void>;
   setFillBackground(
     fillBackground: boolean,
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ): Promise<void>;
+  /** how polygons and closed paths decide what's inside: "evenodd" (the default) or "nonzero" (see DisplayFillRules) */
+  setFillRule(
+    fillRule: DisplayFillRule,
     sendImmediately?: boolean,
     isSending?: boolean,
   ): Promise<void>;
@@ -611,33 +618,33 @@ export interface DisplayManagerInterface {
   ): Promise<void>;
 
   imageToBitmap(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors?: number,
+    options?: DisplayImageOptions,
   ): Promise<{
     blob: Blob;
     bitmap: DisplayBitmap;
   }>;
   quantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
-    colors?: string[],
-    canvas?: HTMLCanvasElement,
+    options?: DisplayImageOptions,
   ): Promise<{
     blob: Blob;
     colors: string[];
     colorIndices: number[];
   }>;
   resizeAndQuantizeImage(
-    image: HTMLImageElement,
+    image: CanvasImageSource,
     width: number,
     height: number,
     numberOfColors: number,
     colors?: string[],
-    canvas?: HTMLCanvasElement,
+    options?: DisplayImageOptions,
   ): Promise<{
     blob: Blob;
     colors: string[];
@@ -696,15 +703,6 @@ export interface DisplayManagerInterface {
     paletteName: string,
     isSending?: boolean,
   ): DisplaySpriteSheetPalette | undefined;
-  getSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpriteSheetPaletteSwap | undefined;
-  getSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): DisplaySpritePaletteSwap | undefined;
 
   drawSpriteFromSpriteSheet(
     offsetX: number,
@@ -726,30 +724,8 @@ export interface DisplayManagerInterface {
   getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
 
   assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-  assertSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): void;
-  assertSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
-    isSending?: boolean,
-  ): void;
   selectSpriteSheetPalette(
     paletteName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ): Promise<void>;
-  selectSpriteSheetPaletteSwap(
-    paletteSwapName: string,
-    offset?: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ): Promise<void>;
-  selectSpritePaletteSwap(
-    spriteName: string,
-    paletteSwapName: string,
     offset?: number,
     sendImmediately?: boolean,
     isSending?: boolean,
@@ -904,6 +880,12 @@ export async function runDisplayContextCommand(
           sendImmediately,
           isSending,
         );
+      }
+      break;
+    case "setFillRule":
+      {
+        const { fillRule } = command;
+        await displayManager.setFillRule(fillRule, sendImmediately, isSending);
       }
       break;
     case "setLineWidth":
@@ -1484,8 +1466,10 @@ export async function runDisplayContextCommand(
             const spriteSheet = displayManager.spriteSheets[spriteSheetName];
             const spriteSubLine: DisplaySpriteSubLine = {
               spriteSheetName: spriteSheet.name,
-              spriteNames: spriteIndices.map(
-                (spriteIndex) => spriteSheet.sprites[spriteIndex].name,
+              spriteNames: spriteIndices.map((spriteIndex) =>
+                isSpriteOp(spriteIndex)
+                  ? spriteIndex
+                  : spriteSheet.sprites[spriteIndex].name,
               ),
             };
             spriteLine.push(spriteSubLine);
@@ -1626,11 +1610,27 @@ export async function runDisplayContextCommands(
 
   commands = commands.filter((command) => !command.hide);
 
-  for (let command of commands) {
-    runDisplayContextCommand(displayManager, command, false, isSending);
-  }
+  // Not awaited one by one: each command is queued before its first await, so they stay in order without waiting
+  // for each other. A command that fails doesn't stop the rest; the errors are thrown together at the end
+  const errors: unknown[] = [];
+  const promises = commands.map((command) =>
+    runDisplayContextCommand(displayManager, command, false, isSending).catch(
+      (error) => {
+        errors.push(error);
+      },
+    ),
+  );
   if (sendImmediately) {
     await displayManager.flushContextCommands(isSending);
+  }
+  await Promise.all(promises);
+  if (errors.length == 1) {
+    throw errors[0];
+  } else if (errors.length > 1) {
+    throw new AggregateError(
+      errors,
+      `${errors.length} of ${commands.length} context commands failed`,
+    );
   }
 }
 
@@ -1691,25 +1691,6 @@ export function getSpriteSheetPalette(
     .getSelectedSpriteSheet(isSending)
     ?.palettes?.find((palette) => palette.name == paletteName);
 }
-export function getSpriteSheetPaletteSwap(
-  displayManager: DisplayManagerInterface,
-  paletteSwapName: string,
-  isSending?: boolean,
-): DisplaySpriteSheetPaletteSwap | undefined {
-  return displayManager
-    .getSelectedSpriteSheet(isSending)
-    ?.paletteSwaps?.find((paletteSwap) => paletteSwap.name == paletteSwapName);
-}
-export function getSpritePaletteSwap(
-  displayManager: DisplayManagerInterface,
-  spriteName: string,
-  paletteSwapName: string,
-  isSending?: boolean,
-): DisplaySpritePaletteSwap | undefined {
-  return displayManager
-    .getSprite(spriteName, isSending)
-    ?.paletteSwaps?.find((paletteSwap) => paletteSwap.name == paletteSwapName);
-}
 
 export function assertSpriteSheetPalette(
   displayManagerInterface: DisplayManagerInterface,
@@ -1723,37 +1704,6 @@ export function assertSpriteSheetPalette(
   _console.assertWithError(
     spriteSheetPalette,
     `no spriteSheetPalette found with name "${paletteName}"`,
-  );
-}
-export function assertSpriteSheetPaletteSwap(
-  displayManagerInterface: DisplayManagerInterface,
-  paletteSwapName: string,
-  isSending?: boolean,
-) {
-  const spriteSheetPaletteSwap =
-    displayManagerInterface.getSpriteSheetPaletteSwap(
-      paletteSwapName,
-      isSending,
-    );
-  _console.assertWithError(
-    spriteSheetPaletteSwap,
-    `no paletteSwapName found with name "${paletteSwapName}"`,
-  );
-}
-export function assertSpritePaletteSwap(
-  displayManagerInterface: DisplayManagerInterface,
-  spriteName: string,
-  paletteSwapName: string,
-  isSending?: boolean,
-) {
-  const spritePaletteSwap = displayManagerInterface.getSpritePaletteSwap(
-    spriteName,
-    paletteSwapName,
-    isSending,
-  );
-  _console.assertWithError(
-    spritePaletteSwap,
-    `no spritePaletteSwap found for sprite "${spriteName}" name "${paletteSwapName}"`,
   );
 }
 export async function selectSpriteSheetPalette(
@@ -1802,86 +1752,6 @@ export async function selectSpriteSheetPalette(
       isSending,
     );
   }
-
-  if (sendImmediately) {
-    displayManagerInterface.flushContextCommands(isSending);
-  }
-}
-export async function selectSpriteSheetPaletteSwap(
-  displayManagerInterface: DisplayManagerInterface,
-  paletteSwapName: string,
-  offset?: number,
-  sendImmediately?: boolean,
-  isSending?: boolean,
-) {
-  offset = offset || 0;
-  displayManagerInterface.assertAnySelectedSpriteSheet(isSending);
-  displayManagerInterface.assertSpriteSheetPaletteSwap(
-    paletteSwapName,
-    isSending,
-  );
-
-  const paletteSwap = displayManagerInterface.getSpriteSheetPaletteSwap(
-    paletteSwapName,
-    isSending,
-  )!;
-
-  const spriteColorPairs: DisplaySpriteColorPair[] = [];
-  for (
-    let spriteColorIndex = 0;
-    spriteColorIndex < paletteSwap.numberOfColors;
-    spriteColorIndex++
-  ) {
-    const colorIndex = paletteSwap.spriteColorIndices[spriteColorIndex];
-    spriteColorPairs.push({
-      spriteColorIndex: spriteColorIndex + offset,
-      colorIndex,
-    });
-  }
-  displayManagerInterface.selectSpriteColors(
-    spriteColorPairs,
-    false,
-    isSending,
-  );
-
-  if (sendImmediately) {
-    displayManagerInterface.flushContextCommands(isSending);
-  }
-}
-export async function selectSpritePaletteSwap(
-  displayManagerInterface: DisplayManagerInterface,
-  spriteName: string,
-  paletteSwapName: string,
-  offset?: number,
-  sendImmediately?: boolean,
-  isSending?: boolean,
-) {
-  offset = offset || 0;
-  displayManagerInterface.assertAnySelectedSpriteSheet(isSending);
-
-  const paletteSwap = displayManagerInterface.getSpritePaletteSwap(
-    spriteName,
-    paletteSwapName,
-    isSending,
-  )!;
-
-  const spriteColorPairs: DisplaySpriteColorPair[] = [];
-  for (
-    let spriteColorIndex = 0;
-    spriteColorIndex < paletteSwap.numberOfColors;
-    spriteColorIndex++
-  ) {
-    const colorIndex = paletteSwap.spriteColorIndices[spriteColorIndex];
-    spriteColorPairs.push({
-      spriteColorIndex: spriteColorIndex + offset,
-      colorIndex,
-    });
-  }
-  displayManagerInterface.selectSpriteColors(
-    spriteColorPairs,
-    false,
-    isSending,
-  );
 
   if (sendImmediately) {
     displayManagerInterface.flushContextCommands(isSending);

@@ -1,0 +1,25 @@
+/* the editor's styles are in ../utils/display-editor/editor.css */
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  flex-wrap: wrap;
+}
+header h1 {
+  font-size: 17px;
+  margin: 0 8px;
+}
+header .spacer {
+  flex: 1;
+}
+
+main {
+  padding: 12px;
+}

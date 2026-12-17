@@ -1,21 +1,21 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
-// BS.setConsoleLevelFlagsForType("WindowManagerClient", { log: true });
-// BS.setConsoleLevelFlagsForType("BaseClient", { log: true });
-// BS.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: false });
+// BW.setConsoleLevelFlagsForType("WindowManagerClient", { log: true });
+// BW.setConsoleLevelFlagsForType("BaseClient", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: false });
 
-/** @typedef {(device: BS.Device)=>void} DeviceCallback */
-/** @typedef {(device: BS.Device)=>boolean} DeviceFilterCallback */
+/** @typedef {(device: BW.Device)=>void} DeviceCallback */
+/** @typedef {(device: BW.Device)=>boolean} DeviceFilterCallback */
 
 /** @param {DeviceFilterCallback} deviceFilter */
 const createDeviceStore = (deviceFilter) => {
-  /** @type {BS.Device?} */
+  /** @type {BW.Device?} */
   let currentDevice;
 
   /** @type {DeviceCallback[]} */
   const onDeviceCallbacks = [];
 
-  /** @param {BS.Device} device */
+  /** @param {BW.Device} device */
   const onDevice = (device, replaceCurrentDevice = false) => {
     if (currentDevice?.isConnected) {
       if (!replaceCurrentDevice) {
@@ -29,19 +29,19 @@ const createDeviceStore = (deviceFilter) => {
     onDeviceCallbacks.forEach((callback) => callback(device));
   };
 
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     const { device } = event.message;
     if (deviceFilter(device) && !currentDevice?.isConnected) {
       onDevice(device);
     }
   });
 
-  BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
     const { device } = event.message;
     if (currentDevice == device) {
       console.log("currentDevice is gone");
       currentDevice.removeAllEventListeners();
-      const nextConnectedDevice = BS.DeviceManager.connectedDevices.find(
+      const nextConnectedDevice = BW.DeviceManager.connectedDevices.find(
         (device) => deviceFilter(device),
       );
       console.log("nextConnectedDevice", nextConnectedDevice);
@@ -77,7 +77,7 @@ const hasAllDevices = () => {
   Object.values(deviceStores).some(({ getDevice }) => getDevice());
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   const isDeviceUsed = Object.values(deviceStores).some(({ getDevice }) => {
     return getDevice() == device;
@@ -92,9 +92,9 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 });
-BS.DeviceManager.addEventListener("deviceIsConnected", () => {
+BW.DeviceManager.addEventListener("deviceIsConnected", () => {
   addDeviceButton.disabed = hasAllDevices();
 });
 
@@ -143,7 +143,7 @@ toggleGlassesConnectionButton.addEventListener("click", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
@@ -175,7 +175,7 @@ displayCanvasHelper.addEventListener("color", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -256,7 +256,7 @@ displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
 
 let nonEnglishSpriteSheetIndex = 0;
 let maxNumberOfNonEnglishSpriteSheets = 20;
-/** @type {{spriteSheet: BS.DisplaySpriteSheet, characters: string[]}[]} */
+/** @type {{spriteSheet: BW.DisplaySpriteSheet, characters: string[]}[]} */
 const nonEnglishSpriteSheets = new Array(maxNumberOfNonEnglishSpriteSheets);
 window.nonEnglishSpriteSheets = nonEnglishSpriteSheets;
 let didLoad = false;
@@ -294,7 +294,7 @@ const draw = async () => {
   console.log(`drawing "${text}"`);
   const nonEnglishCharacters = Array.from(text)
     //.filter((char) => selectedFont.charToGlyph(char).unicode == undefined)
-    .filter((char) => !BS.englishRegex.test(char))
+    .filter((char) => !BW.englishRegex.test(char))
     .filter((char) => char != `\n`);
   console.log("nonEnglishGlyphCharacters", nonEnglishCharacters);
   if (nonEnglishCharacters.length > 0) {
@@ -307,7 +307,7 @@ const draw = async () => {
     });
     console.log("newNonEnglishCharacters", newNonEnglishCharacters);
     if (newNonEnglishCharacters.length > 0) {
-      const nonEnglishSpriteSheet = await BS.fontToSpriteSheet(
+      const nonEnglishSpriteSheet = await BW.fontToSpriteSheet(
         selectedFonts,
         fontSize,
         `notEnglish${nonEnglishSpriteSheetIndex}`,
@@ -460,7 +460,7 @@ const drawSpriteHorizontalAlignmentSelect =
   drawSpriteHorizontalAlignmentContainer.querySelector("select");
 const drawSpriteHorizontalAlignmentOptgroup =
   drawSpriteHorizontalAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((horizontalAlignment) => {
+BW.DisplayAlignments.forEach((horizontalAlignment) => {
   drawSpriteHorizontalAlignmentOptgroup.appendChild(
     new Option(horizontalAlignment),
   );
@@ -484,7 +484,7 @@ const drawSpriteVerticalAlignmentSelect =
   drawSpriteVerticalAlignmentContainer.querySelector("select");
 const drawSpriteVerticalAlignmentOptgroup =
   drawSpriteVerticalAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((verticalAlignment) => {
+BW.DisplayAlignments.forEach((verticalAlignment) => {
   drawSpriteVerticalAlignmentOptgroup.appendChild(
     new Option(verticalAlignment),
   );
@@ -554,7 +554,7 @@ const drawSpritesDirectionSelect =
   drawSpritesDirectionContainer.querySelector("select");
 const drawSpritesDirectionOptgroup =
   drawSpritesDirectionContainer.querySelector("optgroup");
-BS.DisplayDirections.forEach((horizontalAlignment) => {
+BW.DisplayDirections.forEach((horizontalAlignment) => {
   drawSpritesDirectionOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesDirectionSelect.value = drawSpriteParams.spritesDirection;
@@ -575,7 +575,7 @@ const drawSpritesLineDirectionSelect =
   drawSpritesLineDirectionContainer.querySelector("select");
 const drawSpritesLineDirectionOptgroup =
   drawSpritesLineDirectionContainer.querySelector("optgroup");
-BS.DisplayDirections.forEach((horizontalAlignment) => {
+BW.DisplayDirections.forEach((horizontalAlignment) => {
   drawSpritesLineDirectionOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesLineDirectionSelect.value = drawSpriteParams.spritesLineDirection;
@@ -596,7 +596,7 @@ const drawSpritesLineAlignmentSelect =
   drawSpritesLineAlignmentContainer.querySelector("select");
 const drawSpritesLineAlignmentOptgroup =
   drawSpritesLineAlignmentContainer.querySelector("optgroup");
-BS.DisplayAlignments.forEach((horizontalAlignment) => {
+BW.DisplayAlignments.forEach((horizontalAlignment) => {
   drawSpritesLineAlignmentOptgroup.appendChild(new Option(horizontalAlignment));
 });
 drawSpritesLineAlignmentSelect.value = drawSpriteParams.spritesLineAlignment;
@@ -796,29 +796,29 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
 };
 
-/** @type {Object.<string, BS.Font[]>} */
+/** @type {Object.<string, BW.Font[]>} */
 const fonts = {};
-/** @type {Object.<string, BS.Font[]>} */
+/** @type {Object.<string, BW.Font[]>} */
 const englishFonts = {};
-/** @type {Object.<string, BS.DisplaySpriteSheet>} */
+/** @type {Object.<string, BW.DisplaySpriteSheet>} */
 const englishFontSpriteSheets = {};
 window.englishFontSpriteSheets = englishFontSpriteSheets;
 
 
-/** @type {Map.<BS.Font, {min: number, max: number}>} */
+/** @type {Map.<BW.Font, {min: number, max: number}>} */
 const fontUnicodeRanges = new Map();
 const fontSize = 48;
 drawSpriteParams.spritesLineHeight = fontSize;
 window.fonts = fonts;
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
-  const range = BS.getFontUnicodeRange(font);
+  const range = BW.getFontUnicodeRange(font);
   if (!range) {
     return;
   }
@@ -839,7 +839,7 @@ const addFont = async (font) => {
 
     // verticalMetrics "font" (the default) sizes the sprites from the font's ascent/descent, which leaves room
     // for accents (eg Vietnamese) without measuring them
-    const spriteSheet = await BS.fontToSpriteSheet(font, {
+    const spriteSheet = await BW.fontToSpriteSheet(font, {
       fontSize,
       name: "english",
       ...fontOptions,
@@ -868,16 +868,16 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let fontMetrics;
 const render = "vector";
-/** @type {BS.FontToSpriteSheetOptions} */
+/** @type {BW.FontToSpriteSheetOptions} */
 const fontOptions = {
   render,
   characterSet: "ascii",
 };
-/** @type {BS.Font[]?} */
+/** @type {BW.Font[]?} */
 let selectedFonts;
 /** @type {"Korean" | "Chinese (Simplified)" | "Vietnamese" | "Japanese" | undefined} */
 let targetLanguage;
@@ -914,7 +914,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = englishFontSpriteSheets[newFontName];
-  fontMetrics = BS.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   console.log("fontMetrics", fontMetrics);
   drawSpriteParams.spritesLineHeight = spriteSheet.metrics.lineHeight;
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
@@ -1214,7 +1214,7 @@ const startTranscribing = async () => {
                 textarea.value = `[TRANSLATING...]\n\n${formattedTranscription}`;
                 draw(true);
                 await displayCanvasHelper.waitForEvent("ready");
-                await BS.wait(0);
+                await BW.wait(0);
                 const translation = await translate(transcription);
                 let formattedTranslation = translation;
                 textarea.value = `${formattedTranslation}\n\n${formattedTranscription}`;

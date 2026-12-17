@@ -1,5 +1,12 @@
 export declare const DisplaySegmentCaps: readonly ["flat", "round"];
 export type DisplaySegmentCap = (typeof DisplaySegmentCaps)[number];
+/**
+ * How polygons and closed paths decide what's inside (named like canvas's fill rules). "evenodd": inside where an odd
+ * number of edges are crossed getting there, so where a shape overlaps itself is a hole. "nonzero": inside unless the
+ * edges crossed (counted by direction) cancel out, so overlaps stay filled, as in fonts and canvas's default
+ */
+export declare const DisplayFillRules: readonly ["evenodd", "nonzero"];
+export type DisplayFillRule = (typeof DisplayFillRules)[number];
 export declare const DisplayAlignments: readonly ["start", "center", "end"];
 export type DisplayAlignment = (typeof DisplayAlignments)[number];
 export declare const DisplayAlignmentDirections: readonly ["horizontal", "vertical"];
@@ -13,6 +20,7 @@ export type DisplayContextState = {
     ignoreFill: boolean;
     ignoreLine: boolean;
     fillBackground: boolean;
+    fillRule: DisplayFillRule;
     lineWidth: number;
     rotation: number;
     horizontalAlignment: DisplayAlignment;

@@ -1,6 +1,6 @@
 let didLoad = false;
 
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 import * as three from "../utils/three/three.module.min.js";
 /** @type {import("../utils/three/three.module.min")} */
@@ -8,9 +8,9 @@ const THREE = three;
 window.THREE = THREE;
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -38,12 +38,12 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -58,7 +58,7 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BS.DisplayBrightnesses.forEach((displayBrightness) => {
+BW.DisplayBrightnesses.forEach((displayBrightness) => {
   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
 });
 setDisplayBrightnessSelect.addEventListener("input", () => {
@@ -72,7 +72,7 @@ setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -133,7 +133,7 @@ const graphTypes = [
   "orientation",
   "magnetometer",
 ];
-/** @type {Record<GraphType, BS.ContinuousSensorType[]>} */
+/** @type {Record<GraphType, BW.ContinuousSensorType[]>} */
 const graphSensorTypes = {
   pressure: ["pressure"],
   linearAcceleration: ["linearAcceleration", "gameRotation"],
@@ -142,7 +142,7 @@ const graphSensorTypes = {
   orientation: ["gameRotation"],
 };
 
-/** @typedef {BS.ContinuousSensorType | "pressureMetadata" | "gameRotationEuler" | "rotationEuler" | "linearAccelerationCorrected" | "gyroscopeCorrected" | "magnetometerCorrected"} GraphType */
+/** @typedef {BW.ContinuousSensorType | "pressureMetadata" | "gameRotationEuler" | "rotationEuler" | "linearAccelerationCorrected" | "gyroscopeCorrected" | "magnetometerCorrected"} GraphType */
 /** @type {GraphType[]} */
 const allGraphTypes = [
   "pressure",
@@ -197,7 +197,7 @@ const sensorLabels = {
   pressureMetadata: ["sum", "x", "y"],
 };
 
-const rangeHelper = new BS.RangeHelper();
+const rangeHelper = new BW.RangeHelper();
 
 /** @type {GraphType} */
 let graphType = "linearAcceleration";
@@ -227,7 +227,7 @@ const selectGraphType = async (newGraphType) => {
 
   const newSensorTypes = graphSensorTypes[graphType];
 
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const newSensorConfiguration = {};
   newSensorTypes.forEach((sensorType) => {
     newSensorConfiguration[sensorType] = 40;
@@ -370,7 +370,7 @@ const drawGraph = (x, y, senseGraphData) => {
         //console.log({ label, labelIndex, labelIndexPlus1: labelIndex + 1 });
         displayCanvasHelper.selectFillColor(labelIndex + 1);
 
-        /** @type {BS.Vector2} */
+        /** @type {BW.Vector2} */
         const points = [];
 
         _graphData.forEach(({ timestamp, data }, index) => {
@@ -531,7 +531,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -630,22 +630,22 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 window.fonts = fonts;
 const fontSize = 36;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
 let fontMetrics;
-/** @type {BS.FontToSpriteSheetOptions} */
+/** @type {BW.FontToSpriteSheetOptions} */
 const fontOptions = {
   render: "vector",
   characterSet: "ascii",
 };
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
-  const range = BS.getFontUnicodeRange(font);
+  const range = BW.getFontUnicodeRange(font);
   if (!range) {
     return;
   }
@@ -662,7 +662,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BS.fontToSpriteSheet(
+    const spriteSheet = await BW.fontToSpriteSheet(
       font,
       fontSize,
       "english",
@@ -689,7 +689,7 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
 const selectFont = async (newFontName) => {
@@ -702,8 +702,8 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
@@ -724,10 +724,10 @@ const senseTemplate = document.getElementById("senseTemplate");
 const senseContainers = {};
 /** @typedef {{timestamp: number, data: any}[]} GraphData */
 /** @typedef {Record<GraphType, GraphData>} AllGraphData */
-/** @typedef { {device: BS.Device, numberOfSamples: number, sensorTypes: BS.ContinuousSensorType[], isSensorDataEnabled: boolean, graphData: AllGraphData }} SenseGraphData */
+/** @typedef { {device: BW.Device, numberOfSamples: number, sensorTypes: BW.ContinuousSensorType[], isSensorDataEnabled: boolean, graphData: AllGraphData }} SenseGraphData */
 /** @type {Record<string, SenseGraphData>} */
 const senseGraphData = {};
-BS.DeviceManager.addEventListener("deviceIsConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
   const { device } = event.message;
 
   if (device.type == "glasses") {
@@ -754,7 +754,7 @@ BS.DeviceManager.addEventListener("deviceIsConnected", (event) => {
     };
     console.log("graphData", graphData);
 
-    /** @type {BS.ContinuousSensorType[]} */
+    /** @type {BW.ContinuousSensorType[]} */
     const sensorTypes = [];
 
     const _senseGraphData = (senseGraphData[device.id] = {
@@ -880,7 +880,7 @@ BS.DeviceManager.addEventListener("deviceIsConnected", (event) => {
           //console.log({ timestamp, sensorType, data, isLast });
 
           if (sensorType == "pressure") {
-            /** @type {BS.PressureData} */
+            /** @type {BW.PressureData} */
             let pressure = data;
             data = pressure.sensors.map((sensor) => sensor.normalizedValue);
           }
@@ -1037,7 +1037,7 @@ BS.DeviceManager.addEventListener("deviceIsConnected", (event) => {
         return;
       }
       if (enable) {
-        /** @type {BS.SensorConfiguration} */
+        /** @type {BW.SensorConfiguration} */
         const newSensorConfiguration = {};
         sensorTypes.forEach((sensorType) => {
           newSensorConfiguration[sensorType] = sensorRate;
@@ -1080,7 +1080,7 @@ addSenseButton.addEventListener("click", () => {
   addSense();
 });
 const addSense = () => {
-  BS.Device.Connect();
+  BW.Device.Connect();
 };
 
 document.addEventListener("keydown", (event) => {
@@ -1114,7 +1114,7 @@ let cycleGraphType = async (isPositive) => {
   const newGraphType = graphTypes[graphTypeIndex];
   await selectGraphType(newGraphType);
 };
-cycleGraphType = BS.ThrottleUtils.throttle(cycleGraphType, 400);
+cycleGraphType = BW.ThrottleUtils.throttle(cycleGraphType, 400);
 didLoad = true;
 
 draw();

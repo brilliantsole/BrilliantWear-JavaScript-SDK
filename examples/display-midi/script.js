@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -31,28 +31,28 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", async (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
   }
 });
-BS.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BS.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
-// BS.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
-// BS.setConsoleLevelFlagsForType("Device", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("Device", { log: true });
 
 // COLORS
 
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -559,7 +559,7 @@ let draw = async () => {
   displayCanvasHelper.selectFillColor(1);
   displayCanvasHelper.show();
 };
-const debouncedDraw = false ? draw : BS.ThrottleUtils.debounce(draw, 40, false);
+const debouncedDraw = false ? draw : BW.ThrottleUtils.debounce(draw, 40, false);
 window.draw = draw;
 
 let latestDrawTime = 0;
@@ -573,7 +573,7 @@ displayCanvasHelper.addEventListener("ready", async () => {
 
     const remainingWaitTime = minDrawTime - drawTime;
     if (remainingWaitTime > 0) {
-      await BS.wait(remainingWaitTime);
+      await BW.wait(remainingWaitTime);
     }
   }
 
@@ -700,7 +700,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -799,22 +799,22 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 window.fonts = fonts;
 const fontSize = 36;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
 let fontMetrics;
-/** @type {BS.FontToSpriteSheetOptions} */
+/** @type {BW.FontToSpriteSheetOptions} */
 const fontOptions = {
   render: "vector",
   characterSet: "ascii",
 };
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
-  const range = BS.getFontUnicodeRange(font);
+  const range = BW.getFontUnicodeRange(font);
   if (!range) {
     return;
   }
@@ -831,7 +831,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BS.fontToSpriteSheet(
+    const spriteSheet = await BW.fontToSpriteSheet(
       font,
       fontSize,
       "english",
@@ -858,7 +858,7 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
 const selectFont = async (newFontName) => {
@@ -872,10 +872,10 @@ const selectFont = async (newFontName) => {
   console.log("selectFont", { newFontName }, selectedFont);
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
-  // await BS.wait(1000);
+  // await BW.wait(1000);
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await draw();
 };
@@ -1218,7 +1218,7 @@ function isOffStaff(freq, clef = "treble") {
 let shouldDrawSheet = true;
 let shouldCorrectDrawnPianoDownKeys = true;
 
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const abcSpriteSheets = {};
 window.abcSpriteSheets = abcSpriteSheets;
 
@@ -1288,35 +1288,33 @@ const svgToSpriteSheet = async (svg, spriteSheetName, spriteName) => {
   //console.log("systemSvgBox", systemSvgBox);
 
   let spriteSheet = abcSpriteSheets[spriteSheetName];
-  /** @type {BS.DisplaySprite?} */
+  /** @type {BW.DisplaySprite?} */
   let sprite;
+  const size = {
+    height: systemSvgBox.height / abcScale,
+    width: systemSvgBox.width / abcScale,
+  };
   if (!spriteSheet) {
-    spriteSheet = await BS.svgToSpriteSheet(
-      systemSvg,
-      spriteSheetName,
+    // white notes on the display's black (the notes' own black would be black on black)
+    spriteSheet = await BW.svgToSpriteSheet(systemSvg, {
+      name: spriteSheetName,
       spriteName,
-      2,
-      "palette",
-      {
-        height: systemSvgBox.height / abcScale,
-        width: systemSvgBox.width / abcScale,
-      },
-    );
+      numberOfColors: 2,
+      paletteName: "palette",
+      colors: ["black", "white"],
+      ...size,
+    });
     sprite = spriteSheet.sprites.find((sprite) => sprite.name == spriteName);
   } else {
-    sprite = await BS.svgToSprite(
-      systemSvg,
-      spriteName,
-      2,
-      "palette",
-      false,
+    // drawn with the sheet's palette (white)
+    sprite = await BW.svgToSprite(systemSvg, {
       spriteSheet,
-      0,
-      {
-        height: systemSvgBox.height / abcScale,
-        width: systemSvgBox.width / abcScale,
-      },
-    );
+      spriteName,
+      numberOfColors: 2,
+      paletteName: "palette",
+      overridePalette: false,
+      ...size,
+    });
   }
 
   if (spriteSheetName == "overlay") {
@@ -1656,7 +1654,7 @@ const onPitch = async (pitch) => {
       const timeToWait =
         pitchDetectionInterval - timeSinceLastTimePitchDetected;
       //console.log("timeToWait", timeToWait);
-      await BS.wait(timeToWait);
+      await BW.wait(timeToWait);
     }
     getPitch();
   }
@@ -1735,7 +1733,7 @@ const practiceNote = async () => {
   shouldDrawPiano = false;
   console.log({ isPracticingNote });
 
-  //await BS.wait(500);
+  //await BW.wait(500);
 
   const _learnedNotes = [...learnedNotes, noteToLearn];
   /** @type {Frequency[][]} */

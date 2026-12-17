@@ -1,5 +1,5 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
 // Air-mouse style pointer from the tilt-compensated gyroscope:
 //   yaw   (y, about the vertical)                     -> horizontal
@@ -10,29 +10,29 @@ window.BS = BS;
 
 // DEVICE
 
-/** @type {BS.Device?} */
+/** @type {BW.Device?} */
 let currentDevice;
 
-/** @param {(device: BS.Device) => void} callback */
+/** @param {(device: BW.Device) => void} callback */
 const onCurrentDevice = (callback) => {
-  BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+  BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (event.message.device == currentDevice) {
       callback(currentDevice);
     }
   });
 };
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (!currentDevice?.isConnected) {
     currentDevice = device;
   }
 });
-BS.DeviceManager.addEventListener("deviceNotConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   const { device } = event.message;
   if (currentDevice == device) {
     currentDevice.removeAllEventListeners();
-    const nextConnectedDevice = BS.DeviceManager.connectedDevices[0];
+    const nextConnectedDevice = BW.DeviceManager.connectedDevices[0];
     if (nextConnectedDevice) {
       currentDevice = nextConnectedDevice;
     }
@@ -48,7 +48,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BS.Device.Connect();
+    await BW.Device.Connect();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -536,7 +536,7 @@ requestAnimationFrame(animateTwist);
  *   roll  = about the finger
  * Pitch and yaw are both unaffected by roll in any pose (the firmware's tilt-compensated
  * frame lets roll into yaw when the finger isn't level).
- * @param {BS.Quaternion} quaternion gameRotation
+ * @param {BW.Quaternion} quaternion gameRotation
  * @param {Vec} gyroscope deg/s, body frame
  */
 const getPointingRates = (quaternion, gyroscope) => {
@@ -594,7 +594,7 @@ const applyCursorConfiguration = (enabled = isCursorEnabled) => {
   if (!currentDevice?.isConnected) {
     return;
   }
-  /** @type {BS.SensorConfiguration} */
+  /** @type {BW.SensorConfiguration} */
   const configuration = {};
   for (const mode of ["firmware", "calibrated"]) {
     for (const sensorType of getCursorSensorTypes(mode)) {

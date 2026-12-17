@@ -1,12 +1,13 @@
 import Device from "../../Device.ts";
 import { DisplayBitmapColorPair, DisplaySpriteColorPair, DisplayBitmap, DisplayBezierCurve, DisplayBezierCurveType, DisplayWireframe } from "./DisplayManager.ts";
-import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, PartialDisplayContextState } from "./DisplayContextState.ts";
+import { type DisplayImageOptions } from "./DisplayBitmapUtils.ts";
+import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, DisplayFillRule, PartialDisplayContextState } from "./DisplayContextState.ts";
 import { DisplayDrawCallback, DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import { DisplayScaleDirection, DisplayColorRGB, DisplayCropDirection, DisplayColorRGBOrString } from "./DisplayUtils.ts";
 import { EventDispatcherTypes } from "../../utils/EventDispatcher.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
 import { DisplayContextCommand } from "./DisplayContextCommand.ts";
-import { DisplaySprite, DisplaySpriteLines, DisplaySpritePaletteSwap, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpriteSheetPaletteSwap } from "./DisplaySpriteSheetUtils.ts";
+import { DisplaySprite, DisplaySpriteLines, DisplaySpriteSheet, DisplaySpriteSheetPalette } from "./DisplaySpriteSheetUtils.ts";
 export declare const DisplayCanvasHelperEventTypes: readonly ["contextState", "numberOfColors", "brightness", "color", "colorOpacity", "resize", "update", "ready", "device", "deviceIsConnected", "deviceConnected", "deviceNotConnected", "deviceSpriteSheetUploadStart", "deviceSpriteSheetUploadProgress", "deviceSpriteSheetUploadComplete", "deviceUpdated", "draw"];
 export type DisplayCanvasHelperEventType = (typeof DisplayCanvasHelperEventTypes)[number];
 export interface DisplayCanvasHelperEventMessages {
@@ -227,6 +228,7 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
     setLineWidth(lineWidth: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -294,6 +296,10 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     drawCircle(offsetX: number, offsetY: number, radius: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawRegularPolygon(offsetX: number, offsetY: number, radius: number, numberOfSides: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** bytes a context command takes in a message (its type included), or undefined if it sends nothing */
+    getContextCommandLength(command: DisplayContextCommand): number | undefined;
+    /** the largest context command the connected device takes in one message (undefined with no device connected) */
+    get maxContextCommandLength(): number | undefined;
     drawPolygon(points: Vector2[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawWireframe(wireframe: DisplayWireframe, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawCurve(curveType: DisplayBezierCurveType, controlPoints: Vector2[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -323,8 +329,6 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     assertSprite(spriteName: string, isSending?: boolean): void;
     getSprite(spriteName: string, isSending?: boolean): DisplaySprite | undefined;
     getSpriteSheetPalette(paletteName: string, isSending?: boolean): DisplaySpriteSheetPalette | undefined;
-    getSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): DisplaySpriteSheetPaletteSwap | undefined;
-    getSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): DisplaySpritePaletteSwap | undefined;
     getSelectedSpriteSheet(isSending?: boolean): DisplaySpriteSheet | undefined;
     getSelectedSpriteSheetIndex(isSending?: boolean): number;
     getSelectedSpriteSheetName(isSending?: boolean): string | undefined;
@@ -344,24 +348,22 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     previewSprite(offsetX: number, offsetY: number, sprite: DisplaySprite, spriteSheet: DisplaySpriteSheet): void;
     previewSpriteCommands(commands: DisplayContextCommand[]): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
-    assertSpriteSheetPaletteSwap(paletteSwapName: string, isSending?: boolean): void;
-    assertSpritePaletteSwap(spriteName: string, paletteSwapName: string, isSending?: boolean): void;
     selectSpriteSheetPalette(paletteName: string, offset?: number, indicesOnly?: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpriteSheetPaletteSwap(paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    selectSpritePaletteSwap(spriteName: string, paletteSwapName: string, offset?: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    imageToBitmap(image: HTMLImageElement, width: number, height: number, numberOfColors?: number): Promise<{
+    imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
         blob: Blob;
         bitmap: DisplayBitmap;
     }>;
-    quantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number): Promise<{
-        blob: Blob;
+    quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
-    resizeAndQuantizeImage(image: HTMLImageElement, width: number, height: number, numberOfColors: number, colors?: string[]): Promise<{
-        blob: Blob;
+    resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+        readonly blob: Blob;
         colors: string[];
         colorIndices: number[];
+        pixels: Uint8ClampedArray<ArrayBuffer>;
     }>;
     serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
     parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;

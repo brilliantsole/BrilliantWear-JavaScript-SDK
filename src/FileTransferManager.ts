@@ -10,6 +10,7 @@ import EventDispatcher from "./utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
 import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
+import { compressLz4Frame } from "./utils/Lz4.ts";
 import {
   ExtendedTfliteFileConfiguration,
   TfliteFileConfiguration,
@@ -32,6 +33,14 @@ import {
 const _console = createConsole("FileTransferManager", { log: false });
 
 const emptyHeaderDataView = new DataView(new ArrayBuffer(2));
+
+/**
+ * A file type's top bit: the file is compressed (as an LZ4 frame storing its size; the device tells the algorithm from
+ * the file's first bytes). A device's file types have it set on the types it can receive compressed
+ */
+export const FileTypeCompressedFlag = 0x80;
+/** compress a file only if that saves at least this much (else it's sent as is) */
+const minCompressionSaving = 0.1;
 emptyHeaderDataView.setUint16(0, 2, true);
 export { emptyHeaderDataView };
 
@@ -230,6 +239,12 @@ class FileTransferManager {
       `invalid typeEnum ${typeEnum}`,
     );
   }
+  /** a type byte as [type, compressed] */
+  #parseTypeByte(typeByte: number): [FileType, boolean] {
+    const typeEnum = typeByte & ~FileTypeCompressedFlag;
+    this.#assertValidTypeEnum(typeEnum);
+    return [FileTypes[typeEnum], (typeByte & FileTypeCompressedFlag) != 0];
+  }
 
   #assertValidStatusEnum(statusEnum: number) {
     _console.assertWithError(
@@ -245,15 +260,26 @@ class FileTransferManager {
   get fileTypes() {
     return this.#fileTypes;
   }
+  #compressibleFileTypes: FileType[] = [];
+  /** the file types the device can receive compressed (sent compressed when that saves enough, if compressFiles) */
+  get compressibleFileTypes() {
+    return this.#compressibleFileTypes;
+  }
+  /** compress files the device can receive compressed (default true) */
+  compressFiles = true;
   #parseFileTypes(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
     if (isSending) {
       return;
     }
-    const fileTypes = Array.from(new Uint8Array(dataView.buffer))
-      .map((index) => FileTypes[index])
-      .filter(Boolean);
+    const typeBytes = Array.from(new Uint8Array(dataView.buffer));
+    const typeOf = (typeByte: number) => FileTypes[typeByte & ~FileTypeCompressedFlag];
+    const fileTypes = typeBytes.map(typeOf).filter(Boolean);
     this.#fileTypes = fileTypes;
-    _console.log("fileTypes", fileTypes);
+    this.#compressibleFileTypes = typeBytes
+      .filter((typeByte) => typeByte & FileTypeCompressedFlag)
+      .map(typeOf)
+      .filter(Boolean);
+    _console.log("fileTypes", fileTypes, "compressible", this.#compressibleFileTypes);
     this.#dispatchEvent("getFileTypes", {
       fileTypes: this.#fileTypes,
     });
@@ -304,19 +330,23 @@ class FileTransferManager {
       return;
     }
     _console.log("parseFileType", dataView);
-    const typeEnum = dataView.getUint8(0);
-    this.#assertValidTypeEnum(typeEnum);
-    const type = FileTypes[typeEnum];
+    const [type, isCompressed] = this.#parseTypeByte(dataView.getUint8(0));
+    this.#isCompressed = isCompressed;
     this.#updateType(type);
+  }
+  #isCompressed = false;
+  /** whether the current file transfer is of a compressed file */
+  get isCompressed() {
+    return this.#isCompressed;
   }
   #updateType(type: FileType) {
     _console.log({ fileTransferType: type });
     this.#type = type;
     this.#dispatchEvent("getFileType", { fileType: type });
   }
-  async #setType(newType: FileType, sendImmediately?: boolean) {
+  async #setType(newType: FileType, sendImmediately?: boolean, isCompressed = false) {
     this.#assertValidType(newType);
-    if (this.type == newType && !this.isClientConnectionType) {
+    if (this.type == newType && this.#isCompressed == isCompressed && !this.isClientConnectionType) {
       _console.log(`redundant type assignment ${newType}`);
       return;
     }
@@ -331,7 +361,7 @@ class FileTransferManager {
           "getFileType",
           (event) => {
             const { fileType } = event.message;
-            if (fileType == newType) {
+            if (fileType == newType && this.#isCompressed == isCompressed) {
               abortController.abort();
               resolve();
             } else {
@@ -346,7 +376,12 @@ class FileTransferManager {
     }
 
     this.sendMessages(
-      [{ type: "setFileType", data: enumToArrayBuffer(FileTypes, newType) }],
+      [
+        {
+          type: "setFileType",
+          data: Uint8Array.from([FileTypes.indexOf(newType) | (isCompressed ? FileTypeCompressedFlag : 0)]).buffer,
+        },
+      ],
       sendImmediately,
     );
 
@@ -755,12 +790,26 @@ class FileTransferManager {
       fileBuffer,
     });
 
-    const fileLength = fileBuffer.byteLength;
-    const checksum = crc32(fileBuffer);
-    _console.log({ checksum, fileLength });
-    if (type != this.type && !this.isClientConnectionType) {
+    // compressed, if the device takes this type compressed and it saves enough. Only by whatever sends to the device
+    // itself (a client sending through a server sends it as is, and the server compresses it). The length and
+    // checksum are of what's sent; the file kept here (for events and other clients) stays as it was
+    let isCompressed = false;
+    let sentBuffer = fileBuffer;
+    if (this.compressFiles && !this.isClientConnectionType && this.#compressibleFileTypes.includes(type)) {
+      const compressed = compressLz4Frame(new Uint8Array(fileBuffer));
+      if (compressed.byteLength <= fileBuffer.byteLength * (1 - minCompressionSaving)) {
+        isCompressed = true;
+        sentBuffer = compressed.buffer as ArrayBuffer;
+        _console.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
+      }
+    }
+
+    const fileLength = sentBuffer.byteLength;
+    const checksum = crc32(sentBuffer);
+    _console.log({ checksum, fileLength, isCompressed });
+    if ((type != this.type || isCompressed != this.#isCompressed) && !this.isClientConnectionType) {
       // the max length depends on the type (e.g. "firmware" is limited by the OTA partition, not the file buffer)
-      await this.#setType(type);
+      await this.#setType(type, undefined, isCompressed);
       await this.#requestMaxLength();
     }
     this.#assertValidLength(fileLength);
@@ -779,8 +828,10 @@ class FileTransferManager {
     const promises: Promise<any>[] = [];
 
     this.#pendingBufferWithHeader = fileBufferWithHeader;
+    // (the file's own checksum: the transfer's is of what's sent, which may be compressed)
+    this.#pendingBufferChecksum = crc32(fileBuffer);
 
-    promises.push(this.#setType(type, false));
+    promises.push(this.#setType(type, false, isCompressed));
     promises.push(this.#setLength(fileLength, false));
     promises.push(this.#setChecksum(checksum, false));
     promises.push(this.#setCommand("startSend", false));
@@ -822,10 +873,10 @@ class FileTransferManager {
       return false;
     }
 
-    this.#file = this.#createFile(fileBufferWithHeader);
+    this.#file = this.#createFile(fileBufferWithHeader, crc32(fileBuffer));
 
     await this.#send(
-      this.isClientConnectionType ? fileBufferWithHeader : fileBuffer,
+      this.isClientConnectionType ? fileBufferWithHeader : sentBuffer,
       fileBufferWithHeader,
     );
 
@@ -922,6 +973,7 @@ class FileTransferManager {
   }
 
   #pendingBufferWithHeader?: ArrayBuffer;
+  #pendingBufferChecksum?: number;
   get pendingBufferWithHeader() {
     return this.#pendingBufferWithHeader;
   }
@@ -949,7 +1001,7 @@ class FileTransferManager {
         return;
       }
 
-      const file = this.#createFile(this.#pendingBufferWithHeader);
+      const file = this.#createFile(this.#pendingBufferWithHeader, this.#pendingBufferChecksum);
       const buffer = this.#pendingBufferWithHeader;
       this.#pendingBufferWithHeader = undefined;
       if (!file) {
@@ -1128,7 +1180,8 @@ class FileTransferManager {
     }
   }
 
-  #createFile(buffer: ArrayBuffer) {
+  /** a file of a buffer (header + data), if the data matches the checksum (default: the transfer's) */
+  #createFile(buffer: ArrayBuffer, expectedChecksum = this.#checksum) {
     let fileName = new Date().toLocaleString();
     // file has a header now, so we won't use this
     if (false) {
@@ -1166,9 +1219,9 @@ class FileTransferManager {
       headerLength,
     });
 
-    if (checksum != this.#checksum) {
+    if (checksum != expectedChecksum) {
       _console.error(
-        `wrong checksum - expected ${this.#checksum}, got ${checksum}`,
+        `wrong checksum - expected ${expectedChecksum}, got ${checksum}`,
       );
       return;
     }

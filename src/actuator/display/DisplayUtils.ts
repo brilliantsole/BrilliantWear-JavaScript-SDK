@@ -22,6 +22,8 @@ import {
   DisplayDirections,
   DisplaySegmentCap,
   DisplaySegmentCaps,
+  DisplayFillRule,
+  DisplayFillRules,
 } from "./DisplayContextState.ts";
 import {
   clamp,
@@ -116,6 +118,9 @@ export function roundScale(scale: number) {
   return roundToStep(scale, displayScaleStep);
 }
 
+export function assertValidFillRule(fillRule: DisplayFillRule) {
+  _console.assertEnumWithError(DisplayFillRules, fillRule);
+}
 export function assertValidSegmentCap(segmentCap: DisplaySegmentCap) {
   _console.assertEnumWithError(DisplaySegmentCaps, segmentCap);
 }
@@ -319,7 +324,33 @@ export const displayCurveTypeToNumberOfControlPoints: Record<
 export const displayCurveTolerance = 2.0;
 export const displayCurveToleranceSquared = displayCurveTolerance ** 2;
 
-export const maxNumberOfDisplayCurvePoints = 200;
+// polygons (and closed paths, flattened to polygons): DISPLAY_POLYGON_MAX_NUMBER_OF_POINTS in the firmware
+export const minNumberOfDisplayPolygonPoints = 3;
+export const maxNumberOfDisplayPolygonPoints = 255;
+export const maxNumberOfDisplayCurvePoints = maxNumberOfDisplayPolygonPoints;
+// segments take up to 255 points (their count is a byte)
+export const maxNumberOfDisplaySegmentsPoints = 255;
+
+/**
+ * Segment radii are sent in 1/16 px (uint16), so strokes can be thinner than 2px (eg 1px: radius 0.5), up to
+ * 4095.9375 px. The firmware divides by the same (DISPLAY_SEGMENT_RADIUS_SCALE)
+ */
+export const displaySegmentRadiusScale = 16;
+export const maxDisplaySegmentRadius = 0xffff / displaySegmentRadiusScale;
+export function serializeSegmentRadius(segmentRadius: number) {
+  return Math.min(0xffff, Math.max(0, Math.round(segmentRadius * displaySegmentRadiusScale)));
+}
+export function parseSegmentRadius(value: number) {
+  return value / displaySegmentRadiusScale;
+}
+export function assertValidPolygonNumberOfPoints(numberOfPoints: number, name = "numberOfPoints") {
+  _console.assertRangeWithError(
+    name,
+    numberOfPoints,
+    minNumberOfDisplayPolygonPoints,
+    maxNumberOfDisplayPolygonPoints,
+  );
+}
 export function assertValidNumberOfControlPoints(
   curveType: DisplayBezierCurveType,
   controlPoints: Vector2[],

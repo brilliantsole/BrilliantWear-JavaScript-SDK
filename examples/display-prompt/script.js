@@ -1,9 +1,9 @@
-import * as BS from "../../build/brilliantwear.module.js";
+import * as BW from "../../build/brilliantwear.module.js";
 
 // DEVICE
-const device = new BS.Device();
+const device = new BW.Device();
 window.device = device;
-window.BS = BS;
+window.BW = BW;
 
 // CONNECT
 
@@ -31,12 +31,12 @@ device.addEventListener("connectionStatus", () => {
 const displayCanvas = document.getElementById("display");
 
 // DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BS.DisplayCanvasHelper();
+const displayCanvasHelper = new BW.DisplayCanvasHelper();
 // displayCanvasHelper.setBrightness("veryLow");
 displayCanvasHelper.canvas = displayCanvas;
 window.displayCanvasHelper = displayCanvasHelper;
 
-BS.DeviceManager.addEventListener("deviceConnected", (event) => {
+BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
     displayCanvasHelper.device = device;
@@ -48,7 +48,7 @@ BS.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BS.ThrottleUtils.throttle(
+const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvasHelper.setColor(colorIndex, colorString, true);
@@ -113,7 +113,7 @@ let didLoad = false;
 let drawnImageWidth = 120;
 let cameraImageScale = 2;
 let imagePadding = 10;
-/** @type {BS.DisplaySpriteSheet} */
+/** @type {BW.DisplaySpriteSheet} */
 let cameraImageSpriteSheet;
 let didUploadCameraImageSpriteSheet = false;
 let isTakingPicture = false;
@@ -123,7 +123,7 @@ const uploadPictureSpriteSheet = async () => {
   isUploadingPicture = true;
   await draw();
   const aspectRatio = cameraImage.naturalWidth / cameraImage.naturalHeight;
-  cameraImageSpriteSheet = await BS.imageToSpriteSheet(
+  cameraImageSpriteSheet = await BW.imageToSpriteSheet(
     cameraImage,
     cameraImageName,
     cameraImageName,
@@ -562,7 +562,7 @@ const cameraConfigurationTypeTemplate = document.getElementById(
   "cameraConfigurationTypeTemplate",
 );
 
-BS.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
+BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   switch (cameraConfigurationType) {
     case "redGain":
     case "greenGain":
@@ -775,7 +775,7 @@ let togglePrompt = async () => {
     await startPrompting();
   }
 };
-togglePrompt = BS.ThrottleUtils.throttle(togglePrompt, 2000, true);
+togglePrompt = BW.ThrottleUtils.throttle(togglePrompt, 2000, true);
 const startPrompting = async () => {
   console.log("starting prompting");
   textarea.value = "";
@@ -959,7 +959,7 @@ const loadFont = async (arrayBuffer) => {
   if (!arrayBuffer) {
     return;
   }
-  const font = await BS.parseFont(arrayBuffer);
+  const font = await BW.parseFont(arrayBuffer);
   if (font) {
     await addFont(font);
   }
@@ -1058,22 +1058,22 @@ window.addEventListener("drop", async (e) => {
   }
 });
 
-/** @type {Record<string, BS.Font[]>} */
+/** @type {Record<string, BW.Font[]>} */
 const fonts = {};
 window.fonts = fonts;
 const fontSize = 36;
-/** @type {Record<string, BS.DisplaySpriteSheet>} */
+/** @type {Record<string, BW.DisplaySpriteSheet>} */
 const fontSpriteSheets = {};
 window.fonts = fonts;
 let fontMetrics;
-/** @type {BS.FontToSpriteSheetOptions} */
+/** @type {BW.FontToSpriteSheetOptions} */
 const fontOptions = {
   render: "vector",
   characterSet: "ascii",
 };
-/** @param {BS.Font} font */
+/** @param {BW.Font} font */
 const addFont = async (font) => {
-  const range = BS.getFontUnicodeRange(font);
+  const range = BW.getFontUnicodeRange(font);
   if (!range) {
     return;
   }
@@ -1090,7 +1090,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BS.fontToSpriteSheet(
+    const spriteSheet = await BW.fontToSpriteSheet(
       font,
       fontSize,
       "english",
@@ -1117,7 +1117,7 @@ selectFontSelect.addEventListener("input", async () => {
   await selectFont(fontName);
 });
 
-/** @type {BS.Font?} */
+/** @type {BW.Font?} */
 let selectedFont;
 let spritesLineHeight = 0;
 /** @type {MediaRecorder} */
@@ -1137,8 +1137,8 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
+  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
   console.log({ spritesLineHeight }, selectedFont, fontSize);
@@ -1807,7 +1807,7 @@ setUseSpeechDetectionCheckbox.addEventListener("input", () => {
   setUseSpeechDetection(setUseSpeechDetectionCheckbox.checked);
 });
 
-/** @type {BS.TfliteFileConfiguration} */
+/** @type {BW.TfliteFileConfiguration} */
 const speechDetectionTfliteConfiguration = {
   name: "promptCommands2_st=m_pt=mc_sr=16_fl=512_fd=25_fsd=20_lf=80_mb=32_pec=98_mc=13_mcw=151",
   task: "classification",

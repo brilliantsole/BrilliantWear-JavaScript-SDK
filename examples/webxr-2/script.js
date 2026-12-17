@@ -1,5 +1,5 @@
-import * as BS from "../../build/brilliantwear.module.js";
-window.BS = BS;
+import * as BW from "../../build/brilliantwear.module.js";
+window.BW = BW;
 
 let runModelInBrowser = false;
 const setRunModelInBrowser = (newRunMoelInBrowser) => {
@@ -11,7 +11,7 @@ const setRunModelInBrowser = (newRunMoelInBrowser) => {
     localStorage.removeItem(runModelInBrowserKey);
   }
 
-  BS.DeviceManager.connectedDevices.forEach((device) => {
+  BW.DeviceManager.connectedDevices.forEach((device) => {
     if (device.type != "generic") {
       return;
     }
@@ -40,7 +40,7 @@ if (localStorage.getItem(runModelInBrowserKey) != undefined) {
 }
 
 // KICK MODEL
-/** @type {BS.TfliteFileConfiguration} */
+/** @type {BW.TfliteFileConfiguration} */
 const kickConfiguration = {
   name: "kick",
   task: "classification",
@@ -88,7 +88,7 @@ for (let i = 0; i < 2; i++) {
     .querySelector(".connectToDevice");
   connectToDeviceContainers.appendChild(container);
 
-  const device = new BS.Device();
+  const device = new BW.Device();
 
   const ipAddressInput = container.querySelector(".ipAddress");
   ipAddressInput.addEventListener("input", () => {
@@ -246,14 +246,14 @@ function classify(features) {
 // SENSOR CONFIG
 
 const sensorRate = 20;
-/** @type {BS.TfliteSensorType[]} */
+/** @type {BW.TfliteSensorType[]} */
 const sensorTypes = ["linearAcceleration", "gyroscope"];
-/** @type {BS.SensorConfiguration} */
+/** @type {BW.SensorConfiguration} */
 const sensorConfiguration = {};
 sensorTypes.forEach((sensorType) => {
   sensorConfiguration[sensorType] = sensorRate;
 });
-/** @param {BS.Device} device  */
+/** @param {BW.Device} device  */
 const setupDevice = (device) => {
   console.log("setting up device");
   sensorTypes.forEach((sensorType) => {
@@ -301,7 +301,7 @@ const sensorScalars = {
 const time = 300; // ms
 const numberOfSamples = time / sensorRate;
 const numberOfFeaturesInEachSensorType = {};
-BS.TfliteSensorTypes.forEach((sensorType) => {
+BW.TfliteSensorTypes.forEach((sensorType) => {
   switch (sensorType) {
     case "pressure":
       numberOfFeaturesInEachSensorType[sensorType] = 8; // change to 16 for ukaton
@@ -334,7 +334,7 @@ let threshold = 0.65;
 let isClassifying = false;
 /**
  * @param {number} timestamp
- * @param {BS.TfliteSensorType} sensorType
+ * @param {BW.TfliteSensorType} sensorType
  * @param {number[]} data
  */
 function appendData(timestamp, sensorType, data) {

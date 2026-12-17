@@ -5,12 +5,13 @@ import { default as WebSocketServer, WebSocketServerClient } from "./websocket/W
 /** NODE_END */
 /** BROWSER_START */
 import { WindowServer, WindowServerClient } from "./window/WindowServer.ts";
+import { BroadcastServer, BroadcastServerClient } from "./broadcast/BroadcastServer.ts";
 /** BROWSER_END */
-export declare const Servers: readonly [typeof WindowServer, typeof WebSocketServer, typeof UDPServer];
+export declare const Servers: readonly [typeof WindowServer, typeof BroadcastServer, typeof WebSocketServer, typeof UDPServer];
 export type Server = InstanceType<NonNullable<(typeof Servers)[number]>>;
 export type ServerClient = 
 /** BROWSER_START */
-WindowServerClient
+WindowServerClient | BroadcastServerClient
 /** BROWSER_END */
 /** NODE_START */
  | WebSocketServerClient | UDPServerClient
