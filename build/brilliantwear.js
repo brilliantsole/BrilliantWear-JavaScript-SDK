@@ -235,7 +235,7 @@
 	}
 
 	const Version = "0.0.11";
-	const BuildTime = "2026-12-16T22:35:38.401Z";
+	const BuildTime = "2026-12-17T00:33:49.628Z";
 
 	const getAllProperties = object => {
 		const properties = new Set();
@@ -23851,13 +23851,57 @@
 	    return spriteSheet;
 	}
 	const defaultFontToSpriteSheetOptions = {
-	    stroke: false,
-	    strokeWidth: 1,
-	    unicodeOnly: true,
-	    englishOnly: true,
-	    usePath: true,
+	    spacing: "font",
+	    verticalMetrics: "font",
+	    characterSet: "ascii",
+	    includeUnmapped: false,
+	    render: "vector",
+	    style: "fill",
+	    lineWidth: 1,
 	    overrideMaxSpriteHeight: true,
 	};
+	const warnedDeprecatedFontOptions = new Set();
+	function warnDeprecatedFontOption(oldName, newName) {
+	    if (warnedDeprecatedFontOptions.has(oldName)) {
+	        return;
+	    }
+	    warnedDeprecatedFontOptions.add(oldName);
+	    _console$K.warn(`fontToSpriteSheet option "${oldName}" is deprecated: use "${newName}"`);
+	}
+	function resolveFontToSpriteSheetOptions(options = {}) {
+	    const o = options;
+	    const pick = (newValue, oldName, newName, fromOld) => {
+	        if (newValue != undefined) {
+	            return newValue;
+	        }
+	        if (o[oldName] != undefined) {
+	            warnDeprecatedFontOption(oldName, newName);
+	            return fromOld();
+	        }
+	        return undefined;
+	    };
+	    const d = defaultFontToSpriteSheetOptions;
+	    return {
+	        spacing: o.spacing ?? d.spacing,
+	        monospace: o.monospace ?? false,
+	        verticalMetrics: o.verticalMetrics ?? d.verticalMetrics,
+	        characters: pick(o.characters, "string", "characters", () => o.string),
+	        characterSet: pick(o.characterSet, "englishOnly", "characterSet", () => o.englishOnly ? "ascii" : "all") ?? d.characterSet,
+	        script: o.script,
+	        includeUnmapped: pick(o.includeUnmapped, "unicodeOnly", "includeUnmapped", () => !o.unicodeOnly) ??
+	            d.includeUnmapped,
+	        render: pick(o.render, "usePath", "render", () => (o.usePath ? "vector" : "bitmap")) ??
+	            d.render,
+	        style: pick(o.style, "stroke", "style", () => (o.stroke ? "stroke" : "fill")) ??
+	            d.style,
+	        lineWidth: pick(o.lineWidth, "strokeWidth", "lineWidth", () => o.strokeWidth) ??
+	            d.lineWidth,
+	        ascent: pick(o.ascent, "maxSpriteY", "ascent", () => o.maxSpriteY),
+	        descent: pick(o.descent, "minSpriteY", "descent", () => o.minSpriteY == undefined ? undefined : -o.minSpriteY),
+	        maxSpriteHeight: o.maxSpriteHeight,
+	        overrideMaxSpriteHeight: o.overrideMaxSpriteHeight ?? d.overrideMaxSpriteHeight,
+	    };
+	}
 	function isWoff2(arrayBuffer) {
 	    if (arrayBuffer.byteLength < 4)
 	        return false;
@@ -23892,6 +23936,56 @@
 	    return rangeHelper.span > 0 ? rangeHelper.range : undefined;
 	}
 	const englishRegex = /^[A-Za-z0-9 !"#$%&'()*+,\-./:;?@[\]^_`{|}~\\]+$/;
+	function getFontGlyphCharacters(font, options, requestedCharacters) {
+	    const isAscii = options.characterSet == "ascii";
+	    const requireUnicode = isAscii || !options.includeUnmapped;
+	    const scriptRegex = options.script
+	        ? new RegExp(`\\p{Script=${options.script}}`, "u")
+	        : undefined;
+	    const isAllowed = (character) => (!scriptRegex || scriptRegex.test(character)) &&
+	        (!isAscii || englishRegex.test(character));
+	    const glyphCharacters = new Map();
+	    const foundCharacters = [];
+	    if (requestedCharacters != undefined) {
+	        for (const character of Array.from(requestedCharacters)) {
+	            const glyph = font.charToGlyph(character);
+	            if (!glyph || glyph.index == 0) {
+	                continue;
+	            }
+	            foundCharacters.push(character);
+	            if (!isAllowed(character)) {
+	                continue;
+	            }
+	            const characters = glyphCharacters.get(glyph) ?? [];
+	            characters.push(character);
+	            glyphCharacters.set(glyph, characters);
+	        }
+	    }
+	    else {
+	        for (let index = 0; index < font.glyphs.length; index++) {
+	            const glyph = font.glyphs.get(index);
+	            const unicodes = glyph.unicodes?.length
+	                ? glyph.unicodes
+	                : glyph.unicode != undefined
+	                    ? [glyph.unicode]
+	                    : [];
+	            if (unicodes.length == 0) {
+	                if (!requireUnicode) {
+	                    glyphCharacters.set(glyph, []);
+	                }
+	                continue;
+	            }
+	            const characters = Array.from(new Set(unicodes.map((unicode) => String.fromCodePoint(unicode)))).filter(isAllowed);
+	            if (characters.length > 0) {
+	                glyphCharacters.set(glyph, characters);
+	            }
+	        }
+	    }
+	    return {
+	        glyphCharacters: [...glyphCharacters].map(([glyph, characters]) => ({ glyph, characters })),
+	        foundCharacters,
+	    };
+	}
 	function contourArea(points) {
 	    let area = 0;
 	    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
@@ -23899,70 +23993,60 @@
 	    }
 	    return area;
 	}
-	function getFontMetrics(font, fontSize, options) {
+	function getFontSizeFromOptions(options) {
+	    _console$K.assertWithError(typeof options.fontSize == "number", `options.fontSize must be a number (got ${options.fontSize})`);
+	    return options.fontSize;
+	}
+	function getFontMetrics(font, fontSizeOrOptions, _options) {
+	    let fontSize;
+	    if (typeof fontSizeOrOptions == "object") {
+	        _options = fontSizeOrOptions;
+	        fontSize = getFontSizeFromOptions(_options);
+	    }
+	    else {
+	        fontSize = fontSizeOrOptions;
+	    }
 	    _console$K.assertTypeWithError(fontSize, "number");
-	    options = options
-	        ? { ...defaultFontToSpriteSheetOptions, ...options }
-	        : defaultFontToSpriteSheetOptions;
+	    const options = resolveFontToSpriteSheetOptions(_options);
 	    const fonts = Array.isArray(font) ? font : [font];
 	    let minSpriteY = Infinity;
 	    let maxSpriteY = -Infinity;
-	    const strokeWidth = options.stroke ? options.strokeWidth || 1 : 0;
-	    let string = options.string;
+	    const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
+	    let string = options.characters;
 	    if (string) {
 	        string = removeRedundantCharacters(string);
 	        _console$K.log("filtered string", string);
 	    }
-	    for (let font of fonts) {
-	        const fontScale = (1 / font.unitsPerEm) * fontSize;
-	        let filteredGlyphs;
-	        if (string != undefined) {
-	            try {
-	                filteredGlyphs = font
-	                    .stringToGlyphs(string)
-	                    .filter((glyph) => glyph.unicode != undefined);
-	                string = removeSubstrings(string, filteredGlyphs.map((glyph) => String.fromCharCode(glyph.unicode)));
-	            }
-	            catch (error) {
-	                _console$K.error(error);
-	            }
+	    if (options.verticalMetrics == "font") {
+	        for (const font of fonts) {
+	            const fontScale = (1 / font.unitsPerEm) * fontSize;
+	            maxSpriteY = Math.max(maxSpriteY, font.ascender * fontScale);
+	            minSpriteY = Math.min(minSpriteY, font.descender * fontScale);
 	        }
-	        for (let index = 0; index < font.glyphs.length; index++) {
-	            const glyph = font.glyphs.get(index);
-	            const hasUnicode = glyph.unicode != undefined;
-	            if (filteredGlyphs) {
-	                if (!filteredGlyphs.includes(glyph)) {
-	                    continue;
-	                }
-	            }
-	            if (options.unicodeOnly || options.englishOnly) {
-	                if (!hasUnicode) {
-	                    continue;
-	                }
-	            }
-	            if (options.script && hasUnicode) {
-	                const regex = new RegExp(`\\p{Script=${options.script}}`, "u");
-	                if (!regex.test(String.fromCharCode(glyph.unicode))) {
-	                    continue;
-	                }
-	            }
-	            if (options.englishOnly) {
-	                if (!englishRegex.test(String.fromCharCode(glyph.unicode))) {
-	                    continue;
-	                }
-	            }
+	        string = "";
+	    }
+	    for (const font of string == "" ? [] : fonts) {
+	        const fontScale = (1 / font.unitsPerEm) * fontSize;
+	        const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(font, options, string);
+	        glyphCharacters.forEach(({ glyph }) => {
 	            const bbox = glyph.getBoundingBox();
 	            minSpriteY = Math.min(minSpriteY, bbox.y1 * fontScale);
 	            maxSpriteY = Math.max(maxSpriteY, bbox.y2 * fontScale);
-	        }
+	        });
 	        _console$K.log({
 	            fontName: font.getEnglishName("fullName"),
 	            minSpriteY,
 	            maxSpriteY,
 	        });
+	        if (string != undefined) {
+	            string = removeSubstrings(string, foundCharacters);
+	            if (string.length == 0) {
+	                break;
+	            }
+	        }
 	    }
-	    minSpriteY = options.minSpriteY ?? minSpriteY;
-	    maxSpriteY = options.maxSpriteY ?? maxSpriteY;
+	    minSpriteY = options.descent != undefined ? -options.descent : minSpriteY;
+	    maxSpriteY = options.ascent ?? maxSpriteY;
 	    if (minSpriteY == Infinity) {
 	        minSpriteY = 0;
 	    }
@@ -23979,13 +24063,40 @@
 	        }
 	    }
 	    _console$K.log({ maxSpriteHeight, minSpriteY, maxSpriteY }, options);
-	    return { maxSpriteHeight, maxSpriteY, minSpriteY };
+	    return {
+	        ascent: maxSpriteY,
+	        descent: -minSpriteY,
+	        maxSpriteHeight,
+	        maxSpriteY,
+	        minSpriteY,
+	    };
 	}
-	async function fontToSpriteSheet(font, fontSize, spriteSheetName, options) {
+	function getGlyphSpriteBox(glyph, fontScale, strokeWidth, spacing) {
+	    const bbox = glyph.getBoundingBox();
+	    const advanceWidth = glyph.advanceWidth ?? 0;
+	    const hasInk = bbox.x2 > bbox.x1;
+	    const fontBoxLeft = hasInk ? Math.min(0, bbox.x1) : 0;
+	    const fontBoxRight = hasInk ? Math.max(advanceWidth, bbox.x2) : advanceWidth;
+	    const width = spacing == "font"
+	        ? (fontBoxRight - fontBoxLeft) * fontScale + strokeWidth
+	        : Math.max(Math.max(bbox.x2, bbox.x2 - bbox.x1), advanceWidth) *
+	            fontScale +
+	            strokeWidth;
+	    return { bbox, hasInk, fontBoxLeft, width };
+	}
+	async function fontToSpriteSheet(font, fontSizeOrOptions, spriteSheetName, _options) {
+	    let fontSize;
+	    if (typeof fontSizeOrOptions == "object") {
+	        _options = fontSizeOrOptions;
+	        fontSize = getFontSizeFromOptions(_options);
+	        spriteSheetName = _options.name;
+	    }
+	    else {
+	        fontSize = fontSizeOrOptions;
+	        spriteSheetName = spriteSheetName ?? _options?.name;
+	    }
 	    _console$K.assertTypeWithError(fontSize, "number");
-	    options = options
-	        ? { ...defaultFontToSpriteSheetOptions, ...options }
-	        : defaultFontToSpriteSheetOptions;
+	    const options = resolveFontToSpriteSheetOptions(_options);
 	    const fonts = Array.isArray(font) ? font : [font];
 	    font = fonts[0];
 	    spriteSheetName = spriteSheetName || font.getEnglishName("fullName");
@@ -23993,68 +24104,60 @@
 	        name: spriteSheetName,
 	        sprites: [],
 	    };
-	    const canvas = document.createElement("canvas");
-	    const ctx = canvas.getContext("2d");
+	    let canvas;
+	    let ctx;
 	    const { maxSpriteHeight, maxSpriteY, minSpriteY } = getFontMetrics(fonts, fontSize, options);
-	    const strokeWidth = options.stroke ? options.strokeWidth || 1 : 0;
-	    let string = options.string;
+	    spriteSheet.metrics = {
+	        ascent: maxSpriteY,
+	        descent: -minSpriteY,
+	        lineHeight: Math.ceil(maxSpriteHeight),
+	    };
+	    const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
+	    let string = options.characters;
 	    if (string) {
 	        string = removeRedundantCharacters(string);
 	        _console$K.log("filtered string", string);
 	    }
-	    for (let font of fonts) {
+	    let monospaceWidth;
+	    if (options.monospace) {
+	        monospaceWidth = 0;
+	        let remaining = string;
+	        for (const font of fonts) {
+	            const fontScale = (1 / font.unitsPerEm) * fontSize;
+	            const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(font, options, remaining);
+	            glyphCharacters.forEach(({ glyph }) => {
+	                const { width } = getGlyphSpriteBox(glyph, fontScale, strokeWidth, options.spacing);
+	                monospaceWidth = Math.max(monospaceWidth, width);
+	            });
+	            if (remaining != undefined) {
+	                remaining = removeSubstrings(remaining, foundCharacters);
+	                if (remaining.length == 0) {
+	                    break;
+	                }
+	            }
+	        }
+	    }
+	    for (const font of fonts) {
 	        const fontScale = (1 / font.unitsPerEm) * fontSize;
-	        const glyphs = [];
-	        let filteredGlyphs;
+	        const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(font, options, string);
 	        if (string != undefined) {
-	            filteredGlyphs = font
-	                .stringToGlyphs(string)
-	                .filter((glyph) => glyph.unicode != undefined);
-	            string = removeSubstrings(string, filteredGlyphs.map((glyph) => String.fromCharCode(glyph.unicode)));
+	            string = removeSubstrings(string, foundCharacters);
 	        }
-	        for (let index = 0; index < font.glyphs.length; index++) {
-	            const glyph = font.glyphs.get(index);
-	            const hasUnicode = glyph.unicode != undefined;
-	            if (filteredGlyphs) {
-	                if (!filteredGlyphs.includes(glyph)) {
-	                    continue;
-	                }
-	            }
-	            if (options.unicodeOnly || options.englishOnly) {
-	                if (!hasUnicode) {
-	                    continue;
-	                }
-	            }
-	            if (options.script && hasUnicode) {
-	                const regex = new RegExp(`\\p{Script=${options.script}}`, "u");
-	                if (!regex.test(String.fromCharCode(glyph.unicode))) {
-	                    continue;
-	                }
-	            }
-	            if (options.englishOnly) {
-	                if (!englishRegex.test(String.fromCharCode(glyph.unicode))) {
-	                    continue;
-	                }
-	            }
-	            glyphs.push(glyph);
-	        }
-	        for (let i = 0; i < glyphs.length; i++) {
-	            const glyph = glyphs[i];
-	            let name = glyph.name;
-	            if (glyph.unicode != undefined) {
-	                name = String.fromCharCode(glyph.unicode);
-	            }
-	            if (typeof name != "string") {
+	        for (const { glyph, characters } of glyphCharacters) {
+	            const names = (characters.length > 0 ? characters : [glyph.name]).filter((name) => typeof name == "string");
+	            if (names.length == 0) {
 	                continue;
 	            }
-	            const bbox = glyph.getBoundingBox();
-	            const spriteWidth = Math.max(Math.max(bbox.x2, bbox.x2 - bbox.x1), glyph.advanceWidth ?? 0) *
-	                fontScale +
-	                strokeWidth;
-	            const spriteHeight = maxSpriteHeight;
+	            const { bbox, hasInk, fontBoxLeft, width: glyphSpriteWidth, } = getGlyphSpriteBox(glyph, fontScale, strokeWidth, options.spacing);
+	            const _spriteWidth = monospaceWidth ?? glyphSpriteWidth;
+	            const spriteWidth = options.spacing == "font"
+	                ? Math.max(Math.round(_spriteWidth), hasInk ? 1 : 0)
+	                : Math.ceil(_spriteWidth);
+	            const spriteHeight = Math.ceil(maxSpriteHeight);
+	            const monospaceOffsetX = (spriteWidth - glyphSpriteWidth) / 2;
 	            const commands = [];
 	            const path = glyph.getPath(-bbox.x1 * fontScale, bbox.y2 * fontScale, fontSize);
-	            if (options.stroke) {
+	            if (options.style == "stroke") {
 	                path.stroke = "white";
 	                path.strokeWidth = strokeWidth;
 	                commands.push({ type: "setLineWidth", lineWidth: strokeWidth });
@@ -24065,14 +24168,18 @@
 	            }
 	            const bitmapWidth = (bbox.x2 - bbox.x1) * fontScale + strokeWidth;
 	            const bitmapHeight = (bbox.y2 - bbox.y1) * fontScale + strokeWidth;
-	            const bitmapX = (spriteWidth - bitmapWidth) / 2;
-	            const bitmapY = (spriteHeight - bitmapHeight) / 2 - (bbox.y1 * fontScale - minSpriteY);
-	            if (options.usePath) {
+	            const inkLeft = options.spacing == "font"
+	                ? (bbox.x1 - fontBoxLeft) * fontScale + strokeWidth / 2 + monospaceOffsetX
+	                : (spriteWidth - bitmapWidth) / 2 + strokeWidth / 2;
+	            const inkTop = maxSpriteY - bbox.y2 * fontScale + strokeWidth / 2;
+	            const bitmapX = inkLeft + bitmapWidth / 2 - spriteWidth / 2;
+	            const bitmapY = inkTop + bitmapHeight / 2 - spriteHeight / 2;
+	            if (options.render == "vector") {
 	                const pathOffset = {
 	                    x: -bitmapWidth / 2 + bitmapX,
 	                    y: -bitmapHeight / 2 + bitmapY,
 	                };
-	                _console$K.log(`${name} path.commands`, path.commands);
+	                _console$K.log(`${names.join(",")} path.commands`, path.commands);
 	                let curves = [];
 	                let startPoint = { x: 0, y: 0 };
 	                const allCurves = [];
@@ -24188,6 +24295,10 @@
 	                if (bitmapWidth > 0 && bitmapHeight > 0) {
 	                    const _bitmapWidth = Math.ceil(bitmapWidth);
 	                    const _bitmapHeight = Math.ceil(bitmapHeight);
+	                    if (!canvas) {
+	                        canvas = document.createElement("canvas");
+	                        ctx = canvas.getContext("2d");
+	                    }
 	                    canvas.width = _bitmapWidth;
 	                    canvas.height = _bitmapHeight;
 	                    ctx.imageSmoothingEnabled = false;
@@ -24217,13 +24328,15 @@
 	                    });
 	                }
 	            }
-	            const sprite = {
-	                name,
-	                commands,
-	                width: Math.ceil(spriteWidth),
-	                height: Math.ceil(spriteHeight),
-	            };
-	            spriteSheet.sprites.push(sprite);
+	            names.forEach((name) => {
+	                const sprite = {
+	                    name,
+	                    commands,
+	                    width: spriteWidth,
+	                    height: spriteHeight,
+	                };
+	                spriteSheet.sprites.push(sprite);
+	            });
 	        }
 	        if (string != undefined && string.length == 0) {
 	            break;

@@ -809,8 +809,8 @@ window.fonts = fonts;
 let fontMetrics;
 /** @type {BS.FontToSpriteSheetOptions} */
 const fontOptions = {
-  usePath: true,
-  englishOnly: true,
+  render: "vector",
+  characterSet: "ascii",
 };
 /** @param {BS.Font} font */
 const addFont = async (font) => {
@@ -873,7 +873,7 @@ const selectFont = async (newFontName) => {
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
   fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  spritesLineHeight = BS.getFontMaxHeight(selectedFont, fontSize);
+  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
   // await BS.wait(1000);
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);

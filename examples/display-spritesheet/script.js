@@ -4210,13 +4210,15 @@ loadFontInput.addEventListener("input", async () => {
     fontSize,
     undefined,
     {
-      usePath: fontUsePath,
-      englishOnly: true,
-      stroke: fontUseStroke,
-      strokeWidth: fontStrokeWidth,
+      render: fontUsePath ? "vector" : "bitmap",
+      characterSet: "ascii",
+      style: fontUseStroke ? "stroke" : "fill",
+      lineWidth: fontStrokeWidth,
     },
   );
   setSpriteSheetName(fontSpriteSheet.name);
+  // the sheet's line height: lines touch without their sprites overlapping
+  setSpritesLineHeight(fontSpriteSheet.metrics.lineHeight);
   spriteSheet.sprites = fontSpriteSheet.sprites;
   setSpriteIndex(0);
   console.log("fontSpriteSheet", fontSpriteSheet);

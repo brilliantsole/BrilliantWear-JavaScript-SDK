@@ -312,10 +312,12 @@ const draw = async () => {
         fontSize,
         `notEnglish${nonEnglishSpriteSheetIndex}`,
         {
-          englishOnly: false,
-          string: newNonEnglishCharacters.join(""),
-          usePath,
-          ...fontMetrics,
+          characterSet: "all",
+          characters: newNonEnglishCharacters.join(""),
+          render,
+          // same ascent/descent as the English sheet, so both share a baseline
+          ascent: fontMetrics.ascent,
+          descent: fontMetrics.descent,
         },
       );
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
@@ -808,12 +810,6 @@ const englishFonts = {};
 const englishFontSpriteSheets = {};
 window.englishFontSpriteSheets = englishFontSpriteSheets;
 
-/** @type {BS.FontToSpriteSheetOptions} */
-const vietnameseFontOptions = {
-  englishOnly: false,
-  string: `ĂÂĐÊÔƠƯăâđêôơưÀÁẢÃẠẰẮẲẴẶẦẤẨẪẬÈÉẺẼẸỀẾỂỄỆÌÍỈĨỊÒÓỎÕỌỒỐỔỖỘỜỚỞỠỢÙÚỦŨỤỪỨỬỮỰỲÝỶỸỴàáảãạằắẳẵặầấẩẫậèéẻẽẹềếểễệìíỉĩịòóỏõọồốổỗộờớởỡợùúủũụừứửữựỳýỷỹỵ`,
-};
-let includeVietnameseMetrics = true;
 
 /** @type {Map.<BS.Font, {min: number, max: number}>} */
 const fontUnicodeRanges = new Map();
@@ -841,26 +837,13 @@ const addFont = async (font) => {
     englishFonts[fullName].push(font);
     // console.log(`added english font "${fullName}"`);
 
-    let spriteSheet;
-    if (includeVietnameseMetrics) {
-      const { maxSpriteHeight } = BS.getFontMetrics(
-        font,
-        fontSize,
-        vietnameseFontOptions,
-      );
-      spriteSheet = await BS.fontToSpriteSheet(font, fontSize, "english", {
-        ...fontOptions,
-        maxSpriteHeight,
-        overrideMaxSpriteHeight: false,
-      });
-    } else {
-      spriteSheet = await BS.fontToSpriteSheet(
-        font,
-        fontSize,
-        "english",
-        fontOptions,
-      );
-    }
+    // verticalMetrics "font" (the default) sizes the sprites from the font's ascent/descent, which leaves room
+    // for accents (eg Vietnamese) without measuring them
+    const spriteSheet = await BS.fontToSpriteSheet(font, {
+      fontSize,
+      name: "english",
+      ...fontOptions,
+    });
     englishFontSpriteSheets[fullName] = spriteSheet;
     //console.log(`added english font spriteSheet "${fullName}"`, spriteSheet);
     await updateFontSelect();
@@ -888,11 +871,11 @@ selectFontSelect.addEventListener("input", async () => {
 /** @type {BS.Font?} */
 let selectedFont;
 let fontMetrics;
-const usePath = true;
+const render = "vector";
 /** @type {BS.FontToSpriteSheetOptions} */
 const fontOptions = {
-  usePath,
-  englishOnly: true,
+  render,
+  characterSet: "ascii",
 };
 /** @type {BS.Font[]?} */
 let selectedFonts;
@@ -931,29 +914,9 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = englishFontSpriteSheets[newFontName];
-  let spriteSheetLineHeight = 0;
-  spriteSheet.sprites.forEach((sprite) => {
-    spriteSheetLineHeight = Math.max(spriteSheetLineHeight, sprite.height);
-  });
-
-  if (includeVietnameseMetrics) {
-    const { maxSpriteHeight } = BS.getFontMetrics(
-      selectedFont,
-      fontSize,
-      vietnameseFontOptions,
-    );
-    if (maxSpriteHeight != 0) {
-      fontMetrics = BS.getFontMetrics(selectedFont, fontSize, {
-        ...fontOptions,
-        maxSpriteHeight,
-        overrideMaxSpriteHeight: false,
-      });
-    }
-  } else {
-    fontMetrics = BS.getFontMetrics(selectedFont, fontSize, fontOptions);
-  }
+  fontMetrics = BS.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   console.log("fontMetrics", fontMetrics);
-  drawSpriteParams.spritesLineHeight = spriteSheetLineHeight;
+  drawSpriteParams.spritesLineHeight = spriteSheet.metrics.lineHeight;
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await draw();
   if (wasTranscribing) {

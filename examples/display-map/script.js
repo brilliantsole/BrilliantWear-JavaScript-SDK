@@ -1344,8 +1344,8 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   const spriteSheet = await BS.fontToSpriteSheet(font, fontSize, "english", {
-    usePath: true,
-    englishOnly: true,
+    render: "vector",
+    characterSet: "ascii",
   });
   fontSpriteSheets[fullName] = spriteSheet;
   await updateFontSelect();
@@ -1385,7 +1385,7 @@ const selectFont = async (newFontName) => {
   await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
   await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
   fontSpriteSheet = spriteSheet;
-  spritesLineHeight = BS.getFontMaxHeight(selectedFont, fontSize);
+  spritesLineHeight = Math.ceil(BS.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   //console.log({ spritesLineHeight }, selectedFont, fontSize);
 };
 

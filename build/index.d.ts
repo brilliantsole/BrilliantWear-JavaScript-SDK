@@ -902,34 +902,122 @@ type DisplaySpriteSheetPalette = {
     colors: string[];
     opacities?: number[];
 };
+/** set on sprite sheets made from fonts (fontToSpriteSheet) */
+type DisplaySpriteSheetMetrics = {
+    /** px above the baseline */
+    ascent: number;
+    /** px below the baseline (positive) */
+    descent: number;
+    /**
+     * the sprites' height: lines stacked this far apart touch without overlapping.
+     * Use it for setSpritesLineHeight, times a factor for looser lines (like a unitless CSS line-height)
+     */
+    lineHeight: number;
+};
 type DisplaySpriteSheet = {
     name: string;
+    metrics?: DisplaySpriteSheetMetrics;
     palettes?: DisplaySpriteSheetPalette[];
     paletteSwaps?: DisplaySpriteSheetPaletteSwap[];
     sprites: DisplaySprite[];
 };
 type FontToSpriteSheetOptions = {
-    stroke?: boolean;
-    strokeWidth?: number;
-    unicodeOnly?: boolean;
-    englishOnly?: boolean;
-    usePath?: boolean;
+    /** px, like the size in ctx.font = "24px Roboto" (required when passing options as the 2nd argument) */
+    fontSize?: number;
+    /** the sprite sheet's name (default: the font's full name) */
+    name?: string;
+    /** only these characters (eg the text you're about to draw), instead of the whole characterSet */
+    characters?: string;
+    /**
+     * "ascii" (default): printable ASCII (letters, digits, punctuation, space).
+     * "all": every character in the font; narrow it with `characters` or `script`
+     */
+    characterSet?: "ascii" | "all";
+    /** only characters of this Unicode script, eg "Latin", "Han", "Arabic" */
     script?: string;
-    string?: string;
-    minSpriteY?: number;
-    maxSpriteY?: number;
+    /** with characterSet "all": also include glyphs not mapped to any character (named by their glyph name) */
+    includeUnmapped?: boolean;
+    /** "vector" (default): outlines, scale cleanly. "bitmap": pixels, can be smaller for small, complex glyphs */
+    render?: "vector" | "bitmap";
+    /**
+     * How each glyph sits in its sprite:
+     * "font" (default): placed like ctx.fillText places it, at its left side bearing within its advance width, so text
+     * spaces like the font intends.
+     * "centered": centered in a box as wide as its advance width (the original behavior). A glyph that sticks out of its advance (eg "j" to the left, an italic "f" to the right)
+     * widens its sprite by that much, since sprites can't overlap.
+     */
+    spacing?: "centered" | "font";
+    /**
+     * Every sprite as wide as the widest included glyph, with each glyph centered in it, so text doesn't shift as
+     * characters change (clocks, counters, scores). Include only the characters you need (eg characters: "0123456789:")
+     * to keep them from being as wide as "W".
+     */
+    monospace?: boolean;
+    /** like ctx.fillText / ctx.strokeText (default "fill") */
+    style?: "fill" | "stroke";
+    /** outline width for style "stroke", like ctx.lineWidth (default 1) */
+    lineWidth?: number;
+    /**
+     * How tall the sprites are (all sprites in a sheet share a height and baseline):
+     * "font" (default): the font's own ascent and descent (the largest of its listed fonts), like canvas
+     * fontBoundingBoxAscent/Descent, so every sheet made from the same fonts and size lines up, whatever characters
+     * it has (eg a sheet per piece of text, or English and Vietnamese sheets).
+     * "glyphs": just tall enough for the included glyphs, so it depends on which characters you include
+     * (the original behavior: tighter for eg digits only).
+     */
+    verticalMetrics?: "glyphs" | "font";
+    /** px above the baseline to make room for (overrides verticalMetrics) */
+    ascent?: number;
+    /** px below the baseline to make room for, positive (overrides verticalMetrics) */
+    descent?: number;
+    /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
     maxSpriteHeight?: number;
+    /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
     overrideMaxSpriteHeight?: boolean;
+    /** @deprecated use `characters` */
+    string?: string;
+    /** @deprecated use `characterSet: "ascii"` (englishOnly: true) or `"all"` (false) */
+    englishOnly?: boolean;
+    /** @deprecated use `includeUnmapped` (the opposite) */
+    unicodeOnly?: boolean;
+    /** @deprecated use `render: "vector"` (true) or `"bitmap"` (false) */
+    usePath?: boolean;
+    /** @deprecated use `style: "stroke"` */
+    stroke?: boolean;
+    /** @deprecated use `lineWidth` */
+    strokeWidth?: number;
+    /** @deprecated use `descent` (= -minSpriteY) */
+    minSpriteY?: number;
+    /** @deprecated use `ascent` (= maxSpriteY) */
+    maxSpriteY?: number;
 };
 declare function parseFont(arrayBuffer: ArrayBuffer): Promise<opentype.Font>;
 declare function getFontUnicodeRange(font: Font): Range | undefined;
 declare const englishRegex: RegExp;
 type FontMetrics = {
+    /** px above the baseline */
+    ascent: number;
+    /** px below the baseline (positive) */
+    descent: number;
     maxSpriteHeight: number;
+    /** @deprecated use `ascent` */
     maxSpriteY: number;
+    /** @deprecated use `descent` (= -minSpriteY) */
     minSpriteY: number;
 };
+declare function getFontMetrics(font: Font | Font[], options: FontToSpriteSheetOptions & {
+    fontSize: number;
+}): FontMetrics;
 declare function getFontMetrics(font: Font | Font[], fontSize: number, options?: FontToSpriteSheetOptions): FontMetrics;
+/**
+ * Turns a font (or a list of fonts, used like CSS font-family fallbacks) into a sprite sheet, one sprite per character.
+ * @example fontToSpriteSheet(font, { fontSize: 32, name: "english" })
+ * @example fontToSpriteSheet([latinFont, chineseFont], { fontSize: 24, characterSet: "all", characters: "Hello 你好" })
+ */
+declare function fontToSpriteSheet(font: Font | Font[], options: FontToSpriteSheetOptions & {
+    fontSize: number;
+}): Promise<DisplaySpriteSheet>;
+/** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
 declare function fontToSpriteSheet(font: Font | Font[], fontSize: number, spriteSheetName?: string, options?: FontToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
 declare function stringToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
 declare function getFontMaxHeight(font: Font, fontSize: number): number;
@@ -4470,4 +4558,4 @@ declare const ThrottleUtils: {
 };
 
 export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs_d as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, _default$4 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, _default$8 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayCanvasHelper, _default as DisplayCanvasHelperManager, DisplayContextCommandTypes, DisplayDirections, DisplayPixelDepths, DisplaySegmentCaps, DisplaySimulatedLatencyPresets, DisplaySpriteContextCommandTypes, environment_d as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, _default$a as NullScanner, _default$3 as PubSubManager, RangeHelper, RangeHelper2, _default$2 as ScannerManager, SensorRateStep, SensorTypes, _default$5 as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketClient, _default$9 as WindowClient, _default$1 as WindowManagerClient, _default$7 as WindowManagerServer, _default$6 as WindowServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, concatenateArrayBuffers, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait, wildcardEventType };
-export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CenterOfPressure, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayCanvasHelperEvent, DisplayCanvasHelperEventListenerMap, DisplayCanvasHelperEventMap, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventListenerMap, DisplayCanvasHelperManagerEventMap, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayManagerInterface, DisplaySegmentCap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySize, DisplaySprite, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLines, DisplaySpritePaletteSwap, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpriteSubLine, DisplayWireframe, DisplayWireframeEdge, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, PressureData, PressureSensorPosition, PressureSensorValue, Quaternion, Range, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType, WindowManagerServerClient };
+export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CenterOfPressure, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayCanvasHelperEvent, DisplayCanvasHelperEventListenerMap, DisplayCanvasHelperEventMap, DisplayCanvasHelperManagerEvent, DisplayCanvasHelperManagerEventListenerMap, DisplayCanvasHelperManagerEventMap, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayManagerInterface, DisplaySegmentCap, DisplaySimulatedLatency, DisplaySimulatedLatencyPreset, DisplaySize, DisplaySprite, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLines, DisplaySpritePaletteSwap, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpriteSubLine, DisplayWireframe, DisplayWireframeEdge, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, PressureData, PressureSensorPosition, PressureSensorValue, Quaternion, Range, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType, WindowManagerServerClient };

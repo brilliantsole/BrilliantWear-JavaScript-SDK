@@ -86,8 +86,8 @@ import { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommand
 export { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes, };
 import { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints } from "./actuator/display/PathUtils.ts";
 export { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints, };
-import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
-export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
+import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
+export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpritePaletteSwap, parseFont, getFontUnicodeRange, stringToSprites, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
 import { WildcardEventType, wildcardEventType, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
 /** BROWSER_START */

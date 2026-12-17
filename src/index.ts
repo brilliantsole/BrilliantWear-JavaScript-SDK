@@ -408,6 +408,7 @@ export {
 import {
   DisplaySprite,
   DisplaySpriteSheet,
+  DisplaySpriteSheetMetrics,
   DisplaySpriteSheetPalette,
   DisplaySpritePaletteSwap,
   parseFont,
@@ -427,6 +428,7 @@ import {
 export {
   DisplaySprite,
   DisplaySpriteSheet,
+  DisplaySpriteSheetMetrics,
   DisplaySpriteSheetPalette,
   DisplaySpritePaletteSwap,
   parseFont,

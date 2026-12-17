@@ -64,8 +64,21 @@ export type DisplaySpriteSheetPalette = {
   colors: string[];
   opacities?: number[];
 };
+/** set on sprite sheets made from fonts (fontToSpriteSheet) */
+export type DisplaySpriteSheetMetrics = {
+  /** px above the baseline */
+  ascent: number;
+  /** px below the baseline (positive) */
+  descent: number;
+  /**
+   * the sprites' height: lines stacked this far apart touch without overlapping.
+   * Use it for setSpritesLineHeight, times a factor for looser lines (like a unitless CSS line-height)
+   */
+  lineHeight: number;
+};
 export type DisplaySpriteSheet = {
   name: string;
+  metrics?: DisplaySpriteSheetMetrics;
   palettes?: DisplaySpriteSheetPalette[];
   paletteSwaps?: DisplaySpriteSheetPaletteSwap[];
   sprites: DisplaySprite[];
@@ -328,26 +341,163 @@ export function parseSpriteSheet(
 }
 
 export type FontToSpriteSheetOptions = {
-  stroke?: boolean;
-  strokeWidth?: number;
-  unicodeOnly?: boolean;
-  englishOnly?: boolean;
-  usePath?: boolean;
+  /** px, like the size in ctx.font = "24px Roboto" (required when passing options as the 2nd argument) */
+  fontSize?: number;
+  /** the sprite sheet's name (default: the font's full name) */
+  name?: string;
+  /** only these characters (eg the text you're about to draw), instead of the whole characterSet */
+  characters?: string;
+  /**
+   * "ascii" (default): printable ASCII (letters, digits, punctuation, space).
+   * "all": every character in the font; narrow it with `characters` or `script`
+   */
+  characterSet?: "ascii" | "all";
+  /** only characters of this Unicode script, eg "Latin", "Han", "Arabic" */
   script?: string;
-  string?: string;
-  minSpriteY?: number;
-  maxSpriteY?: number;
+  /** with characterSet "all": also include glyphs not mapped to any character (named by their glyph name) */
+  includeUnmapped?: boolean;
+  /** "vector" (default): outlines, scale cleanly. "bitmap": pixels, can be smaller for small, complex glyphs */
+  render?: "vector" | "bitmap";
+  /**
+   * How each glyph sits in its sprite:
+   * "font" (default): placed like ctx.fillText places it, at its left side bearing within its advance width, so text
+   * spaces like the font intends.
+   * "centered": centered in a box as wide as its advance width (the original behavior). A glyph that sticks out of its advance (eg "j" to the left, an italic "f" to the right)
+   * widens its sprite by that much, since sprites can't overlap.
+   */
+  spacing?: "centered" | "font";
+  /**
+   * Every sprite as wide as the widest included glyph, with each glyph centered in it, so text doesn't shift as
+   * characters change (clocks, counters, scores). Include only the characters you need (eg characters: "0123456789:")
+   * to keep them from being as wide as "W".
+   */
+  monospace?: boolean;
+  /** like ctx.fillText / ctx.strokeText (default "fill") */
+  style?: "fill" | "stroke";
+  /** outline width for style "stroke", like ctx.lineWidth (default 1) */
+  lineWidth?: number;
+  /**
+   * How tall the sprites are (all sprites in a sheet share a height and baseline):
+   * "font" (default): the font's own ascent and descent (the largest of its listed fonts), like canvas
+   * fontBoundingBoxAscent/Descent, so every sheet made from the same fonts and size lines up, whatever characters
+   * it has (eg a sheet per piece of text, or English and Vietnamese sheets).
+   * "glyphs": just tall enough for the included glyphs, so it depends on which characters you include
+   * (the original behavior: tighter for eg digits only).
+   */
+  verticalMetrics?: "glyphs" | "font";
+  /** px above the baseline to make room for (overrides verticalMetrics) */
+  ascent?: number;
+  /** px below the baseline to make room for, positive (overrides verticalMetrics) */
+  descent?: number;
+  /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
   maxSpriteHeight?: number;
+  /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
   overrideMaxSpriteHeight?: boolean;
+
+  /** @deprecated use `characters` */
+  string?: string;
+  /** @deprecated use `characterSet: "ascii"` (englishOnly: true) or `"all"` (false) */
+  englishOnly?: boolean;
+  /** @deprecated use `includeUnmapped` (the opposite) */
+  unicodeOnly?: boolean;
+  /** @deprecated use `render: "vector"` (true) or `"bitmap"` (false) */
+  usePath?: boolean;
+  /** @deprecated use `style: "stroke"` */
+  stroke?: boolean;
+  /** @deprecated use `lineWidth` */
+  strokeWidth?: number;
+  /** @deprecated use `descent` (= -minSpriteY) */
+  minSpriteY?: number;
+  /** @deprecated use `ascent` (= maxSpriteY) */
+  maxSpriteY?: number;
 };
 export const defaultFontToSpriteSheetOptions: FontToSpriteSheetOptions = {
-  stroke: false,
-  strokeWidth: 1,
-  unicodeOnly: true,
-  englishOnly: true,
-  usePath: true,
+  spacing: "font",
+  verticalMetrics: "font",
+  characterSet: "ascii",
+  includeUnmapped: false,
+  render: "vector",
+  style: "fill",
+  lineWidth: 1,
   overrideMaxSpriteHeight: true,
 };
+
+type ResolvedFontToSpriteSheetOptions = {
+  spacing: "centered" | "font";
+  monospace: boolean;
+  verticalMetrics: "glyphs" | "font";
+  characters?: string;
+  characterSet: "ascii" | "all";
+  script?: string;
+  includeUnmapped: boolean;
+  render: "vector" | "bitmap";
+  style: "fill" | "stroke";
+  lineWidth: number;
+  ascent?: number;
+  descent?: number;
+  maxSpriteHeight?: number;
+  overrideMaxSpriteHeight: boolean;
+};
+const warnedDeprecatedFontOptions = new Set<string>();
+function warnDeprecatedFontOption(oldName: string, newName: string) {
+  if (warnedDeprecatedFontOptions.has(oldName)) {
+    return;
+  }
+  warnedDeprecatedFontOptions.add(oldName);
+  _console.warn(`fontToSpriteSheet option "${oldName}" is deprecated: use "${newName}"`);
+}
+/** new option names win; the old ones still work (with a warning when they're the only ones given) */
+function resolveFontToSpriteSheetOptions(
+  options: FontToSpriteSheetOptions = {},
+): ResolvedFontToSpriteSheetOptions {
+  const o = options;
+  const pick = <T>(
+    newValue: T | undefined,
+    oldName: keyof FontToSpriteSheetOptions,
+    newName: string,
+    fromOld: () => T | undefined,
+  ): T | undefined => {
+    if (newValue != undefined) {
+      return newValue;
+    }
+    if (o[oldName] != undefined) {
+      warnDeprecatedFontOption(oldName, newName);
+      return fromOld();
+    }
+    return undefined;
+  };
+  const d = defaultFontToSpriteSheetOptions;
+  return {
+    spacing: o.spacing ?? d.spacing!,
+    monospace: o.monospace ?? false,
+    verticalMetrics: o.verticalMetrics ?? d.verticalMetrics!,
+    characters: pick(o.characters, "string", "characters", () => o.string),
+    characterSet:
+      pick(o.characterSet, "englishOnly", "characterSet", () =>
+        o.englishOnly ? "ascii" : "all",
+      ) ?? d.characterSet!,
+    script: o.script,
+    includeUnmapped:
+      pick(o.includeUnmapped, "unicodeOnly", "includeUnmapped", () => !o.unicodeOnly) ??
+      d.includeUnmapped!,
+    render:
+      pick(o.render, "usePath", "render", () => (o.usePath ? "vector" : "bitmap")) ??
+      d.render!,
+    style:
+      pick(o.style, "stroke", "style", () => (o.stroke ? "stroke" : "fill")) ??
+      d.style!,
+    lineWidth:
+      pick(o.lineWidth, "strokeWidth", "lineWidth", () => o.strokeWidth) ??
+      d.lineWidth!,
+    ascent: pick(o.ascent, "maxSpriteY", "ascent", () => o.maxSpriteY),
+    descent: pick(o.descent, "minSpriteY", "descent", () =>
+      o.minSpriteY == undefined ? undefined : -o.minSpriteY,
+    ),
+    maxSpriteHeight: o.maxSpriteHeight,
+    overrideMaxSpriteHeight:
+      o.overrideMaxSpriteHeight ?? d.overrideMaxSpriteHeight!,
+  };
+}
 
 function isWoff2(arrayBuffer: ArrayBuffer) {
   if (arrayBuffer.byteLength < 4) return false;
@@ -393,6 +543,77 @@ export function getFontUnicodeRange(font: Font) {
 
 export const englishRegex = /^[A-Za-z0-9 !"#$%&'()*+,\-./:;?@[\]^_`{|}~\\]+$/;
 
+type FontGlyphCharacters = {
+  glyph: Glyph;
+  /** the characters this glyph draws (a glyph can be shared by several), empty for unmapped glyphs */
+  characters: string[];
+};
+/**
+ * The glyphs of a font that pass the options' filters, each with the characters it draws.
+ * With requestedCharacters, only those characters are looked up (via the font's character map), and
+ * foundCharacters lists the ones this font has, so the rest can be looked up in a fallback font.
+ */
+function getFontGlyphCharacters(
+  font: Font,
+  options: ResolvedFontToSpriteSheetOptions,
+  requestedCharacters?: string,
+) {
+  const isAscii = options.characterSet == "ascii";
+  const requireUnicode = isAscii || !options.includeUnmapped;
+  const scriptRegex = options.script
+    ? new RegExp(`\\p{Script=${options.script}}`, "u")
+    : undefined;
+  const isAllowed = (character: string) =>
+    (!scriptRegex || scriptRegex.test(character)) &&
+    (!isAscii || englishRegex.test(character));
+
+  const glyphCharacters = new Map<Glyph, string[]>();
+  const foundCharacters: string[] = [];
+  if (requestedCharacters != undefined) {
+    // code points, so characters above U+FFFF (emoji, rarer CJK) stay whole
+    for (const character of Array.from(requestedCharacters)) {
+      const glyph = font.charToGlyph(character);
+      if (!glyph || glyph.index == 0) {
+        continue; // .notdef: not in this font
+      }
+      foundCharacters.push(character);
+      if (!isAllowed(character)) {
+        continue;
+      }
+      const characters = glyphCharacters.get(glyph) ?? [];
+      characters.push(character);
+      glyphCharacters.set(glyph, characters);
+    }
+  } else {
+    for (let index = 0; index < font.glyphs.length; index++) {
+      const glyph = font.glyphs.get(index);
+      const unicodes = glyph.unicodes?.length
+        ? glyph.unicodes
+        : glyph.unicode != undefined
+          ? [glyph.unicode]
+          : [];
+      if (unicodes.length == 0) {
+        if (!requireUnicode) {
+          glyphCharacters.set(glyph, []);
+        }
+        continue;
+      }
+      const characters = Array.from(
+        new Set(unicodes.map((unicode) => String.fromCodePoint(unicode))),
+      ).filter(isAllowed);
+      if (characters.length > 0) {
+        glyphCharacters.set(glyph, characters);
+      }
+    }
+  }
+  return {
+    glyphCharacters: [...glyphCharacters].map(
+      ([glyph, characters]): FontGlyphCharacters => ({ glyph, characters }),
+    ),
+    foundCharacters,
+  };
+}
+
 export function contourArea(points: Vector2[]) {
   let area = 0;
   for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
@@ -402,101 +623,107 @@ export function contourArea(points: Vector2[]) {
 }
 
 export type FontMetrics = {
+  /** px above the baseline */
+  ascent: number;
+  /** px below the baseline (positive) */
+  descent: number;
   maxSpriteHeight: number;
+  /** @deprecated use `ascent` */
   maxSpriteY: number;
+  /** @deprecated use `descent` (= -minSpriteY) */
   minSpriteY: number;
 };
+/** the size in options: fontSize */
+function getFontSizeFromOptions(options: FontToSpriteSheetOptions) {
+  _console.assertWithError(
+    typeof options.fontSize == "number",
+    `options.fontSize must be a number (got ${options.fontSize})`,
+  );
+  return options.fontSize!;
+}
+
+export function getFontMetrics(
+  font: Font | Font[],
+  options: FontToSpriteSheetOptions & { fontSize: number },
+): FontMetrics;
 export function getFontMetrics(
   font: Font | Font[],
   fontSize: number,
   options?: FontToSpriteSheetOptions,
+): FontMetrics;
+export function getFontMetrics(
+  font: Font | Font[],
+  fontSizeOrOptions: number | FontToSpriteSheetOptions,
+  _options?: FontToSpriteSheetOptions,
 ): FontMetrics {
+  let fontSize: number;
+  if (typeof fontSizeOrOptions == "object") {
+    _options = fontSizeOrOptions;
+    fontSize = getFontSizeFromOptions(_options);
+  } else {
+    fontSize = fontSizeOrOptions;
+  }
   _console.assertTypeWithError(fontSize, "number");
 
-  options = options
-    ? { ...defaultFontToSpriteSheetOptions, ...options }
-    : defaultFontToSpriteSheetOptions;
+  const options = resolveFontToSpriteSheetOptions(_options);
 
   const fonts = Array.isArray(font) ? font : [font];
 
   let minSpriteY = Infinity;
   let maxSpriteY = -Infinity;
 
-  const strokeWidth = options.stroke ? options.strokeWidth || 1 : 0;
+  const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
 
-  let string = options.string;
+  let string = options.characters;
   if (string) {
     string = removeRedundantCharacters(string);
     _console.log("filtered string", string);
   }
 
-  for (let font of fonts) {
+  if (options.verticalMetrics == "font") {
+    // the fonts' own line metrics (like canvas fontBoundingBoxAscent/Descent): the same for any characters, and
+    // exactly the font's line height (getFontMaxHeight), so lines of sprites stack without their boxes overlapping
+    // (on some displays an overlapping box erases what's under it). A glyph taller than the font's ascent (rare,
+    // eg some stacked accents) would be clipped: give a bigger `ascent` for those.
+    for (const font of fonts) {
+      const fontScale = (1 / font.unitsPerEm) * fontSize;
+      maxSpriteY = Math.max(maxSpriteY, font.ascender * fontScale);
+      minSpriteY = Math.min(minSpriteY, font.descender * fontScale);
+    }
+    string = "";
+  }
+
+  for (const font of string == "" ? [] : fonts) {
     const fontScale = (1 / font.unitsPerEm) * fontSize;
 
-    const glyphs: Glyph[] = [];
-    let filteredGlyphs: Glyph[] | undefined;
-    if (string != undefined) {
-      try {
-        filteredGlyphs = font
-          .stringToGlyphs(string)
-          .filter((glyph) => glyph.unicode != undefined);
-        string = removeSubstrings(
-          string,
-          filteredGlyphs.map((glyph) => String.fromCharCode(glyph.unicode!)),
-        );
-      } catch (error) {
-        _console.error(error);
-      }
-    }
-
-    for (let index = 0; index < font.glyphs.length; index++) {
-      const glyph = font.glyphs.get(index);
-      const hasUnicode = glyph.unicode != undefined;
-      if (hasUnicode) {
-        //_console.log(String.fromCharCode(glyph.unicode!), glyph);
-      } else {
-        //_console.log("no unicode", glyph);
-      }
-
-      if (filteredGlyphs) {
-        if (!filteredGlyphs.includes(glyph)) {
-          continue;
-        }
-      }
-
-      if (options.unicodeOnly || options.englishOnly) {
-        if (!hasUnicode) {
-          continue;
-        }
-      }
-      if (options.script && hasUnicode) {
-        const regex = new RegExp(`\\p{Script=${options.script}}`, "u");
-        if (!regex.test(String.fromCharCode(glyph.unicode!))) {
-          continue;
-        }
-      }
-      if (options.englishOnly) {
-        if (!englishRegex.test(String.fromCharCode(glyph.unicode!))) {
-          continue;
-        }
-      }
-
+    const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(
+      font,
+      options,
+      string,
+    );
+    glyphCharacters.forEach(({ glyph }) => {
       const bbox = glyph.getBoundingBox();
       minSpriteY = Math.min(minSpriteY, bbox.y1 * fontScale);
       maxSpriteY = Math.max(maxSpriteY, bbox.y2 * fontScale);
-
-      glyphs.push(glyph);
-    }
+    });
 
     _console.log({
       fontName: font.getEnglishName("fullName"),
       minSpriteY,
       maxSpriteY,
     });
+
+    if (string != undefined) {
+      // fallback fonts only need to cover what this one didn't
+      string = removeSubstrings(string, foundCharacters);
+      if (string.length == 0) {
+        break;
+      }
+    }
   }
 
-  minSpriteY = options.minSpriteY ?? minSpriteY;
-  maxSpriteY = options.maxSpriteY ?? maxSpriteY;
+  minSpriteY = options.descent != undefined ? -options.descent : minSpriteY;
+  maxSpriteY = options.ascent ?? maxSpriteY;
 
   if (minSpriteY == Infinity) {
     minSpriteY = 0;
@@ -516,20 +743,71 @@ export function getFontMetrics(
     }
   }
   _console.log({ maxSpriteHeight, minSpriteY, maxSpriteY }, options);
-  return { maxSpriteHeight, maxSpriteY, minSpriteY };
+  return {
+    ascent: maxSpriteY,
+    descent: -minSpriteY,
+    maxSpriteHeight,
+    maxSpriteY,
+    minSpriteY,
+  };
 }
 
+/** a glyph's own sprite box, before monospace */
+function getGlyphSpriteBox(
+  glyph: Glyph,
+  fontScale: number,
+  strokeWidth: number,
+  spacing: "centered" | "font",
+) {
+  const bbox = glyph.getBoundingBox();
+  const advanceWidth = glyph.advanceWidth ?? 0;
+  const hasInk = bbox.x2 > bbox.x1;
+  // "font": the sprite spans the advance width, widened by any ink sticking out of it
+  const fontBoxLeft = hasInk ? Math.min(0, bbox.x1) : 0;
+  const fontBoxRight = hasInk ? Math.max(advanceWidth, bbox.x2) : advanceWidth;
+  const width =
+    spacing == "font"
+      ? (fontBoxRight - fontBoxLeft) * fontScale + strokeWidth
+      : Math.max(Math.max(bbox.x2, bbox.x2 - bbox.x1), advanceWidth) *
+          fontScale +
+        strokeWidth;
+  return { bbox, hasInk, fontBoxLeft, width };
+}
+
+/**
+ * Turns a font (or a list of fonts, used like CSS font-family fallbacks) into a sprite sheet, one sprite per character.
+ * @example fontToSpriteSheet(font, { fontSize: 32, name: "english" })
+ * @example fontToSpriteSheet([latinFont, chineseFont], { fontSize: 24, characterSet: "all", characters: "Hello 你好" })
+ */
+export async function fontToSpriteSheet(
+  font: Font | Font[],
+  options: FontToSpriteSheetOptions & { fontSize: number },
+): Promise<DisplaySpriteSheet>;
+/** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
 export async function fontToSpriteSheet(
   font: Font | Font[],
   fontSize: number,
   spriteSheetName?: string,
   options?: FontToSpriteSheetOptions,
-) {
+): Promise<DisplaySpriteSheet>;
+export async function fontToSpriteSheet(
+  font: Font | Font[],
+  fontSizeOrOptions: number | FontToSpriteSheetOptions,
+  spriteSheetName?: string,
+  _options?: FontToSpriteSheetOptions,
+): Promise<DisplaySpriteSheet> {
+  let fontSize: number;
+  if (typeof fontSizeOrOptions == "object") {
+    _options = fontSizeOrOptions;
+    fontSize = getFontSizeFromOptions(_options);
+    spriteSheetName = _options.name;
+  } else {
+    fontSize = fontSizeOrOptions;
+    spriteSheetName = spriteSheetName ?? _options?.name;
+  }
   _console.assertTypeWithError(fontSize, "number");
 
-  options = options
-    ? { ...defaultFontToSpriteSheetOptions, ...options }
-    : defaultFontToSpriteSheetOptions;
+  const options = resolveFontToSpriteSheetOptions(_options);
 
   const fonts = Array.isArray(font) ? font : [font];
   font = fonts[0];
@@ -538,97 +816,92 @@ export async function fontToSpriteSheet(
     name: spriteSheetName,
     sprites: [],
   };
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d")!;
+  // only needed for bitmap glyphs (render: "bitmap"), so vector sheets can be made without a DOM (eg Node)
+  let canvas: HTMLCanvasElement | undefined;
+  let ctx: CanvasRenderingContext2D | undefined;
 
   const { maxSpriteHeight, maxSpriteY, minSpriteY } = getFontMetrics(
     fonts,
     fontSize,
     options,
   );
+  spriteSheet.metrics = {
+    ascent: maxSpriteY,
+    descent: -minSpriteY,
+    lineHeight: Math.ceil(maxSpriteHeight), // the sprites' height
+  };
   // _console.log({ maxSpriteHeight, maxSpriteY, minSpriteY });
-  const strokeWidth = options.stroke ? options.strokeWidth || 1 : 0;
+  const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
 
-  let string = options.string;
+  let string = options.characters;
   if (string) {
     string = removeRedundantCharacters(string);
     _console.log("filtered string", string);
   }
 
-  for (let font of fonts) {
+  // monospace: the widest glyph's width, found with the same font fallback as the build below
+  let monospaceWidth: number | undefined;
+  if (options.monospace) {
+    monospaceWidth = 0;
+    let remaining = string;
+    for (const font of fonts) {
+      const fontScale = (1 / font.unitsPerEm) * fontSize;
+      const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(
+        font,
+        options,
+        remaining,
+      );
+      glyphCharacters.forEach(({ glyph }) => {
+        const { width } = getGlyphSpriteBox(glyph, fontScale, strokeWidth, options.spacing);
+        monospaceWidth = Math.max(monospaceWidth!, width);
+      });
+      if (remaining != undefined) {
+        remaining = removeSubstrings(remaining, foundCharacters);
+        if (remaining.length == 0) {
+          break;
+        }
+      }
+    }
+  }
+
+  for (const font of fonts) {
     const fontScale = (1 / font.unitsPerEm) * fontSize;
 
-    const glyphs: Glyph[] = [];
-    let filteredGlyphs: Glyph[] | undefined;
+    const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(
+      font,
+      options,
+      string,
+    );
     if (string != undefined) {
-      filteredGlyphs = font
-        .stringToGlyphs(string)
-        .filter((glyph) => glyph.unicode != undefined);
-      string = removeSubstrings(
-        string,
-        filteredGlyphs.map((glyph) => String.fromCharCode(glyph.unicode!)),
+      // fallback fonts only need to cover what this one didn't
+      string = removeSubstrings(string, foundCharacters);
+    }
+
+    for (const { glyph, characters } of glyphCharacters) {
+      // one sprite per character the glyph draws (unmapped glyphs use the glyph's name)
+      const names = (characters.length > 0 ? characters : [glyph.name]).filter(
+        (name): name is string => typeof name == "string",
       );
-      //_console.log("filteredString", string);
-      //_console.log("filteredGlyphs", filteredGlyphs);
-    }
-
-    for (let index = 0; index < font.glyphs.length; index++) {
-      const glyph = font.glyphs.get(index);
-      const hasUnicode = glyph.unicode != undefined;
-      if (hasUnicode) {
-        //_console.log(String.fromCharCode(glyph.unicode!), glyph);
-      } else {
-        //_console.log("no unicode", glyph);
-      }
-
-      if (filteredGlyphs) {
-        if (!filteredGlyphs.includes(glyph)) {
-          continue;
-        }
-      }
-
-      if (options.unicodeOnly || options.englishOnly) {
-        if (!hasUnicode) {
-          continue;
-        }
-      }
-      if (options.script && hasUnicode) {
-        const regex = new RegExp(`\\p{Script=${options.script}}`, "u");
-        if (!regex.test(String.fromCharCode(glyph.unicode!))) {
-          continue;
-        }
-      }
-      if (options.englishOnly) {
-        if (!englishRegex.test(String.fromCharCode(glyph.unicode!))) {
-          continue;
-        }
-      }
-
-      glyphs.push(glyph);
-    }
-
-    for (let i = 0; i < glyphs.length; i++) {
-      const glyph = glyphs[i];
-
-      let name = glyph.name;
-      if (glyph.unicode != undefined) {
-        name = String.fromCharCode(glyph.unicode);
-      }
-      // _console.log(name, glyph);
-      if (typeof name != "string") {
+      if (names.length == 0) {
         continue;
       }
 
-      const bbox = glyph.getBoundingBox();
-
+      const {
+        bbox,
+        hasInk,
+        fontBoxLeft,
+        width: glyphSpriteWidth,
+      } = getGlyphSpriteBox(glyph, fontScale, strokeWidth, options.spacing);
+      // monospace: the glyph's own box, centered in the shared width
+      const _spriteWidth = monospaceWidth ?? glyphSpriteWidth;
+      // sprites have whole-pixel sizes: rounding up (centered) drifts text right by up to 1px per character,
+      // so "font" rounds to the nearest pixel to keep the line's total width close to the font's
       const spriteWidth =
-        Math.max(
-          Math.max(bbox.x2, bbox.x2 - bbox.x1),
-          glyph.advanceWidth ?? 0,
-        ) *
-          fontScale +
-        strokeWidth;
-      const spriteHeight = maxSpriteHeight;
+        options.spacing == "font"
+          ? Math.max(Math.round(_spriteWidth), hasInk ? 1 : 0)
+          : Math.ceil(_spriteWidth);
+      const spriteHeight = Math.ceil(maxSpriteHeight);
+      const monospaceOffsetX = (spriteWidth - glyphSpriteWidth) / 2;
 
       const commands: DisplayContextCommand[] = [];
 
@@ -637,7 +910,7 @@ export async function fontToSpriteSheet(
         bbox.y2 * fontScale,
         fontSize,
       );
-      if (options.stroke) {
+      if (options.style == "stroke") {
         path.stroke = "white";
         path.strokeWidth = strokeWidth;
         commands.push({ type: "setLineWidth", lineWidth: strokeWidth });
@@ -649,15 +922,25 @@ export async function fontToSpriteSheet(
       const bitmapWidth = (bbox.x2 - bbox.x1) * fontScale + strokeWidth;
       const bitmapHeight = (bbox.y2 - bbox.y1) * fontScale + strokeWidth;
 
-      const bitmapX = (spriteWidth - bitmapWidth) / 2;
-      const bitmapY =
-        (spriteHeight - bitmapHeight) / 2 - (bbox.y1 * fontScale - minSpriteY);
-      if (options.usePath) {
+      // where the glyph's ink (and outline) goes, from the sprite's top-left corner
+      // (an outline adds strokeWidth / 2 on each side, which the sprite's size already makes room for)
+      const inkLeft =
+        options.spacing == "font"
+          ? (bbox.x1 - fontBoxLeft) * fontScale + strokeWidth / 2 + monospaceOffsetX
+          : (spriteWidth - bitmapWidth) / 2 + strokeWidth / 2;
+      // baseline at maxSpriteY (the ascent) below the top
+      const inkTop = maxSpriteY - bbox.y2 * fontScale + strokeWidth / 2;
+      // the sprite's commands are relative to its center (the default center alignment), and bitmapX/Y is the
+      // ink's center offset from the sprite's center
+      const bitmapX = inkLeft + bitmapWidth / 2 - spriteWidth / 2;
+      const bitmapY = inkTop + bitmapHeight / 2 - spriteHeight / 2;
+      if (options.render == "vector") {
+        // the path's ink starts at (0, 0)
         const pathOffset: Vector2 = {
           x: -bitmapWidth / 2 + bitmapX,
           y: -bitmapHeight / 2 + bitmapY,
         };
-        _console.log(`${name} path.commands`, path.commands);
+        _console.log(`${names.join(",")} path.commands`, path.commands);
         let curves: DisplayBezierCurve[] = [];
         let startPoint: Vector2 = { x: 0, y: 0 };
 
@@ -788,15 +1071,19 @@ export async function fontToSpriteSheet(
           const _bitmapWidth = Math.ceil(bitmapWidth);
           const _bitmapHeight = Math.ceil(bitmapHeight);
 
+          if (!canvas) {
+            canvas = document.createElement("canvas");
+            ctx = canvas.getContext("2d")!;
+          }
           canvas.width = _bitmapWidth;
           canvas.height = _bitmapHeight;
 
-          ctx.imageSmoothingEnabled = false;
+          ctx!.imageSmoothingEnabled = false;
 
-          ctx.fillStyle = "black";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx!.fillStyle = "black";
+          ctx!.fillRect(0, 0, canvas.width, canvas.height);
 
-          path.draw(ctx);
+          path.draw(ctx!);
           const { colorIndices } = await quantizeCanvas(canvas, 2, [
             "#000000",
             "#ffffff",
@@ -837,14 +1124,15 @@ export async function fontToSpriteSheet(
         }
       }
 
-      const sprite: DisplaySprite = {
-        name,
-        commands,
-        width: Math.ceil(spriteWidth),
-        height: Math.ceil(spriteHeight),
-      };
-
-      spriteSheet.sprites.push(sprite);
+      names.forEach((name) => {
+        const sprite: DisplaySprite = {
+          name,
+          commands,
+          width: spriteWidth,
+          height: spriteHeight,
+        };
+        spriteSheet.sprites.push(sprite);
+      });
     }
 
     if (string != undefined && string.length == 0) {

@@ -1,0 +1,143 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Display Text | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <script type="module" src="./script.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+      }
+      #display {
+        background-color: black;
+        max-width: 100%;
+      }
+      #text {
+        width: 640px;
+        max-width: 100%;
+        height: 5rem;
+        font-size: 1.2rem;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        margin: 0.5rem 0;
+      }
+      .controls label {
+        display: inline-flex;
+        flex-direction: column;
+      }
+      #stats {
+        font-family: ui-monospace, monospace;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Display Text | BrilliantWear JavaScript SDK</h1>
+
+    <button id="toggleConnection">connect</button>
+
+    <div class="controls">
+      <label>
+        language
+        <select id="language"></select>
+      </label>
+      <label>
+        font
+        <select id="font"></select>
+      </label>
+      <label>
+        add font
+        <input id="addFont" type="file" accept=".ttf,.otf,.woff,.woff2" multiple />
+      </label>
+      <label>
+        <span>font size (<span id="fontSizeValue"></span>px)</span>
+        <input id="fontSize" type="range" min="12" max="96" step="1" value="36" />
+      </label>
+      <label>
+        render glyphs as
+        <select id="render">
+          <option value="vector">vector (paths)</option>
+          <option value="bitmap">bitmap</option>
+        </select>
+      </label>
+      <label>
+        glyph spacing
+        <select id="spacing">
+          <option value="font">font (like canvas text)</option>
+          <option value="centered">centered</option>
+        </select>
+      </label>
+      <label>
+        monospace
+        <input id="monospace" type="checkbox" />
+      </label>
+      <label>
+        color
+        <input id="color" type="color" value="#ffffff" />
+      </label>
+    </div>
+
+    <div class="controls">
+      <label>
+        <span>x (<span id="xValue"></span>px)</span>
+        <input id="x" type="range" min="0" max="640" step="1" value="20" />
+      </label>
+      <label>
+        <span>y (<span id="yValue"></span>px)</span>
+        <input id="y" type="range" min="0" max="400" step="1" value="20" />
+      </label>
+      <label>
+        <span>wrap width (<span id="wrapWidthValue"></span>px)</span>
+        <input id="wrapWidth" type="range" min="50" max="640" step="1" value="600" />
+      </label>
+      <label>
+        <span>rotation (<span id="rotationValue"></span>°)</span>
+        <input id="rotation" type="range" min="-180" max="180" step="1" value="0" />
+      </label>
+      <label>
+        <span>letter spacing (<span id="letterSpacingValue"></span>px)</span>
+        <input id="letterSpacing" type="range" min="-10" max="40" step="1" value="0" />
+      </label>
+      <label>
+        <span>line height (<span id="lineHeightValue"></span>×)</span>
+        <input id="lineHeight" type="range" min="0.5" max="3" step="0.05" value="1" />
+      </label>
+      <label>
+        align
+        <select id="align">
+          <option value="start">start</option>
+          <option value="center">center</option>
+          <option value="end">end</option>
+        </select>
+      </label>
+      <label>
+        simulated latency (no device)
+        <select id="latency">
+          <option value="frame">frame</option>
+          <option value="fast">fast</option>
+          <option value="slow">slow</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+    </div>
+
+    <textarea id="text"></textarea>
+
+    <p>
+      <span id="status"></span>
+      <progress id="progress" value="0" max="1" hidden></progress>
+    </p>
+
+    <p id="stats"></p>
+
+    <canvas id="display" width="640" height="400"></canvas>
+  </body>
+</html>
