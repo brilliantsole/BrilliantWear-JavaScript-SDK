@@ -72,6 +72,7 @@ import {
   parseDisplayContextCommands,
   serializeContextState,
   serializeDisplayContextCommand,
+  trimContextCommands,
   serializeDisplayContextCommandData,
 } from "./DisplayContextCommand.ts";
 import {
@@ -764,6 +765,56 @@ class DisplayManager implements DisplayManagerInterface {
       await this.#sendContextCommands(isSending);
     }
   }
+  /**
+   * Fewer bytes to send: the queued commands, trimmed and merged (trimContextCommands: eg the rotation set twice before
+   * anything is drawn, or setSpriteScaleX(2) + setSpriteScaleY(2) -> setSpriteScale(2)), keeping the state they end
+   * with for what's sent after. Only while the commands reported as sent are the queued ones (as they are unless
+   * relaying through a server), so the report stays true. Commands that are the same object keep their bytes
+   */
+  /**
+   * Trim and merge queued commands before sending them (default true): what's drawn is the same, with fewer bytes to
+   * send. Turn it off to send every command exactly as it was called (eg to compare them with what's sent)
+   */
+  trimsContextCommands = true;
+  #didWarnTrimFailed = false;
+  #trimQueuedContextCommands() {
+    const queued = this.#contextCommandBufferCommands;
+    if (!this.trimsContextCommands || queued.length < 2) {
+      return;
+    }
+    const isInSync =
+      this.#contextCommands.length == queued.length &&
+      queued.every((command, index) => this.#contextCommands[index] === command);
+    if (!isInSync) {
+      return;
+    }
+    // (if trimming fails, the commands go as they are: trimming only ever saves bytes, so it never stops a send)
+    let trimmed: DisplayContextCommand[];
+    let buffers: ArrayBuffer[];
+    try {
+      trimmed = trimContextCommands(queued, { keepFinalState: true });
+      if (trimmed.length == queued.length && trimmed.every((command, index) => command === queued[index])) {
+        return;
+      }
+      buffers = trimmed.map((command) => {
+        const index = queued.indexOf(command);
+        return index >= 0 ? this.#contextCommandBuffers[index] : serializeDisplayContextCommand(this, command)!;
+      });
+      if (buffers.some((buffer) => !buffer)) {
+        throw new Error("a merged command didn't serialize");
+      }
+    } catch (error) {
+      if (!this.#didWarnTrimFailed) {
+        this.#didWarnTrimFailed = true;
+        console.warn("couldn't trim the display commands, so they're sent as they are:", error);
+      }
+      return;
+    }
+    _console.log(`trimmed queued commands: ${queued.length} -> ${trimmed.length}`, queued, trimmed);
+    this.#contextCommandBuffers = buffers;
+    this.#contextCommandBufferCommands = trimmed.slice();
+    this.#contextCommands = trimmed.slice();
+  }
   #isSendingContextCommands = false;
   #sendContextCommandsWhenDone = false;
   async #sendContextCommands(isSending?: boolean) {
@@ -782,6 +833,7 @@ class DisplayManager implements DisplayManagerInterface {
         return;
       }
       this.#isSendingContextCommands = true;
+      this.#trimQueuedContextCommands();
 
       numberOfCommands = 0;
       let totalBufferLength = 0;

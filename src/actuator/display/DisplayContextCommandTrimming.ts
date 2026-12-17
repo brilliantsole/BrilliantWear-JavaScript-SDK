@@ -19,12 +19,21 @@ const _console = createConsole("DisplayContextCommandTrimming", {
  *    the rotation 3 times before drawing anything. Each draw command declares the state it reads, so a fill color
  *    change only survives if a following draw actually uses the fill color.
  * 3. Empty saveContext/restoreContext pairs left behind by 1 and 2.
+ * 4. Merging (unless `merge: false`): writes that together set what one shorter command sets become that command, eg
+ *    setSpriteScaleX(2) and setSpriteScaleY(2) -> setSpriteScale(2), the 4 setCrop*(0) -> clearCrop, setRotation(0)
+ *    -> clearRotation, setSpriteScale(1) -> resetSpriteScale. Only when nothing between them reads those fields (draws
+ *    that don't, and writes to other fields, may come between), and never across save/restore or sprite start/end.
  *
  * The state is modelled per field ("rotation", "cropTop", "spriteColorIndices.3", "color.2", ...), so commands that
  * set several fields at once (setSegmentCap, clearCrop, resetAlignment, setBitmapScale, clearContext, ...) are
  * understood together with their single-field versions (setSegmentStartCap, setCropTop, ...).
  *
  * Draws, show/clear, save/restore and sprite start/end are never removed (except empty save/restore pairs).
+ * Hidden commands (`hide: true`, for switching commands off while prototyping) are left alone, and nothing is trimmed
+ * across them: never removed, merged or moved, as if they might run. So the trimmed commands draw the same whether a
+ * hidden command stays hidden or is shown again later.
+ * What's drawn is always the same with the trimmed commands as with the original ones: only commands that can't make a
+ * difference are removed or merged.
  * Unknown commands are treated as reading and changing everything, so nothing around them is removed.
  * The model follows the firmware's display_clear_context_state(): clearContext keeps the fill/line/background
  * colors, startSprite/drawSprite also keep the sprite colors.
@@ -40,6 +49,11 @@ export interface TrimContextCommandsOptions {
   keepFinalState?: boolean;
   /** Known state before `commands` run (eg the device's current context state), to drop writes it already has. */
   initialState?: PartialDisplayContextState;
+  /**
+   * Merge writes into the shorter commands that set the same fields (eg setSpriteScaleX + setSpriteScaleY of the same
+   * scale -> setSpriteScale). Default true
+   */
+  merge?: boolean;
 }
 
 // MAX colors (DISPLAY_NUMBER_OF_COLORS in the firmware)
@@ -349,6 +363,9 @@ type Kind =
   | { kind: "barrier" };
 
 function classify(command: DisplayContextCommand): Kind {
+  if (command.hide) {
+    return { kind: "barrier" }; // (it may be shown again: nothing is trimmed across it)
+  }
   const writes = getWrites(command);
   if (writes) {
     return { kind: "write", writes };
@@ -580,7 +597,9 @@ function removeEmptySaveRestorePairs(
       if (
         previous != -1 &&
         commands[previous].type == "saveContext" &&
-        commands[i].type == "restoreContext"
+        commands[i].type == "restoreContext" &&
+        !commands[previous].hide &&
+        !commands[i].hide
       ) {
         keep[previous] = false;
         keep[i] = false;
@@ -593,11 +612,129 @@ function removeEmptySaveRestorePairs(
   }
 }
 
+// 4. MERGING
+// Combined commands: the fields they set together, and the command for the values the writes leave them with (or
+// undefined if those values don't fit it, eg different X and Y scales)
+type Merge = {
+  fields: string[];
+  toCommand: (values: Map<string, unknown>) => DisplayContextCommand | undefined;
+};
+const sameValue = (values: Map<string, unknown>, fields: string[]) => {
+  const [first, ...rest] = fields.map((field) => values.get(field));
+  return rest.every((value) => isEqualValue(value, first)) ? first : UNKNOWN;
+};
+const merges: Merge[] = [
+  {
+    fields: spriteScaleFields,
+    toCommand: (values) => {
+      const scale = sameValue(values, spriteScaleFields);
+      if (scale === UNKNOWN) return undefined;
+      return scale == 1 ? { type: "resetSpriteScale" } : { type: "setSpriteScale", spriteScale: scale as number };
+    },
+  },
+  {
+    fields: ["bitmapScaleX", "bitmapScaleY"],
+    toCommand: (values) => {
+      const scale = sameValue(values, ["bitmapScaleX", "bitmapScaleY"]);
+      if (scale === UNKNOWN) return undefined;
+      return scale == 1 ? { type: "resetBitmapScale" } : { type: "setBitmapScale", bitmapScale: scale as number };
+    },
+  },
+  {
+    fields: ["segmentStartCap", "segmentEndCap"],
+    toCommand: (values) => {
+      const cap = sameValue(values, ["segmentStartCap", "segmentEndCap"]);
+      return cap === UNKNOWN ? undefined : ({ type: "setSegmentCap", segmentCap: cap } as DisplayContextCommand);
+    },
+  },
+  {
+    fields: ["segmentStartRadius", "segmentEndRadius"],
+    toCommand: (values) => {
+      const radius = sameValue(values, ["segmentStartRadius", "segmentEndRadius"]);
+      return radius === UNKNOWN ? undefined : { type: "setSegmentRadius", segmentRadius: radius as number };
+    },
+  },
+  {
+    fields: ["horizontalAlignment", "verticalAlignment"],
+    toCommand: (values) =>
+      ["horizontalAlignment", "verticalAlignment"].every((field) => values.get(field) == defaultValue(field))
+        ? { type: "resetAlignment" }
+        : undefined,
+  },
+  {
+    fields: ["cropTop", "cropRight", "cropBottom", "cropLeft"],
+    toCommand: (values) => ([...values.values()].every((value) => value === 0) ? { type: "clearCrop" } : undefined),
+  },
+  {
+    fields: ["rotationCropTop", "rotationCropRight", "rotationCropBottom", "rotationCropLeft"],
+    toCommand: (values) =>
+      [...values.values()].every((value) => value === 0) ? { type: "clearRotationCrop" } : undefined,
+  },
+  {
+    fields: ["rotation"],
+    toCommand: (values) => (values.get("rotation") === 0 ? { type: "clearRotation" } : undefined),
+  },
+];
+const commandLength = (command: DisplayContextCommand) => Object.keys(command).length; // (fewer fields: fewer bytes)
+
+/**
+ * For each merge: a run of writes to its fields (from the first, through commands that neither read nor write them),
+ * which together set all its fields to values its command fits, becomes that command, where the run's last write was
+ */
+function mergeCommands(commands: DisplayContextCommand[]): DisplayContextCommand[] {
+  let result = commands.slice();
+  for (const merge of merges) {
+    const mergeFields = new Set(merge.fields);
+    const out: (DisplayContextCommand | undefined)[] = result.slice();
+    for (let i = 0; i < out.length; i++) {
+      const first = out[i];
+      if (!first) continue;
+      const firstKind = classify(first);
+      if (firstKind.kind != "write" || firstKind.writes.touched?.length) continue;
+      const firstFields = [...firstKind.writes.values.keys()];
+      if (firstFields.length == 0 || !firstFields.every((field) => mergeFields.has(field))) continue;
+
+      // the run
+      const run = [i];
+      const values = new Map(firstKind.writes.values);
+      for (let j = i + 1; j < out.length; j++) {
+        const command = out[j];
+        if (!command) continue;
+        const kind = classify(command);
+        if (kind.kind == "write") {
+          const fields = [...kind.writes.values.keys()];
+          const touchesMerge = [...fields, ...(kind.writes.touched ?? [])].some((field) => mergeFields.has(field));
+          if (!touchesMerge) continue; // other fields: may stay between
+          if (kind.writes.touched?.length || !fields.every((field) => mergeFields.has(field))) break;
+          run.push(j);
+          kind.writes.values.forEach((value, field) => values.set(field, value));
+        } else if (kind.kind == "read") {
+          if (kind.reads.some((field) => mergeFields.has(field))) break;
+        } else {
+          break; // save/restore, sprite start/end, unknown commands
+        }
+      }
+      if (values.size != mergeFields.size) continue;
+      const merged = merge.toCommand(values);
+      if (!merged) continue;
+      const runCommands = run.map((index) => out[index]!);
+      const isShorter =
+        run.length > 1 || merged.type != runCommands[0].type || commandLength(merged) < commandLength(runCommands[0]);
+      if (!isShorter) continue;
+      _console.log("merged", runCommands, "->", merged);
+      run.forEach((index) => (out[index] = undefined));
+      out[run.at(-1)!] = merged;
+    }
+    result = out.filter((command): command is DisplayContextCommand => command != undefined);
+  }
+  return result;
+}
+
 export function trimContextCommands(
   commands: DisplayContextCommand[],
   options: TrimContextCommandsOptions = {},
 ): DisplayContextCommand[] {
-  const { keepFinalState = false, initialState } = options;
+  const { keepFinalState = false, initialState, merge = true } = options;
   _console.log("trimming commands", commands, options);
 
   const kinds = commands.map(classify);
@@ -607,7 +744,10 @@ export function trimContextCommands(
   removeDeadWrites(commands, kinds, keep, keepFinalState);
   removeEmptySaveRestorePairs(commands, keep);
 
-  const trimmedCommands = commands.filter((_, i) => keep[i]);
+  let trimmedCommands = commands.filter((_, i) => keep[i]);
+  if (merge) {
+    trimmedCommands = mergeCommands(trimmedCommands);
+  }
   _console.log(
     `trimmed ${commands.length - trimmedCommands.length} of ${commands.length} commands`,
     trimmedCommands,

@@ -164,6 +164,32 @@ export const sections = [
     ],
   },
   {
+    name: "Text",
+    cases: [
+      {
+        name: "text, start / middle / end",
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><text x="10" y="30" font-size="20" fill="white">start</text><text x="100" y="60" font-size="20" fill="yellow" text-anchor="middle">middle</text><text x="190" y="90" font-size="20" fill="cyan" text-anchor="end">end</text></svg>`,
+        numberOfColors: 4,
+      },
+      {
+        name: "rotated text and shapes",
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120"><rect x="10" y="80" width="60" height="30" fill="red"/><text x="100" y="60" font-size="24" fill="white" text-anchor="middle" transform="rotate(-20 100 60)">rotated</text></svg>`,
+        numberOfColors: 4,
+      },
+      {
+        name: "tspans in their own colors",
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="40" font-size="26" fill="white">one <tspan fill="lime">two</tspan> <tspan fill="orange" font-weight="bold">three</tspan></text></svg>`,
+        numberOfColors: 4,
+      },
+      {
+        name: "serif font, 2 colors",
+        svg: `<svg xmlns="http://www.w3.org/2000/svg" width="220" height="60"><text x="110" y="42" font-size="30" font-family="serif" font-style="italic" fill="white" text-anchor="middle">Allegro</text></svg>`,
+        numberOfColors: 2,
+        colors: ["black", "white"],
+      },
+    ],
+  },
+  {
     name: "Files (from display-svg)",
     cases: [
       {

@@ -34,8 +34,12 @@ export type ParseSvgOptions = {
     offsetY?: number;
     /** around (0, 0), as sprites are drawn (default true), or from (0, 0) */
     centered?: boolean;
-    /** for <text>: drawn with this display's sprite sheets (eg a font), if includeText */
+    /** the display the commands are for (to measure them in its message sizes) */
     displayManager?: DisplayManagerInterface;
+    /**
+     * draw <text> (default true): each as a bitmap of how the browser renders it (its own fonts, at the size it's
+     * converted at), in its fill color. Not where nothing can render it (eg a worker, or Node without @napi-rs/canvas)
+     */
     includeText?: boolean;
 };
 export type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
@@ -49,7 +53,7 @@ export type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
 /**
  * How an SVG becomes a sprite:
  * - "vector" (default): shapes, drawn by the display. Small, scales sharply, but within the display's limits (curves
- *   flattened to 2px, strokes at least 2px wide, 200 points per shape, text only with a font sprite sheet)
+ *   flattened to 2px, strokes at least 2px wide, 200 points per shape). Text is a bitmap of the browser's rendering
  * - "bitmap": pixels, drawn by the browser (main thread, not workers) or @napi-rs/canvas (Node). What the browser
  *   shows (gradients, text, small curves), and quick for the display to draw, but bigger, and fixed at its size.
  *   Lines much thinner than a pixel at that size (eg a 1px line in an SVG drawn at a quarter of its size) can vanish

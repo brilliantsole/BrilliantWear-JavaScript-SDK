@@ -233,7 +233,7 @@ function setAllConsoleLevelFlags(levelFlags) {
 }
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-17T21:06:36.645Z";
+const BuildTime = "2026-12-17T22:51:15.934Z";
 
 const getAllProperties = object => {
 	const properties = new Set();
@@ -23817,6 +23817,7 @@ function svgJsonToShapes(svgJson, rootTransform) {
                     fontSize: style.fontSize * scale,
                     textAnchor: style.textAnchor,
                     style: shapeStyle,
+                    node,
                 });
                 return;
             }
@@ -23896,7 +23897,14 @@ function getShapeBounds(shape) {
             }
             break;
         case "text":
-            add(shape.x, shape.y, 0);
+            if (shape.bitmap) {
+                const { left, top, width, height } = shape.bitmap;
+                add(shape.x + left, shape.y + top, 0);
+                add(shape.x + left + width, shape.y + top + height, 0);
+            }
+            else {
+                add(shape.x, shape.y, 0);
+            }
             break;
     }
     return { minX, minY, maxX, maxY };
@@ -24372,6 +24380,14 @@ async function _svgToDisplayContextCommands(svgString, numberOfColors, paletteOf
     const rootTransform = multiply({ ...identity, a: scaleX, d: scaleY }, getSvgTransformToPixels(svgJson));
     let shapes = svgJsonToShapes(svgJson, rootTransform);
     _console$O.log("shapes", shapes);
+    if (options.includeText !== false && canRasterizeSvg() && shapes.some((shape) => shape.type == "text")) {
+        const textRenderer = createSvgTextRenderer(svgString, svgJson);
+        for (const shape of shapes) {
+            if (shape.type == "text") {
+                shape.bitmap = await renderSvgText(textRenderer, shape, width, height);
+            }
+        }
+    }
     let [offsetX, offsetY] = [0, 0];
     if (options.fit && shapes.length > 0) {
         let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity];
@@ -24400,7 +24416,8 @@ async function _svgToDisplayContextCommands(svgString, numberOfColors, paletteOf
     }
     const svgColors = [];
     for (const shape of shapes) {
-        for (const color of [shape.style.fill, shape.style.stroke]) {
+        const shapeColors = shape.type == "text" && shape.bitmap ? shape.bitmap.colors : [shape.style.fill, shape.style.stroke];
+        for (const color of shapeColors) {
             if (color && !svgColors.includes(color))
                 svgColors.push(color);
         }
@@ -24598,29 +24615,27 @@ async function _svgToDisplayContextCommands(svgString, numberOfColors, paletteOf
                 break;
             }
             case "text": {
-                if (!options.includeText || !options.displayManager) {
+                if (!shape.bitmap) {
                     approximations.add("text");
                     break;
                 }
-                const { displayManager } = options;
-                const spritesLineHeight = displayManager.contextState.spritesLineHeight;
-                const spriteLines = stringToSpriteLines(shape.text, displayManager.spriteSheets, DefaultDisplayContextState);
-                const hasSprites = spriteLines.some((line) => line.some((subLine) => subLine.spriteNames.length > 0));
-                if (!hasSprites || !(spritesLineHeight > 0)) {
-                    approximations.add("text");
-                    break;
-                }
-                push({ type: "setSpritesLineHeight", spritesLineHeight }, { type: "setSpriteScaleX", spriteScaleX: scaleX }, { type: "setSpriteScaleY", spriteScaleY: scaleY }, {
-                    type: "setHorizontalAlignment",
-                    horizontalAlignment: shape.textAnchor == "middle" ? "center" : shape.textAnchor == "end" ? "end" : "start",
-                }, { type: "setVerticalAlignment", verticalAlignment: "center" });
-                push({
-                    type: "drawSprites",
-                    offsetX: Math.round(shape.x),
-                    offsetY: Math.round(shape.y - shape.fontSize * 0.35),
-                    spriteSerializedLines: spriteLinesToSerializedLines(displayManager, spriteLines),
+                const { left, top, width: bitmapWidth, height: bitmapHeight, colors: textColors, pixels } = shape.bitmap;
+                const bitmapNumberOfColors = textColors.length < 2 ? 2 : textColors.length < 4 ? 4 : 16;
+                setState({});
+                setAlignment("start");
+                push({ type: "resetBitmapScale" }, {
+                    type: "selectBitmapColors",
+                    bitmapColorPairs: [
+                        { bitmapColorIndex: 0, colorIndex: 0 },
+                        ...textColors.map((color, index) => ({ bitmapColorIndex: index + 1, colorIndex: getColorIndex(color) })),
+                    ],
+                }, {
+                    type: "drawBitmap",
+                    offsetX: Math.round(shape.x + left),
+                    offsetY: Math.round(shape.y + top),
+                    bitmap: { numberOfColors: bitmapNumberOfColors, pixels, width: bitmapWidth, height: bitmapHeight },
                 });
-                push({ type: "setHorizontalAlignment", horizontalAlignment: "center" }, { type: "setVerticalAlignment", verticalAlignment: "center" }, { type: "setSpriteScaleX", spriteScaleX: 1 }, { type: "setSpriteScaleY", spriteScaleY: 1 });
+                setAlignment("center");
                 break;
             }
         }
@@ -24637,6 +24652,150 @@ function prepareSvgForImage(svgText, width, height) {
         .replace(/\s(width|height)\s*=\s*("[^"]*"|'[^']*')/gi, "")
         .replace(svgBackgroundPattern, "$1")
         .replace(/^<svg/i, `<svg width="${width}" height="${height}"`));
+}
+function createSvgTextRenderer(svgText, svgJson) {
+    const viewport = getSvgJsonViewport(svgJson);
+    const textNodes = [];
+    const collect = (node) => {
+        if (node.name == "text")
+            textNodes.push(node);
+        node.children?.forEach(collect);
+    };
+    collect(svgJson);
+    const withVisibility = (setRoot, setText, get) => {
+        setRoot("hidden");
+        setText("visible");
+        try {
+            return get();
+        }
+        finally {
+            setRoot(undefined);
+            setText(undefined);
+        }
+    };
+    if (typeof DOMParser != "undefined" && typeof XMLSerializer != "undefined") {
+        const document = new DOMParser().parseFromString(svgText, "image/svg+xml");
+        const root = document.documentElement;
+        const textElements = Array.from(document.getElementsByTagName("text"));
+        const serializer = new XMLSerializer();
+        if (textElements.length == textNodes.length) {
+            const setAttribute = (element, value) => {
+                const original = element.getAttribute("data-bw-visibility") ?? element.getAttribute("visibility") ?? "";
+                if (value == undefined) {
+                    if (original)
+                        element.setAttribute("visibility", original);
+                    else
+                        element.removeAttribute("visibility");
+                    element.removeAttribute("data-bw-visibility");
+                }
+                else {
+                    if (!element.hasAttribute("data-bw-visibility"))
+                        element.setAttribute("data-bw-visibility", original);
+                    element.setAttribute("visibility", value);
+                }
+            };
+            return {
+                viewport,
+                getSvgText: (node) => {
+                    const element = textElements[textNodes.indexOf(node)];
+                    return withVisibility((value) => setAttribute(root, value), (value) => setAttribute(element, value), () => serializer.serializeToString(root));
+                },
+            };
+        }
+    }
+    const setAttribute = (node, value) => {
+        const key = "data-bw-visibility";
+        if (value == undefined) {
+            const original = node.attributes[key];
+            if (original)
+                node.attributes.visibility = original;
+            else
+                delete node.attributes.visibility;
+            delete node.attributes[key];
+        }
+        else {
+            if (!(key in node.attributes))
+                node.attributes[key] = node.attributes.visibility ?? "";
+            node.attributes.visibility = value;
+        }
+    };
+    return {
+        viewport,
+        getSvgText: (node) => withVisibility((value) => setAttribute(svgJson, value), (value) => setAttribute(node, value), () => svgson_umdExports.stringify(svgJson)),
+    };
+}
+async function renderSvgText(renderer, shape, width, height) {
+    let rgba;
+    try {
+        const svgText = renderer.getSvgText(shape.node);
+        rgba = await rasterizeSvg(prepareSvgForImage(svgText, renderer.viewport.width, renderer.viewport.height), width, height);
+    }
+    catch (error) {
+        _console$O.warn("couldn't render text", shape.text, error);
+        return undefined;
+    }
+    let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1];
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            if (rgba[(y * width + x) * 4 + 3] >= minBitmapCoverage) {
+                if (x < minX)
+                    minX = x;
+                if (x > maxX)
+                    maxX = x;
+                if (y < minY)
+                    minY = y;
+                if (y > maxY)
+                    maxY = y;
+            }
+        }
+    }
+    if (maxX < 0) {
+        return undefined;
+    }
+    const [bitmapWidth, bitmapHeight] = [maxX - minX + 1, maxY - minY + 1];
+    const offsets = new Array(bitmapWidth * bitmapHeight);
+    for (let y = 0; y < bitmapHeight; y++) {
+        for (let x = 0; x < bitmapWidth; x++) {
+            offsets[y * bitmapWidth + x] = ((minY + y) * width + minX + x) * 4;
+        }
+    }
+    const counts = new Map();
+    let solid = 0;
+    for (const offset of offsets) {
+        if (rgba[offset + 3] >= 250) {
+            const hex = rgbToHex([rgba[offset], rgba[offset + 1], rgba[offset + 2]]);
+            counts.set(hex, (counts.get(hex) ?? 0) + 1);
+            solid++;
+        }
+    }
+    let colors = [...counts.entries()]
+        .filter(([, count]) => count >= Math.max(2, solid * 0.02))
+        .sort((a, b) => b[1] - a[1])
+        .map(([hex]) => hex)
+        .slice(0, 15);
+    if (colors.length == 0) {
+        let best = offsets[0];
+        for (const offset of offsets)
+            if (rgba[offset + 3] > rgba[best + 3])
+                best = offset;
+        colors = [rgbToHex([rgba[best], rgba[best + 1], rgba[best + 2]])];
+    }
+    const rgbs = colors.map((hex) => parseSvgColor(hex).rgb);
+    const pixels = offsets.map((offset) => {
+        if (rgba[offset + 3] < minBitmapCoverage)
+            return 0;
+        let nearest = 0;
+        let nearestDistance = Infinity;
+        rgbs.forEach(([r, g, b], index) => {
+            const distance = (rgba[offset] - r) ** 2 + (rgba[offset + 1] - g) ** 2 + (rgba[offset + 2] - b) ** 2;
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                nearest = index;
+            }
+        });
+        return nearest + 1;
+    });
+    return { left: minX - shape.x, top: minY - shape.y, width: bitmapWidth, height: bitmapHeight, colors, pixels };
 }
 function canRasterizeSvg() {
     return (typeof document != "undefined" && typeof Image != "undefined") || isNode;
@@ -27688,6 +27847,9 @@ function getWrites(command) {
     return { values };
 }
 function classify(command) {
+    if (command.hide) {
+        return { kind: "barrier" };
+    }
     const writes = getWrites(command);
     if (writes) {
         return { kind: "write", writes };
@@ -27878,7 +28040,9 @@ function removeEmptySaveRestorePairs(commands, keep) {
                 continue;
             if (previous != -1 &&
                 commands[previous].type == "saveContext" &&
-                commands[i].type == "restoreContext") {
+                commands[i].type == "restoreContext" &&
+                !commands[previous].hide &&
+                !commands[i].hide) {
                 keep[previous] = false;
                 keep[i] = false;
                 changed = true;
@@ -27889,15 +28053,132 @@ function removeEmptySaveRestorePairs(commands, keep) {
         }
     }
 }
+const sameValue = (values, fields) => {
+    const [first, ...rest] = fields.map((field) => values.get(field));
+    return rest.every((value) => isEqualValue(value, first)) ? first : UNKNOWN;
+};
+const merges = [
+    {
+        fields: spriteScaleFields,
+        toCommand: (values) => {
+            const scale = sameValue(values, spriteScaleFields);
+            if (scale === UNKNOWN)
+                return undefined;
+            return scale == 1 ? { type: "resetSpriteScale" } : { type: "setSpriteScale", spriteScale: scale };
+        },
+    },
+    {
+        fields: ["bitmapScaleX", "bitmapScaleY"],
+        toCommand: (values) => {
+            const scale = sameValue(values, ["bitmapScaleX", "bitmapScaleY"]);
+            if (scale === UNKNOWN)
+                return undefined;
+            return scale == 1 ? { type: "resetBitmapScale" } : { type: "setBitmapScale", bitmapScale: scale };
+        },
+    },
+    {
+        fields: ["segmentStartCap", "segmentEndCap"],
+        toCommand: (values) => {
+            const cap = sameValue(values, ["segmentStartCap", "segmentEndCap"]);
+            return cap === UNKNOWN ? undefined : { type: "setSegmentCap", segmentCap: cap };
+        },
+    },
+    {
+        fields: ["segmentStartRadius", "segmentEndRadius"],
+        toCommand: (values) => {
+            const radius = sameValue(values, ["segmentStartRadius", "segmentEndRadius"]);
+            return radius === UNKNOWN ? undefined : { type: "setSegmentRadius", segmentRadius: radius };
+        },
+    },
+    {
+        fields: ["horizontalAlignment", "verticalAlignment"],
+        toCommand: (values) => ["horizontalAlignment", "verticalAlignment"].every((field) => values.get(field) == defaultValue(field))
+            ? { type: "resetAlignment" }
+            : undefined,
+    },
+    {
+        fields: ["cropTop", "cropRight", "cropBottom", "cropLeft"],
+        toCommand: (values) => ([...values.values()].every((value) => value === 0) ? { type: "clearCrop" } : undefined),
+    },
+    {
+        fields: ["rotationCropTop", "rotationCropRight", "rotationCropBottom", "rotationCropLeft"],
+        toCommand: (values) => [...values.values()].every((value) => value === 0) ? { type: "clearRotationCrop" } : undefined,
+    },
+    {
+        fields: ["rotation"],
+        toCommand: (values) => (values.get("rotation") === 0 ? { type: "clearRotation" } : undefined),
+    },
+];
+const commandLength = (command) => Object.keys(command).length;
+function mergeCommands(commands) {
+    let result = commands.slice();
+    for (const merge of merges) {
+        const mergeFields = new Set(merge.fields);
+        const out = result.slice();
+        for (let i = 0; i < out.length; i++) {
+            const first = out[i];
+            if (!first)
+                continue;
+            const firstKind = classify(first);
+            if (firstKind.kind != "write" || firstKind.writes.touched?.length)
+                continue;
+            const firstFields = [...firstKind.writes.values.keys()];
+            if (firstFields.length == 0 || !firstFields.every((field) => mergeFields.has(field)))
+                continue;
+            const run = [i];
+            const values = new Map(firstKind.writes.values);
+            for (let j = i + 1; j < out.length; j++) {
+                const command = out[j];
+                if (!command)
+                    continue;
+                const kind = classify(command);
+                if (kind.kind == "write") {
+                    const fields = [...kind.writes.values.keys()];
+                    const touchesMerge = [...fields, ...(kind.writes.touched ?? [])].some((field) => mergeFields.has(field));
+                    if (!touchesMerge)
+                        continue;
+                    if (kind.writes.touched?.length || !fields.every((field) => mergeFields.has(field)))
+                        break;
+                    run.push(j);
+                    kind.writes.values.forEach((value, field) => values.set(field, value));
+                }
+                else if (kind.kind == "read") {
+                    if (kind.reads.some((field) => mergeFields.has(field)))
+                        break;
+                }
+                else {
+                    break;
+                }
+            }
+            if (values.size != mergeFields.size)
+                continue;
+            const merged = merge.toCommand(values);
+            if (!merged)
+                continue;
+            const runCommands = run.map((index) => out[index]);
+            const isShorter = run.length > 1 || merged.type != runCommands[0].type || commandLength(merged) < commandLength(runCommands[0]);
+            if (!isShorter)
+                continue;
+            _console$L.log("merged", runCommands, "->", merged);
+            run.forEach((index) => (out[index] = undefined));
+            out[run.at(-1)] = merged;
+        }
+        result = out.filter((command) => command != undefined);
+    }
+    return result;
+}
 function trimContextCommands(commands, options = {}) {
-    const { keepFinalState = false, initialState } = options;
+    const { keepFinalState = false, initialState, merge = true } = options;
     _console$L.log("trimming commands", commands, options);
     const kinds = commands.map(classify);
     const keep = commands.map(() => true);
     removeRedundantWrites(commands, kinds, keep, initialState);
     removeDeadWrites(commands, kinds, keep, keepFinalState);
     removeEmptySaveRestorePairs(commands, keep);
-    const trimmedCommands = commands.filter((_, i) => keep[i]);
+    let trimmedCommands = commands.filter((_, i) => keep[i]);
+    if (merge) {
+        trimmedCommands = mergeCommands(trimmedCommands);
+    }
     _console$L.log(`trimmed ${commands.length - trimmedCommands.length} of ${commands.length} commands`, trimmedCommands);
     return trimmedCommands;
 }
@@ -30331,6 +30612,50 @@ let DisplayCanvasHelper = (() => {
             this.#dispatchEvent("resize", { width: this.width, height: this.height });
             await this.clear(sendImmediately, waitUntilReady, this.#isSettingDevice);
         }
+        #trimsContextCommands = true;
+        get trimsContextCommands() {
+            return this.#trimsContextCommands;
+        }
+        set trimsContextCommands(trimsContextCommands) {
+            this.#trimsContextCommands = trimsContextCommands;
+            if (this.device?.isDisplayAvailable) {
+                this.deviceDisplayManager.trimsContextCommands = trimsContextCommands;
+            }
+        }
+        #frameCalls = [];
+        #frameStartState;
+        #lastFrame;
+        #recordFrameCall(name, args) {
+            if (this.device?.isConnected || this.#ignoreDevice) {
+                return;
+            }
+            this.#frameStartState ??= structuredClone(DefaultDisplayContextState);
+            this.#frameCalls.push([name, args]);
+        }
+        #endRecordedFrame() {
+            if (this.device?.isConnected || this.#ignoreDevice) {
+                this.#lastFrame = undefined;
+                this.#frameCalls = [];
+                return;
+            }
+            if (this.#frameCalls.length > 0) {
+                this.#lastFrame = { startState: this.#frameStartState, calls: this.#frameCalls };
+            }
+            this.#frameCalls = [];
+            this.#frameStartState = structuredClone(this.contextState);
+        }
+        async #drawLastFrame() {
+            if (!this.#lastFrame) {
+                return;
+            }
+            const { startState, calls } = this.#lastFrame;
+            this.#lastFrame = undefined;
+            await this.setContextState(startState);
+            for (const [name, args] of calls) {
+                await this[name](...args);
+            }
+            await this.show(true, true);
+        }
         #frontDrawStack = [];
         #rearDrawStack = [];
         #drawFrontDrawStack() {
@@ -30422,15 +30747,22 @@ let DisplayCanvasHelper = (() => {
             }
             this.#device = newDevice;
             this.#device.displayManager.displayCanvasHelper = this;
+            this.#device.displayManager.trimsContextCommands = this.#trimsContextCommands;
             addEventListeners(this.#device, this.#boundDeviceEventListeners);
             _console$I.log("assigned device", this.device);
+            const drawsLastFrame = Boolean(this.device && !this.#drawCallback && this.#lastFrame);
             if (this.device) {
                 this.#isSettingDevice = true;
                 this.numberOfColors = this.device.numberOfDisplayColors;
                 await this.#updateCanvas(true, false);
                 await this.#updateDevice(true, true);
             }
-            await this.draw();
+            if (drawsLastFrame) {
+                await this.#drawLastFrame();
+            }
+            else {
+                await this.draw();
+            }
             _console$I.log("finished setting device", newDevice);
             this.#isSettingDevice = false;
             this.#setIsReady(this.device?.isDisplayReady ?? true);
@@ -30698,6 +31030,7 @@ let DisplayCanvasHelper = (() => {
             this.#lastFrameDrawWeight = drawWeight;
             this.#frontDrawStack = this.#rearDrawStack.slice();
             this.#rearDrawStack.length = 0;
+            this.#endRecordedFrame();
             this.#setIsReady(false);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.show(sendImmediately, waitUntilReady, isSending, this);
@@ -30857,6 +31190,14 @@ let DisplayCanvasHelper = (() => {
             this.#restore();
             this.#drawBackground();
             this.#isDrawingBlankSprite = false;
+            if (!this.device?.isConnected && !this.#ignoreDevice) {
+                this.#frameCalls = [];
+                this.#frameStartState = structuredClone(this.contextState);
+                this.#lastFrame = {
+                    startState: this.#frameStartState,
+                    calls: [["clear", [sendImmediately, waitUntilReady, isSending]]],
+                };
+            }
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clear(sendImmediately, waitUntilReady, isSending, this);
             }
@@ -30885,6 +31226,7 @@ let DisplayCanvasHelper = (() => {
             }
             _console$I.log(`setting color #${colorIndex}`, color);
             this.#setColor(colorIndex, colorHex);
+            this.#recordFrameCall("setColor", [colorIndex, color, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setColor(colorIndex, color, sendImmediately, isSending, this);
             }
@@ -30904,6 +31246,7 @@ let DisplayCanvasHelper = (() => {
                 return;
             }
             this.#setColorOpacity(colorIndex, opacity);
+            this.#recordFrameCall("setColorOpacity", [colorIndex, opacity, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setColorOpacity(colorIndex, opacity, sendImmediately, isSending, this);
             }
@@ -30915,6 +31258,7 @@ let DisplayCanvasHelper = (() => {
         }
         async setOpacity(opacity, sendImmediately, isSending) {
             assertValidOpacity(opacity);
+            this.#recordFrameCall("setOpacity", [opacity, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setOpacity(opacity, sendImmediately, isSending, this);
             }
@@ -30961,6 +31305,7 @@ let DisplayCanvasHelper = (() => {
         async restoreContext(sendImmediately, isSending) {
             _console$I.log("restoreContext", { sendImmediately, isSending });
             const differences = this.#restoreContext(sendImmediately);
+            this.#recordFrameCall("setContextState", [structuredClone(this.contextState), sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 {
                     this.#updateDeviceContextState(sendImmediately, isSending);
@@ -30985,6 +31330,7 @@ let DisplayCanvasHelper = (() => {
                 _console$I.log("no need to clear context - skipping");
                 return;
             }
+            this.#recordFrameCall("clearContext", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 {
                     await this.deviceDisplayManager.clearContext(sendImmediately, isSending, this);
@@ -31002,6 +31348,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 backgroundColorIndex,
             });
+            this.#recordFrameCall("selectBackgroundColor", [backgroundColorIndex, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectBackgroundColor(backgroundColorIndex, sendImmediately, isSending, this);
             }
@@ -31022,6 +31369,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 fillColorIndex,
             });
+            this.#recordFrameCall("selectFillColor", [fillColorIndex, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectFillColor(fillColorIndex, sendImmediately, isSending, this);
             }
@@ -31042,6 +31390,7 @@ let DisplayCanvasHelper = (() => {
                 sendImmediately,
                 isSending,
             });
+            this.#recordFrameCall("selectLineColor", [lineColorIndex, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectLineColor(lineColorIndex, sendImmediately, isSending, this);
             }
@@ -31057,6 +31406,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 ignoreFill,
             });
+            this.#recordFrameCall("setIgnoreFill", [ignoreFill, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setIgnoreFill(ignoreFill, sendImmediately, isSending, this);
             }
@@ -31071,6 +31421,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 ignoreLine,
             });
+            this.#recordFrameCall("setIgnoreLine", [ignoreLine, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setIgnoreLine(ignoreLine, sendImmediately, isSending, this);
             }
@@ -31085,6 +31436,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 fillBackground,
             });
+            this.#recordFrameCall("setFillBackground", [fillBackground, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setFillBackground(fillBackground, sendImmediately, isSending, this);
             }
@@ -31100,6 +31452,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 fillRule,
             });
+            this.#recordFrameCall("setFillRule", [fillRule, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setFillRule(fillRule, sendImmediately, isSending, this);
             }
@@ -31118,6 +31471,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 lineWidth,
             });
+            this.#recordFrameCall("setLineWidth", [lineWidth, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setLineWidth(lineWidth, sendImmediately, isSending, this);
             }
@@ -31134,6 +31488,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [alignmentKey]: alignment,
             });
+            this.#recordFrameCall("setAlignment", [alignmentDirection, alignment, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setAlignment(alignmentDirection, alignment, sendImmediately, isSending, this);
             }
@@ -31155,6 +31510,7 @@ let DisplayCanvasHelper = (() => {
                 verticalAlignment: DefaultDisplayContextState.verticalAlignment,
                 horizontalAlignment: DefaultDisplayContextState.horizontalAlignment,
             });
+            this.#recordFrameCall("resetAlignment", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.resetAlignment(sendImmediately, isSending, this);
             }
@@ -31172,6 +31528,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 rotation,
             });
+            this.#recordFrameCall("setRotation", [rotation, isRadians, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setRotation(rotation, isRadians, sendImmediately, isSending, this);
             }
@@ -31186,6 +31543,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 rotation: 0,
             });
+            this.#recordFrameCall("clearRotation", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clearRotation(sendImmediately, isSending, this);
             }
@@ -31201,6 +31559,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 segmentStartCap,
             });
+            this.#recordFrameCall("setSegmentStartCap", [segmentStartCap, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentStartCap(segmentStartCap, sendImmediately, isSending, this);
             }
@@ -31216,6 +31575,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 segmentEndCap,
             });
+            this.#recordFrameCall("setSegmentEndCap", [segmentEndCap, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentEndCap(segmentEndCap, sendImmediately, isSending, this);
             }
@@ -31232,6 +31592,7 @@ let DisplayCanvasHelper = (() => {
                 segmentStartCap: segmentCap,
                 segmentEndCap: segmentCap,
             });
+            this.#recordFrameCall("setSegmentCap", [segmentCap, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentCap(segmentCap, sendImmediately, isSending, this);
             }
@@ -31246,6 +31607,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 segmentStartRadius,
             });
+            this.#recordFrameCall("setSegmentStartRadius", [segmentStartRadius, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentStartRadius(segmentStartRadius, sendImmediately, isSending, this);
             }
@@ -31260,6 +31622,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 segmentEndRadius,
             });
+            this.#recordFrameCall("setSegmentEndRadius", [segmentEndRadius, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentEndRadius(segmentEndRadius, sendImmediately, isSending, this);
             }
@@ -31275,6 +31638,7 @@ let DisplayCanvasHelper = (() => {
                 segmentStartRadius: segmentRadius,
                 segmentEndRadius: segmentRadius,
             });
+            this.#recordFrameCall("setSegmentRadius", [segmentRadius, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSegmentRadius(segmentRadius, sendImmediately, isSending, this);
             }
@@ -31292,6 +31656,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [cropKey]: crop,
             });
+            this.#recordFrameCall("setCrop", [cropDirection, crop, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setCrop(cropDirection, crop, sendImmediately, isSending, this);
             }
@@ -31321,6 +31686,7 @@ let DisplayCanvasHelper = (() => {
                 cropBottom: 0,
                 cropLeft: 0,
             });
+            this.#recordFrameCall("clearCrop", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clearCrop(sendImmediately, isSending, this);
             }
@@ -31337,6 +31703,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [cropKey]: crop,
             });
+            this.#recordFrameCall("setRotationCrop", [cropDirection, crop, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setRotationCrop(cropDirection, crop, sendImmediately, isSending, this);
             }
@@ -31366,6 +31733,7 @@ let DisplayCanvasHelper = (() => {
                 rotationCropBottom: 0,
                 rotationCropLeft: 0,
             });
+            this.#recordFrameCall("clearRotationCrop", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clearRotationCrop(sendImmediately, isSending, this);
             }
@@ -31389,6 +31757,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 bitmapColorIndices,
             });
+            this.#recordFrameCall("selectBitmapColor", [bitmapColorIndex, colorIndex, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectBitmapColor(bitmapColorIndex, colorIndex, sendImmediately, isSending, this);
             }
@@ -31410,6 +31779,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 bitmapColorIndices,
             });
+            this.#recordFrameCall("selectBitmapColors", [bitmapColorPairs, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectBitmapColors(bitmapColorPairs, sendImmediately, isSending, this);
             }
@@ -31443,6 +31813,7 @@ let DisplayCanvasHelper = (() => {
                     break;
             }
             const differences = this.#contextStateHelper.update(newState);
+            this.#recordFrameCall("setBitmapScaleDirection", [direction, bitmapScale, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setBitmapScaleDirection(direction, bitmapScale, sendImmediately, isSending, this);
             }
@@ -31467,6 +31838,7 @@ let DisplayCanvasHelper = (() => {
                 bitmapScaleX: 1,
                 bitmapScaleY: 1,
             });
+            this.#recordFrameCall("resetBitmapScale", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.resetBitmapScale(sendImmediately, isSending, this);
             }
@@ -31504,6 +31876,7 @@ let DisplayCanvasHelper = (() => {
             });
             _console$I.log({ spriteColorIndex, colorIndex });
             _console$I.log("spriteColorIndices", spriteColorIndices);
+            this.#recordFrameCall("selectSpriteColor", [spriteColorIndex, colorIndex, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectSpriteColor(spriteColorIndex, colorIndex, sendImmediately, isSending, this);
             }
@@ -31531,6 +31904,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 spriteColorIndices,
             });
+            this.#recordFrameCall("selectSpriteColors", [spriteColorPairs, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectSpriteColors(spriteColorPairs, sendImmediately, isSending, this);
             }
@@ -31552,6 +31926,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 spriteColorIndices,
             });
+            this.#recordFrameCall("resetSpriteColors", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.resetSpriteColors(sendImmediately, isSending, this);
             }
@@ -31579,6 +31954,7 @@ let DisplayCanvasHelper = (() => {
                     break;
             }
             const differences = this.#contextStateHelper.update(newState);
+            this.#recordFrameCall("setSpriteScaleDirection", [direction, spriteScale, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSpriteScaleDirection(direction, spriteScale, sendImmediately, isSending, this);
             }
@@ -31603,6 +31979,7 @@ let DisplayCanvasHelper = (() => {
                 spriteScaleX: 1,
                 spriteScaleY: 1,
             });
+            this.#recordFrameCall("resetSpriteScale", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.resetSpriteScale(sendImmediately, isSending, this);
             }
@@ -31625,6 +32002,7 @@ let DisplayCanvasHelper = (() => {
                 isSending,
                 differences,
             });
+            this.#recordFrameCall("setSpritesLineHeight", [spritesLineHeight, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSpritesLineHeight(spritesLineHeight, sendImmediately, isSending, this);
             }
@@ -31643,6 +32021,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [stateKey]: direction,
             });
+            this.#recordFrameCall("setSpritesDirectionGeneric", [direction, isOrthogonal, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSpritesDirectionGeneric(direction, isOrthogonal, sendImmediately, isSending, this);
             }
@@ -31666,6 +32045,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [stateKey]: spacing,
             });
+            this.#recordFrameCall("setSpritesSpacingGeneric", [spacing, isOrthogonal, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSpritesSpacingGeneric(spacing, isOrthogonal, sendImmediately, isSending, this);
             }
@@ -31690,6 +32070,7 @@ let DisplayCanvasHelper = (() => {
             const differences = this.#contextStateHelper.update({
                 [stateKey]: alignment,
             });
+            this.#recordFrameCall("setSpritesAlignmentGeneric", [alignment, isOrthogonal, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.setSpritesAlignmentGeneric(alignment, isOrthogonal, sendImmediately, isSending, this);
             }
@@ -31720,6 +32101,7 @@ let DisplayCanvasHelper = (() => {
             const contextState = structuredClone(this.contextState);
             this.#addDrawWeight({ type: "rect", width, height });
             this.#rearDrawStack.push(() => this.#clearRectToCanvas(x, y, width, height, contextState));
+            this.#recordFrameCall("clearRect", [x, y, width, height, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.clearRect(x, y, width, height, sendImmediately, isSending, this);
             }
@@ -31927,6 +32309,7 @@ let DisplayCanvasHelper = (() => {
             const contextState = structuredClone(this.contextState);
             this.#addDrawWeight({ type: "rect", width, height });
             this.#rearDrawStack.push(() => this.#drawRectToCanvas(offsetX, offsetY, width, height, contextState));
+            this.#recordFrameCall("drawRect", [offsetX, offsetY, width, height, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRect(offsetX, offsetY, width, height, sendImmediately, isSending, this);
             }
@@ -31965,6 +32348,7 @@ let DisplayCanvasHelper = (() => {
             const contextState = structuredClone(this.contextState);
             this.#addDrawWeight({ type: "roundRect", width, height });
             this.#rearDrawStack.push(() => this.#drawRoundRectToCanvas(offsetX, offsetY, width, height, borderRadius, contextState));
+            this.#recordFrameCall("drawRoundRect", [offsetX, offsetY, width, height, borderRadius, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRoundRect(offsetX, offsetY, width, height, borderRadius, sendImmediately, isSending, this);
             }
@@ -31989,6 +32373,7 @@ let DisplayCanvasHelper = (() => {
                 height: 2 * radius,
             });
             this.#rearDrawStack.push(() => this.#drawCircleToCanvas(offsetX, offsetY, radius, contextState));
+            this.#recordFrameCall("drawCircle", [offsetX, offsetY, radius, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCircle(offsetX, offsetY, radius, sendImmediately, isSending, this);
             }
@@ -32009,6 +32394,7 @@ let DisplayCanvasHelper = (() => {
                 height: 2 * radiusY,
             });
             this.#rearDrawStack.push(() => this.#drawEllipseToCanvas(offsetX, offsetY, radiusX, radiusY, contextState));
+            this.#recordFrameCall("drawEllipse", [offsetX, offsetY, radiusX, radiusY, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawEllipse(offsetX, offsetY, radiusX, radiusY, sendImmediately, isSending, this);
             }
@@ -32076,6 +32462,7 @@ let DisplayCanvasHelper = (() => {
                 numberOfEdges: numberOfSides,
             });
             this.#rearDrawStack.push(() => this.#drawRegularPolygonToCanvas(offsetX, offsetY, radius, numberOfSides, contextState));
+            this.#recordFrameCall("drawRegularPolygon", [offsetX, offsetY, radius, numberOfSides, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawRegularPolygon(offsetX, offsetY, radius, numberOfSides, sendImmediately, isSending, this);
             }
@@ -32218,6 +32605,7 @@ let DisplayCanvasHelper = (() => {
                 numberOfEdges: points.length,
             });
             this.#rearDrawStack.push(() => this.#drawPolygonToCanvas(0, 0, points, contextState));
+            this.#recordFrameCall("drawPolygon", [points, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawPolygon(points, sendImmediately, isSending, this);
             }
@@ -32273,6 +32661,7 @@ let DisplayCanvasHelper = (() => {
                 ])),
             });
             this.#rearDrawStack.push(() => this.#drawWireframeToCanvas(wireframe, contextState));
+            this.#recordFrameCall("drawWireframe", [wireframe, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawWireframe(wireframe, sendImmediately, isSending, this);
             }
@@ -32385,6 +32774,7 @@ let DisplayCanvasHelper = (() => {
                 isClosed: false,
             });
             this.#rearDrawStack.push(() => this.#drawCurveToCanvas(curveType, controlPoints, contextState));
+            this.#recordFrameCall("drawCurve", [curveType, controlPoints, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCurve(curveType, controlPoints, sendImmediately, isSending, this);
             }
@@ -32424,6 +32814,7 @@ let DisplayCanvasHelper = (() => {
                 isClosed: false,
             });
             this.#rearDrawStack.push(() => this.#drawCurvesToCanvas(curveType, controlPoints, contextState));
+            this.#recordFrameCall("drawCurves", [curveType, controlPoints, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawCurves(curveType, controlPoints, sendImmediately, isSending, this);
             }
@@ -32482,6 +32873,7 @@ let DisplayCanvasHelper = (() => {
                 isClosed,
             });
             this.#rearDrawStack.push(() => this.#drawPathToCanvas(isClosed, curves, contextState));
+            this.#recordFrameCall("_drawPath", [isClosed, curves, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager._drawPath(isClosed, curves, sendImmediately, isSending, this);
             }
@@ -32557,20 +32949,23 @@ let DisplayCanvasHelper = (() => {
             const x1 = 0;
             const y0 = 0;
             const y1 = length;
-            const r0 = contextState.segmentStartRadius;
-            const r1 = contextState.segmentEndRadius;
-            if (contextState.segmentStartCap == "round") {
+            const toSideRadius = (radius) => (radius > 0 ? Math.max(1, Math.round(radius)) : 0);
+            const r0 = toSideRadius(contextState.segmentStartRadius);
+            const r1 = toSideRadius(contextState.segmentEndRadius);
+            const capRadius0 = Math.round(contextState.segmentStartRadius);
+            const capRadius1 = Math.round(contextState.segmentEndRadius);
+            if (contextState.segmentStartCap == "round" && capRadius0 > 0) {
                 this.context.beginPath();
-                this.context.arc(x0, y0, r0, 0, Math.PI * 2);
+                this.context.arc(x0, y0, capRadius0, 0, Math.PI * 2);
                 this.context.closePath();
                 this.context.fill();
                 if (contextState.lineWidth > 0) {
                     this.context.stroke();
                 }
             }
-            if (contextState.segmentEndCap == "round") {
+            if (contextState.segmentEndCap == "round" && capRadius1 > 0) {
                 this.context.beginPath();
-                this.context.arc(x1, y1, r1, 0, Math.PI * 2);
+                this.context.arc(x1, y1, capRadius1, 0, Math.PI * 2);
                 this.context.closePath();
                 this.context.fill();
                 if (contextState.lineWidth > 0) {
@@ -32619,6 +33014,7 @@ let DisplayCanvasHelper = (() => {
                 lengths: [Math.hypot(endX - startX, endY - startY)],
             });
             this.#rearDrawStack.push(() => this.#drawSegmentToCanvas(startX, startY, endX, endY, contextState));
+            this.#recordFrameCall("drawSegment", [startX, startY, endX, endY, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSegment(startX, startY, endX, endY, sendImmediately, isSending, this);
             }
@@ -32703,6 +33099,7 @@ let DisplayCanvasHelper = (() => {
                     .map((point, i) => getPolylineLength([points[i], point])),
             });
             this.#rearDrawStack.push(() => this.#drawSegmentsToCanvas(points, contextState));
+            this.#recordFrameCall("drawSegments", [points, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSegments(points, sendImmediately, isSending, this);
             }
@@ -32727,6 +33124,7 @@ let DisplayCanvasHelper = (() => {
                 isArc: true,
             });
             this.#rearDrawStack.push(() => this.#drawArcToCanvas(offsetX, offsetY, radius, startAngle, angleOffset, isRadians, contextState));
+            this.#recordFrameCall("drawArc", [offsetX, offsetY, radius, startAngle, angleOffset, isRadians, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawArc(offsetX, offsetY, radius, startAngle, angleOffset, isRadians, sendImmediately, isSending, this);
             }
@@ -32782,6 +33180,7 @@ let DisplayCanvasHelper = (() => {
                 isArc: true,
             });
             this.#rearDrawStack.push(() => this.#drawArcEllipseToCanvas(offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, contextState));
+            this.#recordFrameCall("drawArcEllipse", [offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawArcEllipse(offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, sendImmediately, isSending, this);
             }
@@ -32855,6 +33254,7 @@ let DisplayCanvasHelper = (() => {
                 numberOfColors: bitmap.numberOfColors,
             });
             this.#rearDrawStack.push(() => this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState));
+            this.#recordFrameCall("drawBitmap", [offsetX, offsetY, bitmap, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawBitmap(offsetX, offsetY, bitmap, sendImmediately, isSending, this);
             }
@@ -32949,6 +33349,7 @@ let DisplayCanvasHelper = (() => {
                 `clearing _pendingSelectedSpriteSheetIndex #${this.deviceDisplayManager._pendingSelectedSpriteSheetIndex}`);
                 this.deviceDisplayManager._pendingSelectedSpriteSheetIndex = undefined;
             }
+            this.#recordFrameCall("selectSpriteSheet", [spriteSheetName, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.selectSpriteSheet(spriteSheetName, sendImmediately, isSending, this);
             }
@@ -33005,6 +33406,7 @@ let DisplayCanvasHelper = (() => {
                 height: sprite.height,
             });
             this.#drawSpriteToCanvas(offsetX, offsetY, sprite, contextState);
+            this.#recordFrameCall("drawSprite", [offsetX, offsetY, spriteName, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSprite(offsetX, offsetY, spriteName, sendImmediately, isSending, this);
             }
@@ -33206,6 +33608,7 @@ let DisplayCanvasHelper = (() => {
             const contextState = structuredClone(this.contextState);
             this.#addSpritesDrawWeight(spriteLines, contextState);
             this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
+            this.#recordFrameCall("drawSprites", [offsetX, offsetY, spriteLines, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending, this);
             }
@@ -33545,6 +33948,7 @@ let DisplayCanvasHelper = (() => {
             const contextState = structuredClone(this.contextState);
             this.#addDrawWeight({ type: "sprite", width, height });
             this.#startSprite(offsetX, offsetY, width, height, contextState);
+            this.#recordFrameCall("startSprite", [offsetX, offsetY, width, height, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.startSprite(offsetX, offsetY, width, height, sendImmediately, isSending, this);
             }
@@ -33564,6 +33968,7 @@ let DisplayCanvasHelper = (() => {
             _console$I.assertWithError(this.#isDrawingBlankSprite, `not drawing blank sprite`);
             this.#isDrawingBlankSprite = false;
             this.#endSprite();
+            this.#recordFrameCall("endSprite", [sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.endSprite(sendImmediately, isSending, this);
             }
@@ -34857,6 +35262,45 @@ let DisplayManager = (() => {
                 await this.#sendContextCommands(isSending);
             }
         }
+        trimsContextCommands = true;
+        #didWarnTrimFailed = false;
+        #trimQueuedContextCommands() {
+            const queued = this.#contextCommandBufferCommands;
+            if (!this.trimsContextCommands || queued.length < 2) {
+                return;
+            }
+            const isInSync = this.#contextCommands.length == queued.length &&
+                queued.every((command, index) => this.#contextCommands[index] === command);
+            if (!isInSync) {
+                return;
+            }
+            let trimmed;
+            let buffers;
+            try {
+                trimmed = trimContextCommands(queued, { keepFinalState: true });
+                if (trimmed.length == queued.length && trimmed.every((command, index) => command === queued[index])) {
+                    return;
+                }
+                buffers = trimmed.map((command) => {
+                    const index = queued.indexOf(command);
+                    return index >= 0 ? this.#contextCommandBuffers[index] : serializeDisplayContextCommand(this, command);
+                });
+                if (buffers.some((buffer) => !buffer)) {
+                    throw new Error("a merged command didn't serialize");
+                }
+            }
+            catch (error) {
+                if (!this.#didWarnTrimFailed) {
+                    this.#didWarnTrimFailed = true;
+                    console.warn("couldn't trim the display commands, so they're sent as they are:", error);
+                }
+                return;
+            }
+            _console$G.log(`trimmed queued commands: ${queued.length} -> ${trimmed.length}`, queued, trimmed);
+            this.#contextCommandBuffers = buffers;
+            this.#contextCommandBufferCommands = trimmed.slice();
+            this.#contextCommands = trimmed.slice();
+        }
         #isSendingContextCommands = false;
         #sendContextCommandsWhenDone = false;
         async #sendContextCommands(isSending) {
@@ -34873,6 +35317,7 @@ let DisplayManager = (() => {
                     return;
                 }
                 this.#isSendingContextCommands = true;
+                this.#trimQueuedContextCommands();
                 numberOfCommands = 0;
                 let totalBufferLength = 0;
                 const didntSendAllContextCommandBuffers = this.#contextCommandBuffers.some((contextCommandBuffer) => {

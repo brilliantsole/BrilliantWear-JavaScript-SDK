@@ -4,7 +4,7 @@ import {
   serializeDisplayContextCommands,
   trimContextCommands,
 } from "./DisplayContextCommand.ts";
-import { INode, parseSync } from "svgson";
+import { INode, parseSync, stringify } from "svgson";
 import { SVGPathData } from "svg-pathdata";
 import { DisplayBezierCurve } from "./DisplayManager.ts";
 import { pointInPolygon, Vector2 } from "../../utils/MathUtils.ts";
@@ -12,8 +12,6 @@ import {
   contourArea,
   DisplaySprite,
   DisplaySpriteSheet,
-  spriteLinesToSerializedLines,
-  stringToSpriteLines,
 } from "./DisplaySpriteSheetUtils.ts";
 import { simplifyCurves, simplifyPoints } from "./PathUtils.ts";
 import {
@@ -782,7 +780,16 @@ type Shape =
       fontSize: number;
       textAnchor: SvgStyle["textAnchor"];
       style: ShapeStyle;
+      /** the <text> element, to render it */
+      node: INode;
+      /** as rendered: its pixels (1 where drawn), placed from (x, y) */
+      bitmap?: TextBitmap;
     };
+/**
+ * a text element as the browser renders it: its colors (eg a tspan in its own), and each pixel 0 where it isn't drawn,
+ * else 1 + the index of its color. Its top-left corner from the text's x/y
+ */
+type TextBitmap = { left: number; top: number; width: number; height: number; colors: string[]; pixels: number[] };
 
 // the control point offset of a quarter circle as a cubic bezier
 const circleBezierConstant = 0.5522847498307936;
@@ -1115,6 +1122,7 @@ function svgJsonToShapes(svgJson: INode, rootTransform: Transform): Shape[] {
           fontSize: style.fontSize * scale,
           textAnchor: style.textAnchor,
           style: shapeStyle,
+          node,
         });
         return; // its children are its text
       }
@@ -1203,7 +1211,13 @@ function getShapeBounds(shape: Shape) {
       }
       break;
     case "text":
-      add(shape.x, shape.y, 0);
+      if (shape.bitmap) {
+        const { left, top, width, height } = shape.bitmap;
+        add(shape.x + left, shape.y + top, 0);
+        add(shape.x + left + width, shape.y + top + height, 0);
+      } else {
+        add(shape.x, shape.y, 0);
+      }
       break;
   }
   return { minX, minY, maxX, maxY };
@@ -1735,8 +1749,12 @@ export type ParseSvgOptions = {
   offsetY?: number;
   /** around (0, 0), as sprites are drawn (default true), or from (0, 0) */
   centered?: boolean;
-  /** for <text>: drawn with this display's sprite sheets (eg a font), if includeText */
+  /** the display the commands are for (to measure them in its message sizes) */
   displayManager?: DisplayManagerInterface;
+  /**
+   * draw <text> (default true): each as a bitmap of how the browser renders it (its own fonts, at the size it's
+   * converted at), in its fill color. Not where nothing can render it (eg a worker, or Node without @napi-rs/canvas)
+   */
   includeText?: boolean;
 };
 export type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
@@ -1750,7 +1768,7 @@ export type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
 /**
  * How an SVG becomes a sprite:
  * - "vector" (default): shapes, drawn by the display. Small, scales sharply, but within the display's limits (curves
- *   flattened to 2px, strokes at least 2px wide, 200 points per shape, text only with a font sprite sheet)
+ *   flattened to 2px, strokes at least 2px wide, 200 points per shape). Text is a bitmap of the browser's rendering
  * - "bitmap": pixels, drawn by the browser (main thread, not workers) or @napi-rs/canvas (Node). What the browser
  *   shows (gradients, text, small curves), and quick for the display to draw, but bigger, and fixed at its size.
  *   Lines much thinner than a pixel at that size (eg a 1px line in an SVG drawn at a quarter of its size) can vanish
@@ -1891,6 +1909,16 @@ async function _svgToDisplayContextCommands(
   let shapes = svgJsonToShapes(svgJson, rootTransform);
   _console.log("shapes", shapes);
 
+  // TEXT: each <text> as the browser renders it (its own fonts, transforms and anchoring), as a bitmap
+  if (options.includeText !== false && canRasterizeSvg() && shapes.some((shape) => shape.type == "text")) {
+    const textRenderer = createSvgTextRenderer(svgString, svgJson);
+    for (const shape of shapes) {
+      if (shape.type == "text") {
+        shape.bitmap = await renderSvgText(textRenderer, shape, width, height);
+      }
+    }
+  }
+
   // PLACEMENT
   let [offsetX, offsetY] = [0, 0];
   if (options.fit && shapes.length > 0) {
@@ -1922,7 +1950,8 @@ async function _svgToDisplayContextCommands(
   // PALETTE
   const svgColors: string[] = [];
   for (const shape of shapes) {
-    for (const color of [shape.style.fill, shape.style.stroke]) {
+    const shapeColors = shape.type == "text" && shape.bitmap ? shape.bitmap.colors : [shape.style.fill, shape.style.stroke];
+    for (const color of shapeColors) {
       if (color && !svgColors.includes(color)) svgColors.push(color);
     }
   }
@@ -2149,43 +2178,34 @@ async function _svgToDisplayContextCommands(
         break;
       }
       case "text": {
-        if (!options.includeText || !options.displayManager) {
+        // as a bitmap of the browser's rendering, in its colors: text that wasn't rendered (includeText: false, or
+        // nowhere to render it, eg a worker) isn't drawn
+        if (!shape.bitmap) {
           approximations.add("text");
           break;
         }
-        const { displayManager } = options;
-        // drawn with the display's sprite sheets (eg a font): nothing to draw without one that has the characters
-        const spritesLineHeight = displayManager.contextState.spritesLineHeight;
-        const spriteLines = stringToSpriteLines(shape.text, displayManager.spriteSheets, DefaultDisplayContextState);
-        const hasSprites = spriteLines.some((line) => line.some((subLine) => subLine.spriteNames.length > 0));
-        if (!hasSprites || !(spritesLineHeight > 0)) {
-          approximations.add("text");
-          break;
-        }
+        const { left, top, width: bitmapWidth, height: bitmapHeight, colors: textColors, pixels } = shape.bitmap;
+        // (bitmap color 0: not drawn in a sprite)
+        const bitmapNumberOfColors = textColors.length < 2 ? 2 : textColors.length < 4 ? 4 : 16;
+        setState({});
+        setAlignment("start");
         push(
-          { type: "setSpritesLineHeight", spritesLineHeight },
-          { type: "setSpriteScaleX", spriteScaleX: scaleX },
-          { type: "setSpriteScaleY", spriteScaleY: scaleY },
+          { type: "resetBitmapScale" },
           {
-            type: "setHorizontalAlignment",
-            horizontalAlignment:
-              shape.textAnchor == "middle" ? "center" : shape.textAnchor == "end" ? "end" : "start",
+            type: "selectBitmapColors",
+            bitmapColorPairs: [
+              { bitmapColorIndex: 0, colorIndex: 0 },
+              ...textColors.map((color, index) => ({ bitmapColorIndex: index + 1, colorIndex: getColorIndex(color) })),
+            ],
           },
-          { type: "setVerticalAlignment", verticalAlignment: "center" },
+          {
+            type: "drawBitmap",
+            offsetX: Math.round(shape.x + left),
+            offsetY: Math.round(shape.y + top),
+            bitmap: { numberOfColors: bitmapNumberOfColors, pixels, width: bitmapWidth, height: bitmapHeight },
+          },
         );
-        push({
-          type: "drawSprites",
-          // y is the baseline: the line's center is about a third of the font size above it
-          offsetX: Math.round(shape.x),
-          offsetY: Math.round(shape.y - shape.fontSize * 0.35),
-          spriteSerializedLines: spriteLinesToSerializedLines(displayManager, spriteLines),
-        });
-        push(
-          { type: "setHorizontalAlignment", horizontalAlignment: "center" },
-          { type: "setVerticalAlignment", verticalAlignment: "center" },
-          { type: "setSpriteScaleX", spriteScaleX: 1 },
-          { type: "setSpriteScaleY", spriteScaleY: 1 },
-        );
+        setAlignment("center");
         break;
       }
     }
@@ -2214,6 +2234,162 @@ function prepareSvgForImage(svgText: string, width: number, height: number) {
       .replace(svgBackgroundPattern, "$1")
       .replace(/^<svg/i, `<svg width="${width}" height="${height}"`),
   );
+}
+
+/**
+ * Renders an SVG's <text> elements one at a time: the SVG with everything else hidden (visibility: hidden on the root,
+ * visible on the text, which overrides what it inherits), so each keeps its fonts, transforms and anchoring. In the
+ * browser from the SVG as written (DOMParser keeps the whitespace between tspans), else from the parsed SVG
+ */
+type SvgTextRenderer = { getSvgText: (node: INode) => string; viewport: { width: number; height: number } };
+function createSvgTextRenderer(svgText: string, svgJson: INode): SvgTextRenderer {
+  const viewport = getSvgJsonViewport(svgJson);
+  // the text elements in document order (the same in both parsers)
+  const textNodes: INode[] = [];
+  const collect = (node: INode) => {
+    if (node.name == "text") textNodes.push(node);
+    node.children?.forEach(collect);
+  };
+  collect(svgJson);
+  const withVisibility = (setRoot: (value?: string) => void, setText: (value?: string) => void, get: () => string) => {
+    setRoot("hidden");
+    setText("visible");
+    try {
+      return get();
+    } finally {
+      setRoot(undefined);
+      setText(undefined);
+    }
+  };
+  if (typeof DOMParser != "undefined" && typeof XMLSerializer != "undefined") {
+    const document = new DOMParser().parseFromString(svgText, "image/svg+xml");
+    const root = document.documentElement;
+    const textElements = Array.from(document.getElementsByTagName("text"));
+    const serializer = new XMLSerializer();
+    if (textElements.length == textNodes.length) {
+      const setAttribute = (element: Element, value?: string) => {
+        const original = element.getAttribute("data-bw-visibility") ?? element.getAttribute("visibility") ?? "";
+        if (value == undefined) {
+          if (original) element.setAttribute("visibility", original);
+          else element.removeAttribute("visibility");
+          element.removeAttribute("data-bw-visibility");
+        } else {
+          if (!element.hasAttribute("data-bw-visibility")) element.setAttribute("data-bw-visibility", original);
+          element.setAttribute("visibility", value);
+        }
+      };
+      return {
+        viewport,
+        getSvgText: (node) => {
+          const element = textElements[textNodes.indexOf(node)];
+          return withVisibility(
+            (value) => setAttribute(root, value),
+            (value) => setAttribute(element, value),
+            () => serializer.serializeToString(root),
+          );
+        },
+      };
+    }
+  }
+  const setAttribute = (node: INode, value?: string) => {
+    const key = "data-bw-visibility";
+    if (value == undefined) {
+      const original = node.attributes[key];
+      if (original) node.attributes.visibility = original;
+      else delete node.attributes.visibility;
+      delete node.attributes[key];
+    } else {
+      if (!(key in node.attributes)) node.attributes[key] = node.attributes.visibility ?? "";
+      node.attributes.visibility = value;
+    }
+  };
+  return {
+    viewport,
+    getSvgText: (node) =>
+      withVisibility(
+        (value) => setAttribute(svgJson, value),
+        (value) => setAttribute(node, value),
+        () => stringify(svgJson),
+      ),
+  };
+}
+
+/**
+ * One <text> element as the browser renders it, at the SVG's size, cropped to its pixels (those covered at least a
+ * quarter), placed from the text's x/y. Its colors: those of its solid pixels (a tspan can have its own), each pixel
+ * the nearest of them. Undefined if nothing is drawn
+ */
+async function renderSvgText(
+  renderer: SvgTextRenderer,
+  shape: Extract<Shape, { type: "text" }>,
+  width: number,
+  height: number,
+): Promise<TextBitmap | undefined> {
+  let rgba: Uint8ClampedArray;
+  try {
+    const svgText = renderer.getSvgText(shape.node);
+    rgba = await rasterizeSvg(prepareSvgForImage(svgText, renderer.viewport.width, renderer.viewport.height), width, height);
+  } catch (error) {
+    _console.warn("couldn't render text", shape.text, error);
+    return undefined;
+  }
+  let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (rgba[(y * width + x) * 4 + 3] >= minBitmapCoverage) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0) {
+    return undefined;
+  }
+  const [bitmapWidth, bitmapHeight] = [maxX - minX + 1, maxY - minY + 1];
+  const offsets: number[] = new Array(bitmapWidth * bitmapHeight);
+  for (let y = 0; y < bitmapHeight; y++) {
+    for (let x = 0; x < bitmapWidth; x++) {
+      offsets[y * bitmapWidth + x] = ((minY + y) * width + minX + x) * 4;
+    }
+  }
+  // its colors: those of its solid pixels, the most used first (a few pixels of a color are only its edges blending)
+  const counts = new Map<string, number>();
+  let solid = 0;
+  for (const offset of offsets) {
+    if (rgba[offset + 3] >= 250) {
+      const hex = rgbToHex([rgba[offset], rgba[offset + 1], rgba[offset + 2]]);
+      counts.set(hex, (counts.get(hex) ?? 0) + 1);
+      solid++;
+    }
+  }
+  let colors = [...counts.entries()]
+    .filter(([, count]) => count >= Math.max(2, solid * 0.02))
+    .sort((a, b) => b[1] - a[1])
+    .map(([hex]) => hex)
+    .slice(0, 15);
+  if (colors.length == 0) {
+    // (thin text: no solid pixels to go by, so the color of its most covered one)
+    let best = offsets[0];
+    for (const offset of offsets) if (rgba[offset + 3] > rgba[best + 3]) best = offset;
+    colors = [rgbToHex([rgba[best], rgba[best + 1], rgba[best + 2]])];
+  }
+  const rgbs = colors.map((hex) => parseSvgColor(hex)!.rgb);
+  const pixels = offsets.map((offset) => {
+    if (rgba[offset + 3] < minBitmapCoverage) return 0;
+    let nearest = 0;
+    let nearestDistance = Infinity;
+    rgbs.forEach(([r, g, b], index) => {
+      const distance = (rgba[offset] - r) ** 2 + (rgba[offset + 1] - g) ** 2 + (rgba[offset + 2] - b) ** 2;
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearest = index;
+      }
+    });
+    return nearest + 1;
+  });
+  return { left: minX - shape.x, top: minY - shape.y, width: bitmapWidth, height: bitmapHeight, colors, pixels };
 }
 
 /** whether SVGs can be drawn as bitmaps here: the browser's main thread, or Node (with @napi-rs/canvas) */

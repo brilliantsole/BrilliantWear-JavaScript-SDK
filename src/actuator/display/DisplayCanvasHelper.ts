@@ -504,6 +504,69 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   }
 
   // CONTEXT STACK
+  // TRIMMING
+  #trimsContextCommands = true;
+  /**
+   * The connected device trims and merges the commands queued for it before sending them (default true): what's drawn
+   * is the same, with fewer bytes to send. Turn it off to send every command exactly as it was called (eg to compare
+   * them with what's sent). See trimContextCommands
+   */
+  get trimsContextCommands() {
+    return this.#trimsContextCommands;
+  }
+  set trimsContextCommands(trimsContextCommands: boolean) {
+    this.#trimsContextCommands = trimsContextCommands;
+    if (this.device?.isDisplayAvailable) {
+      this.deviceDisplayManager!.trimsContextCommands = trimsContextCommands;
+    }
+  }
+
+  // THE LAST FRAME
+  // With no device connected, what each frame would have sent it: each call that would have gone to the device's
+  // display manager, and the context the frame started with. When a device connects, a page with a draw callback
+  // draws again; one that draws without one (calling the draw methods and show() itself) may not draw again until
+  // something changes, so the device gets its last frame instead of a blank one. The calls keep their arguments as
+  // they were passed (not copied): fine for frames drawn from fresh values each time
+  #frameCalls: [string, any[]][] = [];
+  #frameStartState?: DisplayContextState;
+  #lastFrame?: { startState: DisplayContextState; calls: [string, any[]][] };
+  #recordFrameCall(name: string, args: any[]) {
+    if (this.device?.isConnected || this.#ignoreDevice) {
+      return;
+    }
+    this.#frameStartState ??= structuredClone(DefaultDisplayContextState);
+    this.#frameCalls.push([name, args]);
+  }
+  #endRecordedFrame() {
+    if (this.device?.isConnected || this.#ignoreDevice) {
+      this.#lastFrame = undefined;
+      this.#frameCalls = [];
+      return;
+    }
+    if (this.#frameCalls.length > 0) {
+      this.#lastFrame = { startState: this.#frameStartState!, calls: this.#frameCalls };
+    }
+    this.#frameCalls = [];
+    this.#frameStartState = structuredClone(this.contextState);
+  }
+  /**
+   * Draws the last frame drawn without a device again, now that one is connected: the same calls, from the context
+   * it started with, so the device, the preview and this helper's palette and context end up as if the page had drawn
+   * it now (each call is to the method that recorded it, with the arguments it was given)
+   */
+  async #drawLastFrame() {
+    if (!this.#lastFrame) {
+      return; // (the page showed a newer frame while the device was being set up)
+    }
+    const { startState, calls } = this.#lastFrame;
+    this.#lastFrame = undefined;
+    await this.setContextState(startState);
+    for (const [name, args] of calls) {
+      await (this as any)[name](...args);
+    }
+    await this.show(true, true);
+  }
+
   #frontDrawStack: Function[] = [];
   #rearDrawStack: Function[] = [];
   #drawFrontDrawStack() {
@@ -624,15 +687,22 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#device = newDevice;
     this.#device!.displayManager.displayCanvasHelper = this;
+    this.#device!.displayManager.trimsContextCommands = this.#trimsContextCommands;
     addEventListeners(this.#device, this.#boundDeviceEventListeners);
     _console.log("assigned device", this.device);
+    // drawn by the page without a draw callback, which may not draw again by itself: the last frame is drawn again
+    const drawsLastFrame = Boolean(this.device && !this.#drawCallback && this.#lastFrame);
     if (this.device) {
       this.#isSettingDevice = true;
       this.numberOfColors = this.device.numberOfDisplayColors!;
       await this.#updateCanvas(true, false);
       await this.#updateDevice(true, true);
     }
-    await this.draw();
+    if (drawsLastFrame) {
+      await this.#drawLastFrame();
+    } else {
+      await this.draw();
+    }
     _console.log("finished setting device", newDevice);
     this.#isSettingDevice = false;
 
@@ -1004,6 +1074,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#lastFrameDrawWeight = drawWeight;
     this.#frontDrawStack = this.#rearDrawStack.slice();
     this.#rearDrawStack.length = 0;
+    this.#endRecordedFrame();
 
     this.#setIsReady(false);
 
@@ -1226,6 +1297,16 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     this.#isDrawingBlankSprite = false;
 
+    // (with no device: what was drawn so far is cleared away, so the last frame is a blank display)
+    if (!this.device?.isConnected && !this.#ignoreDevice) {
+      this.#frameCalls = [];
+      this.#frameStartState = structuredClone(this.contextState);
+      this.#lastFrame = {
+        startState: this.#frameStartState,
+        calls: [["clear", [sendImmediately, waitUntilReady, isSending]]],
+      };
+    }
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clear(
         sendImmediately,
@@ -1268,6 +1349,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.log(`setting color #${colorIndex}`, color);
     this.#setColor(colorIndex, colorHex);
 
+    this.#recordFrameCall("setColor", [colorIndex, color, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setColor(
         colorIndex,
@@ -1302,6 +1385,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       return;
     }
     this.#setColorOpacity(colorIndex, opacity);
+    this.#recordFrameCall("setColorOpacity", [colorIndex, opacity, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setColorOpacity(
         colorIndex,
@@ -1323,6 +1407,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     isSending?: boolean,
   ) {
     assertValidOpacity(opacity);
+    this.#recordFrameCall("setOpacity", [opacity, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setOpacity(
         opacity,
@@ -1391,6 +1476,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.log("restoreContext", { sendImmediately, isSending });
     const differences = this.#restoreContext(sendImmediately);
 
+    // (sent as the state restored to: the device has no context stack)
+    this.#recordFrameCall("setContextState", [structuredClone(this.contextState), sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       if (true) {
         this.#updateDeviceContextState(sendImmediately, isSending);
@@ -1426,6 +1513,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       return;
     }
 
+    this.#recordFrameCall("clearContext", [sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       if (false) {
         this.#updateDeviceContextState(sendImmediately, isSending);
@@ -1456,6 +1544,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       backgroundColorIndex,
     });
 
+    this.#recordFrameCall("selectBackgroundColor", [backgroundColorIndex, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectBackgroundColor(
         backgroundColorIndex,
@@ -1485,6 +1575,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       fillColorIndex,
     });
+
+    this.#recordFrameCall("selectFillColor", [fillColorIndex, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectFillColor(
@@ -1517,6 +1609,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       isSending,
     });
 
+    this.#recordFrameCall("selectLineColor", [lineColorIndex, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectLineColor(
         lineColorIndex,
@@ -1542,6 +1636,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       ignoreFill,
     });
 
+    this.#recordFrameCall("setIgnoreFill", [ignoreFill, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setIgnoreFill(
         ignoreFill,
@@ -1565,6 +1661,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       ignoreLine,
     });
+
+    this.#recordFrameCall("setIgnoreLine", [ignoreLine, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setIgnoreLine(
@@ -1590,6 +1688,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       fillBackground,
     });
 
+    this.#recordFrameCall("setFillBackground", [fillBackground, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setFillBackground(
         fillBackground,
@@ -1614,6 +1714,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       fillRule,
     });
+
+    this.#recordFrameCall("setFillRule", [fillRule, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setFillRule(
@@ -1647,6 +1749,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       lineWidth,
     });
+
+    this.#recordFrameCall("setLineWidth", [lineWidth, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setLineWidth(
@@ -1688,6 +1792,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     // });
 
     // _console.log({ [cropCommand]: crop });
+    this.#recordFrameCall("setAlignment", [alignmentDirection, alignment, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setAlignment(
         alignmentDirection,
@@ -1734,6 +1839,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       horizontalAlignment: DefaultDisplayContextState.horizontalAlignment,
     });
 
+    this.#recordFrameCall("resetAlignment", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetAlignment(
         sendImmediately,
@@ -1764,6 +1871,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       rotation,
     });
 
+    this.#recordFrameCall("setRotation", [rotation, isRadians, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setRotation(
         rotation,
@@ -1784,6 +1893,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       rotation: 0,
     });
+
+    this.#recordFrameCall("clearRotation", [sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearRotation(
@@ -1810,6 +1921,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentStartCap });
+    this.#recordFrameCall("setSegmentStartCap", [segmentStartCap, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentStartCap(
         segmentStartCap,
@@ -1836,6 +1948,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentEndCap });
+    this.#recordFrameCall("setSegmentEndCap", [segmentEndCap, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentEndCap(
         segmentEndCap,
@@ -1863,6 +1976,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentCap });
+    this.#recordFrameCall("setSegmentCap", [segmentCap, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentCap(
         segmentCap,
@@ -1888,6 +2002,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentStartRadius });
+    this.#recordFrameCall("setSegmentStartRadius", [segmentStartRadius, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentStartRadius(
         segmentStartRadius,
@@ -1913,6 +2028,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentEndRadius });
+    this.#recordFrameCall("setSegmentEndRadius", [segmentEndRadius, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentEndRadius(
         segmentEndRadius,
@@ -1940,6 +2056,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ segmentRadius });
+    this.#recordFrameCall("setSegmentRadius", [segmentRadius, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSegmentRadius(
         segmentRadius,
@@ -1967,6 +2084,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       [cropKey]: crop,
     });
+
+    this.#recordFrameCall("setCrop", [cropDirection, crop, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setCrop(
@@ -2020,6 +2139,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       cropLeft: 0,
     });
 
+    this.#recordFrameCall("clearCrop", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearCrop(
         sendImmediately,
@@ -2050,6 +2171,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ [cropCommand]: crop });
+    this.#recordFrameCall("setRotationCrop", [cropDirection, crop, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setRotationCrop(
         cropDirection,
@@ -2122,6 +2244,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       rotationCropLeft: 0,
     });
 
+    this.#recordFrameCall("clearRotationCrop", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearRotationCrop(
         sendImmediately,
@@ -2157,6 +2281,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     });
 
     // _console.log({ bitmapColorIndex, colorIndex });
+
+    this.#recordFrameCall("selectBitmapColor", [bitmapColorIndex, colorIndex, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectBitmapColor(
@@ -2196,6 +2322,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       bitmapColorIndices,
     });
+
+    this.#recordFrameCall("selectBitmapColors", [bitmapColorPairs, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectBitmapColors(
@@ -2264,6 +2392,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     const differences = this.#contextStateHelper.update(newState);
 
+    this.#recordFrameCall("setBitmapScaleDirection", [direction, bitmapScale, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setBitmapScaleDirection(
         direction,
@@ -2323,6 +2453,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       bitmapScaleY: 1,
     });
 
+    this.#recordFrameCall("resetBitmapScale", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetBitmapScale(
         sendImmediately,
@@ -2375,6 +2507,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     _console.log({ spriteColorIndex, colorIndex });
     _console.log("spriteColorIndices", spriteColorIndices);
 
+    this.#recordFrameCall("selectSpriteColor", [spriteColorIndex, colorIndex, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectSpriteColor(
         spriteColorIndex,
@@ -2419,6 +2553,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       spriteColorIndices,
     });
+
+    this.#recordFrameCall("selectSpriteColors", [spriteColorPairs, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectSpriteColors(
@@ -2469,6 +2605,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       spriteColorIndices,
     });
 
+    this.#recordFrameCall("resetSpriteColors", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetSpriteColors(
         sendImmediately,
@@ -2506,6 +2644,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         break;
     }
     const differences = this.#contextStateHelper.update(newState);
+
+    this.#recordFrameCall("setSpriteScaleDirection", [direction, spriteScale, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpriteScaleDirection(
@@ -2566,6 +2706,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       spriteScaleY: 1,
     });
 
+    this.#recordFrameCall("resetSpriteScale", [sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.resetSpriteScale(
         sendImmediately,
@@ -2599,6 +2741,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       differences,
     });
 
+    this.#recordFrameCall("setSpritesLineHeight", [spritesLineHeight, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpritesLineHeight(
         spritesLineHeight,
@@ -2628,6 +2772,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       [stateKey]: direction,
     });
+
+    this.#recordFrameCall("setSpritesDirectionGeneric", [direction, isOrthogonal, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpritesDirectionGeneric(
@@ -2683,6 +2829,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       [stateKey]: spacing,
     });
 
+    this.#recordFrameCall("setSpritesSpacingGeneric", [spacing, isOrthogonal, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpritesSpacingGeneric(
         spacing,
@@ -2737,6 +2885,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const differences = this.#contextStateHelper.update({
       [stateKey]: alignment,
     });
+
+    this.#recordFrameCall("setSpritesAlignmentGeneric", [alignment, isOrthogonal, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.setSpritesAlignmentGeneric(
@@ -2822,6 +2972,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#clearRectToCanvas(x, y, width, height, contextState),
     );
+    this.#recordFrameCall("clearRect", [x, y, width, height, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.clearRect(
         x,
@@ -3129,6 +3280,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawRectToCanvas(offsetX, offsetY, width, height, contextState),
     );
+    this.#recordFrameCall("drawRect", [offsetX, offsetY, width, height, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawRect(
         offsetX,
@@ -3210,6 +3362,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         contextState,
       ),
     );
+    this.#recordFrameCall("drawRoundRect", [offsetX, offsetY, width, height, borderRadius, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawRoundRect(
         offsetX,
@@ -3268,6 +3421,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawCircleToCanvas(offsetX, offsetY, radius, contextState),
     );
+    this.#recordFrameCall("drawCircle", [offsetX, offsetY, radius, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawCircle(
         offsetX,
@@ -3325,6 +3479,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         contextState,
       ),
     );
+    this.#recordFrameCall("drawEllipse", [offsetX, offsetY, radiusX, radiusY, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawEllipse(
         offsetX,
@@ -3440,6 +3595,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         contextState,
       ),
     );
+    this.#recordFrameCall("drawRegularPolygon", [offsetX, offsetY, radius, numberOfSides, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawRegularPolygon(
         offsetX,
@@ -3640,6 +3796,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawPolygonToCanvas(0, 0, points, contextState),
     );
+    this.#recordFrameCall("drawPolygon", [points, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawPolygon(
         points,
@@ -3726,6 +3883,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawWireframeToCanvas(wireframe, contextState),
     );
+    this.#recordFrameCall("drawWireframe", [wireframe, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawWireframe(
         wireframe,
@@ -3906,6 +4064,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawCurveToCanvas(curveType, controlPoints, contextState),
     );
+    this.#recordFrameCall("drawCurve", [curveType, controlPoints, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawCurve(
         curveType,
@@ -3976,6 +4135,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawCurvesToCanvas(curveType, controlPoints, contextState),
     );
+    this.#recordFrameCall("drawCurves", [curveType, controlPoints, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawCurves(
         curveType,
@@ -4087,6 +4247,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawPathToCanvas(isClosed, curves, contextState),
     );
+    this.#recordFrameCall("_drawPath", [isClosed, curves, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!._drawPath(
         isClosed,
@@ -4223,21 +4384,26 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const y0 = 0;
     const y1 = length;
 
-    const r0 = contextState.segmentStartRadius;
-    const r1 = contextState.segmentEndRadius;
+    // like the firmware: the sides a whole number of pixels from the line (to the nearest, but at least 1 for any
+    // radius above 0), and round caps of the radius to the nearest pixel (none under half a pixel)
+    const toSideRadius = (radius: number) => (radius > 0 ? Math.max(1, Math.round(radius)) : 0);
+    const r0 = toSideRadius(contextState.segmentStartRadius);
+    const r1 = toSideRadius(contextState.segmentEndRadius);
+    const capRadius0 = Math.round(contextState.segmentStartRadius);
+    const capRadius1 = Math.round(contextState.segmentEndRadius);
 
-    if (contextState.segmentStartCap == "round") {
+    if (contextState.segmentStartCap == "round" && capRadius0 > 0) {
       this.context.beginPath();
-      this.context.arc(x0, y0, r0, 0, Math.PI * 2);
+      this.context.arc(x0, y0, capRadius0, 0, Math.PI * 2);
       this.context.closePath();
       this.context.fill();
       if (contextState.lineWidth > 0) {
         this.context.stroke();
       }
     }
-    if (contextState.segmentEndCap == "round") {
+    if (contextState.segmentEndCap == "round" && capRadius1 > 0) {
       this.context.beginPath();
-      this.context.arc(x1, y1, r1, 0, Math.PI * 2);
+      this.context.arc(x1, y1, capRadius1, 0, Math.PI * 2);
       this.context.closePath();
       this.context.fill();
       if (contextState.lineWidth > 0) {
@@ -4303,6 +4469,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawSegmentToCanvas(startX, startY, endX, endY, contextState),
     );
+    this.#recordFrameCall("drawSegment", [startX, startY, endX, endY, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawSegment(
         startX,
@@ -4436,6 +4603,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawSegmentsToCanvas(points, contextState),
     );
+    this.#recordFrameCall("drawSegments", [points, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawSegments(
         points,
@@ -4503,6 +4671,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         contextState,
       ),
     );
+    this.#recordFrameCall("drawArc", [offsetX, offsetY, radius, startAngle, angleOffset, isRadians, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawArc(
         offsetX,
@@ -4639,6 +4808,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         contextState,
       ),
     );
+    this.#recordFrameCall("drawArcEllipse", [offsetX, offsetY, radiusX, radiusY, startAngle, angleOffset, isRadians, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawArcEllipse(
         offsetX,
@@ -4770,6 +4940,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#rearDrawStack.push(() =>
       this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState),
     );
+    this.#recordFrameCall("drawBitmap", [offsetX, offsetY, bitmap, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawBitmap(
         offsetX,
@@ -4914,6 +5085,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       this.deviceDisplayManager!._pendingSelectedSpriteSheetIndex = undefined;
     }
 
+    this.#recordFrameCall("selectSpriteSheet", [spriteSheetName, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.selectSpriteSheet(
         spriteSheetName,
@@ -5005,6 +5178,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       height: sprite!.height,
     });
     this.#drawSpriteToCanvas(offsetX, offsetY, sprite!, contextState);
+
+    this.#recordFrameCall("drawSprite", [offsetX, offsetY, spriteName, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawSprite(
@@ -5273,6 +5448,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     const contextState = structuredClone(this.contextState);
     this.#addSpritesDrawWeight(spriteLines, contextState);
     this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
+
+    this.#recordFrameCall("drawSprites", [offsetX, offsetY, spriteLines, sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.drawSprites(
@@ -5898,6 +6075,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#addDrawWeight({ type: "sprite", width, height });
     this.#startSprite(offsetX, offsetY, width, height, contextState);
 
+    this.#recordFrameCall("startSprite", [offsetX, offsetY, width, height, sendImmediately, isSending]);
+
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.startSprite(
         offsetX,
@@ -5929,6 +6108,8 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#isDrawingBlankSprite = false;
 
     this.#endSprite();
+
+    this.#recordFrameCall("endSprite", [sendImmediately, isSending]);
 
     if (this.device?.isConnected && !this.#ignoreDevice) {
       await this.deviceDisplayManager!.endSprite(

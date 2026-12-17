@@ -2428,6 +2428,13 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     get width(): number;
     get height(): number;
     get aspectRatio(): number;
+    /**
+     * The connected device trims and merges the commands queued for it before sending them (default true): what's drawn
+     * is the same, with fewer bytes to send. Turn it off to send every command exactly as it was called (eg to compare
+     * them with what's sent). See trimContextCommands
+     */
+    get trimsContextCommands(): boolean;
+    set trimsContextCommands(trimsContextCommands: boolean);
     get applyTransparency(): boolean;
     set applyTransparency(newValue: boolean);
     get device(): Device | undefined;
@@ -2787,6 +2794,17 @@ declare class DisplayManager implements DisplayManagerInterface {
      * can be split (drawSegments, drawSprites) are split before this; the others (eg a polygon with too many points) can't
      */
     assertFitsInOneMessage(byteLength: number, commandType: DisplayContextCommandType): void;
+    /**
+     * Fewer bytes to send: the queued commands, trimmed and merged (trimContextCommands: eg the rotation set twice before
+     * anything is drawn, or setSpriteScaleX(2) + setSpriteScaleY(2) -> setSpriteScale(2)), keeping the state they end
+     * with for what's sent after. Only while the commands reported as sent are the queued ones (as they are unless
+     * relaying through a server), so the report stays true. Commands that are the same object keep their bytes
+     */
+    /**
+     * Trim and merge queued commands before sending them (default true): what's drawn is the same, with fewer bytes to
+     * send. Turn it off to send every command exactly as it was called (eg to compare them with what's sent)
+     */
+    trimsContextCommands: boolean;
     flushContextCommands(isSending?: boolean): Promise<void>;
     show(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
@@ -4561,8 +4579,12 @@ type ParseSvgOptions = {
     offsetY?: number;
     /** around (0, 0), as sprites are drawn (default true), or from (0, 0) */
     centered?: boolean;
-    /** for <text>: drawn with this display's sprite sheets (eg a font), if includeText */
+    /** the display the commands are for (to measure them in its message sizes) */
     displayManager?: DisplayManagerInterface;
+    /**
+     * draw <text> (default true): each as a bitmap of how the browser renders it (its own fonts, at the size it's
+     * converted at), in its fill color. Not where nothing can render it (eg a worker, or Node without @napi-rs/canvas)
+     */
     includeText?: boolean;
 };
 type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
@@ -4576,7 +4598,7 @@ type SvgToDisplayContextCommandsOptions = ParseSvgOptions & {
 /**
  * How an SVG becomes a sprite:
  * - "vector" (default): shapes, drawn by the display. Small, scales sharply, but within the display's limits (curves
- *   flattened to 2px, strokes at least 2px wide, 200 points per shape, text only with a font sprite sheet)
+ *   flattened to 2px, strokes at least 2px wide, 200 points per shape). Text is a bitmap of the browser's rendering
  * - "bitmap": pixels, drawn by the browser (main thread, not workers) or @napi-rs/canvas (Node). What the browser
  *   shows (gradients, text, small curves), and quick for the display to draw, but bigger, and fixed at its size.
  *   Lines much thinner than a pixel at that size (eg a 1px line in an SVG drawn at a quarter of its size) can vanish

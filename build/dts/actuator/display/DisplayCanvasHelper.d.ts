@@ -175,6 +175,13 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     get width(): number;
     get height(): number;
     get aspectRatio(): number;
+    /**
+     * The connected device trims and merges the commands queued for it before sending them (default true): what's drawn
+     * is the same, with fewer bytes to send. Turn it off to send every command exactly as it was called (eg to compare
+     * them with what's sent). See trimContextCommands
+     */
+    get trimsContextCommands(): boolean;
+    set trimsContextCommands(trimsContextCommands: boolean);
     get applyTransparency(): boolean;
     set applyTransparency(newValue: boolean);
     get device(): Device | undefined;

@@ -192,6 +192,17 @@ declare class DisplayManager implements DisplayManagerInterface {
      * can be split (drawSegments, drawSprites) are split before this; the others (eg a polygon with too many points) can't
      */
     assertFitsInOneMessage(byteLength: number, commandType: DisplayContextCommandType): void;
+    /**
+     * Fewer bytes to send: the queued commands, trimmed and merged (trimContextCommands: eg the rotation set twice before
+     * anything is drawn, or setSpriteScaleX(2) + setSpriteScaleY(2) -> setSpriteScale(2)), keeping the state they end
+     * with for what's sent after. Only while the commands reported as sent are the queued ones (as they are unless
+     * relaying through a server), so the report stays true. Commands that are the same object keep their bytes
+     */
+    /**
+     * Trim and merge queued commands before sending them (default true): what's drawn is the same, with fewer bytes to
+     * send. Turn it off to send every command exactly as it was called (eg to compare them with what's sent)
+     */
+    trimsContextCommands: boolean;
     flushContextCommands(isSending?: boolean): Promise<void>;
     show(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;

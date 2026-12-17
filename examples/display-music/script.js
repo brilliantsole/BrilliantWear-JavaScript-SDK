@@ -613,8 +613,8 @@ const osmd = new OpenSheetMusicDisplay.OpenSheetMusicDisplay(osmdContainer, {
   // defaultColorMusic: "white", // notes, stems, beams, slurs
   // pageBackgroundColor: "black",
 
-  drawMeasureNumbers: false,
-  drawLyrics: false,
+  drawMeasureNumbers: true,
+  drawLyrics: true,
   drawSlurs: false,
   drawTimeSignatures: false,
 });
