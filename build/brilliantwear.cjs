@@ -47,7 +47,7 @@ var noble__namespace = /*#__PURE__*/_interopNamespaceDefault(noble);
 var dgram__namespace = /*#__PURE__*/_interopNamespaceDefault(dgram);
 
 const Version = "0.0.11";
-const BuildTime = "2026-12-18T09:37:59.683Z";
+const BuildTime = "2026-12-18T23:37:41.260Z";
 
 const INSTANCE_KEY = Symbol.for("brilliantwear");
 let url = "";
@@ -9733,6 +9733,18 @@ const _console$L = createConsole("DisplaySpriteSheetUtils", { log: false });
 const spriteHeaderLength = 2 * 2;
 const spriteCombiningFlag = 0x8000;
 const spriteWidthMask = 0x7fff;
+const spriteOverhangFlag = 0x8000;
+const spriteHeightMask = 0x7fff;
+function getSpriteOverhangs(sprite, contextState) {
+    if (!isDirectionHorizontal(contextState.spritesDirection)) {
+        return { before: 0, after: 0 };
+    }
+    const left = sprite.overhangLeft ?? 0;
+    const right = sprite.overhangRight ?? 0;
+    return isDirectionPositive(contextState.spritesDirection)
+        ? { before: left, after: right }
+        : { before: right, after: left };
+}
 const spriteOpIndex = 255;
 const spriteOpShortShift = 0x80;
 const spriteOpInt16 = 0x01;
@@ -9841,11 +9853,19 @@ function serializeSpriteSheet(displayManager, spriteSheet, includeHeader = false
     numberOfSpritesDataView.setUint8(0, numberOfSprites);
     const spritePayloads = sprites.map((sprite, spriteIndex) => {
         const commandsData = serializeDisplayContextCommands(displayManager, sprite.commands);
-        const dataView = new DataView(new ArrayBuffer(spriteHeaderLength));
+        const overhangLeft = Math.max(0, Math.min(255, Math.round(sprite.overhangLeft ?? 0)));
+        const overhangRight = Math.max(0, Math.min(255, Math.round(sprite.overhangRight ?? 0)));
+        const hasOverhang = overhangLeft > 0 || overhangRight > 0;
+        const dataView = new DataView(new ArrayBuffer(spriteHeaderLength + (hasOverhang ? 2 : 0)));
         _console$L.assertWithError(sprite.width <= spriteWidthMask, `sprite "${sprite.name}" width ${sprite.width} exceeds ${spriteWidthMask}`);
+        _console$L.assertWithError(sprite.height <= spriteHeightMask, `sprite "${sprite.name}" height ${sprite.height} exceeds ${spriteHeightMask}`);
         dataView.setUint16(0, (sprite.width & spriteWidthMask) |
             (sprite.combining ? spriteCombiningFlag : 0), true);
-        dataView.setUint16(2, sprite.height, true);
+        dataView.setUint16(2, (sprite.height & spriteHeightMask) | (hasOverhang ? spriteOverhangFlag : 0), true);
+        if (hasOverhang) {
+            dataView.setUint8(4, overhangLeft);
+            dataView.setUint8(5, overhangRight);
+        }
         const serializedSprite = concatenateArrayBuffers(dataView, commandsData);
         _console$L.log("serializedSprite", sprite, serializedSprite, { spriteIndex });
         return serializedSprite;
@@ -9888,8 +9908,15 @@ function parseSpriteSheet(displayManager, dataView, name, includesHeader = true)
         const width = rawWidth & spriteWidthMask;
         const combining = (rawWidth & spriteCombiningFlag) != 0;
         spriteDataViewOffset += 2;
-        const height = dataView.getUint16(spriteOffset + spriteDataViewOffset, true);
+        const rawHeight = dataView.getUint16(spriteOffset + spriteDataViewOffset, true);
+        const height = rawHeight & spriteHeightMask;
         spriteDataViewOffset += 2;
+        let overhangLeft = 0;
+        let overhangRight = 0;
+        if (rawHeight & spriteOverhangFlag) {
+            overhangLeft = dataView.getUint8(spriteOffset + spriteDataViewOffset++);
+            overhangRight = dataView.getUint8(spriteOffset + spriteDataViewOffset++);
+        }
         _console$L.log({
             width,
             height,
@@ -9897,7 +9924,7 @@ function parseSpriteSheet(displayManager, dataView, name, includesHeader = true)
         const nextSpriteOffset = isLast
             ? dataView.byteLength
             : dataView.getUint16(offset, true) + baseOffset;
-        const commandsDataByteLength = nextSpriteOffset - spriteOffset - spriteHeaderLength;
+        const commandsDataByteLength = nextSpriteOffset - spriteOffset - spriteDataViewOffset;
         _console$L.log({ nextSpriteOffset, commandsDataByteLength });
         const commandsDataView = new DataView(dataView.buffer.slice(spriteOffset + spriteDataViewOffset, spriteOffset + spriteDataViewOffset + commandsDataByteLength));
         _console$L.log("commandsDataView", commandsDataView);
@@ -9912,6 +9939,10 @@ function parseSpriteSheet(displayManager, dataView, name, includesHeader = true)
         if (combining) {
             sprite.combining = true;
         }
+        if (overhangLeft)
+            sprite.overhangLeft = overhangLeft;
+        if (overhangRight)
+            sprite.overhangRight = overhangRight;
         sprites.push(sprite);
     }
     _console$L.assertTypeWithError(name, "string");
@@ -10472,8 +10503,9 @@ onMissingCharacter) {
         }
         sprites[i].push({ sprite, spriteSheet, range });
         let newLineBreadth = lineBreadth + kerning;
+        const overhangs = getSpriteOverhangs(sprite, contextState);
         const spriteBreadth = isSpritesDirectionHorizontal
-            ? sprite.width
+            ? sprite.width - overhangs.before - overhangs.after
             : sprite.height;
         newLineBreadth += spriteBreadth;
         newLineBreadth += contextState.spritesSpacing;
@@ -10702,8 +10734,11 @@ function layoutExpandedSpriteLine(entries, contextState) {
             pendingAttach = undefined;
             return;
         }
-        placements.push({ sprite, along: cursor, across: acrossShift, isOverlay });
-        previous = { along: cursor, size };
+        const { before, after } = getSpriteOverhangs(sprite, contextState);
+        const overlap = previous ? previous.after + before : 0;
+        cursor -= overlap;
+        placements.push({ sprite, along: cursor, across: acrossShift, isOverlay, overlapsPrevious: overlap > 0 });
+        previous = { along: cursor, size, after };
         cursor += size + contextState.spritesSpacing;
     });
     const breadth = cursor - contextState.spritesSpacing;
@@ -10794,7 +10829,7 @@ function layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextS
         else {
             breadth = lineStart + spritesBreadthSign * lineBreadth + spritesDepthSign * contextState.spritesLineSpacing;
         }
-        return { entries, getRect };
+        return { entries, getRect, breadth: lineBreadths[lineIndex] };
     });
     return { lines, localSize, areSpritesDirectionsOrthogonal };
 }
@@ -10828,7 +10863,7 @@ function getSpriteLinesRuns(spriteLines, ranges, spriteSheets, contextState, get
     const { lines, localSize, areSpritesDirectionsOrthogonal } = layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextState);
     const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
     const runs = [];
-    lines.forEach(({ entries, getRect }) => {
+    lines.forEach(({ entries, getRect }, lineIndex) => {
         let current;
         const endRun = () => {
             if (!current)
@@ -10849,7 +10884,15 @@ function getSpriteLinesRuns(spriteLines, ranges, spriteSheets, contextState, get
                         spriteLine.push({ spriteSheetName, spriteNames: [entry] });
                     }
                 }
-                runs.push({ key: current.key, spriteLine, rect: getRect(span.from, span.to) });
+                const first = entriesToDraw.find(({ placement }) => placement && !placement.isOverlay)?.placement;
+                runs.push({
+                    key: current.key,
+                    spriteLine,
+                    rect: getRect(span.from, span.to),
+                    line: lineIndex,
+                    along: first?.along ?? span.from,
+                    across: first?.across ?? 0,
+                });
             }
             current = undefined;
         };
@@ -10863,7 +10906,97 @@ function getSpriteLinesRuns(spriteLines, ranges, spriteSheets, contextState, get
         });
         endRun();
     });
-    return { runs, localSize, areSpritesDirectionsOrthogonal };
+    return {
+        runs,
+        localSize,
+        areSpritesDirectionsOrthogonal,
+        lineBreadths: lines.map(({ breadth }) => breadth),
+    };
+}
+function mergeSpriteLineRunsByKey(runs, lineBreadths, spriteSheets, contextState, padLines) {
+    const { spritesSpacing } = contextState;
+    const byKey = new Map();
+    const pushEntry = (spriteLine, spriteSheetName, entry) => {
+        const subLine = spriteLine.at(-1);
+        if (subLine && subLine.spriteSheetName == spriteSheetName) {
+            subLine.spriteNames.push(entry);
+        }
+        else {
+            spriteLine.push({ spriteSheetName, spriteNames: [entry] });
+        }
+    };
+    const defaultSheetName = runs.find(({ spriteLine }) => spriteLine.length > 0)?.spriteLine[0].spriteSheetName;
+    const shiftOp = (along, across) => across == 0 ? { shift: along } : { shift: { along, across } };
+    runs.forEach((run) => {
+        let lines = byKey.get(run.key);
+        if (!lines) {
+            lines = lineBreadths.map(() => ({ spriteLine: [], cursor: 0, across: 0 }));
+            byKey.set(run.key, lines);
+        }
+        const line = lines[run.line];
+        const firstSheetName = run.spriteLine[0]?.spriteSheetName;
+        if (!firstSheetName)
+            return;
+        const expanded = getExpandedSpriteLines([run.spriteLine], spriteSheets)[0];
+        const runSprites = [];
+        let isAttachPending = false;
+        expanded.forEach((entry) => {
+            if (isSpriteOp(entry)) {
+                if (resolveSpriteOp(entry).attach)
+                    isAttachPending = true;
+            }
+            else {
+                if (!entry.combining && !isAttachPending)
+                    runSprites.push(entry);
+                isAttachPending = false;
+            }
+        });
+        const overlap = line.lastAfter != undefined && runSprites[0]
+            ? line.lastAfter + getSpriteOverhangs(runSprites[0], contextState).before
+            : 0;
+        const along = run.along - line.cursor + overlap;
+        const across = run.across - line.across;
+        if (along != 0 || across != 0) {
+            pushEntry(line.spriteLine, firstSheetName, shiftOp(along, across));
+        }
+        run.spriteLine.forEach(({ spriteSheetName, spriteNames }) => spriteNames.forEach((entry) => pushEntry(line.spriteLine, spriteSheetName, entry)));
+        line.cursor = run.along + layoutExpandedSpriteLine(expanded, contextState).breadth + spritesSpacing;
+        const lastSprite = runSprites.at(-1);
+        if (lastSprite)
+            line.lastAfter = getSpriteOverhangs(lastSprite, contextState).after;
+        line.across = run.across;
+        expanded.forEach((entry) => {
+            if (isSpriteOp(entry)) {
+                const op = resolveSpriteOp(entry);
+                if (!op.attach)
+                    line.across += op.across;
+            }
+        });
+    });
+    const merged = new Map();
+    byKey.forEach((lines, key) => {
+        if (padLines) {
+            lines.forEach((line, lineIndex) => {
+                const along = lineBreadths[lineIndex] + spritesSpacing - line.cursor;
+                if (along != 0) {
+                    const sheetName = line.spriteLine.at(-1)?.spriteSheetName ?? defaultSheetName;
+                    pushEntry(line.spriteLine, sheetName, shiftOp(along, 0));
+                }
+            });
+            merged.set(key, { spriteLines: lines.map(({ spriteLine }) => spriteLine), firstLine: 0 });
+        }
+        else {
+            const firstLine = lines.findIndex(({ spriteLine }) => spriteLine.length > 0);
+            let lastLine = lines.length - 1;
+            while (lastLine > firstLine && lines[lastLine].spriteLine.length == 0)
+                lastLine--;
+            merged.set(key, {
+                spriteLines: lines.slice(firstLine, lastLine + 1).map(({ spriteLine }) => spriteLine),
+                firstLine,
+            });
+        }
+    });
+    return merged;
 }
 function getExpandedSpriteLinesSize(expandedSpritesLines, contextState) {
     const localSize = { width: 0, height: 0 };
@@ -17114,7 +17247,7 @@ let DisplayCanvasHelper = (() => {
         }
         #bitmapCanvas = document.createElement("canvas");
         #bitmapContext;
-        async #drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState) {
+        async #drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState, isZeroTransparent = false) {
             this.#updateContext(contextState);
             const { bitmapScaleX, bitmapScaleY } = contextState;
             const width = bitmap.width * Math.abs(bitmapScaleX);
@@ -17135,7 +17268,6 @@ let DisplayCanvasHelper = (() => {
             const rawBitmapImageData = bitmapImageData.data;
             const startX = localBox.x;
             const startY = localBox.y;
-            const isZeroTransparent = this.#isDrawingOverlaySprite;
             bitmap.pixels.forEach((pixel, pixelIndex) => {
                 if (isZeroTransparent && pixel == 0) {
                     return;
@@ -17180,7 +17312,8 @@ let DisplayCanvasHelper = (() => {
                 height: bitmap.height,
                 numberOfColors: bitmap.numberOfColors,
             });
-            this.#rearDrawStack.push(() => this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState));
+            const isZeroTransparent = this.#isDrawingOverlaySprite;
+            this.#rearDrawStack.push(() => this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState, isZeroTransparent));
             this.#recordFrameCall("drawBitmap", [offsetX, offsetY, bitmap, sendImmediately, isSending]);
             if (this.device?.isConnected && !this.#ignoreDevice) {
                 await this.deviceDisplayManager.drawBitmap(offsetX, offsetY, bitmap, sendImmediately, isSending, this);
@@ -17481,7 +17614,7 @@ let DisplayCanvasHelper = (() => {
                 }
                 const lineStart = spriteOffset[breadthOffsetKey];
                 const { placements, breadth: lineLayoutBreadth } = layoutExpandedSpriteLine(_spritesLine, contextState);
-                placements.forEach(({ sprite, along, across, isOverlay }) => {
+                placements.forEach(({ sprite, along, across, isOverlay, overlapsPrevious }) => {
                     const _spriteOffset = {
                         x: spriteOffset.x,
                         y: spriteOffset.y,
@@ -17508,7 +17641,7 @@ let DisplayCanvasHelper = (() => {
                             break;
                     }
                     _spriteOffset[spriteAlignmentOffsetKey] += spritesDepthSign * across;
-                    this.#isDrawingOverlaySprite = isOverlay;
+                    this.#isDrawingOverlaySprite = isOverlay || Boolean(overlapsPrevious);
                     const spriteContextState = structuredClone(this.contextState);
                     this.#saveContextForSprite(_spriteOffset.x, _spriteOffset.y, sprite, spriteContextState);
                     sprite.commands.forEach((command) => {
@@ -18638,7 +18771,7 @@ async function drawSpriteTextWithHighlights(displayManager, offsetX, offsetY, st
         });
         return key;
     };
-    const { runs, localSize, areSpritesDirectionsOrthogonal } = getSpriteLinesRuns(spriteLines, ranges, spriteSheets, layoutState, getKey);
+    const { runs, localSize, areSpritesDirectionsOrthogonal, lineBreadths } = getSpriteLinesRuns(spriteLines, ranges, spriteSheets, layoutState, getKey);
     _console$F.assertWithError(areSpritesDirectionsOrthogonal, "highlights need the lines to go across the text (eg setSpritesDirection(\"right\") with lines going down)");
     const usedColorIndices = new Set([textColorIndex, holeColorIndex]);
     highlights.forEach(({ backgroundColorIndex, colorIndex }) => {
@@ -18663,6 +18796,8 @@ async function drawSpriteTextWithHighlights(displayManager, offsetX, offsetY, st
     queue(displayManager.setSpritesLineDirection(state.spritesLineDirection, false, isSending));
     queue(displayManager.setSpritesAlignment(state.spritesAlignment, false, isSending));
     queue(displayManager.setSpritesSpacing(state.spritesSpacing, false, isSending));
+    queue(displayManager.setSpritesLineSpacing(state.spritesLineSpacing, false, isSending));
+    queue(displayManager.setSpritesLineAlignment(state.spritesLineAlignment, false, isSending));
     queue(displayManager.setHorizontalAlignment("start", false, isSending));
     queue(displayManager.setVerticalAlignment("start", false, isSending));
     highlights.forEach((highlight) => {
@@ -18677,11 +18812,21 @@ async function drawSpriteTextWithHighlights(displayManager, offsetX, offsetY, st
     if (highlights.length > 0) {
         queue(displayManager.selectFillColor(state.fillColorIndex, false, isSending));
     }
-    runs.forEach(({ key, spriteLine, rect }) => {
+    const padLines = !(state.spritesDirection == "right" &&
+        state.spritesLineDirection == "down" &&
+        state.spritesLineAlignment == "start");
+    const merged = mergeSpriteLineRunsByKey(runs, lineBreadths, spriteSheets, layoutState, padLines);
+    const blockX = -localSize.width / 2;
+    const blockY = -localSize.height / 2;
+    const lineAdvance = layoutState.spritesLineHeight + layoutState.spritesLineSpacing;
+    [...merged.keys()]
+        .sort((a, b) => a - b)
+        .forEach((key) => {
+        const { spriteLines: keySpriteLines, firstLine } = merged.get(key);
         const highlight = highlights[key];
         queue(displayManager.selectSpriteColor(0, highlight ? highlight.backgroundColorIndex : holeColorIndex, false, isSending));
         queue(displayManager.selectSpriteColor(1, highlight?.colorIndex ?? textColorIndex, false, isSending));
-        queue(displayManager.drawSprites(rect.x, rect.y, [spriteLine], false, isSending));
+        queue(displayManager.drawSprites(blockX, blockY + firstLine * lineAdvance, keySpriteLines, false, isSending));
     });
     queue(displayManager.endSprite(previousPairs.length > 0 ? false : sendImmediately, isSending));
     if (previousPairs.length > 0) {

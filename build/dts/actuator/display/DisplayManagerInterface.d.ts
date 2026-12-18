@@ -224,7 +224,7 @@ export type DrawSpriteTextOptions = {
      * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
      * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
      * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
-     * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 70 bytes more
+     * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 55 bytes more
      * for one highlight on one line), so use it for what's meant to stand out
      * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
      */
@@ -247,8 +247,9 @@ export type DisplaySpritesHighlight = {
 export declare function getDrawSpriteTextOptions(displayManager: DisplayManagerInterface, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[]): DrawSpriteTextOptions;
 /**
  * drawSpriteText with highlights: inside a sprite the size of the text, a rectangle behind each highlighted part
- * of each line, then the text in runs, each with its own text and hole colors (glyphs draw their holes in their color
- * 0). The palette slots used are mapped to themselves for the sprite (blank sprites draw through the sprite colors),
+ * of each line, then the text with each part's text and hole colors (glyphs draw their holes in their color 0): one
+ * drawSprites per set of colors (the rest of the text, then each highlight), the parts in between skipped with shift
+ * ops. The palette slots used are mapped to themselves for the sprite (blank sprites draw through the sprite colors),
  * and put back after
  */
 export declare function drawSpriteTextWithHighlights(displayManager: DisplayManagerInterface, offsetX: number, offsetY: number, string: string, options: DrawSpriteTextOptions, isDrawingBlankSprite: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;

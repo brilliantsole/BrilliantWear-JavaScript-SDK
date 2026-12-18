@@ -822,7 +822,7 @@ type DrawSpriteTextOptions = {
      * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
      * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
      * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
-     * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 70 bytes more
+     * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 55 bytes more
      * for one highlight on one line), so use it for what's meant to stand out
      * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
      */
@@ -1191,6 +1191,14 @@ type DisplaySprite = {
     markAbove?: boolean;
     /** (letters from fontToSpriteSheet) taller than the x-height (capitals, ascenders): marks above it are raised */
     tall?: boolean;
+    /**
+     * px of the sprite's left edge past where its advance starts, eg the entry stroke of a cursive letter, or a "j"'s
+     * tail (from fontToSpriteSheet). Sprites going left or right advance by width - overhangLeft - overhangRight, so
+     * the overhang overlaps the previous sprite like canvas text does. Up to 255
+     */
+    overhangLeft?: number;
+    /** px of the sprite's right edge past where its advance ends (eg a cursive letter's exit stroke). Up to 255 */
+    overhangRight?: number;
     commands: DisplayContextCommand[];
 };
 type DisplaySpriteSheetPalette = {
@@ -1421,6 +1429,12 @@ type DisplaySpriteLineRun<Key> = {
     /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
     spriteLine: DisplaySpriteLine;
     rect: DisplaySpriteRangeRect;
+    /** the line it's on */
+    line: number;
+    /** where its first sprite starts along the line, from the line's start (before line alignment) */
+    along: number;
+    /** the line's across offset (from shift ops) at its first sprite */
+    across: number;
 };
 /**
  * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
@@ -1433,6 +1447,7 @@ declare function getSpriteLinesRuns<Key>(spriteLines: DisplaySpriteLines, ranges
         height: number;
     };
     areSpritesDirectionsOrthogonal: boolean;
+    lineBreadths: number[];
 };
 type DisplaySpriteLinesMetrics = {
     localSize: DisplaySize;

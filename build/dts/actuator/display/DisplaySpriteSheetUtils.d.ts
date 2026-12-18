@@ -55,6 +55,14 @@ export type DisplaySprite = {
     markAbove?: boolean;
     /** (letters from fontToSpriteSheet) taller than the x-height (capitals, ascenders): marks above it are raised */
     tall?: boolean;
+    /**
+     * px of the sprite's left edge past where its advance starts, eg the entry stroke of a cursive letter, or a "j"'s
+     * tail (from fontToSpriteSheet). Sprites going left or right advance by width - overhangLeft - overhangRight, so
+     * the overhang overlaps the previous sprite like canvas text does. Up to 255
+     */
+    overhangLeft?: number;
+    /** px of the sprite's right edge past where its advance ends (eg a cursive letter's exit stroke). Up to 255 */
+    overhangRight?: number;
     commands: DisplayContextCommand[];
 };
 export type DisplaySpriteSheetPalette = {
@@ -94,6 +102,14 @@ export declare const spriteHeaderLength: number;
 /** top bit of a sprite's serialized width marks it as combining */
 export declare const spriteCombiningFlag = 32768;
 export declare const spriteWidthMask = 32767;
+/** top bit of a sprite's serialized height: overhangLeft u8 and overhangRight u8 follow it */
+export declare const spriteOverhangFlag = 32768;
+export declare const spriteHeightMask = 32767;
+/** the overhang a sprite has before and after it along the sprites direction (only left and right have any) */
+export declare function getSpriteOverhangs(sprite: DisplaySprite, contextState: DisplayContextState): {
+    before: number;
+    after: number;
+};
 export declare const spriteOpIndex = 255;
 export declare function isSpriteOp(entry: unknown): entry is DisplaySpriteOp;
 export type DisplayResolvedSpriteOp = {
@@ -338,10 +354,17 @@ export type DisplaySpritePlacement = {
     across: number;
     /** drawn over the previous sprite (combining sprite or attach op) */
     isOverlay: boolean;
+    /**
+     * overlaps the previous sprite (their overhangs): drawn with bitmap 0 values transparent, like an overlay, so it
+     * doesn't erase the previous sprite's overhang
+     */
+    overlapsPrevious?: boolean;
 };
 /**
  * lays out one sprite line the same way the firmware does:
- * - sprites advance by their breadth + spritesSpacing
+ * - sprites advance by their breadth + spritesSpacing, less their overhang: a sprite after another overlaps it by
+ *   the previous sprite's overhang after it plus its own overhang before it (see DisplaySprite.overhangLeft), so
+ *   glyphs advance like canvas text. The first sprite of a line starts at the line's start
  * - shift ops move the cursor (along) or the rest of the line (across)
  * - combining sprites, and the sprite after an attach op, are centered over the previous
  *   non-overlay sprite without advancing (so several can stack on one base)
@@ -383,6 +406,12 @@ export type DisplaySpriteLineRun<Key> = {
     /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
     spriteLine: DisplaySpriteLine;
     rect: DisplaySpriteRangeRect;
+    /** the line it's on */
+    line: number;
+    /** where its first sprite starts along the line, from the line's start (before line alignment) */
+    along: number;
+    /** the line's across offset (from shift ops) at its first sprite */
+    across: number;
 };
 /**
  * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
@@ -395,7 +424,21 @@ export declare function getSpriteLinesRuns<Key>(spriteLines: DisplaySpriteLines,
         height: number;
     };
     areSpritesDirectionsOrthogonal: boolean;
+    lineBreadths: number[];
 };
+/**
+ * The runs (getSpriteLinesRuns) with the same key as one sprite lines each, so each key is one drawSprites: each run
+ * is moved to where it was with a shift op (along to its start, and across to the line's across offset there).
+ * Drawn at the text block's top-left corner (horizontal/vertical alignment "start"), with the same layout state, each
+ * sprite lands where drawing the whole text puts it. With `padLines`, every line is there and as long as the text's
+ * (a shift op at its end), so the block is the same size and lines align the same (needed unless the sprites go right,
+ * lines go down and line alignment is "start"); without it, the empty lines before and after are left out and
+ * `firstLine` says which line the sprite lines start at
+ */
+export declare function mergeSpriteLineRunsByKey<Key>(runs: DisplaySpriteLineRun<Key>[], lineBreadths: number[], spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, padLines: boolean): Map<Key, {
+    spriteLines: DisplaySpriteLines;
+    firstLine: number;
+}>;
 export declare function getExpandedSpriteLinesSize(expandedSpritesLines: DisplayExpandedSpriteLineEntry[][], contextState: DisplayContextState): {
     localSize: {
         width: number;

@@ -733,6 +733,8 @@ const PAD_CSS_HEIGHT = 340;
 const DEMO_FADE_MS = 1200;
 
 const isDemo = () => document.body.classList.contains("demo");
+/** demo mode can be light; everything else draws on a dark pad */
+const isLightPad = () => isDemo() && settings.demoTheme == "light";
 
 function resizePad() {
   const size = getDisplaySize();
@@ -810,6 +812,8 @@ function drawPad() {
   const { width, height } = padCanvas;
   const ratio = window.devicePixelRatio || 1;
   padContext.clearRect(0, 0, width, height);
+  /** stroke color (rgb triplet) for the current pad background */
+  const ink = isLightPad() ? "20,20,28" : "255,255,255";
 
   // heatmap cells
   const heatmap = live.heatmap;
@@ -833,7 +837,7 @@ function drawPad() {
         const [cx, cy] = mmToCanvas(center);
         const amount = Math.min(1, Math.max(0, value) * 4);
         padContext.fillStyle = `rgba(255, 90, 40, ${amount * 0.55})`;
-        padContext.strokeStyle = "rgba(255,255,255,0.08)";
+        padContext.strokeStyle = `rgba(${ink},0.08)`;
         padContext.lineWidth = 1;
         padContext.fillRect(
           cx - pixelWidth / 2,
@@ -863,17 +867,17 @@ function drawPad() {
     if (!isDemo()) {
       drawStrokes(getStrokes(pending, otherSource), "rgba(80, 200, 255, 0.35)", 2 * ratio);
     }
-    drawStrokes(getStrokes(pending), "white", (isDemo() ? 6 : 4) * ratio);
+    drawStrokes(getStrokes(pending), `rgb(${ink})`, (isDemo() ? 6 : 4) * ratio);
   } else if (lastGlyph) {
     if (isDemo()) {
       // finished letters fade out so the pad is clean for the next one
       const fade = 1 - (now() - lastGlyph.time) / DEMO_FADE_MS;
       if (fade > 0) {
-        drawStrokes(lastGlyph.strokes, `rgba(255,255,255,${0.9 * fade})`, 6 * ratio);
+        drawStrokes(lastGlyph.strokes, `rgba(${ink},${0.9 * fade})`, 6 * ratio);
         requestDraw();
       }
     } else {
-      drawStrokes(lastGlyph.strokes, "rgba(255,255,255,0.3)", 4 * ratio);
+      drawStrokes(lastGlyph.strokes, `rgba(${ink},0.3)`, 4 * ratio);
     }
   }
 
@@ -1179,6 +1183,21 @@ let demoTextLength = 0;
 let demoHintTimeout;
 
 demoTitle.textContent = settings.demoTitle ?? "";
+
+const demoThemeButton = $("#demoTheme");
+function applyDemoTheme() {
+  const isLight = settings.demoTheme == "light";
+  demoView.classList.toggle("light", isLight);
+  demoThemeButton.textContent = isLight ? "dark mode" : "light mode";
+  requestDraw();
+}
+function toggleDemoTheme() {
+  settings.demoTheme = settings.demoTheme == "light" ? "dark" : "light";
+  saveSettings();
+  applyDemoTheme();
+}
+demoThemeButton.addEventListener("click", toggleDemoTheme);
+applyDemoTheme();
 demoTitle.addEventListener("input", () => {
   settings.demoTitle = demoTitle.textContent;
   saveSettings();
@@ -1270,6 +1289,9 @@ document.addEventListener("keydown", (event) => {
       break;
     case "f":
       $("#demoFullscreen").click();
+      break;
+    case "t":
+      toggleDemoTheme();
       break;
   }
 });

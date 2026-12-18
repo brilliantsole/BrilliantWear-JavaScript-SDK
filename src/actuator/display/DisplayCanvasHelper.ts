@@ -4862,6 +4862,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     offsetY: number,
     bitmap: DisplayBitmap,
     contextState: DisplayContextState,
+    isZeroTransparent = false,
   ) {
     this.#updateContext(contextState);
 
@@ -4903,7 +4904,6 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
     const startX = localBox.x;
     const startY = localBox.y;
-    const isZeroTransparent = this.#isDrawingOverlaySprite;
     bitmap.pixels.forEach((pixel, pixelIndex) => {
       if (isZeroTransparent && pixel == 0) {
         return; // stays fully transparent (createImageData is zeroed)
@@ -4967,8 +4967,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       height: bitmap.height,
       numberOfColors: bitmap.numberOfColors,
     });
+    // (read now: the bitmap is drawn later, when the flag is no longer set)
+    const isZeroTransparent = this.#isDrawingOverlaySprite;
     this.#rearDrawStack.push(() =>
-      this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState),
+      this.#drawBitmapToCanvas(offsetX, offsetY, bitmap, contextState, isZeroTransparent),
     );
     this.#recordFrameCall("drawBitmap", [offsetX, offsetY, bitmap, sendImmediately, isSending]);
     if (this.device?.isConnected && !this.#ignoreDevice) {
@@ -5399,7 +5401,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       const lineStart = spriteOffset[breadthOffsetKey];
       const { placements, breadth: lineLayoutBreadth } =
         layoutExpandedSpriteLine(_spritesLine, contextState);
-      placements.forEach(({ sprite, along, across, isOverlay }) => {
+      placements.forEach(({ sprite, along, across, isOverlay, overlapsPrevious }) => {
         const _spriteOffset = {
           x: spriteOffset.x,
           y: spriteOffset.y,
@@ -5429,8 +5431,9 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
         }
         _spriteOffset[spriteAlignmentOffsetKey] += spritesDepthSign * across;
 
-        // like the firmware, bitmap 0 values are transparent in overlaid sprites
-        this.#isDrawingOverlaySprite = isOverlay;
+        // like the firmware, bitmap 0 values are transparent in overlaid sprites (and ones overlapping the previous
+        // sprite, so they don't erase its overhang)
+        this.#isDrawingOverlaySprite = isOverlay || Boolean(overlapsPrevious);
         const spriteContextState = structuredClone(this.contextState);
         this.#saveContextForSprite(
           _spriteOffset.x,

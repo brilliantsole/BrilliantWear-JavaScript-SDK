@@ -378,6 +378,40 @@
           text-align: center;
         }
       }
+      /* light demo theme */
+      #demoView.light {
+        background: radial-gradient(circle at 25% 45%, #ffffff, #e8e8ee 75%);
+        color: #15151c;
+      }
+      #demoView.light .demo-title {
+        color: #5a5a66;
+      }
+      #demoView.light .demo-title:empty:hover::before,
+      #demoView.light .demo-title:empty:focus::before {
+        color: #aaa;
+      }
+      #demoView.light #pad {
+        background: #fbfbfd;
+        box-shadow:
+          0 0 0 1px rgba(0, 0, 0, 0.1),
+          0 20px 50px rgba(0, 0, 0, 0.12);
+      }
+      #demoView.light #demoPop {
+        color: #15151c;
+        text-shadow: 0 0 30px rgba(229, 72, 77, 0.55);
+      }
+      #demoView.light .demo-text .new {
+        color: #e5484d;
+      }
+      #demoView.light .demo-hint {
+        color: #999;
+      }
+      #demoView.light .demo-controls button {
+        color-scheme: light;
+      }
+      #demoView:not(.light) .demo-controls button {
+        color-scheme: dark;
+      }
       .hidden {
         display: none !important;
       }
@@ -394,6 +428,7 @@
       <div class="demo-controls">
         <button id="demoConnect">connect ring</button>
         <button id="demoClear">clear text</button>
+        <button id="demoTheme">light mode</button>
         <button id="demoFullscreen">fullscreen</button>
         <button id="demoExit">exit demo</button>
       </div>
@@ -413,7 +448,7 @@
         </div>
       </div>
       <div id="demoHint" class="demo-hint">
-        Esc to exit · Backspace removes a letter · Delete clears the text ·
+        Esc to exit · T toggles light/dark · Backspace removes a letter · Delete clears the text ·
         hover the top-right corner for controls · click the top-left to add
         a title
       </div>

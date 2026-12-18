@@ -76,6 +76,8 @@ const settings = {
   fontName: "",
   fontSize: 36,
   render: "vector",
+  style: "fill", // "fill" or "stroke" (outlines), like ctx.fillText / ctx.strokeText
+  lineWidth: 1, // px, the outline's width for style "stroke", like ctx.lineWidth
   spacing: "font",
   monospace: false,
   kerning: false,
@@ -172,7 +174,15 @@ let numberOfUploads = 0;
 /** the sheets text is drawn with (only these, even if the device has others) */
 const getSheets = () => Object.fromEntries([baseSheet, extraSheet].filter(Boolean).map((sheet) => [sheet.name, sheet]));
 
-/** the selected font first, then the language's font, then any other added fonts (like CSS font-family) */
+/** whether a font has every letter of the language's sample text */
+const hasLanguageLetters = (font, language) =>
+  [...languages[language].text.matchAll(/\p{L}/gu)].every(([letter]) => font.charToGlyphIndex(letter) > 0);
+
+/**
+ * The selected font first, then the language's font, then any other added fonts (like CSS font-family). If the
+ * selected font doesn't have the language's letters (eg a cursive Latin font with Korean), the language's font goes
+ * first, so the text's punctuation and spaces match its letters instead of coming from the selected font
+ */
 const getFontList = async (characters) => {
   const font = fonts[settings.fontName];
   const { family } = languages[settings.language];
@@ -187,7 +197,10 @@ const getFontList = async (characters) => {
       console.error(`couldn't load ${family}`, error);
     }
   }
-  return [font, ...languageFonts, ...Object.values(fonts).filter((other) => other != font)];
+  const otherFonts = Object.values(fonts).filter((other) => other != font);
+  return font && hasLanguageLetters(font, settings.language)
+    ? [font, ...languageFonts, ...otherFonts]
+    : [...languageFonts, font, ...otherFonts].filter(Boolean);
 };
 
 /** builds a sheet from the fonts with these settings */
@@ -201,6 +214,8 @@ const buildSheet = async (name, characters) => {
     characterSet: "all", // any language...
     characters, // ...but only these characters
     render: settings.render, // "vector" or "bitmap"
+    style: settings.style, // "fill" or "stroke": a sheet is one or the other
+    lineWidth: settings.lineWidth, // (style "stroke") wider outlines make wider sprites
     spacing: settings.spacing, // "font": glyphs spaced like ctx.fillText, "centered": centered in their width
     monospace: settings.monospace, // every character as wide as the widest (clocks, counters)
     // "decomposed" (the default): accented letters as letter + accent sprites, drawn over each other on the device,
@@ -416,6 +431,23 @@ document.getElementById("addFont").addEventListener("input", async (event) => {
   }
   event.target.value = "";
 });
+// script (cursive) fonts from Google Fonts, to see how joined letters come out: the font's Latin file
+document.getElementById("scriptFont").addEventListener("input", async (event) => {
+  const family = event.target.value;
+  event.target.value = "";
+  if (!family) return;
+  setStatus(`loading ${family}`);
+  try {
+    const css = await (await fetch(`https://fonts.googleapis.com/css2?family=${family.replaceAll(" ", "+")}`)).text();
+    // one @font-face per set of characters, each after a comment naming it ("/* latin */")
+    const latin = css.split("/* ").find((block) => block.startsWith("latin */"));
+    const url = latin?.match(/url\((https:[^)]+)\)/)?.[1];
+    if (!url) throw new Error("no Latin font file");
+    await addFont(await (await fetch(url)).arrayBuffer(), family);
+  } catch (error) {
+    setStatus(`couldn't load ${family}: ${error.message}`);
+  }
+});
 
 // LANGUAGE PICKER
 
@@ -463,6 +495,11 @@ const bindInput = (key, onChange) => {
 };
 
 const redraw = () => display.draw();
+// the line width only applies to outlines
+const updateLineWidthInput = () => {
+  document.getElementById("lineWidth").disabled = settings.style != "stroke";
+};
+updateLineWidthInput();
 // typing: draw right away with the sheets there are, and add any new characters to the extra sheet
 bindInput("text", () => {
   redraw();
@@ -471,6 +508,11 @@ bindInput("text", () => {
 // anything that changes how glyphs look: new sheets
 bindInput("fontSize", scheduleRebuildSheets);
 bindInput("render", rebuildSheets);
+bindInput("style", () => {
+  updateLineWidthInput();
+  rebuildSheets();
+});
+bindInput("lineWidth", scheduleRebuildSheets);
 bindInput("spacing", rebuildSheets);
 bindInput("monospace", rebuildSheets);
 bindInput("diacritics", rebuildSheets);

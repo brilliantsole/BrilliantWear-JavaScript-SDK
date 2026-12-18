@@ -89,6 +89,16 @@
         <input id="addFont" type="file" accept=".ttf,.otf,.woff,.woff2" multiple />
       </label>
       <label>
+        add a script (cursive) font
+        <select id="scriptFont">
+          <option value="">from Google Fonts...</option>
+          <option>Pacifico</option>
+          <option>Dancing Script</option>
+          <option>Great Vibes</option>
+          <option>Sacramento</option>
+        </select>
+      </label>
+      <label>
         <span>font size (<span id="fontSizeValue"></span>px)</span>
         <input id="fontSize" type="range" min="12" max="96" step="1" value="36" />
       </label>
@@ -98,6 +108,17 @@
           <option value="vector">vector (paths)</option>
           <option value="bitmap">bitmap</option>
         </select>
+      </label>
+      <label>
+        style
+        <select id="style">
+          <option value="fill">fill</option>
+          <option value="stroke">stroke (outlines)</option>
+        </select>
+      </label>
+      <label>
+        <span>line width (<span id="lineWidthValue"></span>px)</span>
+        <input id="lineWidth" type="range" min="1" max="8" step="1" value="1" />
       </label>
       <label>
         glyph spacing

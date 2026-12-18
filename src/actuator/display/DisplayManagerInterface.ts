@@ -34,6 +34,7 @@ import {
   getSpriteLinesLineHeight,
   getSpriteLinesRangeRects,
   getSpriteLinesRuns,
+  mergeSpriteLineRunsByKey,
   DisplaySpriteRange,
 } from "./DisplaySpriteSheetUtils.ts";
 import {
@@ -1857,7 +1858,7 @@ export type DrawSpriteTextOptions = {
    * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
    * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
    * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
-   * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 70 bytes more
+   * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 55 bytes more
    * for one highlight on one line), so use it for what's meant to stand out
    * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
    */
@@ -1912,8 +1913,9 @@ export function getDrawSpriteTextOptions(
 
 /**
  * drawSpriteText with highlights: inside a sprite the size of the text, a rectangle behind each highlighted part
- * of each line, then the text in runs, each with its own text and hole colors (glyphs draw their holes in their color
- * 0). The palette slots used are mapped to themselves for the sprite (blank sprites draw through the sprite colors),
+ * of each line, then the text with each part's text and hole colors (glyphs draw their holes in their color 0): one
+ * drawSprites per set of colors (the rest of the text, then each highlight), the parts in between skipped with shift
+ * ops. The palette slots used are mapped to themselves for the sprite (blank sprites draw through the sprite colors),
  * and put back after
  */
 export async function drawSpriteTextWithHighlights(
@@ -1969,7 +1971,7 @@ export async function drawSpriteTextWithHighlights(
     });
     return key;
   };
-  const { runs, localSize, areSpritesDirectionsOrthogonal } = getSpriteLinesRuns(
+  const { runs, localSize, areSpritesDirectionsOrthogonal, lineBreadths } = getSpriteLinesRuns(
     spriteLines,
     ranges,
     spriteSheets,
@@ -2017,6 +2019,8 @@ export async function drawSpriteTextWithHighlights(
   queue(displayManager.setSpritesLineDirection(state.spritesLineDirection, false, isSending));
   queue(displayManager.setSpritesAlignment(state.spritesAlignment, false, isSending));
   queue(displayManager.setSpritesSpacing(state.spritesSpacing, false, isSending));
+  queue(displayManager.setSpritesLineSpacing(state.spritesLineSpacing, false, isSending));
+  queue(displayManager.setSpritesLineAlignment(state.spritesLineAlignment, false, isSending));
   queue(displayManager.setHorizontalAlignment("start", false, isSending));
   queue(displayManager.setVerticalAlignment("start", false, isSending));
   // the backgrounds, in order (later ones over earlier ones)
@@ -2042,12 +2046,27 @@ export async function drawSpriteTextWithHighlights(
   if (highlights.length > 0) {
     queue(displayManager.selectFillColor(state.fillColorIndex, false, isSending));
   }
-  runs.forEach(({ key, spriteLine, rect }) => {
-    const highlight = highlights[key];
-    queue(displayManager.selectSpriteColor(0, highlight ? highlight.backgroundColorIndex : holeColorIndex, false, isSending));
-    queue(displayManager.selectSpriteColor(1, highlight?.colorIndex ?? textColorIndex, false, isSending));
-    queue(displayManager.drawSprites(rect.x, rect.y, [spriteLine], false, isSending));
-  });
+  // one drawSprites per set of colors, from the block's top-left corner (as drawing the whole text). Lines are padded
+  // to the text's widths unless they go right and down from the start: then the empty lines before are skipped instead
+  const padLines = !(
+    state.spritesDirection == "right" &&
+    state.spritesLineDirection == "down" &&
+    state.spritesLineAlignment == "start"
+  );
+  const merged = mergeSpriteLineRunsByKey(runs, lineBreadths, spriteSheets, layoutState, padLines);
+  // (not rounded: like drawing the whole text, which places the block by its center)
+  const blockX = -localSize.width / 2;
+  const blockY = -localSize.height / 2;
+  const lineAdvance = layoutState.spritesLineHeight + layoutState.spritesLineSpacing;
+  [...merged.keys()]
+    .sort((a, b) => a - b) // the rest of the text first, then the highlights in order
+    .forEach((key) => {
+      const { spriteLines: keySpriteLines, firstLine } = merged.get(key)!;
+      const highlight = highlights[key];
+      queue(displayManager.selectSpriteColor(0, highlight ? highlight.backgroundColorIndex : holeColorIndex, false, isSending));
+      queue(displayManager.selectSpriteColor(1, highlight?.colorIndex ?? textColorIndex, false, isSending));
+      queue(displayManager.drawSprites(blockX, blockY + firstLine * lineAdvance, keySpriteLines, false, isSending));
+    });
   queue(displayManager.endSprite(previousPairs.length > 0 ? false : sendImmediately, isSending));
   if (previousPairs.length > 0) {
     queue(displayManager.selectSpriteColors(previousPairs, sendImmediately, isSending));

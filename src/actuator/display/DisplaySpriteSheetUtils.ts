@@ -82,6 +82,14 @@ export type DisplaySprite = {
   markAbove?: boolean;
   /** (letters from fontToSpriteSheet) taller than the x-height (capitals, ascenders): marks above it are raised */
   tall?: boolean;
+  /**
+   * px of the sprite's left edge past where its advance starts, eg the entry stroke of a cursive letter, or a "j"'s
+   * tail (from fontToSpriteSheet). Sprites going left or right advance by width - overhangLeft - overhangRight, so
+   * the overhang overlaps the previous sprite like canvas text does. Up to 255
+   */
+  overhangLeft?: number;
+  /** px of the sprite's right edge past where its advance ends (eg a cursive letter's exit stroke). Up to 255 */
+  overhangRight?: number;
   commands: DisplayContextCommand[];
 };
 export type DisplaySpriteSheetPalette = {
@@ -122,6 +130,20 @@ export const spriteHeaderLength = 2 * 2; // width, height
 /** top bit of a sprite's serialized width marks it as combining */
 export const spriteCombiningFlag = 0x8000;
 export const spriteWidthMask = 0x7fff;
+/** top bit of a sprite's serialized height: overhangLeft u8 and overhangRight u8 follow it */
+export const spriteOverhangFlag = 0x8000;
+export const spriteHeightMask = 0x7fff;
+/** the overhang a sprite has before and after it along the sprites direction (only left and right have any) */
+export function getSpriteOverhangs(sprite: DisplaySprite, contextState: DisplayContextState) {
+  if (!isDirectionHorizontal(contextState.spritesDirection)) {
+    return { before: 0, after: 0 };
+  }
+  const left = sprite.overhangLeft ?? 0;
+  const right = sprite.overhangRight ?? 0;
+  return isDirectionPositive(contextState.spritesDirection)
+    ? { before: left, after: right }
+    : { before: right, after: left };
+}
 
 // drawSprites ops (must match the firmware): a sprite index of 255 is followed by an op byte
 //   1sssssss            shift along by a signed 7-bit value
@@ -262,10 +284,17 @@ export function serializeSpriteSheet(
       displayManager,
       sprite.commands,
     );
-    const dataView = new DataView(new ArrayBuffer(spriteHeaderLength));
+    const overhangLeft = Math.max(0, Math.min(255, Math.round(sprite.overhangLeft ?? 0)));
+    const overhangRight = Math.max(0, Math.min(255, Math.round(sprite.overhangRight ?? 0)));
+    const hasOverhang = overhangLeft > 0 || overhangRight > 0;
+    const dataView = new DataView(new ArrayBuffer(spriteHeaderLength + (hasOverhang ? 2 : 0)));
     _console.assertWithError(
       sprite.width <= spriteWidthMask,
       `sprite "${sprite.name}" width ${sprite.width} exceeds ${spriteWidthMask}`,
+    );
+    _console.assertWithError(
+      sprite.height <= spriteHeightMask,
+      `sprite "${sprite.name}" height ${sprite.height} exceeds ${spriteHeightMask}`,
     );
     dataView.setUint16(
       0,
@@ -273,7 +302,11 @@ export function serializeSpriteSheet(
         (sprite.combining ? spriteCombiningFlag : 0),
       true,
     );
-    dataView.setUint16(2, sprite.height, true);
+    dataView.setUint16(2, (sprite.height & spriteHeightMask) | (hasOverhang ? spriteOverhangFlag : 0), true);
+    if (hasOverhang) {
+      dataView.setUint8(4, overhangLeft);
+      dataView.setUint8(5, overhangRight);
+    }
     const serializedSprite = concatenateArrayBuffers(dataView, commandsData);
     _console.log("serializedSprite", sprite, serializedSprite, { spriteIndex });
     return serializedSprite;
@@ -347,11 +380,18 @@ export function parseSpriteSheet(
     const width = rawWidth & spriteWidthMask;
     const combining = (rawWidth & spriteCombiningFlag) != 0;
     spriteDataViewOffset += 2;
-    const height = dataView.getUint16(
+    const rawHeight = dataView.getUint16(
       spriteOffset + spriteDataViewOffset,
       true,
     );
+    const height = rawHeight & spriteHeightMask;
     spriteDataViewOffset += 2;
+    let overhangLeft = 0;
+    let overhangRight = 0;
+    if (rawHeight & spriteOverhangFlag) {
+      overhangLeft = dataView.getUint8(spriteOffset + spriteDataViewOffset++);
+      overhangRight = dataView.getUint8(spriteOffset + spriteDataViewOffset++);
+    }
     _console.log({
       width,
       height,
@@ -361,7 +401,7 @@ export function parseSpriteSheet(
       ? dataView.byteLength
       : dataView.getUint16(offset, true) + baseOffset;
     const commandsDataByteLength =
-      nextSpriteOffset - spriteOffset - spriteHeaderLength;
+      nextSpriteOffset - spriteOffset - spriteDataViewOffset;
     _console.log({ nextSpriteOffset, commandsDataByteLength });
 
     const commandsDataView = new DataView(
@@ -387,6 +427,8 @@ export function parseSpriteSheet(
     if (combining) {
       sprite.combining = true;
     }
+    if (overhangLeft) sprite.overhangLeft = overhangLeft;
+    if (overhangRight) sprite.overhangRight = overhangRight;
     sprites.push(sprite);
   }
 
@@ -2039,6 +2081,11 @@ export async function fontToSpriteSheet(
               y: Math.round(y),
             }));
             if (isSegments) {
+              // a contour of fewer than 3 distinct points (some fonts have them, eg Great Vibes) encloses nothing
+              const distinctPoints = new Set(controlPoints.map(({ x, y }) => `${x},${y}`));
+              if (distinctPoints.size < 3) {
+                return;
+              }
               commands.push({
                 type: "drawPolygon",
                 points: controlPoints,
@@ -2134,6 +2181,18 @@ export async function fontToSpriteSheet(
         const commands = await buildCommands(spriteWidth, inkLeft, inkTop);
         const isTall = hasInk && isGlyphTall(font, glyph);
 
+        // how far the sprite reaches past the glyph's advance on each side (ink outside it, and an outline's half
+        // width), so drawn text advances by the font's advance like canvas text: "font" spacing only (monospace and
+        // "centered" sprites advance by their width)
+        let overhangLeft = 0;
+        let overhangRight = 0;
+        if (options.spacing == "font" && monospaceWidth == undefined && hasInk) {
+          const advance = (glyph.advanceWidth ?? 0) * fontScale;
+          const roundedAdvance = isJoined ? Math.floor(advance) : Math.round(advance);
+          overhangLeft = Math.max(0, Math.min(255, Math.round(-fontBoxLeft * fontScale + strokeWidth / 2)));
+          overhangRight = Math.max(0, Math.min(255, spriteWidth - overhangLeft - roundedAdvance));
+        }
+
         names.forEach((name) => {
           kerningGlyphs.set(name, { font, glyph });
           const sprite: DisplaySprite = {
@@ -2142,6 +2201,8 @@ export async function fontToSpriteSheet(
             width: spriteWidth,
             height: spriteHeight,
           };
+          if (overhangLeft) sprite.overhangLeft = overhangLeft;
+          if (overhangRight) sprite.overhangRight = overhangRight;
           if (isTall && /\p{L}/u.test(name)) {
             sprite.tall = true;
           }
@@ -2495,8 +2556,10 @@ export function textToSpriteLinesWithRanges(
     sprites[i].push({ sprite, spriteSheet, range });
 
     let newLineBreadth = lineBreadth + kerning;
+    // (its advance: overhangs overlap the sprites next to it)
+    const overhangs = getSpriteOverhangs(sprite, contextState);
     const spriteBreadth = isSpritesDirectionHorizontal
-      ? sprite.width
+      ? sprite.width - overhangs.before - overhangs.after
       : sprite.height;
     newLineBreadth += spriteBreadth;
     newLineBreadth += contextState.spritesSpacing;
@@ -2775,10 +2838,17 @@ export type DisplaySpritePlacement = {
   across: number;
   /** drawn over the previous sprite (combining sprite or attach op) */
   isOverlay: boolean;
+  /**
+   * overlaps the previous sprite (their overhangs): drawn with bitmap 0 values transparent, like an overlay, so it
+   * doesn't erase the previous sprite's overhang
+   */
+  overlapsPrevious?: boolean;
 };
 /**
  * lays out one sprite line the same way the firmware does:
- * - sprites advance by their breadth + spritesSpacing
+ * - sprites advance by their breadth + spritesSpacing, less their overhang: a sprite after another overlaps it by
+ *   the previous sprite's overhang after it plus its own overhang before it (see DisplaySprite.overhangLeft), so
+ *   glyphs advance like canvas text. The first sprite of a line starts at the line's start
  * - shift ops move the cursor (along) or the rest of the line (across)
  * - combining sprites, and the sprite after an attach op, are centered over the previous
  *   non-overlay sprite without advancing (so several can stack on one base)
@@ -2794,7 +2864,7 @@ export function layoutExpandedSpriteLine(
 
   let cursor = 0;
   let acrossShift = 0;
-  let previous: { along: number; size: number } | undefined;
+  let previous: { along: number; size: number; after: number } | undefined;
   let pendingAttach: DisplayResolvedSpriteOp | undefined;
 
   entries.forEach((entry) => {
@@ -2827,8 +2897,11 @@ export function layoutExpandedSpriteLine(
       pendingAttach = undefined;
       return;
     }
-    placements.push({ sprite, along: cursor, across: acrossShift, isOverlay });
-    previous = { along: cursor, size };
+    const { before, after } = getSpriteOverhangs(sprite, contextState);
+    const overlap = previous ? previous.after + before : 0;
+    cursor -= overlap;
+    placements.push({ sprite, along: cursor, across: acrossShift, isOverlay, overlapsPrevious: overlap > 0 });
+    previous = { along: cursor, size, after };
     cursor += size + contextState.spritesSpacing;
   });
   const breadth = cursor - contextState.spritesSpacing;
@@ -2980,7 +3053,7 @@ function layoutSpriteLinesWithRanges(
       // (lines continue along the same axis)
       breadth = lineStart + spritesBreadthSign * lineBreadth + spritesDepthSign * contextState.spritesLineSpacing;
     }
-    return { entries, getRect };
+    return { entries, getRect, breadth: lineBreadths[lineIndex] };
   });
   return { lines, localSize, areSpritesDirectionsOrthogonal };
 }
@@ -3038,6 +3111,12 @@ export type DisplaySpriteLineRun<Key> = {
   /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
   spriteLine: DisplaySpriteLine;
   rect: DisplaySpriteRangeRect;
+  /** the line it's on */
+  line: number;
+  /** where its first sprite starts along the line, from the line's start (before line alignment) */
+  along: number;
+  /** the line's across offset (from shift ops) at its first sprite */
+  across: number;
 };
 
 /**
@@ -3059,7 +3138,7 @@ export function getSpriteLinesRuns<Key>(
   );
   const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
   const runs: DisplaySpriteLineRun<Key>[] = [];
-  lines.forEach(({ entries, getRect }) => {
+  lines.forEach(({ entries, getRect }, lineIndex) => {
     let current: { key: Key; entries: DisplaySpriteLineLayoutEntry[] } | undefined;
     const endRun = () => {
       if (!current) return;
@@ -3079,7 +3158,15 @@ export function getSpriteLinesRuns<Key>(
             spriteLine.push({ spriteSheetName, spriteNames: [entry] });
           }
         }
-        runs.push({ key: current.key, spriteLine, rect: getRect(span.from, span.to) });
+        const first = entriesToDraw.find(({ placement }) => placement && !placement.isOverlay)?.placement;
+        runs.push({
+          key: current.key,
+          spriteLine,
+          rect: getRect(span.from, span.to),
+          line: lineIndex,
+          along: first?.along ?? span.from,
+          across: first?.across ?? 0,
+        });
       }
       current = undefined;
     };
@@ -3093,7 +3180,118 @@ export function getSpriteLinesRuns<Key>(
     });
     endRun();
   });
-  return { runs, localSize, areSpritesDirectionsOrthogonal };
+  return {
+    runs,
+    localSize,
+    areSpritesDirectionsOrthogonal,
+    lineBreadths: lines.map(({ breadth }) => breadth),
+  };
+}
+
+/**
+ * The runs (getSpriteLinesRuns) with the same key as one sprite lines each, so each key is one drawSprites: each run
+ * is moved to where it was with a shift op (along to its start, and across to the line's across offset there).
+ * Drawn at the text block's top-left corner (horizontal/vertical alignment "start"), with the same layout state, each
+ * sprite lands where drawing the whole text puts it. With `padLines`, every line is there and as long as the text's
+ * (a shift op at its end), so the block is the same size and lines align the same (needed unless the sprites go right,
+ * lines go down and line alignment is "start"); without it, the empty lines before and after are left out and
+ * `firstLine` says which line the sprite lines start at
+ */
+export function mergeSpriteLineRunsByKey<Key>(
+  runs: DisplaySpriteLineRun<Key>[],
+  lineBreadths: number[],
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+  padLines: boolean,
+) {
+  const { spritesSpacing } = contextState;
+  // lastAfter: the overhang after the line's last sprite so far, which the layout overlaps with the next sprite
+  type MergedLine = { spriteLine: DisplaySpriteLine; cursor: number; across: number; lastAfter?: number };
+  const byKey = new Map<Key, MergedLine[]>();
+  const pushEntry = (spriteLine: DisplaySpriteLine, spriteSheetName: string, entry: DisplaySpriteLineEntry) => {
+    const subLine = spriteLine.at(-1);
+    if (subLine && subLine.spriteSheetName == spriteSheetName) {
+      subLine.spriteNames.push(entry);
+    } else {
+      spriteLine.push({ spriteSheetName, spriteNames: [entry] });
+    }
+  };
+  // (an op goes in a sub-line: a line with only padding uses a sheet the runs use)
+  const defaultSheetName = runs.find(({ spriteLine }) => spriteLine.length > 0)?.spriteLine[0].spriteSheetName;
+  const shiftOp = (along: number, across: number): DisplaySpriteShiftOp =>
+    across == 0 ? { shift: along } : { shift: { along, across } };
+
+  runs.forEach((run) => {
+    let lines = byKey.get(run.key);
+    if (!lines) {
+      lines = lineBreadths.map(() => ({ spriteLine: [], cursor: 0, across: 0 }));
+      byKey.set(run.key, lines);
+    }
+    const line = lines[run.line];
+    const firstSheetName = run.spriteLine[0]?.spriteSheetName;
+    if (!firstSheetName) return;
+    const expanded = getExpandedSpriteLines([run.spriteLine], spriteSheets)[0];
+    // (the sprites that advance: not combining ones, nor the sprite after an attach op)
+    const runSprites: DisplaySprite[] = [];
+    let isAttachPending = false;
+    expanded.forEach((entry) => {
+      if (isSpriteOp(entry)) {
+        if (resolveSpriteOp(entry).attach) isAttachPending = true;
+      } else {
+        if (!entry.combining && !isAttachPending) runSprites.push(entry);
+        isAttachPending = false;
+      }
+    });
+    // to the run's start (the layout overlaps its first sprite with the line's previous one: undone here, since
+    // that sprite isn't its neighbor in the text)
+    const overlap =
+      line.lastAfter != undefined && runSprites[0]
+        ? line.lastAfter + getSpriteOverhangs(runSprites[0], contextState).before
+        : 0;
+    const along = run.along - line.cursor + overlap;
+    const across = run.across - line.across;
+    if (along != 0 || across != 0) {
+      pushEntry(line.spriteLine, firstSheetName, shiftOp(along, across));
+    }
+    run.spriteLine.forEach(({ spriteSheetName, spriteNames }) =>
+      spriteNames.forEach((entry) => pushEntry(line.spriteLine, spriteSheetName, entry)),
+    );
+    // where the cursor is after it (as drawn alone from its start), and the across offset its ops added
+    line.cursor = run.along + layoutExpandedSpriteLine(expanded, contextState).breadth + spritesSpacing;
+    const lastSprite = runSprites.at(-1);
+    if (lastSprite) line.lastAfter = getSpriteOverhangs(lastSprite, contextState).after;
+    line.across = run.across;
+    expanded.forEach((entry) => {
+      if (isSpriteOp(entry)) {
+        const op = resolveSpriteOp(entry);
+        if (!op.attach) line.across += op.across;
+      }
+    });
+  });
+
+  const merged = new Map<Key, { spriteLines: DisplaySpriteLines; firstLine: number }>();
+  byKey.forEach((lines, key) => {
+    if (padLines) {
+      lines.forEach((line, lineIndex) => {
+        // as long as the text's line: breadth = cursor - spacing
+        const along = lineBreadths[lineIndex] + spritesSpacing - line.cursor;
+        if (along != 0) {
+          const sheetName = line.spriteLine.at(-1)?.spriteSheetName ?? defaultSheetName!;
+          pushEntry(line.spriteLine, sheetName, shiftOp(along, 0));
+        }
+      });
+      merged.set(key, { spriteLines: lines.map(({ spriteLine }) => spriteLine), firstLine: 0 });
+    } else {
+      const firstLine = lines.findIndex(({ spriteLine }) => spriteLine.length > 0);
+      let lastLine = lines.length - 1;
+      while (lastLine > firstLine && lines[lastLine].spriteLine.length == 0) lastLine--;
+      merged.set(key, {
+        spriteLines: lines.slice(firstLine, lastLine + 1).map(({ spriteLine }) => spriteLine),
+        firstLine,
+      });
+    }
+  });
+  return merged;
 }
 
 export function getExpandedSpriteLinesSize(
