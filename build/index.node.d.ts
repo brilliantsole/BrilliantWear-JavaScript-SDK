@@ -427,7 +427,9 @@ type DitherMode = "none" | "ordered" | "floyd-steinberg" | "atkinson";
 /** how images become bitmaps (all optional; the defaults match how it's always worked) */
 type DisplayImageOptions = {
     /**
-     * How pixels between the palette's colors are drawn. Bitmaps aren't compressed, so dithering costs no extra bytes.
+     * How pixels between the palette's colors are drawn. Sprite sheets are compressed when they're uploaded (if the device
+     * accepts that), and dithering makes them compress less: "ordered" (a repeating pattern) compresses well,
+     * "floyd-steinberg" and "atkinson" (noise-like) much less (eg a photo's 6 KB bitmap: 0.6 KB vs 2.4 KB compressed).
      * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
      * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
      * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
@@ -447,6 +449,14 @@ type DisplayImageOptions = {
      * sprites drawn over other things. Default false: they're blended over the background like any pixel
      */
     transparent?: boolean;
+    /** draw with these colors (hex) instead of building a palette: each pixel gets the nearest (eg to keep a stream's) */
+    colors?: string[];
+    /**
+     * Keep the palette's colors in the same slots as these (hex, eg the previous frame's colors): each color goes in the
+     * slot of the nearest of them, so a stream of frames doesn't reshuffle its palette (which would show as the colors of
+     * what's on screen changing for a moment). Color 0 is still the one closest to black (the background)
+     */
+    matchColors?: string[];
 };
 /**
  * Reduces RGBA pixels (eg ImageData.data) to numberOfColors colors, or to the given colors: each pixel's index in
@@ -626,6 +636,11 @@ interface DisplayManagerInterface {
     clear(sendImmediately?: boolean, waitUntilReady?: boolean, isSending?: boolean): Promise<void>;
     get colors(): string[];
     get numberOfColors(): number;
+    /**
+     * Colors change with the frame: sent before a show, they change when that frame appears (so what's on screen isn't
+     * recolored before it's replaced). Sent without a show (eg sendImmediately, to recolor what's on screen without
+     * redrawing it), they change right away
+     */
     setColor(colorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     serializeColors(other?: string[]): DisplayContextCommand[];
     assertValidColorIndex(colorIndex: number): void;
@@ -633,7 +648,9 @@ interface DisplayManagerInterface {
     assertValidNumberOfColors(numberOfColors: number): void;
     assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
     get opacities(): number[];
+    /** changes with the frame, like setColor */
     setColorOpacity(colorIndex: number, opacity: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** changes with the frame, like setColor */
     setOpacity(opacity: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     serializeOpacities(other?: number[]): DisplayContextCommand[];
     saveContext(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -746,10 +763,16 @@ interface DisplayManagerInterface {
     uploadSpriteSheets(spriteSheets: DisplaySpriteSheet[]): Promise<void>;
     selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    stringToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
-    stringToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
+    textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
+    textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
     drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    drawSpritesString(offsetX: number, offsetY: number, string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /** @deprecated renamed drawSpriteText */
+    drawSpritesString(...args: Parameters<DisplayManagerInterface["drawSpriteText"]>): Promise<void>;
+    /** @deprecated renamed textToSpriteLines */
+    stringToSpriteLines(...args: Parameters<DisplayManagerInterface["textToSpriteLines"]>): DisplaySpriteLines;
+    /** @deprecated renamed textToSpriteLinesMetrics */
+    stringToSpriteLinesMetrics(...args: Parameters<DisplayManagerInterface["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
     assertLoadedSpriteSheet(spriteSheetName: string): void;
     assertSelectedSpriteSheet(spriteSheetName: string, isSending?: boolean): void;
     assertAnySelectedSpriteSheet(isSending?: boolean): void;
@@ -771,6 +794,53 @@ interface DisplayManagerInterface {
     endSprite(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     clearContext(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
 }
+/** drawSpriteText's options (its 4th argument, instead of requireAll, maxLineBreadth and separators) */
+type DrawSpriteTextOptions = {
+    /**
+     * The palette slot (a number, 0 to numberOfColors - 1) the glyphs draw in, for this text only: their color 1 is
+     * mapped to it while drawing, then the mapping goes back. Left out: whatever selectSpriteColor set. The slot's color is
+     * set with setColor (eg setColor(1, "white"), then colorIndex: 1).
+     *
+     * Applying it and putting it back costs a few bytes per frame (strings in a row with the same colorIndex share it).
+     * For text drawn every frame, call selectSpriteColor(1, slot) and setSpritesLineHeight(...) once instead: they stay
+     * set, so later frames send nothing extra.
+     *
+     * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+     * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+     * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+     * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+     * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+     */
+    colorIndex?: number;
+    /** throw if a character isn't in any uploaded sheet (default false: it's skipped) */
+    requireAll?: boolean;
+    /** wrap lines wider than this (px) */
+    maxLineBreadth?: number;
+    /** where lines may wrap (default: spaces) */
+    separators?: string[];
+    /**
+     * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
+     * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
+     * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
+     * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 70 bytes more
+     * for one highlight on one line), so use it for what's meant to stand out
+     * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
+     */
+    highlights?: DisplaySpritesHighlight[];
+};
+/** @deprecated renamed DrawSpriteTextOptions */
+type DrawSpritesStringOptions = DrawSpriteTextOptions;
+/** part of the text with a background color (drawSpriteText's highlights) */
+type DisplaySpritesHighlight = {
+    /** the first character (a string position, as text.slice(start, end)) */
+    start: number;
+    /** after the last character */
+    end: number;
+    /** the palette slot behind these characters (and inside their holes, like the inside of an "o") */
+    backgroundColorIndex: number;
+    /** the palette slot the characters themselves draw in (default: the rest of the text's) */
+    colorIndex?: number;
+};
 
 declare const DisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity", "setOpacity", "saveContext", "restoreContext", "selectBackgroundColor", "selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillBackground", "setLineWidth", "setRotation", "clearRotation", "setHorizontalAlignment", "setVerticalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "setSpritesLineHeight", "setSpritesDirection", "setSpritesLineDirection", "setSpritesSpacing", "setSpritesLineSpacing", "setSpritesAlignment", "setSpritesLineAlignment", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawArc", "drawEllipse", "drawArcEllipse", "drawSegment", "drawSegments", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawBitmap", "selectSpriteSheet", "drawSprite", "drawSprites", "startSprite", "endSprite", "clearContext", "setFillRule"];
 type DisplayContextCommandType = (typeof DisplayContextCommandTypes)[number];
@@ -1249,7 +1319,15 @@ type FontToSpriteSheetOptions = {
     /** @deprecated use `ascent` (= maxSpriteY) */
     maxSpriteY?: number;
 };
-declare function parseFont(arrayBuffer: ArrayBuffer): Promise<opentype.Font>;
+/** what parseFont takes: the font file's bytes, a File or Blob, a fetch Response, or a URL to fetch it from */
+type FontSource = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
+/**
+ * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet.
+ * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
+ * @example await parseFont(fileInput.files[0]) // a File or Blob
+ * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
+ */
+declare function parseFont(source: FontSource): Promise<opentype.Font>;
 declare function getFontUnicodeRange(font: Font): Range | undefined;
 declare const englishRegex: RegExp;
 type FontMetrics = {
@@ -1277,10 +1355,28 @@ declare function fontToSpriteSheet(font: Font | Font[], options: FontToSpriteShe
 }): Promise<DisplaySpriteSheet>;
 /** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
 declare function fontToSpriteSheet(font: Font | Font[], fontSize: number, spriteSheetName?: string, options?: FontToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
-declare function stringToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
-declare function stringToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+declare function textToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
+declare function textToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
 /** called for each character no sprite (or base + marks, or joined form) draws */
 onMissingCharacter?: (character: string) => void): DisplaySpriteLines;
+/** the part of the string a sprite line entry came from: string.slice(start, end), like a selection */
+type DisplaySpriteRange = {
+    start: number;
+    end: number;
+};
+/** ranges[line][subLine][entry]: the same shape as the sprite lines, each entry's range in the string */
+type DisplaySpriteLinesRanges = DisplaySpriteRange[][][];
+/**
+ * textToSpriteLines, and where each sprite line entry came from in the string (by index, like string.slice), eg to
+ * highlight part of the text. An accent drawn as its own sprite, a joined form or a kerning op gets the range of the
+ * character it belongs to (so a range covers whole characters: "é" as e + ´ is one character)
+ */
+declare function textToSpriteLinesWithRanges(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+/** called for each character no sprite (or base + marks, or joined form) draws */
+onMissingCharacter?: (character: string) => void): {
+    spriteLines: DisplaySpriteLines;
+    ranges: DisplaySpriteLinesRanges;
+};
 /**
  * The characters in `text` these sprite sheets can't draw (each once, in order), eg to make a small sheet with
  * just those, next to a sheet with a whole alphabet. Accented letters count as covered when their letter and accents
@@ -1293,6 +1389,51 @@ declare function getFontMaxHeight(font: Font, fontSize: number): number;
 declare function getMaxSpriteSheetSize(spriteSheet: DisplaySpriteSheet): DisplaySize;
 /** a sprite, or a positioning op */
 type DisplayExpandedSpriteLineEntry = DisplaySprite | DisplaySpriteOp;
+/** a rectangle a range of the text covers on one line, in the text block's own coordinates */
+type DisplaySpriteRangeRect = {
+    /** which line (of the sprite lines, so wrapped lines count) */
+    line: number;
+    /** its top-left corner, from the text block's center (unscaled sprite pixels, like a sprite's commands) */
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
+/**
+ * The rectangles a range of the string covers, one per line it's on: from its first character's start to its last
+ * character's end along the line, and the line's height across it. In the text block's own coordinates: from its
+ * center, unscaled (as drawn inside a sprite the size of the block), laid out like drawSprites (alignment, direction,
+ * spacing, kerning). Ranges are by string index, from textToSpriteLinesWithRanges
+ * @example
+ * const { spriteLines, ranges } = textToSpriteLinesWithRanges(text, sheets, state);
+ * const { rects, localSize } = getSpriteLinesRangeRects(spriteLines, ranges, sheets, state, { start: 4, end: 9 });
+ */
+declare function getSpriteLinesRangeRects(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, range: DisplaySpriteRange): {
+    rects: DisplaySpriteRangeRect[];
+    localSize: {
+        width: number;
+        height: number;
+    };
+};
+/** a run of a line's sprites drawn the same way (eg the highlighted part), and the rectangle it covers */
+type DisplaySpriteLineRun<Key> = {
+    key: Key;
+    /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
+    spriteLine: DisplaySpriteLine;
+    rect: DisplaySpriteRangeRect;
+};
+/**
+ * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
+ * block's own coordinates, eg to draw the highlighted part of a line differently. Ops go with the sprite they move
+ */
+declare function getSpriteLinesRuns<Key>(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, getKey: (range: DisplaySpriteRange | undefined) => Key): {
+    runs: DisplaySpriteLineRun<Key>[];
+    localSize: {
+        width: number;
+        height: number;
+    };
+    areSpritesDirectionsOrthogonal: boolean;
+};
 type DisplaySpriteLinesMetrics = {
     localSize: DisplaySize;
     size: DisplaySize;
@@ -1300,6 +1441,12 @@ type DisplaySpriteLinesMetrics = {
     expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
     numberOfLines: number;
 };
+/** @deprecated renamed textToSprites */
+declare const stringToSprites: typeof textToSprites;
+/** @deprecated renamed textToSpriteLines */
+declare const stringToSpriteLines: typeof textToSpriteLines;
+/** @deprecated renamed textToSpriteLinesWithRanges */
+declare const stringToSpriteLinesWithRanges: typeof textToSpriteLinesWithRanges;
 
 declare function concatenateArrayBuffers(...arrayBuffers: any[]): ArrayBuffer;
 type FileLike = number[] | ArrayBuffer | DataView | Uint8Array | URL | string | File | Buffer | Blob;
@@ -2045,9 +2192,10 @@ interface CameraImage {
  * `autoPicture` on, the next picture is requested right away.
  * - `"timeout"`: no camera data for `incompleteImageTimeout` ms (or 4 x the camera sensor rate, if longer)
  * - `"stopped"`: the camera stopped taking the picture (e.g. a `stop` command) before all of it arrived
+ * - `"file"`: a picture received as a file transfer (camera sensor rate 0) didn't contain the whole picture
  */
 interface CameraImageIncomplete {
-    reason: "timeout" | "stopped";
+    reason: "timeout" | "stopped" | "file";
     headerProgress: number;
     imageProgress: number;
     footerProgress: number;
@@ -2487,6 +2635,18 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     selectLineColor(lineColorIndex: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /**
+     * Fill each shape's box with the background color (selectBackgroundColor) before drawing it. For text (drawSprites,
+     * drawSpriteText) the box is the whole text block: as wide as its widest line, as tall as its lines, eg a highlight
+     * or label behind it. Not inside a sprite (startSprite...endSprite): there, draw a rectangle behind the text instead.
+     *
+     * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+     * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+     * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+     * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+     * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+     * @example setColor(2, "#2050c0"); selectBackgroundColor(2); setFillBackground(true); selectSpriteColor(0, 2)
+     */
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
@@ -2540,6 +2700,10 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     setSpriteScaleY(spriteScaleY: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpriteScale(spriteScale: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     resetSpriteScale(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /**
+     * The distance between lines of sprites (px). 0 (the default): each drawSprites uses its sheets' own line height,
+     * applied and put back for that draw (a few bytes per frame). Set it once to avoid that for text drawn every frame
+     */
     setSpritesLineHeight(spritesLineHeight: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpritesDirectionGeneric(direction: DisplayDirection, isOrthogonal: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -2596,9 +2760,25 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    drawSpritesString(offsetX: number, offsetY: number, string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    stringToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
-    stringToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLinesMetrics;
+    /**
+     * Draws text with the uploaded sprite sheets, at (offsetX, offsetY) by the current alignment.
+     * @example drawSpriteText(320, 200, "Hello", { colorIndex: 1, maxLineBreadth: 600 })
+     * The 4th argument is an options object (DrawSpriteTextOptions), or the original requireAll (then maxLineBreadth
+     * and separators).
+     *
+     * Line height: the sheets' own unless setSpritesLineHeight set one, and colorIndex: for this text only. Both are
+     * applied and put back, a few bytes per frame. For text drawn every frame, set them once by hand
+     * (setSpritesLineHeight, selectSpriteColor): they stay set, so later frames send nothing extra
+     */
+    drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
+    textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLinesMetrics;
+    /** @deprecated renamed drawSpriteText */
+    drawSpritesString(...args: Parameters<DisplayCanvasHelper["drawSpriteText"]>): Promise<void>;
+    /** @deprecated renamed textToSpriteLines */
+    stringToSpriteLines(...args: Parameters<DisplayCanvasHelper["textToSpriteLines"]>): DisplaySpriteLines;
+    /** @deprecated renamed textToSpriteLinesMetrics */
+    stringToSpriteLinesMetrics(...args: Parameters<DisplayCanvasHelper["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
     get brightness(): number;
     setBrightness(newBrightness: number, sendImmediately?: boolean): Promise<void>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -2963,9 +3143,16 @@ declare class DisplayManager implements DisplayManagerInterface {
     selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    drawSpritesString(offsetX: number, offsetY: number, string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    stringToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
-    stringToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLinesMetrics;
+    /** see DisplayCanvasHelper.drawSpriteText */
+    drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
+    textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
+    textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLinesMetrics;
+    /** @deprecated renamed drawSpriteText */
+    drawSpritesString(...args: Parameters<DisplayManager["drawSpriteText"]>): Promise<void>;
+    /** @deprecated renamed textToSpriteLines */
+    stringToSpriteLines(...args: Parameters<DisplayManager["textToSpriteLines"]>): DisplaySpriteLines;
+    /** @deprecated renamed textToSpriteLinesMetrics */
+    stringToSpriteLinesMetrics(...args: Parameters<DisplayManager["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     parseMessage(messageType: DisplayMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;
@@ -3183,11 +3370,21 @@ declare const DeviceTypes: readonly ["leftInsole", "rightInsole", "leftGlove", "
 type DeviceType = (typeof DeviceTypes)[number];
 declare const Sides: readonly ["left", "right"];
 type Side = (typeof Sides)[number];
+/**
+ * What the device says about charging (the "isCharging" message's byte):
+ * - "notCharging" (0), "charging" (1)
+ * - "notSupported" (2): the device can't tell whether it's charging (eg no charger chip it can ask)
+ * - "unknown" (3): it can tell, but doesn't know yet (eg its charger chip hasn't answered). Also the value before the
+ *   device has said anything
+ */
+declare const ChargingStatuses: readonly ["notCharging", "charging", "notSupported", "unknown"];
+type ChargingStatus = (typeof ChargingStatuses)[number];
 declare const MinNameLength = 2;
 declare const MaxNameLength = 30;
 interface InformationEventMessages {
     isCharging: {
         isCharging: boolean;
+        chargingStatus: ChargingStatus;
     };
     getBatteryCurrent: {
         batteryCurrent: number;
@@ -3521,6 +3718,10 @@ declare class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
     disconnect(): Promise<boolean>;
     writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
+    /**
+     * a device chosen before, not connected now. Whether it's in range is only known by trying (isInRange: the last
+     * attempt's result), so it doesn't stop reconnecting: the device may come back in range
+     */
     get canReconnect(): boolean;
     reconnect(): Promise<boolean>;
     remove(): void;
@@ -3726,6 +3927,16 @@ declare class Device {
     private sendTxMessages;
     connect(options?: ConnectOptions): Promise<boolean | undefined>;
     get isConnected(): boolean;
+    /** the default connectionTimeout (ms) for new devices */
+    static get DefaultConnectionTimeout(): number;
+    static set DefaultConnectionTimeout(newDefaultConnectionTimeout: number);
+    /**
+     * How long (ms) setting up a connection may take once the device is reached (not counting the time in the
+     * browser's device chooser): the device's information has to arrive. If it doesn't (eg firmware that doesn't answer
+     * one of the messages), the connection is closed with a warning naming what didn't arrive, and connect() resolves
+     * false - instead of staying "connecting" forever. 0: no limit
+     */
+    connectionTimeout: number;
     get canReconnect(): boolean | undefined;
     reconnect(): Promise<boolean | undefined>;
     static CanConnect(): Promise<boolean>;
@@ -3748,7 +3959,13 @@ declare class Device {
     get batteryLevel(): number;
     private _informationManager;
     get id(): string;
+    /** true only while it's charging (false if the device can't tell: see chargingStatus) */
     get isCharging(): boolean;
+    /**
+     * "charging", "notCharging", "notSupported" (the device can't tell, eg no charger chip it can ask) or "unknown" (it
+     * doesn't know yet). Updated with the "isCharging" event
+     */
+    get chargingStatus(): "unknown" | "notCharging" | "charging" | "notSupported";
     get batteryCurrent(): number;
     get getBatteryCurrent(): () => Promise<void>;
     get name(): string;
@@ -3927,7 +4144,18 @@ declare class Device {
     get audioContext(): AudioContext | undefined;
     set audioContext(newAudioContext: AudioContext | undefined);
     get microphoneMediaStreamDestination(): MediaStreamAudioDestinationNode;
+    /**
+     * Playback only: how loud the microphone plays through the audioContext (it needs one). The samples themselves
+     * don't change (see microphoneGain)
+     */
     get microphoneGainNode(): GainNode;
+    /**
+     * Multiplies every microphone sample as it's received (default 1, eg 4 for a quiet microphone), so the
+     * microphoneData event, recordings and playback all get it. Samples stay in [-1, 1], so loud parts clip. Done here in
+     * the SDK (the device's own gain is set in its firmware). Multiplies with microphoneGainNode for playback
+     */
+    get microphoneGain(): number;
+    set microphoneGain(newMicrophoneGain: number);
     get isRecordingMicrophone(): boolean;
     startRecordingMicrophone(): void;
     stopRecordingMicrophone(): void;
@@ -4134,7 +4362,7 @@ declare class DeviceManager {
     get connectedDevices(): Device[];
     get useLocalStorage(): boolean;
     set useLocalStorage(newUseLocalStorage: boolean);
-    get canUseLocalStorage(): false | Storage;
+    get canUseLocalStorage(): boolean;
     get availableDevices(): Device[];
     getAvailableDeviceByBluetoothId(bluetoothId: string, connectionType?: ConnectionType): Device | undefined;
     bluetoothDeviceMap: Record<string, Device>;
@@ -4473,20 +4701,32 @@ type PubSubEvent = {
     message: PubSubEventMessage;
 };
 type PubSubEventMessage = {
-    peer: PubSubPeer;
+    /** the peer (another window, an iframe, a server...) it came from. Undefined when isLocal */
+    peer?: PubSubPeer;
+    /** published in this page (by a channel, or by the manager for a channel's listeners), not received from a peer */
+    isLocal: boolean;
+    /** the channel that published it, when isLocal and it came from one (undefined: published on the manager) */
+    channel?: PubSubChannel;
+    /** this listener's own copy */
     data: DataView;
 };
 type PubSubListener = (event: PubSubEvent) => void;
-type PubSubPeerOrType = PubSubPeer | ServerType;
+/**
+ * "local": the others in this page: its channels (see PubSubManager.createChannel), and the manager's own listeners
+ * when a channel publishes
+ */
+type PubSubPeerOrType = PubSubPeer | ServerType | "local";
 type BasePubSubManagerOptions = {
     /**
-     * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection)
-     * and/or peer types (eg "broadcast", "window").
+     * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection),
+     * peer types (eg "broadcast", "window"), and/or "local" (the others in this page).
      *
-     * When publishing: only send to these peers.
+     * When publishing: only send to these (eg ["local"]: only this page, no peers). Left out: every peer that
+     * subscribed, and everyone in this page but the publisher.
      *
      * When subscribing: only ask these peers, out of the ones connected right now, to send this type. It doesn't filter
-     * what the listener gets (it gets this type from any peer that sends it), and peers that connect later are asked too.
+     * what the listener gets (it gets this type from any peer that sends it), and peers that connect
+     * later are asked too. ["local"]: ask no peers.
      */
     peers?: PubSubPeerOrType[];
     /** the opposite of peers: skip these (when publishing, don't send to them; when subscribing, don't ask them) */
@@ -4513,11 +4753,53 @@ declare class PubSubManager {
     static readonly shared: PubSubManager;
     protected _init(): void;
     get peers(): PubSubPeer[];
+    /**
+     * Listen for a type from peers (other windows, iframes, the parent page, servers) and from this page's channels.
+     * Never from the manager's own publish: like everyone here, the manager doesn't hear itself
+     */
     subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions): void;
+    /** @internal (a channel's subscribe) */
+    _subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions, channel?: PubSubChannel): void;
+    /** removes a listener added with subscribe (a channel's are removed with its own unsubscribe or close) */
     unsubscribe(type: string, listener: PubSubListener): void;
+    /** @internal (a channel's unsubscribe) */
+    _unsubscribe(type: string, listener: PubSubListener, channel?: PubSubChannel): void;
+    /**
+     * Send a type to every peer that subscribed to it, and to this page's channels (a moment later, as messages from
+     * peers arrive). Not to the manager's own listeners: nobody hears itself. Returns the peers it was sent to
+     */
     publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions): PubSubPeer[];
+    /** @internal (a channel's publish: its own listeners don't get it) */
+    _publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions, channel?: PubSubChannel): PubSubPeer[];
+    /** the channels that are open */
+    get channels(): PubSubChannel[];
+    /**
+     * Optional: a module's own handle, so it can talk to the rest of this page too. Everyone hears everyone else and
+     * nobody hears itself: its listeners get messages from peers, other channels and the manager's publish, and what it
+     * publishes goes to peers, other channels and the manager's listeners, never back to itself. close() removes all of
+     * its listeners. Each call gives a new channel
+     */
+    createChannel(): PubSubChannel;
+    /** @internal (PubSubChannel.close) */
+    _closeChannel(channel: PubSubChannel): void;
     private _parsePeerMessage;
     peerSubscriptionGuardManager: GuardManager<[PubSubManagerPeerSubscriptionGuardManagerArg]>;
+}
+/**
+ * A module's own handle on the PubSubManager (PubSubManager.createChannel): same types, peers and options, plus the
+ * other modules in this page. What it publishes never comes back to its own listeners, and close() removes all of them
+ */
+declare class PubSubChannel {
+    #private;
+    constructor(manager: PubSubManager);
+    get isClosed(): boolean;
+    /** listen for a type: from peers, other channels and the manager's publish (not from this channel's own publish) */
+    subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions): void;
+    unsubscribe(type: string, listener: PubSubListener): void;
+    /** send a type to peers that subscribed, the other channels and the manager's listeners (not this channel's own) */
+    publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions): PubSubPeer[];
+    /** removes all of this channel's listeners: it can't be used after */
+    close(): void;
 }
 declare const _default$1: PubSubManager;
 
@@ -4889,5 +5171,5 @@ declare const ThrottleUtils: {
     debounce: typeof debounce;
 };
 
-export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs_d as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, _default$2 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, _default$4 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayContextCommandTypes, DisplayDirections, DisplayFillRules, DisplayPixelDepths, DisplaySegmentCaps, DisplaySpriteContextCommandTypes, environment_d as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, NobleDfuTransport, _default$5 as NullScanner, _default$1 as PubSubManager, RangeHelper, RangeHelper2, _default as ScannerManager, SensorRateStep, SensorTypes, _default$3 as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, UDPServer, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, compressLz4Frame, concatenateArrayBuffers, createCanvas, decompressLz4Frame, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getMissingSpriteCharacters, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isLz4Frame, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, loadImage, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, quantizePixels, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, setHarfBuzzUrl, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSpriteLines, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, uploadDfuFirmware, wait, wildcardEventType };
-export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CanvasToBitmapsOptions, CanvasToSpriteOptions, CanvasToSpriteSheetOptions, CenterOfPressure, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayFillRule, DisplayImageOptions, DisplayImageSize, DisplayManagerInterface, DisplaySegmentCap, DisplaySize, DisplaySprite, DisplaySpriteAttachOp, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLineEntry, DisplaySpriteLines, DisplaySpriteOffset, DisplaySpriteOp, DisplaySpriteSheet, DisplaySpriteSheetKerning, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpriteShiftOp, DisplaySpriteSubLine, DisplayWireframe, DisplayWireframeEdge, DitherMode, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, ImageToBitmapsOptions, ImageToSpriteOptions, ImageToSpriteSheetOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, ParseSvgOptions, PressureData, PressureSensorPosition, PressureSensorValue, QuantizeImageOptions, QuantizePixelsOptions, Quaternion, Range, ResizeImageOptions, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, SvgRenderMode, SvgRenderOptions, SvgToDisplayContextCommandsOptions, SvgToSpriteOptions, SvgToSpriteSheetOptions, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType };
+export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs_d as BluetoothUUIDs, BuildTime, CameraCommands, CameraConfigurationTypes, CenterOfPressureModel, ChargingStatuses, _default$2 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, ContinuousSensorTypes, DefaultGuardManagerOptions, DefaultIncompleteImageTimeout, DefaultNumberOfDisplayColors, DefaultNumberOfPressureSensors, Device, DeviceEventTypes, _default$4 as DeviceManager, DevicePair, DevicePairTypes, DeviceTypes, DfuTypes, DiscoveredDevice, DisplayAlignments, DisplayBezierCurveTypes, DisplayContextCommandTypes, DisplayDirections, DisplayFillRules, DisplayPixelDepths, DisplaySegmentCaps, DisplaySpriteContextCommandTypes, environment_d as Environment, EventUtils, FileTransferDirections, FileTypes, FirmwareStatuses, FirmwareUpdateTypes, GuardManager, LedTypes, LedValueTypes, MaxNameLength, MaxNumberOfVibrationWaveformEffectSegments, MaxNumberOfVibrationWaveformSegments, MaxSensorRate, MaxSpriteSheetNameLength, MaxVibrationWaveformEffectSegmentDelay, MaxVibrationWaveformEffectSegmentLoopCount, MaxVibrationWaveformEffectSequenceLoopCount, MaxVibrationWaveformSegmentDuration, MaxWifiPasswordLength, MaxWifiSSIDLength, MicrophoneBitDepths, MicrophoneCommands, MicrophoneConfigurationTypes, MicrophoneConfigurationValues, MicrophoneSampleRates, MinNameLength, MinSpriteSheetNameLength, MinWifiPasswordLength, MinWifiSSIDLength, NobleDfuTransport, _default$5 as NullScanner, PubSubChannel, _default$1 as PubSubManager, RangeHelper, RangeHelper2, _default as ScannerManager, SensorRateStep, SensorTypes, _default$3 as ServerManager, Servers, Sides, TfliteSensorTypes, TfliteTasks, ThrottleUtils, Timer, TxRxMessageTypes, UDPServer, Version, VibrationLocations, VibrationTypes, VibrationWaveformEffects, WebBluetoothDfuTransport, WebSocketServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, compressLz4Frame, concatenateArrayBuffers, createCanvas, decompressLz4Frame, displayCurveTypeToNumberOfControlPoints, englishRegex, extractEspAppImage, fontToSpriteSheet, getFontMaxHeight, getFontMetrics, getFontUnicodeRange, getMaxSpriteSheetSize, getMissingSpriteCharacters, getSpriteLinesRangeRects, getSpriteLinesRuns, getSvgStringFromDataUrl, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, intersectWireframes, isEspAppImage, isLz4Frame, isTensorFlowAvailable, isTensorFlowModelAvailable, isValidSVG, isWireframePolygon, isZip, listTensorflowModels, loadImage, maxDisplayScale, mergeWireframes, parseDfuPackage, parseEspAppImage, parseFont, pixelDepthToNumberOfColors, projectColor, quantizeImage, quantizePixels, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, setHarfBuzzUrl, simplifyCurves, simplifyPoints, simplifyPointsAsCubicCurveControlPoints, stringToSpriteLines, stringToSpriteLinesWithRanges, stringToSprites, svgToDisplayContextCommands, svgToSprite, svgToSpriteSheet, textToSpriteLines, textToSpriteLinesWithRanges, textToSprites, uploadDfuFirmware, wait, wildcardEventType };
+export type { BoundDeviceEventListeners, BoundDeviceManagerEventListeners, BoundDevicePairEventListeners, BoundServerEventListeners, CameraCommand, CameraConfiguration, CameraConfigurationType, CameraImageIncomplete, CanvasToBitmapsOptions, CanvasToSpriteOptions, CanvasToSpriteSheetOptions, CenterOfPressure, ChargingStatus, Client, ConnectionEventType, ConnectionManager, ConnectionManagerConnectOptions, ConnectionMessageType, ConnectionStatus, ConsoleOptions, ContinuousSensorType, DeviceEvent, DeviceEventListenerMap, DeviceEventMap, DeviceEventType, DeviceInformation, DeviceManagerEvent, DeviceManagerEventListenerMap, DeviceManagerEventMap, DevicePairEvent, DevicePairEventListenerMap, DevicePairEventMap, DevicePairType, DeviceType, DfuImage, DfuImageType, DfuPackage, DfuProgress, DfuTransport, DfuType, DiscoveredDeviceMetadata, DisplayAlignment, DisplayBezierCurveType, DisplayBitmap, DisplayBitmapColorPair, DisplayColorRGB, DisplayColorRGBOrString, DisplayContextCommand, DisplayContextCommandType, DisplayDirection, DisplayFillRule, DisplayImageOptions, DisplayImageSize, DisplayManagerInterface, DisplaySegmentCap, DisplaySize, DisplaySprite, DisplaySpriteAttachOp, DisplaySpriteColorPair, DisplaySpriteContextCommandType, DisplaySpriteLine, DisplaySpriteLineEntry, DisplaySpriteLineRun, DisplaySpriteLines, DisplaySpriteLinesRanges, DisplaySpriteOffset, DisplaySpriteOp, DisplaySpriteRange, DisplaySpriteRangeRect, DisplaySpriteSheet, DisplaySpriteSheetKerning, DisplaySpriteSheetMetrics, DisplaySpriteSheetPalette, DisplaySpriteShiftOp, DisplaySpriteSubLine, DisplaySpritesHighlight, DisplayWireframe, DisplayWireframeEdge, DitherMode, DrawSpriteTextOptions, DrawSpritesStringOptions, EspAppImageInfo, Euler, EventDispatcherOptions, ExtractedEspAppImage, FileTransferDirection, FileType, FirmwareImage, FirmwareStatus, FirmwareUpdateType, FirmwareUploadOptions, FontMetrics, FontSource, FontToSpriteSheetOptions, Guard, GuardManagerObject, GuardManagerOptions, ImageToBitmapsOptions, ImageToSpriteOptions, ImageToSpriteSheetOptions, Led, LedBrightnessConfiguration, LedColorConfiguration, LedConfiguration, LedType, LedValue, LedValueType, LocalStorageDeviceInformation, MicrophoneBitDepth, MicrophoneCommand, MicrophoneConfiguration, MicrophoneConfigurationType, MicrophoneSampleRate, ParseSvgOptions, PressureData, PressureSensorPosition, PressureSensorValue, PubSubEvent, PubSubEventMessage, PubSubListener, PubSubPeerOrType, QuantizeImageOptions, QuantizePixelsOptions, Quaternion, Range, ResizeImageOptions, ScannerLike, SensorConfiguration, SensorType, Server, ServerClient, ServerEvent, ServerEventDispatcher, ServerEventDispatcherTypes, ServerEventListenerMap, ServerEventMap, Side, SvgRenderMode, SvgRenderOptions, SvgToDisplayContextCommandsOptions, SvgToSpriteOptions, SvgToSpriteSheetOptions, TfliteFileConfiguration, TfliteSensorType, TfliteTask, TxRxMessageType, UploadDfuFirmwareOptions, Vector2, Vector3, VibrationConfiguration, VibrationLocation, VibrationType, VibrationWaveformConfiguration, VibrationWaveformEffect, VibrationWaveformEffectConfiguration, VibrationWaveformEffectSegment, VibrationWaveformSegment, WildcardEventType };

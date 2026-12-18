@@ -35,6 +35,7 @@ import {
   DisplayFillRule,
   DisplayFillRules,
   PartialDisplayContextState,
+  getDefaultColorIndices,
 } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 import {
@@ -282,6 +283,17 @@ export const DisplaySpriteContextCommandTypes = [
 ] as const satisfies readonly DisplayContextCommandType[];
 export type DisplaySpriteContextCommandType =
   (typeof DisplaySpriteContextCommandTypes)[number];
+
+/**
+ * Commands that change the palette (the colors that color indices show). The device changes them with the show sent in
+ * the same message, or at the end of a message without a show, so a frame's colors change with the frame
+ */
+export const DisplayPaletteCommandTypes = [
+  "setColor",
+  "setColorOpacity",
+  "setOpacity",
+] as const satisfies readonly DisplayContextCommandType[];
+export type DisplayPaletteCommandType = (typeof DisplayPaletteCommandTypes)[number];
 
 export const ShowDisplayContextCommandTypes = [
   "show",
@@ -2543,8 +2555,8 @@ export function serializeContextState(
 ) {
   if (!other) {
     other = structuredClone(DefaultDisplayContextState);
-    other.spriteColorIndices = new Array(numberOfColors).fill(0);
-    other.bitmapColorIndices = new Array(numberOfColors).fill(0);
+    other.spriteColorIndices = getDefaultColorIndices(numberOfColors);
+    other.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
   }
   const contextCommands: DisplayContextCommand[] = [];
   const differences = diffContextState(state, other);

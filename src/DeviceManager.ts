@@ -199,7 +199,15 @@ class DeviceManager {
   #localStorageConfiguration?: LocalStorageConfiguration;
 
   get canUseLocalStorage() {
-    return isInBrowser && window.localStorage;
+    if (!isInBrowser) {
+      return false;
+    }
+    try {
+      // (throws in a sandboxed iframe without "allow-same-origin", and when the user blocks storage)
+      return Boolean(window.localStorage);
+    } catch {
+      return false;
+    }
   }
 
   #assertLocalStorage() {

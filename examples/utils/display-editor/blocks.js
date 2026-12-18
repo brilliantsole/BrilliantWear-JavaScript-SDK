@@ -524,18 +524,31 @@ export const blockTypes = {
       coordinate("y", 200),
       text("text", "hello"),
       color("color", 1),
+      // what's behind the text: the glyphs' holes (the inside of "o", "d") draw in it, so on a colored shape they match
+      // it rather than showing the display's background (color 0) through. With highlight, the text's box is filled
+      // with it too
+      color("background", 0),
+      bool("highlight", false),
       num("scale", 1, { min: 0.25, max: 8, step: 0.25 }),
     ],
     // drawn by the page with its font (see script.js), between save and restore style so its colors and scale don't
     // change the blocks after it. The glyphs draw with the fill color, through the sprite colors. These are what it
-    // does, for the code ("drawSpritesString" is a display method, not a context command: the command, drawSprites,
+    // does, for the code ("drawSpriteText" is a display method, not a context command: the command, drawSprites,
     // holds the sprites' indices on the device)
     commands: (p) => [
       { type: "saveContext" },
       { type: "selectFillColor", fillColorIndex: 1 },
       { type: "selectSpriteColor", spriteColorIndex: 1, colorIndex: p.color },
+      // the glyphs' color 0 (their holes) -> the background
+      ...(p.background != 0 ? [{ type: "selectSpriteColor", spriteColorIndex: 0, colorIndex: p.background }] : []),
+      ...(p.highlight
+        ? [
+            { type: "selectBackgroundColor", backgroundColorIndex: p.background },
+            { type: "setFillBackground", fillBackground: true },
+          ]
+        : []),
       { type: "setSpriteScale", spriteScale: p.scale },
-      { type: "drawSpritesString", offsetX: p.x, offsetY: p.y, string: p.text },
+      { type: "drawSpriteText", offsetX: p.x, offsetY: p.y, string: p.text },
       { type: "restoreContext" },
     ],
     geometry: (p, state, context) => {

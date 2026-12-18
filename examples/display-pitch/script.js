@@ -173,7 +173,7 @@ const draw = async (overrideIsMicrophoneLoaded = false) => {
   );
   displayCanvasHelper.setSpriteScale(fontScale);
   displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.drawSpritesString(0, 0, frequency.toNote().slice(0, -1));
+  displayCanvasHelper.drawSpriteText(0, 0, frequency.toNote().slice(0, -1));
   displayCanvasHelper.endSprite();
 
   displayCanvasHelper.show();

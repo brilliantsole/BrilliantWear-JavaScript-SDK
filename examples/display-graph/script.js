@@ -320,7 +320,7 @@ const drawGraph = (x, y, senseGraphData) => {
       let labelOffset = { x: 0, y: size.height / 2 };
 
       if (graphType != "pressure") {
-        const metrics = displayCanvasHelper.stringToSpriteLinesMetrics(
+        const metrics = displayCanvasHelper.textToSpriteLinesMetrics(
           graphType == "pressure" ? "sum" : _sensorLabels.join(""),
         );
         displayCanvasHelper.selectFillColor(0);
@@ -349,10 +349,10 @@ const drawGraph = (x, y, senseGraphData) => {
         x += labelOffset.x;
         y += labelOffset.y;
 
-        const metrics = displayCanvasHelper.stringToSpriteLinesMetrics(label);
+        const metrics = displayCanvasHelper.textToSpriteLinesMetrics(label);
         labelOffset.x += metrics.size.width;
 
-        displayCanvasHelper.drawSpritesString(x, y, label);
+        displayCanvasHelper.drawSpriteText(x, y, label);
       }
       displayCanvasHelper.selectSpriteColor(1, 1); // reset
 
@@ -435,7 +435,7 @@ const draw = () => {
         string = "acceleration";
         break;
     }
-    displayCanvasHelper.drawSpritesString(0, 0, string);
+    displayCanvasHelper.drawSpriteText(0, 0, string);
     displayCanvasHelper.restoreContext();
   }
 

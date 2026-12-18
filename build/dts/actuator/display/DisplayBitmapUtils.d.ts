@@ -10,7 +10,9 @@ export declare function parseBitmap(dataView: DataView, offset: number): {
 /** how images become bitmaps (all optional; the defaults match how it's always worked) */
 export type DisplayImageOptions = {
     /**
-     * How pixels between the palette's colors are drawn. Bitmaps aren't compressed, so dithering costs no extra bytes.
+     * How pixels between the palette's colors are drawn. Sprite sheets are compressed when they're uploaded (if the device
+     * accepts that), and dithering makes them compress less: "ordered" (a repeating pattern) compresses well,
+     * "floyd-steinberg" and "atkinson" (noise-like) much less (eg a photo's 6 KB bitmap: 0.6 KB vs 2.4 KB compressed).
      * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
      * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
      * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
@@ -30,6 +32,14 @@ export type DisplayImageOptions = {
      * sprites drawn over other things. Default false: they're blended over the background like any pixel
      */
     transparent?: boolean;
+    /** draw with these colors (hex) instead of building a palette: each pixel gets the nearest (eg to keep a stream's) */
+    colors?: string[];
+    /**
+     * Keep the palette's colors in the same slots as these (hex, eg the previous frame's colors): each color goes in the
+     * slot of the nearest of them, so a stream of frames doesn't reshuffle its palette (which would show as the colors of
+     * what's on screen changing for a moment). Color 0 is still the one closest to black (the background)
+     */
+    matchColors?: string[];
 };
 /**
  * Reduces RGBA pixels (eg ImageData.data) to numberOfColors colors, or to the given colors: each pixel's index in

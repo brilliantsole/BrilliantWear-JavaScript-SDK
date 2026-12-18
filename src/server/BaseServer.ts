@@ -113,11 +113,20 @@ const _console = createConsole("BaseServer", { log: false });
 export const ServerTypes = ["window", "webSocket", "udp", "broadcast"] as const;
 export type ServerType = (typeof ServerTypes)[number];
 
+/**
+ * The largest message (in bytes) sent to/from a client of each server type.
+ * - window, broadcast: postMessage has no real limit and copies at memory speed, so this is as big as our messages
+ *   allow: lengths are 2 bytes (65535 max) and messages are nested (a file block in a device message in a server
+ *   message), so it leaves room for their headers. Bigger means fewer round trips (eg 2 blocks for a 100 KB file
+ *   instead of 20)
+ * - udp: under a network packet (~1500 bytes), so a message is never fragmented (losing one fragment loses it all)
+ * - webSocket: small, so one big message doesn't hold up the ones behind it (eg sensor data) on a slow network
+ */
 export const serverMtus: Record<ServerType, number> = {
   udp: 1024,
   webSocket: 1024,
-  window: 1024 * 5,
-  broadcast: 1024 * 5,
+  window: 1024 * 60,
+  broadcast: 1024 * 60,
 };
 
 export interface BaseServerClient {

@@ -94,7 +94,9 @@ export function parseBitmap(dataView: DataView, offset: number) {
 /** how images become bitmaps (all optional; the defaults match how it's always worked) */
 export type DisplayImageOptions = {
   /**
-   * How pixels between the palette's colors are drawn. Bitmaps aren't compressed, so dithering costs no extra bytes.
+   * How pixels between the palette's colors are drawn. Sprite sheets are compressed when they're uploaded (if the device
+   * accepts that), and dithering makes them compress less: "ordered" (a repeating pattern) compresses well,
+   * "floyd-steinberg" and "atkinson" (noise-like) much less (eg a photo's 6 KB bitmap: 0.6 KB vs 2.4 KB compressed).
    * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
    * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
    * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
@@ -114,6 +116,14 @@ export type DisplayImageOptions = {
    * sprites drawn over other things. Default false: they're blended over the background like any pixel
    */
   transparent?: boolean;
+  /** draw with these colors (hex) instead of building a palette: each pixel gets the nearest (eg to keep a stream's) */
+  colors?: string[];
+  /**
+   * Keep the palette's colors in the same slots as these (hex, eg the previous frame's colors): each color goes in the
+   * slot of the nearest of them, so a stream of frames doesn't reshuffle its palette (which would show as the colors of
+   * what's on screen changing for a moment). Color 0 is still the one closest to black (the background)
+   */
+  matchColors?: string[];
 };
 
 /**
@@ -133,7 +143,8 @@ function _quantizePixels(
     numberOfColors > 1,
     "numberOfColors must be greater than 1",
   );
-  const { dither = "none", transparent = false } = options;
+  const { dither = "none", transparent = false, matchColors } = options;
+  colors ??= options.colors;
   const background = hexToRGB(options.background ?? "#000000") ?? { r: 0, g: 0, b: 0 };
   // a copy (the caller's pixels stay as they are), semi-transparent pixels blended over the background
   const rgba = new Uint8ClampedArray(pixels);
@@ -175,6 +186,33 @@ function _quantizePixels(
       }
     });
     [order[0], order[closestToBlack]] = [order[closestToBlack], order[0]];
+  }
+  // the other slots: each color in the slot of the nearest of matchColors (nearest pairs first), the rest after
+  if (!givenPalette && matchColors?.length) {
+    const targets = matchColors.map((color) => hexToRGB(color));
+    const free = order.slice(1);
+    const slots: (number | undefined)[] = new Array(order.length).fill(undefined);
+    const pairs: { paletteIndex: number; slot: number; distance: number }[] = [];
+    free.forEach((paletteIndex) => {
+      const { r, g, b } = paletteColors[paletteIndex];
+      for (let slot = 1; slot < order.length && slot < targets.length; slot++) {
+        const target = targets[slot];
+        if (!target) continue;
+        pairs.push({ paletteIndex, slot, distance: (r - target.r) ** 2 + (g - target.g) ** 2 + (b - target.b) ** 2 });
+      }
+    });
+    pairs.sort((a, b) => a.distance - b.distance);
+    const placed = new Set<number>();
+    for (const { paletteIndex, slot, distance } of pairs) {
+      if (placed.has(paletteIndex) || slots[slot] != undefined) continue;
+      slots[slot] = paletteIndex;
+      placed.add(paletteIndex);
+    }
+    const unplaced = free.filter((paletteIndex) => !placed.has(paletteIndex));
+    for (let slot = 1; slot < order.length; slot++) {
+      if (slots[slot] == undefined) slots[slot] = unplaced.shift();
+      order[slot] = slots[slot]!;
+    }
   }
   const quantizedColors = order.map((index) => rgbToHex(paletteColors[index]));
   // each palette entry's final index (identical colors share the first one's)

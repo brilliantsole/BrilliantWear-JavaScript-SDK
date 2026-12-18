@@ -65,10 +65,14 @@ import {
   isDirectionHorizontal,
   isDirectionPositive,
   PartialDisplayContextState,
+  getDefaultColorIndices,
+  getDefaultColors,
 } from "./DisplayContextState.ts";
 import {
   DisplayContextCommand,
   DisplayContextCommandType,
+  DisplayPaletteCommandTypes,
+  DisplayPaletteCommandType,
   parseDisplayContextCommands,
   serializeContextState,
   serializeDisplayContextCommand,
@@ -92,6 +96,9 @@ import {
   selectSpriteSheetPalette,
   serializeColors,
   serializeOpacities,
+  DrawSpriteTextOptions,
+  getDrawSpriteTextOptions,
+  drawSpriteTextWithHighlights,
 } from "./DisplayManagerInterface.ts";
 import {
   BaseExtendedFileConfiguration,
@@ -106,10 +113,11 @@ import {
   serializeSpriteSheet,
   DisplaySpriteSheet,
   DisplaySpriteLines,
-  stringToSpriteLines,
-  stringToSpriteLinesMetrics,
+  textToSpriteLines,
+  textToSpriteLinesMetrics,
   spriteLinesToSerializedLines,
   getSpriteLinesMetrics,
+  getSpriteLinesLineHeight,
   parseSpriteSheet,
   verifySpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
@@ -638,14 +646,10 @@ class DisplayManager implements DisplayManagerInterface {
       `missingDisplayInformationType ${missingDisplayInformationType}`,
     );
     this.#displayInformation = parsedDisplayInformation;
-    this.#colors = new Array(this.numberOfColors).fill("#000000");
+    this.#colors = getDefaultColors(this.numberOfColors);
     this.#opacities = new Array(this.numberOfColors).fill(1);
-    this.contextState.bitmapColorIndices = new Array(this.numberOfColors).fill(
-      0,
-    );
-    this.contextState.spriteColorIndices = new Array(this.numberOfColors).fill(
-      0,
-    );
+    this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
+    this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
     this.#pendingContextStateHelper.update(this.contextState);
 
     this.#dispatchEvent("displayInformation", {
@@ -748,7 +752,7 @@ class DisplayManager implements DisplayManagerInterface {
         !this.#isSendingContextCommands
       ) {
         _console.log("displayContextCommandBuffers too full - sending now");
-        promise = this.#sendContextCommands(isSending);
+        promise = this.#sendContextCommands(isSending, true);
       }
       this.#contextCommandBuffers.push(serializedContextCommand);
       this.#contextCommandBufferCommands.push(contextCommand);
@@ -815,12 +819,72 @@ class DisplayManager implements DisplayManagerInterface {
     this.#contextCommandBufferCommands = trimmed.slice();
     this.#contextCommands = trimmed.slice();
   }
+  /**
+   * Which queued commands go in the next message. All of them if they fit. Otherwise as many as fit, keeping the
+   * palette commands (setColor, setColorOpacity, setOpacity) for the last message: the device changes colors with the
+   * show in the same message (or at the end of a message without one), so a frame's colors change with the frame even
+   * when it's sent in several messages. Drawing uses color indices, so sending them later draws the same. Not done when
+   * the queue isn't what's reported as sent (relaying through a server: see #canReorderQueuedCommands), or when the
+   * palette commands take more than half a message (only with trimming off: they'd then just go in order).
+   * isPartial: sent because the next command doesn't fit, so more of the frame follows (the colors wait for the rest)
+   */
+  #chooseQueuedCommandsToSend(isPartial = false): number[] {
+    const buffers = this.#contextCommandBuffers;
+    const commands = this.#contextCommandBufferCommands;
+    const maxLength = this.getMaxCommandDataLength();
+    const lengths = buffers.map((buffer) => buffer.byteLength);
+    const all = lengths.map((_, index) => index);
+    if (!isPartial && lengths.reduce((sum, length) => sum + length, 0) <= maxLength) {
+      return all;
+    }
+    const prefix = () => {
+      const indices: number[] = [];
+      let total = 0;
+      for (const index of all) {
+        if (total + lengths[index] > maxLength) break;
+        total += lengths[index];
+        indices.push(index);
+      }
+      return indices;
+    };
+    const isPaletteCommand = (index: number) => DisplayPaletteCommandTypes.includes(commands[index].type as DisplayPaletteCommandType);
+    const paletteLength = all.filter(isPaletteCommand).reduce((sum, index) => sum + lengths[index], 0);
+    if (!this.#canReorderQueuedCommands() || paletteLength == 0 || paletteLength > maxLength / 2) {
+      return prefix();
+    }
+    // the other commands in order, as many as fit. When this is the end of what's queued, always leaving the last (eg
+    // the show) to go with the colors
+    const others = all.filter((index) => !isPaletteCommand(index));
+    const indices: number[] = [];
+    let total = 0;
+    for (const index of isPartial ? others : others.slice(0, -1)) {
+      if (total + lengths[index] > maxLength) break;
+      total += lengths[index];
+      indices.push(index);
+    }
+    return indices.length > 0 ? indices : prefix();
+  }
+  /**
+   * Whether the queued commands can be sent in another order (the palette commands held for the last message). When
+   * the queue is what's reported as sent (the commands are reported in the order they go). Or as a client (eg an
+   * iframe): nothing is reported here (the server reports what it sends the device), and the server sends the device
+   * what it gets in the order it gets it, so the colors have to be held here too, or a frame sent to the server in
+   * several messages would change the colors before it's shown
+   */
+  #canReorderQueuedCommands() {
+    const commands = this.#contextCommandBufferCommands;
+    const isInSync =
+      this.#contextCommands.length == commands.length &&
+      commands.every((command, index) => this.#contextCommands[index] === command);
+    return isInSync || (this.isClientConnectionType && this.#contextCommands.length == 0);
+  }
   #isSendingContextCommands = false;
   #sendContextCommandsWhenDone = false;
-  async #sendContextCommands(isSending?: boolean) {
+  async #sendContextCommands(isSending?: boolean, isPartial?: boolean) {
     _console.log("sendContextCommands", { isSending });
 
     let numberOfCommands = 0;
+    let reorderedCommands: DisplayContextCommand[] | undefined;
     if (!isSending) {
       if (this.#isSendingContextCommands) {
         _console.log("already sending contextCommands");
@@ -835,29 +899,25 @@ class DisplayManager implements DisplayManagerInterface {
       this.#isSendingContextCommands = true;
       this.#trimQueuedContextCommands();
 
-      numberOfCommands = 0;
-      let totalBufferLength = 0;
-      const didntSendAllContextCommandBuffers =
-        this.#contextCommandBuffers.some((contextCommandBuffer) => {
-          const newTotalBufferLength =
-            totalBufferLength + contextCommandBuffer.byteLength;
-          if (newTotalBufferLength > this.getMaxCommandDataLength()) {
-            return true;
-          }
-          totalBufferLength = newTotalBufferLength;
-          numberOfCommands++;
-        });
+      const indices = this.#chooseQueuedCommandsToSend(isPartial);
+      numberOfCommands = indices.length;
+      const isPrefix = indices.every((queueIndex, index) => queueIndex == index);
+      const isSent = new Set(indices);
+      const contextCommandBuffers = indices.map((index) => this.#contextCommandBuffers[index]);
+      const contextCommandBufferCommands = indices.map((index) => this.#contextCommandBufferCommands[index]);
+      this.#contextCommandBuffers = this.#contextCommandBuffers.filter((_, index) => !isSent.has(index));
+      this.#contextCommandBufferCommands = this.#contextCommandBufferCommands.filter((_, index) => !isSent.has(index));
+      if (!isPrefix && !this.isClientConnectionType) {
+        // (only chosen when the queue is what's reported as sent: report these, as sent. As a client nothing's reported
+        // here)
+        this.#contextCommands = this.#contextCommands.filter((_, index) => !isSent.has(index));
+        reorderedCommands = contextCommandBufferCommands;
+      }
+      const didntSendAllContextCommandBuffers = this.#contextCommandBuffers.length > 0;
       this.#sendContextCommandsWhenDone =
         this.#sendContextCommandsWhenDone || didntSendAllContextCommandBuffers;
 
       _console.log({ numberOfCommands, didntSendAllContextCommandBuffers });
-
-      const contextCommandBuffers = this.#contextCommandBuffers.splice(
-        0,
-        numberOfCommands,
-      );
-      const contextCommandBufferCommands =
-        this.#contextCommandBufferCommands.splice(0, numberOfCommands);
 
       if (contextCommandBuffers.length > 0) {
         const data = concatenateArrayBuffers(contextCommandBuffers);
@@ -878,7 +938,12 @@ class DisplayManager implements DisplayManagerInterface {
       numberOfCommands = this.#contextCommands.length;
     }
 
-    if (!this.#shouldWait(isSending)) {
+    if (reorderedCommands) {
+      _console.log("dispatching contextCommands", reorderedCommands);
+      this.#dispatchEvent("displayContextCommands", {
+        displayContextCommands: reorderedCommands,
+      });
+    } else if (!this.#shouldWait(isSending)) {
       if (this.#contextCommands.length > 0) {
         const displayContextCommands = this.#contextCommands.splice(
           0,
@@ -2660,7 +2725,7 @@ class DisplayManager implements DisplayManagerInterface {
     isSending?: boolean,
     displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const spriteColorIndices = new Array(this.numberOfColors).fill(0);
+    const spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
 
     const partialState: PartialDisplayContextState = { spriteColorIndices };
 
@@ -4076,10 +4141,21 @@ class DisplayManager implements DisplayManagerInterface {
       isSending,
       contextState,
     });
-    _console.assertWithError(
-      contextState.spritesLineHeight > 0,
-      `spritesLineHeight must be >0`,
-    );
+    if (contextState.spritesLineHeight == 0) {
+      // 0 (the default): the line height of the sheets drawn from, for just this draw (so the state stays 0)
+      const spritesLineHeight = getSpriteLinesLineHeight(spriteLines, this.spriteSheets, contextState);
+      _console.assertWithError(
+        spritesLineHeight > 0,
+        "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight",
+      );
+      // (queued together, before awaiting any: calls made right after this one go after all of it)
+      await Promise.all([
+        this.setSpritesLineHeight(spritesLineHeight, false, isSending, displayCanvasHelper),
+        this.drawSprites(offsetX, offsetY, spriteLines, false, isSending, displayCanvasHelper),
+        this.setSpritesLineHeight(0, sendImmediately, isSending, displayCanvasHelper),
+      ]);
+      return;
+    }
     const spriteSerializedLines = spriteLinesToSerializedLines(
       this,
       spriteLines,
@@ -4313,42 +4389,66 @@ class DisplayManager implements DisplayManagerInterface {
     }
   }
 
+  /** see DisplayCanvasHelper.drawSpriteText */
   @ForwardToHelper
-  async drawSpritesString(
+  async drawSpriteText(
     offsetX: number,
     offsetY: number,
     string: string,
-    requireAll?: boolean,
+    requireAllOrOptions?: boolean | DrawSpriteTextOptions,
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
     isSending?: boolean,
     displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    _console.log("drawSpritesString", { offsetX, offsetY, string, isSending });
-    const spriteLines = this.stringToSpriteLines(
+    _console.log("drawSpriteText", { offsetX, offsetY, string, isSending });
+    const options = getDrawSpriteTextOptions(this, requireAllOrOptions, maxLineBreadth, separators);
+    if (options.highlights?.length) {
+      await drawSpriteTextWithHighlights(
+        this,
+        offsetX,
+        offsetY,
+        string,
+        options,
+        this.#isDrawingBlankSprite,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    const spriteLines = this.textToSpriteLines(
       string,
-      requireAll,
-      maxLineBreadth,
-      separators,
+      options.requireAll,
+      options.maxLineBreadth,
+      options.separators,
       isSending,
     );
-    await this.drawSprites(
-      offsetX,
-      offsetY,
-      spriteLines,
-      sendImmediately,
-      isSending,
+    const { colorIndex } = options;
+    const previousColorIndex = this.#getContextState(isSending).spriteColorIndices[1];
+    if (colorIndex == undefined || colorIndex == previousColorIndex) {
+      await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+      return;
+    }
+    _console.assertWithError(
+      !this.#isDrawingBlankSprite,
+      "colorIndex can't be used while defining a sprite: use selectSpriteColor",
     );
+    // glyph color 1 -> colorIndex for this text only (queued together, before awaiting any)
+    await Promise.all([
+      this.selectSpriteColor(1, colorIndex, false, isSending),
+      this.drawSprites(offsetX, offsetY, spriteLines, false, isSending),
+      this.selectSpriteColor(1, previousColorIndex, sendImmediately, isSending),
+    ]);
   }
-  stringToSpriteLines(
+  textToSpriteLines(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
     isSending?: boolean,
   ): DisplaySpriteLines {
-    return stringToSpriteLines(
+    return textToSpriteLines(
       string,
       this.spriteSheets,
       this.#getContextState(isSending),
@@ -4357,14 +4457,14 @@ class DisplayManager implements DisplayManagerInterface {
       separators,
     );
   }
-  stringToSpriteLinesMetrics(
+  textToSpriteLinesMetrics(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
     isSending?: boolean,
   ) {
-    return stringToSpriteLinesMetrics(
+    return textToSpriteLinesMetrics(
       string,
       this.spriteSheets,
       this.#getContextState(isSending),
@@ -4372,6 +4472,19 @@ class DisplayManager implements DisplayManagerInterface {
       maxLineBreadth,
       separators,
     );
+  }
+
+  /** @deprecated renamed drawSpriteText */
+  drawSpritesString(...args: Parameters<DisplayManager["drawSpriteText"]>) {
+    return this.drawSpriteText(...args);
+  }
+  /** @deprecated renamed textToSpriteLines */
+  stringToSpriteLines(...args: Parameters<DisplayManager["textToSpriteLines"]>) {
+    return this.textToSpriteLines(...args);
+  }
+  /** @deprecated renamed textToSpriteLinesMetrics */
+  stringToSpriteLinesMetrics(...args: Parameters<DisplayManager["textToSpriteLinesMetrics"]>) {
+    return this.textToSpriteLinesMetrics(...args);
   }
   @ForwardToHelper
   async drawSpriteFromSpriteSheet(

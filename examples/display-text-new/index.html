@@ -129,6 +129,21 @@
         color
         <input id="color" type="color" value="#ffffff" />
       </label>
+      <label title="palette slot 0: the whole display's background. On see-through glasses black is see-through, so any other color lights up the whole display">
+        background
+        <input id="background" type="color" value="#000000" />
+      </label>
+      <label title="a background color behind the text: the whole block's box, or the text selected in the box below">
+        highlight
+        <span>
+          <select id="highlight">
+            <option value="off">off</option>
+            <option value="block">whole block</option>
+            <option value="selection">selection</option>
+          </select>
+          <input id="highlightColor" type="color" value="#2050c0" />
+        </span>
+      </label>
     </div>
 
     <div class="controls">
@@ -159,6 +174,10 @@
       <label>
         <span>line height (<span id="lineHeightValue"></span>×)</span>
         <input id="lineHeight" type="range" min="0.5" max="3" step="0.05" value="1" />
+      </label>
+      <label>
+        <span>line spacing (<span id="lineSpacingValue"></span>px)</span>
+        <input id="lineSpacing" type="range" min="-20" max="60" step="1" value="0" />
       </label>
       <label>
         align

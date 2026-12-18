@@ -39,9 +39,10 @@ export interface CameraImage {
  * `autoPicture` on, the next picture is requested right away.
  * - `"timeout"`: no camera data for `incompleteImageTimeout` ms (or 4 x the camera sensor rate, if longer)
  * - `"stopped"`: the camera stopped taking the picture (e.g. a `stop` command) before all of it arrived
+ * - `"file"`: a picture received as a file transfer (camera sensor rate 0) didn't contain the whole picture
  */
 export interface CameraImageIncomplete {
-    reason: "timeout" | "stopped";
+    reason: "timeout" | "stopped" | "file";
     headerProgress: number;
     imageProgress: number;
     footerProgress: number;
@@ -125,7 +126,12 @@ declare class CameraManager {
     static AssertValidCameraConfigurationTypeEnum(cameraConfigurationTypeEnum: number): void;
     get isRecording(): boolean;
     get isRecordingAvailable(): boolean;
+    /**
+     * Records the pictures (see `autoPicture`) into a video, dispatched as `cameraRecording` by `stopRecording`.
+     * In a browser, `audioStream`'s audio (eg the microphone) is recorded with it, in sync with when the pictures arrive.
+     */
     startRecording(audioStream?: MediaStream): void;
+    /** Stops recording: `cameraRecording` is dispatched with the video once it's ready (if any pictures were recorded) */
     stopRecording(): Promise<void>;
     toggleRecording(audioStream?: MediaStream): void;
     get autoPicture(): boolean;

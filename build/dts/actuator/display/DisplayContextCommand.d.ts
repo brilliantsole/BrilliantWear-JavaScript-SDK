@@ -8,6 +8,12 @@ export declare const DisplayContextCommandTypes: readonly ["show", "clear", "set
 export type DisplayContextCommandType = (typeof DisplayContextCommandTypes)[number];
 export declare const DisplaySpriteContextCommandTypes: readonly ["selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillRule", "setLineWidth", "setRotation", "clearRotation", "setVerticalAlignment", "setHorizontalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawSegment", "drawSegments", "drawArc", "drawArcEllipse", "drawBitmap", "drawSprite"];
 export type DisplaySpriteContextCommandType = (typeof DisplaySpriteContextCommandTypes)[number];
+/**
+ * Commands that change the palette (the colors that color indices show). The device changes them with the show sent in
+ * the same message, or at the end of a message without a show, so a frame's colors change with the frame
+ */
+export declare const DisplayPaletteCommandTypes: readonly ["setColor", "setColorOpacity", "setOpacity"];
+export type DisplayPaletteCommandType = (typeof DisplayPaletteCommandTypes)[number];
 export declare const ShowDisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity"];
 export type ShowDisplayContextCommandType = (typeof ShowDisplayContextCommandTypes)[number];
 export interface BaseDisplayContextCommand {

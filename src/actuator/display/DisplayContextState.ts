@@ -192,6 +192,18 @@ export function updateContextState(
   return differences;
 }
 
+/**
+ * The default bitmap and sprite color mapping, as the firmware starts: every color to slot 0 (the background). Colors
+ * are set up explicitly (selectSpriteColor / selectBitmapColor), since what a display can show differs by device
+ */
+export function getDefaultColorIndices(numberOfColors: number) {
+  return new Array(numberOfColors).fill(0);
+}
+/** the palette the display starts with, as the firmware: every slot black (set the ones you use with setColor) */
+export function getDefaultColors(numberOfColors: number) {
+  return new Array(numberOfColors).fill("#000000");
+}
+
 export function resetContextState(
   state: DisplayContextState,
   numberOfColors: number,
@@ -221,10 +233,10 @@ export function resetContextState(
   if (keepSpriteColorIndices) {
     state.spriteColorIndices = spriteColorIndices;
   } else {
-    state.spriteColorIndices = new Array(numberOfColors).fill(0);
+    state.spriteColorIndices = getDefaultColorIndices(numberOfColors);
   }
 
-  state.bitmapColorIndices = new Array(numberOfColors).fill(0);
+  state.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
 
   return differences;
 }

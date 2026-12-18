@@ -222,7 +222,7 @@ export function createSequenceEditor(options) {
         ).text();
         const fontUrl = css.match(/url\((https:[^)]+)\)/)?.[1];
         if (!fontUrl) throw new Error("no font in Google Fonts' reply");
-        const font = await BW.parseFont(await (await fetch(fontUrl)).arrayBuffer());
+        const font = await BW.parseFont(fontUrl);
         const sheet = await BW.fontToSpriteSheet(font, { fontSize, name: "font" });
         await display.uploadSpriteSheet(sheet);
         await shadowDisplay.uploadSpriteSheet(sheet);
@@ -392,8 +392,14 @@ export function createSequenceEditor(options) {
       // the sprite colors: fill color 1, and sprite color 1 -> the text color
       await display.selectFillColor(1);
       await display.selectSpriteColor(1, params.color);
+      // the glyphs' holes (their color 0) draw in the background color, and with highlight it fills the text's box
+      await display.selectSpriteColor(0, params.background ?? 0);
+      if (params.highlight) {
+        await display.selectBackgroundColor(params.background ?? 0);
+        await display.setFillBackground(true);
+      }
       await display.setSpriteScale(params.scale);
-      const spriteLines = BW.stringToSpriteLines(String(params.text), { [fontSheet.name]: fontSheet }, display.contextState);
+      const spriteLines = BW.textToSpriteLines(String(params.text), { [fontSheet.name]: fontSheet }, display.contextState);
       await display.drawSprites(params.x, params.y, spriteLines);
     } finally {
       await display.restoreContext();
@@ -1406,9 +1412,9 @@ export function createSequenceEditor(options) {
     if (hasText) {
       lines.push(
         `// text: upload a font as a sprite sheet first, e.g.`,
-        `// const font = await BW.parseFont(await (await fetch("Roboto.ttf")).arrayBuffer());`,
+        `// const font = await BW.parseFont("Roboto.ttf"); // a URL, a File, or the file's bytes`,
         `// await display.uploadSpriteSheet(await BW.fontToSpriteSheet(font, { fontSize: ${fontSize}, name: "font" }));`,
-        `// display.setSpritesLineHeight(...the sheet's metrics.lineHeight);`,
+        `// (line height: the font's, unless a "text layout" block sets one)`,
         "",
       );
     }

@@ -361,7 +361,7 @@ const draw = async () => {
   displayCanvasHelper.selectSpriteColor(1, selectedColorIndex);
 
   if (true) {
-    displayCanvasHelper.drawSpritesString(x, y, text, false, drawMaxBreadth);
+    displayCanvasHelper.drawSpriteText(x, y, text, false, drawMaxBreadth);
   } else {
     if (text.length > 0) {
       displayCanvasHelper.selectSpriteSheet("english");

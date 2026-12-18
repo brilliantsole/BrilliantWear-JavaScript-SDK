@@ -8,6 +8,7 @@ import * as tf from '@tensorflow/tfjs';
 import sharp from 'sharp';
 import { spawn } from 'child_process';
 import fs from 'fs/promises';
+import os from 'os';
 import * as _alawmulaw from 'alawmulaw';
 import { zlibSync, unzipSync } from 'fflate';
 import 'opentype.js';
@@ -18,13 +19,50 @@ import 'svg-pathdata';
 import * as webbluetooth from 'webbluetooth';
 import * as noble from '@stoprocent/noble';
 import noble__default from '@stoprocent/noble';
-import os from 'os';
 import * as dgram from 'dgram';
 
-const __BRILLIANTWEAR__ENVIRONMENT__ = "__BRILLIANTWEAR__DEV__";
+const Version = "0.0.11";
+const BuildTime = "2026-12-18T09:37:59.683Z";
+
+const INSTANCE_KEY = Symbol.for("brilliantwear");
+let url = "";
+try {
+    url = import.meta.url ?? "";
+}
+catch { }
+const current = {
+    version: Version,
+    buildTime: BuildTime,
+    url,
+    stack: (new Error().stack ?? "").split("\n").slice(1).join("\n"),
+};
+const describeInstance = (instance) => {
+    if (instance.version == undefined) {
+        return "an older build (from before versions were recorded)";
+    }
+    const parts = [instance.version];
+    if (instance.buildTime)
+        parts.push(`built ${instance.buildTime}`);
+    if (instance.url)
+        parts.push(`from ${instance.url}`);
+    return parts.join(", ");
+};
+const globals = globalThis;
+const existing = globals[INSTANCE_KEY];
+if (existing) {
+    const withoutQuery = (url = "") => url.replace(/[?#].*$/, "");
+    const isReload = !!url && withoutQuery(existing.url) == withoutQuery(url) && existing.version == Version;
+    if (!isReload) {
+        throw new Error(`Two copies of brilliantwear are loaded: ${describeInstance(existing)}, and this one, ${describeInstance(current)}. ` +
+            `Only one can run, since both would try to connect to the same devices: load the SDK once.\n` +
+            `The first was loaded from: ${existing.stack ?? "(unknown)"}`);
+    }
+}
+globals[INSTANCE_KEY] = current;
+
 const isInProduction =
-__BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__PROD__";
-const isInDev = __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__DEV__";
+"__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__PROD__";
+const isInDev = "__BRILLIANTWEAR__PROD__" == "__BRILLIANTWEAR__DEV__";
 const isInBrowser = typeof window !== "undefined" && typeof window?.document !== "undefined";
 let isInIframe = false;
 try {
@@ -43,15 +81,6 @@ const isAndroid = isInBrowser && /Android/i.test(userAgent);
 const isSafari = isInBrowser && /Safari/i.test(userAgent) && !/Chrome/i.test(userAgent);
 const isIOS = isInBrowser && /iPad|iPhone|iPod/i.test(userAgent);
 const isMac = isInBrowser && /Macintosh/i.test(userAgent);
-const INSTANCE_KEY = Symbol.for("brilliantwear");
-const existing = globalThis[INSTANCE_KEY];
-if (existing) {
-    throw new Error(`Multiple instances of brilliantwear detected.\n` +
-        `First loaded from: ${existing.stack}`);
-}
-globalThis[INSTANCE_KEY] = {
-    stack: new Error().stack,
-};
 
 var environment = /*#__PURE__*/Object.freeze({
     __proto__: null,
@@ -196,9 +225,6 @@ class Console {
     }
     static create(type, levelFlags) {
         const console = this.#consoles[type] || new Console(type);
-        if (levelFlags) {
-            console.setLevelFlags(levelFlags);
-        }
         return console;
     }
     get log() {
@@ -250,10 +276,7 @@ function setAllConsoleLevelFlags(levelFlags) {
     Console.setAllLevelFlags(levelFlags);
 }
 
-const Version = "0.0.11";
-const BuildTime = "2026-12-17T22:51:15.934Z";
-
-const _console$1e = createConsole("EventDispatcher", { log: false });
+const _console$1f = createConsole("EventDispatcher", { log: false });
 const wildcardEventType = "*";
 const DefaultEventDispatcherOptions = {
     once: false,
@@ -274,7 +297,7 @@ class EventDispatcher {
         autoBind$1(this);
         this.#target = target;
         this.#validEventTypes = validEventTypes;
-        _console$1e.assertWithError(
+        _console$1f.assertWithError(
         !validEventTypes.includes(wildcardEventType), `eventTypes cannot include the wildcardSymbol "${wildcardEventType}"`);
     }
     #isValidEventType(type) {
@@ -295,7 +318,7 @@ class EventDispatcher {
         }
         if (!this.#listeners[type]) {
             this.#listeners[type] = [];
-            _console$1e.log(`creating "${type}" listeners array`, this.#listeners[type]);
+            _console$1f.log(`creating "${type}" listeners array`, this.#listeners[type]);
         }
         const alreadyAdded = this.#listeners[type].find((listenerObject) => {
             return (listenerObject.listener === listener &&
@@ -304,15 +327,15 @@ class EventDispatcher {
             );
         });
         if (alreadyAdded) {
-            _console$1e.log("already added listener");
+            _console$1f.log("already added listener");
             return;
         }
         let signalAbortController;
         if (options.signal) {
             signalAbortController = new AbortController();
-            _console$1e.log(`listening to "abort" signal`);
+            _console$1f.log(`listening to "abort" signal`);
             options.signal.addEventListener("abort", () => {
-                _console$1e.log(`removing "${type}" listener after receiving "abort" signal`);
+                _console$1f.log(`removing "${type}" listener after receiving "abort" signal`);
                 this.removeEventListener(type, listener);
             }, { once: true, signal: signalAbortController.signal });
         }
@@ -323,9 +346,9 @@ class EventDispatcher {
             signal: options.signal,
             signalAbortController,
         };
-        _console$1e.log(`adding "${type}" listener`, listenerObject);
+        _console$1f.log(`adding "${type}" listener`, listenerObject);
         this.#listeners[type].push(listenerObject);
-        _console$1e.log(`currently have ${this.#listeners[type].length} "${type}" listeners`);
+        _console$1f.log(`currently have ${this.#listeners[type].length} "${type}" listeners`);
         if (options.immediate && type != wildcardEventType) {
             const latestEvent = this.#latestEvents[type];
             if (latestEvent) {
@@ -340,12 +363,12 @@ class EventDispatcher {
         }
         if (!this.#listeners[type])
             return;
-        _console$1e.log(`removing "${type}" listener...`, listener);
+        _console$1f.log(`removing "${type}" listener...`, listener);
         let foundListener = false;
         this.#listeners[type].forEach((listenerObj) => {
             const isListenerToRemove = listenerObj.listener === listener;
             if (isListenerToRemove) {
-                _console$1e.log(`flagging "${type}" listener for removal`, listener);
+                _console$1f.log(`flagging "${type}" listener for removal`, listener);
                 listenerObj.shouldRemove = true;
                 listenerObj?.signalAbortController?.abort();
                 foundListener = true;
@@ -361,11 +384,11 @@ class EventDispatcher {
         }
         if (!this.#listeners[type])
             return;
-        _console$1e.log(`removing "${type}" listeners...`);
+        _console$1f.log(`removing "${type}" listeners...`);
         this.#listeners[type] = [];
     }
     removeAllEventListeners() {
-        _console$1e.log(`removing listeners...`);
+        _console$1f.log(`removing listeners...`);
         this.#listeners = {};
     }
     dispatchEvent(type, message) {
@@ -381,15 +404,15 @@ class EventDispatcher {
         this.#dispatchEvent(type, message, true);
     }
     #invokeListener(listenerObject, type, message) {
-        _console$1e.log(`dispatching "${type}" listener`, listenerObject);
+        _console$1f.log(`dispatching "${type}" listener`, listenerObject);
         try {
             listenerObject.listener({ type, target: this.#target, message });
         }
         catch (error) {
-            _console$1e.error(error);
+            _console$1f.error(error);
         }
         if (listenerObject.once) {
-            _console$1e.log(`flagging "${type}" listener`, listenerObject);
+            _console$1f.log(`flagging "${type}" listener`, listenerObject);
             listenerObject.shouldRemove = true;
         }
     }
@@ -420,12 +443,12 @@ class EventDispatcher {
     }
 }
 
-const _console$1d = createConsole("Timer", { log: false });
+const _console$1e = createConsole("Timer", { log: false });
 async function wait$1(delay, signal) {
-    _console$1d.log(`waiting for ${delay}ms`);
+    _console$1e.log(`waiting for ${delay}ms`);
     return new Promise((resolve) => {
         if (signal) {
-            _console$1d.log("aborting out of wait early");
+            _console$1e.log("aborting out of wait early");
             signal.onabort = () => resolve();
         }
         setTimeout(() => resolve(), delay);
@@ -437,8 +460,8 @@ class Timer {
         return this.#callback;
     }
     set callback(newCallback) {
-        _console$1d.assertTypeWithError(newCallback, "function");
-        _console$1d.log({ newCallback });
+        _console$1e.assertTypeWithError(newCallback, "function");
+        _console$1e.log({ newCallback });
         this.#callback = newCallback;
         if (this.isRunning) {
             this.restart();
@@ -449,9 +472,9 @@ class Timer {
         return this.#interval;
     }
     set interval(newInterval) {
-        _console$1d.assertTypeWithError(newInterval, "number");
-        _console$1d.assertWithError(newInterval > 0, "interval must be above 0");
-        _console$1d.log({ newInterval });
+        _console$1e.assertTypeWithError(newInterval, "number");
+        _console$1e.assertWithError(newInterval > 0, "interval must be above 0");
+        _console$1e.log({ newInterval });
         this.#interval = newInterval;
         if (this.isRunning) {
             this.restart();
@@ -467,10 +490,10 @@ class Timer {
     }
     start(immediately = false) {
         if (this.isRunning) {
-            _console$1d.log("interval already running");
+            _console$1e.log("interval already running");
             return;
         }
-        _console$1d.log(`starting interval every ${this.#interval}ms`);
+        _console$1e.log(`starting interval every ${this.#interval}ms`);
         this.#intervalId = setInterval(this.#callback, this.#interval);
         if (immediately) {
             this.#callback();
@@ -478,10 +501,10 @@ class Timer {
     }
     stop() {
         if (!this.isRunning) {
-            _console$1d.log("interval already not running");
+            _console$1e.log("interval already not running");
             return;
         }
-        _console$1d.log("stopping interval");
+        _console$1e.log("stopping interval");
         clearInterval(this.#intervalId);
         this.#intervalId = undefined;
     }
@@ -632,7 +655,7 @@ class Utf8TextDecoder {
 const textEncoder = typeof TextEncoder == "undefined" ? new Utf8TextEncoder() : new TextEncoder();
 const textDecoder = typeof TextDecoder == "undefined" ? new Utf8TextDecoder() : new TextDecoder();
 
-const _console$1c = createConsole("ArrayBufferUtils", { log: false });
+const _console$1d = createConsole("ArrayBufferUtils", { log: false });
 function concatenateArrayBuffers(...arrayBuffers) {
     arrayBuffers = arrayBuffers.filter((arrayBuffer) => arrayBuffer != undefined || arrayBuffer != null);
     arrayBuffers = arrayBuffers.map((arrayBuffer) => {
@@ -709,7 +732,7 @@ function sliceDataView(dataView, begin, length) {
     if (length != undefined) {
         end = dataView.byteOffset + begin + length;
     }
-    _console$1c.log({ dataView, begin, end, length });
+    _console$1d.log({ dataView, begin, end, length });
     return new DataView(dataView.buffer.slice(dataView.byteOffset + begin, end));
 }
 async function getFileBuffer(file) {
@@ -747,7 +770,7 @@ function valueToUInt8ArrayBuffer(value) {
     return valueToUInt8DataView(value).buffer;
 }
 
-const _console$1b = createConsole("ParseUtils", { log: false });
+const _console$1c = createConsole("ParseUtils", { log: false });
 function parseStringFromDataView(dataView, byteOffset = 0) {
     const stringLength = dataView.getUint8(byteOffset++);
     const string = textDecoder.decode(dataView.buffer.slice(dataView.byteOffset + byteOffset, dataView.byteOffset + byteOffset + stringLength));
@@ -758,7 +781,7 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
     let byteOffset = 0;
     while (byteOffset < dataView.byteLength) {
         const messageTypeEnum = dataView.getUint8(byteOffset++);
-        _console$1b.assertWithError(messageTypeEnum in messageTypes, `invalid messageTypeEnum ${messageTypeEnum}`);
+        _console$1c.assertWithError(messageTypeEnum in messageTypes, `invalid messageTypeEnum ${messageTypeEnum}`);
         const messageType = messageTypes[messageTypeEnum];
         let messageLength;
         if (parseMessageLengthAsUint16) {
@@ -768,7 +791,7 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
         else {
             messageLength = dataView.getUint8(byteOffset++);
         }
-        _console$1b.log({
+        _console$1c.log({
             messageTypeEnum,
             messageType,
             messageLength,
@@ -776,14 +799,14 @@ function parseMessage(dataView, messageTypes, callback, context, parseMessageLen
             byteOffset,
         });
         const _dataView = sliceDataView(dataView, byteOffset, messageLength);
-        _console$1b.log({ _dataView });
+        _console$1c.log({ _dataView });
         byteOffset += messageLength;
         const isLast = byteOffset >= dataView.byteLength;
         callback(messageType, _dataView, context, isLast);
     }
 }
 function enumToArrayBuffer(enumeration, value) {
-    _console$1b.assertEnumWithError(enumeration, value);
+    _console$1c.assertEnumWithError(enumeration, value);
     const valueEnum = enumeration.indexOf(value);
     return valueToUInt8ArrayBuffer(valueEnum);
 }
@@ -1004,7 +1027,7 @@ function compressLz4Frame(data) {
 }
 
 var _a$8;
-const _console$1a = createConsole("FileTransferManager", { log: false });
+const _console$1b = createConsole("FileTransferManager", { log: false });
 const emptyHeaderDataView = new DataView(new ArrayBuffer(2));
 const FileTypeCompressedFlag = 0x80;
 const minCompressionSaving = 0.1;
@@ -1076,13 +1099,13 @@ class FileTransferManager {
         return this.eventDispatcher.waitForEvent;
     }
     #assertValidType(type) {
-        _console$1a.assertEnumWithError(FileTypes, type);
+        _console$1b.assertEnumWithError(FileTypes, type);
     }
     #isValidType(type) {
         return FileTypes.includes(type);
     }
     #assertValidTypeEnum(typeEnum) {
-        _console$1a.assertWithError(typeEnum in FileTypes, `invalid typeEnum ${typeEnum}`);
+        _console$1b.assertWithError(typeEnum in FileTypes, `invalid typeEnum ${typeEnum}`);
     }
     #parseTypeByte(typeByte) {
         const typeEnum = typeByte & ~FileTypeCompressedFlag;
@@ -1090,10 +1113,10 @@ class FileTransferManager {
         return [FileTypes[typeEnum], (typeByte & FileTypeCompressedFlag) != 0];
     }
     #assertValidStatusEnum(statusEnum) {
-        _console$1a.assertWithError(statusEnum in FileTransferStatuses, `invalid statusEnum ${statusEnum}`);
+        _console$1b.assertWithError(statusEnum in FileTransferStatuses, `invalid statusEnum ${statusEnum}`);
     }
     #assertValidCommand(command) {
-        _console$1a.assertEnumWithError(FileTransferCommands, command);
+        _console$1b.assertEnumWithError(FileTransferCommands, command);
     }
     #fileTypes = [];
     get fileTypes() {
@@ -1116,7 +1139,7 @@ class FileTransferManager {
             .filter((typeByte) => typeByte & FileTypeCompressedFlag)
             .map(typeOf)
             .filter(Boolean);
-        _console$1a.log("fileTypes", fileTypes, "compressible", this.#compressibleFileTypes);
+        _console$1b.log("fileTypes", fileTypes, "compressible", this.#compressibleFileTypes);
         this.#dispatchEvent("getFileTypes", {
             fileTypes: this.#fileTypes,
         });
@@ -1133,18 +1156,18 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$1a.log("parseFileMaxLength", dataView);
+        _console$1b.log("parseFileMaxLength", dataView);
         const maxLength = dataView.getUint32(0, true);
-        _console$1a.log(`maxLength: ${maxLength / 1024}kB`);
+        _console$1b.log(`maxLength: ${maxLength / 1024}kB`);
         this.#updateMaxLength(maxLength);
     }
     #updateMaxLength(maxLength) {
-        _console$1a.log({ maxLength });
+        _console$1b.log({ maxLength });
         this.#maxLength = maxLength;
         this.#dispatchEvent("maxFileLength", { maxFileLength: maxLength });
     }
     #assertValidLength(length) {
-        _console$1a.assertWithError(length <= this.maxLength, `file length ${(length / 1024).toFixed(1)}kB too large - must be ${(this.maxLength / 1024).toFixed(1)}kB or less`);
+        _console$1b.assertWithError(length <= this.maxLength, `file length ${(length / 1024).toFixed(1)}kB too large - must be ${(this.maxLength / 1024).toFixed(1)}kB or less`);
     }
     async #requestMaxLength() {
         const promise = this.waitForEvent("maxFileLength");
@@ -1159,7 +1182,7 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$1a.log("parseFileType", dataView);
+        _console$1b.log("parseFileType", dataView);
         const [type, isCompressed] = this.#parseTypeByte(dataView.getUint8(0));
         this.#isCompressed = isCompressed;
         this.#updateType(type);
@@ -1169,14 +1192,14 @@ class FileTransferManager {
         return this.#isCompressed;
     }
     #updateType(type) {
-        _console$1a.log({ fileTransferType: type });
+        _console$1b.log({ fileTransferType: type });
         this.#type = type;
         this.#dispatchEvent("getFileType", { fileType: type });
     }
     async #setType(newType, sendImmediately, isCompressed = false) {
         this.#assertValidType(newType);
         if (this.type == newType && this.#isCompressed == isCompressed && !this.isClientConnectionType) {
-            _console$1a.log(`redundant type assignment ${newType}`);
+            _console$1b.log(`redundant type assignment ${newType}`);
             return;
         }
         let promise;
@@ -1190,7 +1213,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$1a.log(`different fileType "${fileType}" - waiting for "${newType}"`);
+                        _console$1b.log(`different fileType "${fileType}" - waiting for "${newType}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -1211,21 +1234,21 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$1a.log("parseFileLength", dataView, { isSending });
+        _console$1b.log("parseFileLength", dataView, { isSending });
         const length = dataView.getUint32(0, true);
         this.#updateLength(length);
     }
     #updateLength(length) {
-        _console$1a.log(`length: ${length / 1024}kB (${length} bytes)`);
+        _console$1b.log(`length: ${length / 1024}kB (${length} bytes)`);
         this.#length = length;
         this.#dispatchEvent("getFileLength", { fileLength: length });
     }
     async #setLength(newLength, sendImmediately) {
-        _console$1a.assertTypeWithError(newLength, "number");
+        _console$1b.assertTypeWithError(newLength, "number");
         this.#assertValidLength(newLength);
-        _console$1a.log("#setLength", { newLength, sendImmediately });
+        _console$1b.log("#setLength", { newLength, sendImmediately });
         if (this.length == newLength && !this.isClientConnectionType) {
-            _console$1a.log(`redundant length assignment ${newLength}`);
+            _console$1b.log(`redundant length assignment ${newLength}`);
             return;
         }
         let promise;
@@ -1239,7 +1262,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$1a.log(`different fileLength "${fileLength}" - waiting for "${newLength}"`);
+                        _console$1b.log(`different fileLength "${fileLength}" - waiting for "${newLength}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -1257,20 +1280,20 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$1a.log("checksum", dataView);
+        _console$1b.log("checksum", dataView);
         const checksum = dataView.getUint32(0, true);
         this.#updateChecksum(checksum);
     }
     #updateChecksum(checksum) {
-        _console$1a.log({ checksum });
+        _console$1b.log({ checksum });
         this.#checksum = checksum;
         this.#dispatchEvent("getFileChecksum", { fileChecksum: checksum });
     }
     async #setChecksum(newChecksum, sendImmediately) {
-        _console$1a.assertTypeWithError(newChecksum, "number");
-        _console$1a.log("#setChecksum", { newChecksum, sendImmediately });
+        _console$1b.assertTypeWithError(newChecksum, "number");
+        _console$1b.log("#setChecksum", { newChecksum, sendImmediately });
         if (this.checksum == newChecksum && !this.isClientConnectionType) {
-            _console$1a.log(`redundant checksum assignment ${newChecksum}`);
+            _console$1b.log(`redundant checksum assignment ${newChecksum}`);
             return;
         }
         let promise;
@@ -1284,7 +1307,7 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$1a.log(`different fileChecksum "${fileChecksum}" - waiting for "${newChecksum}"`);
+                        _console$1b.log(`different fileChecksum "${fileChecksum}" - waiting for "${newChecksum}"`);
                     }
                 }, { signal: abortController.signal });
             });
@@ -1308,12 +1331,12 @@ class FileTransferManager {
                         resolve();
                     }
                     else {
-                        _console$1a.log(`different fileTransferStatus "${fileTransferStatus}" - waiting for "${expectedStatus}"`);
+                        _console$1b.log(`different fileTransferStatus "${fileTransferStatus}" - waiting for "${expectedStatus}"`);
                     }
                 }, { signal: abortController.signal });
             });
         }
-        _console$1a.log(`setting command ${command}`);
+        _console$1b.log(`setting command ${command}`);
         this.sendMessages([
             {
                 type: "setFileTransferCommand",
@@ -1323,11 +1346,11 @@ class FileTransferManager {
         await promise;
     }
     #parseFileTransferCommand(dataView) {
-        _console$1a.log("parseFileTransferCommand", dataView);
+        _console$1b.log("parseFileTransferCommand", dataView);
         const commandEnum = dataView.getUint8(0);
         const command = FileTransferCommands[commandEnum];
-        _console$1a.assertEnumWithError(FileTransferCommands, command);
-        _console$1a.log({ command });
+        _console$1b.assertEnumWithError(FileTransferCommands, command);
+        _console$1b.log({ command });
     }
     #status = "idle";
     get status() {
@@ -1337,14 +1360,14 @@ class FileTransferManager {
         if (isSending) {
             return;
         }
-        _console$1a.log("parseFileTransferStatus", dataView);
+        _console$1b.log("parseFileTransferStatus", dataView);
         const statusEnum = dataView.getUint8(0);
         this.#assertValidStatusEnum(statusEnum);
         const status = FileTransferStatuses[statusEnum];
         this.#updateStatus(status);
     }
     #updateStatus(status) {
-        _console$1a.log({ status });
+        _console$1b.log({ status });
         this.#status = status;
         this.#receivedBlocks.length = 0;
         this.#isCancelling = false;
@@ -1362,18 +1385,18 @@ class FileTransferManager {
         }
     }
     #assertIsIdle() {
-        _console$1a.assertWithError(this.#status == "idle", "status is not idle");
+        _console$1b.assertWithError(this.#status == "idle", "status is not idle");
     }
     #assertIsNotIdle() {
-        _console$1a.assertWithError(this.#status != "idle", "status is idle");
+        _console$1b.assertWithError(this.#status != "idle", "status is idle");
     }
     #receivedBlocks = [];
     async #parseFileBlock(dataView, isSending) {
-        _console$1a.log("parseFileBlock", dataView, { isSending });
+        _console$1b.log("parseFileBlock", dataView, { isSending });
         if (this.#receivedBlocks.length == 0) {
             if (this.isClientConnectionType) {
                 const headerLength = dataView.getUint16(0, true);
-                _console$1a.log({ headerLength });
+                _console$1b.log({ headerLength });
                 this.#headerLength = headerLength;
             }
             else {
@@ -1391,20 +1414,20 @@ class FileTransferManager {
             ? this.#length + this.#headerLength
             : this.#length;
         const progress = bytesReceived / length;
-        _console$1a.log(`received ${bytesReceived}/${length}} bytes (${progress * 100}%) - ${length - bytesReceived} bytes remaining`);
+        _console$1b.log(`received ${bytesReceived}/${length}} bytes (${progress * 100}%) - ${length - bytesReceived} bytes remaining`);
         const direction = "receiving";
         const indirectly = !this.#isRequestingReceive;
         const fileType = this.type;
         let file;
         const isComplete = progress == 1;
-        _console$1a.log({ isComplete });
+        _console$1b.log({ isComplete });
         let buffer;
         let fileConfiguration;
         if (isComplete) {
             buffer = concatenateArrayBuffers(this.#receivedBlocks);
             file = this.#createFile(buffer);
-            _console$1a.assertWithError(file, "file not created");
-            _console$1a.log("received file", file);
+            _console$1b.assertWithError(file, "file not created");
+            _console$1b.log("received file", file);
             file = file;
             buffer = buffer;
             const checksum = this.#checksum;
@@ -1438,18 +1461,18 @@ class FileTransferManager {
                 (this.isClientConnectionType && !isSending)) {
                 const dataView = new DataView(new ArrayBuffer(4));
                 dataView.setUint32(0, bytesReceived, true);
-                _console$1a.log("sending fileBytesTransferred", { bytesReceived });
+                _console$1b.log("sending fileBytesTransferred", { bytesReceived });
                 await this.sendMessages([
                     { type: "fileBytesTransferred", data: dataView.buffer },
                 ]);
             }
             else {
-                _console$1a.log("not sending fileBytesTransferred (not requesting)");
+                _console$1b.log("not sending fileBytesTransferred (not requesting)");
             }
         }
     }
     parseMessage(messageType, dataView, isSending) {
-        _console$1a.log({ messageType, isSending }, dataView);
+        _console$1b.log({ messageType, isSending }, dataView);
         switch (messageType) {
             case "getFileTypes":
                 this.#parseFileTypes(dataView, isSending);
@@ -1490,7 +1513,7 @@ class FileTransferManager {
     }
     #file;
     async send(type, file, includesHeader) {
-        _console$1a.log("send", { type, includesHeader }, file);
+        _console$1b.log("send", { type, includesHeader }, file);
         {
             this.#assertIsIdle();
             this.#assertValidType(type);
@@ -1502,7 +1525,7 @@ class FileTransferManager {
             const fileDataView = new DataView(fileBufferWithHeader);
             let offset = 0;
             headerLength = fileDataView.getUint16(offset, true);
-            _console$1a.log({ headerLength });
+            _console$1b.log({ headerLength });
             offset += headerLength;
             fileBuffer = fileBufferWithHeader.slice(offset);
         }
@@ -1512,7 +1535,7 @@ class FileTransferManager {
             fileBufferWithHeader = concatenateArrayBuffers(emptyHeaderDataView.buffer, fileBuffer);
         }
         this.#headerLength = headerLength;
-        _console$1a.log({
+        _console$1b.log({
             fileBufferWithHeader,
             fileBuffer,
         });
@@ -1523,28 +1546,28 @@ class FileTransferManager {
             if (compressed.byteLength <= fileBuffer.byteLength * (1 - minCompressionSaving)) {
                 isCompressed = true;
                 sentBuffer = compressed.buffer;
-                _console$1a.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
+                _console$1b.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
             }
         }
         const fileLength = sentBuffer.byteLength;
         const checksum = crc32$2(sentBuffer);
-        _console$1a.log({ checksum, fileLength, isCompressed });
+        _console$1b.log({ checksum, fileLength, isCompressed });
         if ((type != this.type || isCompressed != this.#isCompressed) && !this.isClientConnectionType) {
             await this.#setType(type, undefined, isCompressed);
             await this.#requestMaxLength();
         }
         this.#assertValidLength(fileLength);
         if (type != this.type) {
-            _console$1a.log("different fileTypes - sending");
+            _console$1b.log("different fileTypes - sending");
         }
         else if (fileLength != this.length) {
-            _console$1a.log("different fileLengths - sending");
+            _console$1b.log("different fileLengths - sending");
         }
         else if (checksum != this.checksum) {
-            _console$1a.log("different fileChecksums - sending");
+            _console$1b.log("different fileChecksums - sending");
         }
         else {
-            _console$1a.log("attempted sending similar file");
+            _console$1b.log("attempted sending similar file");
         }
         const promises = [];
         this.#pendingBufferWithHeader = fileBufferWithHeader;
@@ -1557,26 +1580,26 @@ class FileTransferManager {
         this.sendMessages();
         await Promise.all(promises);
         if (this.#pendingBufferWithHeader != fileBufferWithHeader) {
-            _console$1a.log("file uploaded early - exiting");
+            _console$1b.log("file uploaded early - exiting");
             return;
         }
         this.#pendingBufferWithHeader = undefined;
         if (this.#status != "sending") {
-            _console$1a.log(`status is not "sending" - not gonna send file`);
+            _console$1b.log(`status is not "sending" - not gonna send file`);
             return false;
         }
         if (this.#buffer) {
-            _console$1a.log("existing buffer");
+            _console$1b.log("existing buffer");
             await this.cancel();
             return false;
         }
         if (this.#length != fileLength) {
-            _console$1a.log(`wrong fileLength - expected ${fileLength}, got ${this.#length}`);
+            _console$1b.log(`wrong fileLength - expected ${fileLength}, got ${this.#length}`);
             await this.cancel();
             return false;
         }
         if (this.#checksum != checksum) {
-            _console$1a.log(`wrong checksum - expected ${checksum}, got ${this.#checksum}`);
+            _console$1b.log(`wrong checksum - expected ${checksum}, got ${this.#checksum}`);
             await this.cancel();
             return false;
         }
@@ -1654,24 +1677,24 @@ class FileTransferManager {
     }
     onFileConfiguration;
     async onParseFile(partialFileConfiguration) {
-        _console$1a.log("onParseFile", partialFileConfiguration);
-        _console$1a.assertWithError(this.#type == partialFileConfiguration.fileType, `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`);
+        _console$1b.log("onParseFile", partialFileConfiguration);
+        _console$1b.assertWithError(this.#type == partialFileConfiguration.fileType, `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`);
         let fileConfiguration = this.getCurrentFileConfiguration();
         if (fileConfiguration) {
-            _console$1a.log("fileConfiguration - assigning", partialFileConfiguration);
+            _console$1b.log("fileConfiguration - assigning", partialFileConfiguration);
             Object.assign(fileConfiguration, partialFileConfiguration);
         }
         else {
-            _console$1a.log("no fileConfiguration - checking #pendingBufferWithHeader");
+            _console$1b.log("no fileConfiguration - checking #pendingBufferWithHeader");
             if (!this.#pendingBufferWithHeader) {
-                _console$1a.log("no pendingBuffer - skipping");
+                _console$1b.log("no pendingBuffer - skipping");
                 return;
             }
             const file = this.#createFile(this.#pendingBufferWithHeader, this.#pendingBufferChecksum);
             const buffer = this.#pendingBufferWithHeader;
             this.#pendingBufferWithHeader = undefined;
             if (!file) {
-                _console$1a.error("no file defined");
+                _console$1b.error("no file defined");
                 return;
             }
             const fileType = partialFileConfiguration.fileType;
@@ -1717,7 +1740,7 @@ class FileTransferManager {
                             break;
                     }
                     if (remove) {
-                        _console$1a.log("removing fileConfiguration", _fileConfiguration);
+                        _console$1b.log("removing fileConfiguration", _fileConfiguration);
                         _fileConfiguration.removed = true;
                         this.fileConfigurations.splice(i, 1);
                     }
@@ -1725,7 +1748,7 @@ class FileTransferManager {
                 break;
         }
         const { indirectly, fileType, file } = fileConfiguration;
-        _console$1a.log("onParseFile", {
+        _console$1b.log("onParseFile", {
             fileConfiguration,
             indirectly,
         });
@@ -1763,7 +1786,7 @@ class FileTransferManager {
     async #send(buffer, bufferWithHeader) {
         this.#buffer = buffer;
         this.#bufferWithHeader = bufferWithHeader;
-        _console$1a.log("#buffer", this.#buffer);
+        _console$1b.log("#buffer", this.#buffer);
         return this.#sendBlock();
     }
     mtu;
@@ -1772,28 +1795,28 @@ class FileTransferManager {
             return;
         }
         if (this.#isCancelling) {
-            _console$1a.error("not sending block - busy cancelling");
+            _console$1b.error("not sending block - busy cancelling");
             return;
         }
         if (!this.#buffer) {
-            _console$1a.log("can't send block - no buffer defined");
+            _console$1b.log("can't send block - no buffer defined");
             return;
         }
         const buffer = this.#buffer;
         let offset = this.#bytesTransferred;
-        _console$1a.log("sending block", { buffer, offset, mtu: this.mtu });
+        _console$1b.log("sending block", { buffer, offset, mtu: this.mtu });
         const slicedBuffer = buffer.slice(offset, offset + (this.mtu - 3 - 3));
-        _console$1a.log("slicedBuffer", slicedBuffer);
+        _console$1b.log("slicedBuffer", slicedBuffer);
         const bytesLeft = buffer.byteLength - offset;
         const progress = 1 - bytesLeft / buffer.byteLength;
-        _console$1a.log(`sending bytes ${offset}-${offset + slicedBuffer.byteLength} of ${buffer.byteLength} bytes (currently ${progress * 100}%)`);
+        _console$1b.log(`sending bytes ${offset}-${offset + slicedBuffer.byteLength} of ${buffer.byteLength} bytes (currently ${progress * 100}%)`);
         const isComplete = progress == 1;
         const fileType = this.type;
         const file = this.#file;
         const direction = "sending";
         let fileConfiguration;
         if (isComplete) {
-            _console$1a.log("finished sending buffer");
+            _console$1b.log("finished sending buffer");
             fileConfiguration = {
                 file,
                 fileType,
@@ -1802,7 +1825,7 @@ class FileTransferManager {
                 buffer: this.#bufferWithHeader,
                 direction,
             };
-            _console$1a.log("sent file directly", fileConfiguration);
+            _console$1b.log("sent file directly", fileConfiguration);
             if (fileType != "firmware") {
                 this.fileConfigurations.push(fileConfiguration);
             }
@@ -1834,17 +1857,17 @@ class FileTransferManager {
         const arrayBufferWithHeader = buffer;
         const arrayBuffer = arrayBufferWithHeader.slice(headerLength);
         const checksum = crc32$2(arrayBuffer);
-        _console$1a.log({
+        _console$1b.log({
             arrayBufferWithHeader,
             arrayBuffer,
             checksum,
             headerLength,
         });
         if (checksum != expectedChecksum) {
-            _console$1a.error(`wrong checksum - expected ${expectedChecksum}, got ${checksum}`);
+            _console$1b.error(`wrong checksum - expected ${expectedChecksum}, got ${checksum}`);
             return;
         }
-        _console$1a.log("created file", file);
+        _console$1b.log("created file", file);
         return file;
     }
     #indirectSentBlocks = [];
@@ -1858,7 +1881,7 @@ class FileTransferManager {
                 checksum == this.checksum &&
                 length == this.length);
         });
-        _console$1a.log("currentFileConfiguration", currentFileConfiguration, this.fileConfigurations);
+        _console$1b.log("currentFileConfiguration", currentFileConfiguration, this.fileConfigurations);
         return currentFileConfiguration;
     }
     #headerLength;
@@ -1866,13 +1889,13 @@ class FileTransferManager {
         return this.#headerLength;
     }
     async #parseSentFileBlock(dataView, isSending) {
-        _console$1a.log("parseFileBlock", dataView, { isSending });
+        _console$1b.log("parseFileBlock", dataView, { isSending });
         if (!isSending) {
             return;
         }
         if (this.#indirectSentBlocks.length == 0) {
             const headerLength = dataView.getUint16(0, true);
-            _console$1a.log({ headerLength });
+            _console$1b.log({ headerLength });
             this.#headerLength = headerLength;
         }
         this.#indirectSentBlocks.push(dataView);
@@ -1881,15 +1904,15 @@ class FileTransferManager {
         const lengthPlusHeader = this.#length + (this.headerLength ?? 0);
         const progress = bytesReceived / lengthPlusHeader;
         const isComplete = progress == 1;
-        _console$1a.log(`sent ${bytesReceived}/${lengthPlusHeader} bytes indirectly (${progress * 100}%) - ${lengthPlusHeader - bytesReceived} bytes remaining`);
+        _console$1b.log(`sent ${bytesReceived}/${lengthPlusHeader} bytes indirectly (${progress * 100}%) - ${lengthPlusHeader - bytesReceived} bytes remaining`);
         let file;
         const fileType = this.type;
         const indirectly = true;
         const bufferWithHeader = concatenateArrayBuffers(this.#indirectSentBlocks.map((dataView) => dataView.buffer));
         if (isComplete) {
             file = this.#createFile(bufferWithHeader);
-            _console$1a.assertWithError(file, "file not created");
-            _console$1a.log("file transfer complete", file);
+            _console$1b.assertWithError(file, "file not created");
+            _console$1b.log("file transfer complete", file);
         }
         const direction = "sending";
         let fileConfiguration;
@@ -1907,11 +1930,11 @@ class FileTransferManager {
             };
             const currentSentFileConfiguration = this.getCurrentFileConfiguration();
             if (currentSentFileConfiguration) {
-                _console$1a.log("replacing currentSentFileConfiguration...", currentSentFileConfiguration);
+                _console$1b.log("replacing currentSentFileConfiguration...", currentSentFileConfiguration);
                 this.fileConfigurations.splice(this.fileConfigurations.indexOf(currentSentFileConfiguration), 1);
             }
             this.fileConfigurations.push(fileConfiguration);
-            _console$1a.log("sent file indirectly", fileConfiguration);
+            _console$1b.log("sent file indirectly", fileConfiguration);
         }
         this.#dispatchEvent("fileTransferProgress", {
             isComplete,
@@ -1926,24 +1949,24 @@ class FileTransferManager {
         this.#dispatchEvent("setFileBlock", { fileTransferBlock: dataView });
     }
     async #parseBytesTransferred(dataView, isSending) {
-        _console$1a.log("parseBytesTransferred", dataView);
+        _console$1b.log("parseBytesTransferred", dataView);
         const bytesTransferred = dataView.getUint32(0, true);
-        _console$1a.log({ bytesTransferred });
+        _console$1b.log({ bytesTransferred });
         this.#dispatchEvent("fileBytesTransferred", { bytesTransferred });
         if (isSending) {
-            _console$1a.log("skipping parseBytesTransferred (isSending)");
+            _console$1b.log("skipping parseBytesTransferred (isSending)");
             return;
         }
         if (this.status != "sending") {
-            _console$1a.log("skipping parseBytesTransferred (not currently sending file)");
+            _console$1b.log("skipping parseBytesTransferred (not currently sending file)");
             return;
         }
         if (!this.#buffer) {
-            _console$1a.log("skipping parseBytesTransferred (no buffer defined)");
+            _console$1b.log("skipping parseBytesTransferred (no buffer defined)");
             return;
         }
         if (this.#bytesTransferred != bytesTransferred) {
-            _console$1a.error(`bytesTransferred are not equal - got ${bytesTransferred}, expected ${this.#bytesTransferred}`);
+            _console$1b.error(`bytesTransferred are not equal - got ${bytesTransferred}, expected ${this.#bytesTransferred}`);
             this.cancel();
             return;
         }
@@ -1961,12 +1984,12 @@ class FileTransferManager {
     #isCancelling = false;
     async cancel() {
         this.#assertIsNotIdle();
-        _console$1a.log("cancelling file transfer...");
+        _console$1b.log("cancelling file transfer...");
         this.#isCancelling = true;
         await this.#setCommand("cancel");
     }
     requestRequiredInformation() {
-        _console$1a.log("requesting required fileTransfer information");
+        _console$1b.log("requesting required fileTransfer information");
         const messages = RequiredFileTransferMessageTypes.map((messageType) => ({
             type: messageType,
         }));
@@ -1999,7 +2022,7 @@ class FileTransferManager {
 }
 _a$8 = FileTransferManager;
 
-const _console$19 = createConsole("MathUtils", { log: false });
+const _console$1a = createConsole("MathUtils", { log: false });
 function getInterpolation(value, min, max, span) {
     if (span == undefined) {
         span = max - min;
@@ -2020,10 +2043,10 @@ function parseTimestamp(dataView, byteOffset) {
     let timestamp = nowWithoutLower2Bytes + lower2Bytes;
     const timestampDifference = Math.abs(now - timestamp);
     if (timestampDifference > timestampThreshold) {
-        _console$19.log("correcting timestamp delta");
+        _console$1a.log("correcting timestamp delta");
         timestamp += Uint16Max * Math.sign(now - timestamp);
     }
-    _console$19.log({
+    _console$1a.log({
         now,
         nowWithoutLower2Bytes,
         lower2Bytes,
@@ -2233,7 +2256,7 @@ async function isTensorFlowModelAvailable(url) {
     return Boolean(model);
 }
 
-const _console$18 = createConsole("CenterOfPressureModel", { log: false });
+const _console$19 = createConsole("CenterOfPressureModel", { log: false });
 class CenterOfPressureModel {
     constructor() {
         autoBind$1(this);
@@ -2256,23 +2279,23 @@ class CenterOfPressureModel {
             return;
         }
         this.#numberOfSensors = newNumberOfSensors;
-        _console$18.log({ numberOfSensors: this.numberOfSensors });
+        _console$19.log({ numberOfSensors: this.numberOfSensors });
         this.#createModel();
     }
     async #createModel() {
         if (!isTensorFlowAvailable()) {
-            _console$18.warn("tensorflow is not available");
+            _console$19.warn("tensorflow is not available");
             return;
         }
         if (this.#model) {
-            _console$18.log("disposing model", this.#model);
+            _console$19.log("disposing model", this.#model);
             this.#model.dispose();
             this.#data.inputs.length = this.#data.outputs.length = 0;
             this.#model = undefined;
             this.#isTrained;
         }
         if (this.numberOfSensors == 0) {
-            _console$18.log("zero numberOfSensors - no model needed");
+            _console$19.log("zero numberOfSensors - no model needed");
             return;
         }
         await tf.ready();
@@ -2292,7 +2315,7 @@ class CenterOfPressureModel {
             loss: "meanSquaredError",
         });
         this.#model = model;
-        _console$18.log("created model", this.#model);
+        _console$19.log("created model", this.#model);
     }
     #maxDataLength = 2000;
     #data = { inputs: [], outputs: [] };
@@ -2300,7 +2323,7 @@ class CenterOfPressureModel {
         return this.#data;
     }
     clearData() {
-        _console$18.log("clearData");
+        _console$19.log("clearData");
         this.#data.outputs.length = 0;
         this.#data.inputs.length = 0;
         this.#dispatchRecordingProgress();
@@ -2359,7 +2382,7 @@ class CenterOfPressureModel {
             this.#data.inputs.shift();
             this.#data.outputs.shift();
         }
-        _console$18.log({
+        _console$19.log({
             numberOfSamples: this.numberOfSamples,
         });
         this.#dispatchRecordingProgress();
@@ -2377,20 +2400,20 @@ class CenterOfPressureModel {
             return;
         }
         if (!this.#model) {
-            _console$18.error("no model defined");
+            _console$19.error("no model defined");
             return;
         }
         if (this.isTraining) {
-            _console$18.warn("already training");
+            _console$19.warn("already training");
             return;
         }
         await tf.nextFrame();
         const { inputs, outputs } = this.#data;
         if (inputs.length == 0) {
-            _console$18.log("no data to train on");
+            _console$19.log("no data to train on");
             return;
         }
-        _console$18.log("train");
+        _console$19.log("train");
         const xs = tf.tensor2d(inputs);
         const ys = tf.tidy(() => {
             const ys = tf.tensor2d(outputs);
@@ -2413,16 +2436,16 @@ class CenterOfPressureModel {
                 shuffle: true,
                 callbacks: {
                     onTrainBegin: (logs) => {
-                        _console$18.log("onTrainBegin", logs);
+                        _console$19.log("onTrainBegin", logs);
                     },
                     onTrainEnd: (logs) => {
-                        _console$18.log("onTrainEnd", logs);
+                        _console$19.log("onTrainEnd", logs);
                     },
                     onEpochBegin: (epoch, logs) => {
                     },
                     onEpochEnd: (epoch, logs) => {
                         const { loss } = logs;
-                        _console$18.log("onEpochEnd", { epoch, loss }, logs);
+                        _console$19.log("onEpochEnd", { epoch, loss }, logs);
                         this.dispatchEvent("pressureCalibrationTrainProgress", {
                             pressureCalibrationTrainProgress: (epoch + 1) / epochs,
                             epoch,
@@ -2437,18 +2460,18 @@ class CenterOfPressureModel {
                         const { size, loss } = logs;
                     },
                     onYield: (epoch, batch, logs) => {
-                        _console$18.log("onYield", { epoch, batch }, logs);
+                        _console$19.log("onYield", { epoch, batch }, logs);
                     },
                 },
             });
         }
         catch (error) {
-            _console$18.error("error training", error);
+            _console$19.error("error training", error);
         }
         xs.dispose();
         ys.dispose();
         this.#isTraining = false;
-        _console$18.log("finished training");
+        _console$19.log("finished training");
         this.#onTrainedModel();
     }
     #onTrainedModel(wasLoaded = false) {
@@ -2463,18 +2486,18 @@ class CenterOfPressureModel {
             return;
         }
         if (!this.#model) {
-            _console$18.log("no model defined");
+            _console$19.log("no model defined");
             return;
         }
         if (!this.#isTrained) {
             return;
         }
         const inputs = this.#getInputs(pressureData);
-        _console$18.log("predict", inputs);
+        _console$19.log("predict", inputs);
         const input = tf.tensor2d([inputs]);
         const prediction = this.#model.predict(input);
         const [x, y] = prediction.dataSync().map((value) => clamp(value, 0, 1));
-        _console$18.log({ x, y });
+        _console$19.log({ x, y });
         input.dispose();
         prediction.dispose();
         return { x, y };
@@ -2485,18 +2508,18 @@ class CenterOfPressureModel {
         }
         await tf.ready();
         if (!this.model) {
-            _console$18.error("model not found");
+            _console$19.error("model not found");
             return false;
         }
         if (!this.isTrained) {
-            _console$18.error("model not trained");
+            _console$19.error("model not trained");
             return false;
         }
         try {
             await this.model.save(handlerOrURL, config);
         }
         catch (error) {
-            _console$18.error("failed to save model", error);
+            _console$19.error("failed to save model", error);
             return false;
         }
         return true;
@@ -2507,7 +2530,7 @@ class CenterOfPressureModel {
         }
         await tf.ready();
         if (!this.model) {
-            _console$18.error("model not found");
+            _console$19.error("model not found");
             return false;
         }
         let pathOrIOHandler;
@@ -2516,11 +2539,11 @@ class CenterOfPressureModel {
             const jsonFile = fileList.find((f) => f.name.endsWith(".json"));
             const weightsFile = fileList.find((f) => f.name.endsWith(".bin"));
             if (!jsonFile) {
-                _console$18.error("no model.json found");
+                _console$19.error("no model.json found");
                 return false;
             }
             if (!weightsFile) {
-                _console$18.error("no weights.bin found");
+                _console$19.error("no weights.bin found");
                 return false;
             }
             pathOrIOHandler = tf.io.browserFiles([jsonFile, weightsFile]);
@@ -2531,7 +2554,7 @@ class CenterOfPressureModel {
         let loadedModel;
         try {
             loadedModel = await tf.loadLayersModel(pathOrIOHandler, options);
-            _console$18.log("loadedModel", loadedModel);
+            _console$19.log("loadedModel", loadedModel);
             if (this.model.layers.length != loadedModel.layers.length) {
                 throw Error("layer count mismatch");
             }
@@ -2550,11 +2573,11 @@ class CenterOfPressureModel {
                 }
             }
             this.model.setWeights(loadedModel.getWeights());
-            _console$18.log("weights successfully loaded into model");
+            _console$19.log("weights successfully loaded into model");
             this.#onTrainedModel(true);
         }
         catch (error) {
-            _console$18.error("error loading model", error);
+            _console$19.error("error loading model", error);
             loadedModel?.dispose();
             return false;
         }
@@ -2565,7 +2588,7 @@ class CenterOfPressureModel {
     }
 }
 
-const _console$17 = createConsole("PressureSensorDataManager", { log: false });
+const _console$18 = createConsole("PressureSensorDataManager", { log: false });
 const PressureSensorTypes = ["pressure"];
 const ContinuousPressureSensorTypes = PressureSensorTypes;
 const PressureSensorEventTypes = [
@@ -2597,7 +2620,7 @@ class PressureSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$17.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$18.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
         this.#centerOfPressureModel.eventDispatcher =
             eventDispatcher;
@@ -2620,7 +2643,7 @@ class PressureSensorDataManager {
                 y: dataView.getUint8(byteOffset + 1) / 2 ** 8,
             });
         }
-        _console$17.log({ positions });
+        _console$18.log({ positions });
         this.#positions = positions;
         this.#centerOfPressureModel.numberOfSensors = this.numberOfSensors;
         this.#sensorRangeHelpers = createArray(this.numberOfSensors, () => new RangeHelper());
@@ -2646,7 +2669,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#autoRange = newAutoRange;
-        _console$17.log({ autoRange: this.autoRange });
+        _console$18.log({ autoRange: this.autoRange });
         this.dispatchEvent("pressureAutoRange", {
             pressureAutoRange: this.autoRange,
         });
@@ -2669,7 +2692,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#motionAutoRange = newMotionAutoRange;
-        _console$17.log({ motionAutoRange: this.motionAutoRange });
+        _console$18.log({ motionAutoRange: this.motionAutoRange });
         this.dispatchEvent("pressureMotionAutoRange", {
             pressureMotionAutoRange: this.motionAutoRange,
         });
@@ -2724,7 +2747,7 @@ class PressureSensorDataManager {
             return;
         }
         this.#isRecordingCalibrationData = newIsRecordingCalibrationData;
-        _console$17.log({
+        _console$18.log({
             isRecordingCalibrationData: this.isRecordingCalibrationData,
         });
         this.dispatchEvent("isRecordingPressureCalibrationData", {
@@ -2742,7 +2765,7 @@ class PressureSensorDataManager {
     }
     startRecordingCalibrationData() {
         if (!this.canCalibrate) {
-            _console$17.error("cannot calibrate pressure - tensorflow is not available");
+            _console$18.error("cannot calibrate pressure - tensorflow is not available");
             return;
         }
         this.#setIsRecordingCalibrationData(true);
@@ -2844,7 +2867,7 @@ class PressureSensorDataManager {
     }
 }
 
-const _console$16 = createConsole("MotionSensorDataManager", { log: false });
+const _console$17 = createConsole("MotionSensorDataManager", { log: false });
 const MotionSensorTypes = [
     "acceleration",
     "gravity",
@@ -2923,7 +2946,7 @@ class MotionSensorDataManager {
             dataView.getInt16(4, true),
         ].map((value) => value * scalar);
         const vector = { x, y, z };
-        _console$16.log({ vector });
+        _console$17.log({ vector });
         return vector;
     }
     parseQuaternion(dataView, scalar) {
@@ -2934,7 +2957,7 @@ class MotionSensorDataManager {
             dataView.getInt16(6, true),
         ].map((value) => value * scalar);
         const quaternion = { x, y, z, w };
-        _console$16.log({ quaternion });
+        _console$17.log({ quaternion });
         return quaternion;
     }
     quaternionToEuler(quaternion, absolute) {
@@ -2958,32 +2981,32 @@ class MotionSensorDataManager {
             heading += 360;
         }
         const euler = { heading, pitch, roll, absolute };
-        _console$16.log({ euler });
+        _console$17.log({ euler });
         return euler;
     }
     parseStepCounter(dataView) {
-        _console$16.log("parseStepCounter", dataView);
+        _console$17.log("parseStepCounter", dataView);
         const stepCount = dataView.getUint32(0, true);
-        _console$16.log({ stepCount });
+        _console$17.log({ stepCount });
         return stepCount;
     }
     parseActivity(dataView) {
-        _console$16.log("parseActivity", dataView);
+        _console$17.log("parseActivity", dataView);
         const activity = {};
         const activityBitfield = dataView.getUint8(0);
-        _console$16.log("activityBitfield", activityBitfield.toString(2));
+        _console$17.log("activityBitfield", activityBitfield.toString(2));
         ActivityTypes.forEach((activityType, index) => {
             activity[activityType] = Boolean(activityBitfield & (1 << index));
         });
-        _console$16.log("activity", activity);
+        _console$17.log("activity", activity);
         return activity;
     }
     parseDeviceOrientation(dataView) {
-        _console$16.log("parseDeviceOrientation", dataView);
+        _console$17.log("parseDeviceOrientation", dataView);
         const index = dataView.getUint8(0);
         const deviceOrientation = DeviceOrientations[index];
-        _console$16.assertWithError(deviceOrientation, "undefined deviceOrientation");
-        _console$16.log({ deviceOrientation });
+        _console$17.assertWithError(deviceOrientation, "undefined deviceOrientation");
+        _console$17.log({ deviceOrientation });
         return deviceOrientation;
     }
 }
@@ -3022,7 +3045,7 @@ const CountablePpgSensorTypes = [
     "ppgIrPerfusion",
 ];
 const PpgSensorEventTypes = ["ppgWearing", "ppgNotWearing"];
-const _console$15 = createConsole("PpgSensorDataManager", { log: false });
+const _console$16 = createConsole("PpgSensorDataManager", { log: false });
 class PpgSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -3035,7 +3058,7 @@ class PpgSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$15.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$16.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -3049,7 +3072,7 @@ class PpgSensorDataManager {
             ppgGreen.push(sample);
             offset += 4;
         }
-        _console$15.log("ppgGreen", ppgGreen);
+        _console$16.log("ppgGreen", ppgGreen);
         return ppgGreen;
     }
     parsePpgRed(dataView, scalar) {
@@ -3060,7 +3083,7 @@ class PpgSensorDataManager {
             ppgRed.push(sample);
             offset += 4;
         }
-        _console$15.log("ppgRed", ppgRed);
+        _console$16.log("ppgRed", ppgRed);
         return ppgRed;
     }
     parsePpgIr(dataView, scalar) {
@@ -3071,21 +3094,21 @@ class PpgSensorDataManager {
             ppgIr.push(sample);
             offset += 4;
         }
-        _console$15.log("ppgIr", ppgIr);
+        _console$16.log("ppgIr", ppgIr);
         return ppgIr;
     }
     parsePpgHeartRate(dataView, scalar) {
-        _console$15.log("parsePpgHeartRate", dataView);
+        _console$16.log("parsePpgHeartRate", dataView);
         let offset = 0;
         const bpm = dataView.getUint16(offset, true) * scalar;
         offset += 2;
         const quality = dataView.getUint8(offset);
         const ppgHeartRate = { bpm, quality };
-        _console$15.log("ppgHeartRate", ppgHeartRate);
+        _console$16.log("ppgHeartRate", ppgHeartRate);
         return ppgHeartRate;
     }
     parsePpgPulseInterval(dataView, scalar) {
-        _console$15.log("parsePpgPulseInterval", dataView);
+        _console$16.log("parsePpgPulseInterval", dataView);
         let offset = 0;
         const ppi = dataView.getUint16(offset, true) * scalar;
         offset += 2;
@@ -3094,11 +3117,11 @@ class PpgSensorDataManager {
             ppi,
             quality,
         };
-        _console$15.log("ppgPulseInterval", ppgPulseInterval);
+        _console$16.log("ppgPulseInterval", ppgPulseInterval);
         return ppgPulseInterval;
     }
     parsePpgSpo2(dataView, scalar) {
-        _console$15.log("parsePpgSpo2", dataView);
+        _console$16.log("parsePpgSpo2", dataView);
         let offset = 0;
         const spo2 = dataView.getUint16(offset, true) * scalar;
         offset += 2;
@@ -3107,11 +3130,11 @@ class PpgSensorDataManager {
             spo2,
             quality,
         };
-        _console$15.log("ppgSpo2", ppgSpo2);
+        _console$16.log("ppgSpo2", ppgSpo2);
         return ppgSpo2;
     }
     parsePpgSpo2R(dataView, scalar) {
-        _console$15.log("parsePpgSpo2R", dataView);
+        _console$16.log("parsePpgSpo2R", dataView);
         let offset = 0;
         const r = dataView.getUint16(offset, true) * scalar;
         offset += 2;
@@ -3120,13 +3143,13 @@ class PpgSensorDataManager {
             r,
             quality,
         };
-        _console$15.log("spo2R", spo2R);
+        _console$16.log("spo2R", spo2R);
         return spo2R;
     }
     parsePpgWear(dataView) {
-        _console$15.log("parsePpgWear", dataView);
+        _console$16.log("parsePpgWear", dataView);
         const isWearing = Boolean(dataView.getUint8(0));
-        _console$15.log({ isWearing });
+        _console$16.log({ isWearing });
         if (isWearing) {
             this.dispatchEvent("ppgWearing", {});
         }
@@ -3143,7 +3166,7 @@ class PpgSensorDataManager {
             ppgGreenPerfusion.push(sample);
             offset += 2;
         }
-        _console$15.log("ppgGreenPerfusion", ppgGreenPerfusion);
+        _console$16.log("ppgGreenPerfusion", ppgGreenPerfusion);
         return ppgGreenPerfusion;
     }
     parsePpgRedPerfusion(dataView, scalar) {
@@ -3154,7 +3177,7 @@ class PpgSensorDataManager {
             ppgRedPerfusion.push(sample);
             offset += 2;
         }
-        _console$15.log("ppgRedPerfusion", ppgRedPerfusion);
+        _console$16.log("ppgRedPerfusion", ppgRedPerfusion);
         return ppgRedPerfusion;
     }
     parsePpgIrPerfusion(dataView, scalar) {
@@ -3165,11 +3188,11 @@ class PpgSensorDataManager {
             ppgIrPerfusion.push(sample);
             offset += 2;
         }
-        _console$15.log("ppgIrPerfusion", ppgIrPerfusion);
+        _console$16.log("ppgIrPerfusion", ppgIrPerfusion);
         return ppgIrPerfusion;
     }
     clear() {
-        _console$15.log("clear");
+        _console$16.log("clear");
         Object.keys(this.#numberOfSensors).forEach((key) => {
             delete this.#numberOfSensors[key];
         });
@@ -3179,14 +3202,14 @@ class PpgSensorDataManager {
         return this.#numberOfSensors;
     }
     setNumberOfSensors(sensorType, sensorCount) {
-        _console$15.log(`setNumberOfSensors ${sensorType}: ${sensorCount}`);
+        _console$16.log(`setNumberOfSensors ${sensorType}: ${sensorCount}`);
         this.#numberOfSensors[sensorType] = sensorCount;
     }
 }
 
 const BarometerSensorTypes = ["barometer"];
 const ContinuousBarometerSensorTypes = BarometerSensorTypes;
-const _console$14 = createConsole("BarometerSensorDataManager", { log: false });
+const _console$15 = createConsole("BarometerSensorDataManager", { log: false });
 class BarometerSensorDataManager {
     #calculcateAltitude(pressure) {
         const P0 = 101325;
@@ -3202,7 +3225,7 @@ class BarometerSensorDataManager {
     parseData(dataView, scalar) {
         const pressure = dataView.getUint32(0, true) * scalar;
         const altitude = this.#calculcateAltitude(pressure);
-        _console$14.log({ pressure, altitude });
+        _console$15.log({ pressure, altitude });
         return { pressure };
     }
 }
@@ -3214,7 +3237,7 @@ const ButtonSensorEventTypes = [
     "buttonDown",
     "buttonUp",
 ];
-const _console$13 = createConsole("ButtonSensorDataManager", { log: false });
+const _console$14 = createConsole("ButtonSensorDataManager", { log: false });
 class ButtonSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -3227,7 +3250,7 @@ class ButtonSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$13.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$14.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -3241,11 +3264,11 @@ class ButtonSensorDataManager {
             const value = dataView.getUint8(offset++);
             const isDown = value > 0;
             const button = { index, isDown, value };
-            _console$13.log("button", button);
+            _console$14.log("button", button);
             buttons.push(button);
         }
         buttons.forEach((button) => {
-            _console$13.assertRangeWithError("button.index", button.index, 0, this.numberOfButtons - 1);
+            _console$14.assertRangeWithError("button.index", button.index, 0, this.numberOfButtons - 1);
             this.dispatchEvent("button", { button });
             const internalButton = this.buttons[button.index];
             if (button.isDown) {
@@ -3268,7 +3291,7 @@ class ButtonSensorDataManager {
     }
     set numberOfButtons(newNumberOfButtons) {
         this.#numberOfButtons = newNumberOfButtons;
-        _console$13.log({ numberOfButtons: this.numberOfButtons });
+        _console$14.log({ numberOfButtons: this.numberOfButtons });
         this.buttons = Array.from({ length: this.numberOfButtons }, (_, index) => ({
             index,
             value: 0,
@@ -3280,7 +3303,7 @@ class ButtonSensorDataManager {
     }
     buttons = [];
     clear() {
-        _console$13.log("clear");
+        _console$14.log("clear");
     }
 }
 
@@ -3291,7 +3314,7 @@ const TouchSensorEventTypes = [
     "touchDown",
     "touchUp",
 ];
-const _console$12 = createConsole("TouchSensorDataManager", { log: false });
+const _console$13 = createConsole("TouchSensorDataManager", { log: false });
 class TouchSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -3304,7 +3327,7 @@ class TouchSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$12.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$13.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -3318,11 +3341,11 @@ class TouchSensorDataManager {
             const value = dataView.getUint8(offset++);
             const isDown = value > 0;
             const touch = { index, isDown, value };
-            _console$12.log("touch", touch);
+            _console$13.log("touch", touch);
             touches.push(touch);
         }
         touches.forEach((touch) => {
-            _console$12.assertRangeWithError("touch.index", touch.index, 0, this.numberOfTouches - 1);
+            _console$13.assertRangeWithError("touch.index", touch.index, 0, this.numberOfTouches - 1);
             this.dispatchEvent("touch", { touch });
             const internalTouch = this.#touches[touch.index];
             if (touch.isDown) {
@@ -3345,7 +3368,7 @@ class TouchSensorDataManager {
     }
     set numberOfTouches(newNumberOfTouches) {
         this.#numberOfTouches = newNumberOfTouches;
-        _console$12.log({ numberOfTouches: this.numberOfTouches });
+        _console$13.log({ numberOfTouches: this.numberOfTouches });
         this.#touches = Array.from({ length: this.numberOfTouches }, (_, index) => ({
             index,
             value: 0,
@@ -3360,7 +3383,7 @@ class TouchSensorDataManager {
         return this.#touches;
     }
     clear() {
-        _console$12.log("clear");
+        _console$13.log("clear");
     }
 }
 
@@ -3371,7 +3394,7 @@ const SwitchSensorEventTypes = [
     "switchDown",
     "switchUp",
 ];
-const _console$11 = createConsole("SwitchSensorDataManager", { log: false });
+const _console$12 = createConsole("SwitchSensorDataManager", { log: false });
 class SwitchSensorDataManager {
     constructor() {
         autoBind$1(this);
@@ -3384,7 +3407,7 @@ class SwitchSensorDataManager {
         if (this.#eventDispatcher == eventDispatcher) {
             return;
         }
-        _console$11.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
+        _console$12.assertWithError(!this.#eventDispatcher, "eventDispatcher already defined");
         this.#eventDispatcher = eventDispatcher;
     }
     get dispatchEvent() {
@@ -3398,11 +3421,11 @@ class SwitchSensorDataManager {
             const value = dataView.getUint8(offset++);
             const isDown = value > 0;
             const _switch = { index, isDown, value };
-            _console$11.log("switch", _switch);
+            _console$12.log("switch", _switch);
             switches.push(_switch);
         }
         switches.forEach((_switch) => {
-            _console$11.assertRangeWithError("switch.index", _switch.index, 0, this.numberOfSwitches - 1);
+            _console$12.assertRangeWithError("switch.index", _switch.index, 0, this.numberOfSwitches - 1);
             this.dispatchEvent("switch", { switch: _switch });
             const internalSwitch = this.#switches[_switch.index];
             if (_switch.isDown) {
@@ -3425,7 +3448,7 @@ class SwitchSensorDataManager {
     }
     set numberOfSwitches(newNumberOfSwitches) {
         this.#numberOfSwitches = newNumberOfSwitches;
-        _console$11.log({ numberOfSwitches: this.numberOfSwitches });
+        _console$12.log({ numberOfSwitches: this.numberOfSwitches });
         this.#switches = Array.from({ length: this.numberOfSwitches }, (_, index) => ({
             index,
             value: 0,
@@ -3440,12 +3463,12 @@ class SwitchSensorDataManager {
         return this.#switches;
     }
     clear() {
-        _console$11.log("clear");
+        _console$12.log("clear");
     }
 }
 
 var _a$7;
-const _console$10 = createConsole("CameraManager", { log: false });
+const _console$11 = createConsole("CameraManager", { log: false });
 const CameraSensorTypes = ["camera"];
 const CameraCommands = [
     "focus",
@@ -3509,6 +3532,15 @@ const CameraEventTypes = [
     "cameraRecording",
     "autoPicture",
 ];
+const RecordingMimeTypes = [
+    "video/mp4;codecs=avc1,mp4a.40.2",
+    "video/mp4;codecs=avc1,opus",
+    "video/mp4;codecs=avc1",
+    "video/mp4",
+    "video/webm;codecs=vp9,opus",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+];
 const DefaultIncompleteImageTimeout = 2000;
 class CameraManager {
     constructor() {
@@ -3524,7 +3556,7 @@ class CameraManager {
         return this.eventDispatcher.waitForEvent;
     }
     requestRequiredInformation(sendImmediately) {
-        _console$10.log("requesting required camera information");
+        _console$11.log("requesting required camera information");
         const messages = RequiredCameraMessageTypes.map((messageType) => ({
             type: messageType,
         }));
@@ -3541,14 +3573,14 @@ class CameraManager {
     }
     #latestTakingPictureTimestamp = 0;
     #updateCameraStatus(newCameraStatus) {
-        _console$10.assertEnumWithError(CameraStatuses, newCameraStatus);
+        _console$11.assertEnumWithError(CameraStatuses, newCameraStatus);
         if (newCameraStatus == this.#cameraStatus) {
-            _console$10.log(`redundant cameraStatus ${newCameraStatus}`);
+            _console$11.log(`redundant cameraStatus ${newCameraStatus}`);
             return;
         }
         const previousCameraStatus = this.#cameraStatus;
         this.#cameraStatus = newCameraStatus;
-        _console$10.log(`updated cameraStatus to "${this.cameraStatus}"`);
+        _console$11.log(`updated cameraStatus to "${this.cameraStatus}"`);
         this.#dispatchEvent("cameraStatus", {
             cameraStatus: this.cameraStatus,
             previousCameraStatus,
@@ -3563,10 +3595,10 @@ class CameraManager {
         }
     }
     async #sendCameraCommand(command, sendImmediately) {
-        _console$10.assertEnumWithError(CameraCommands, command);
-        _console$10.log(`sending camera command "${command}"`);
+        _console$11.assertEnumWithError(CameraCommands, command);
+        _console$11.log(`sending camera command "${command}"`);
         const promise = this.waitForEvent("cameraStatus");
-        _console$10.log(`setting command "${command}"`);
+        _console$11.log(`setting command "${command}"`);
         this.sendMessages([
             {
                 type: "cameraCommand",
@@ -3576,13 +3608,13 @@ class CameraManager {
         await promise;
     }
     #assertIsAsleep() {
-        _console$10.assertWithError(this.#cameraStatus == "asleep", `camera is not asleep - currently ${this.#cameraStatus}`);
+        _console$11.assertWithError(this.#cameraStatus == "asleep", `camera is not asleep - currently ${this.#cameraStatus}`);
     }
     #assertIsAwake() {
-        _console$10.assertWithError(this.#cameraStatus != "asleep", `camera is not awake - currently ${this.#cameraStatus}`);
+        _console$11.assertWithError(this.#cameraStatus != "asleep", `camera is not awake - currently ${this.#cameraStatus}`);
     }
     #assertIsNotDisabled() {
-        _console$10.assertWithError(this.#cameraStatus != "disabled", `camera is not awake - currently ${this.#cameraStatus}`);
+        _console$11.assertWithError(this.#cameraStatus != "disabled", `camera is not awake - currently ${this.#cameraStatus}`);
     }
     async focus(sendImmediately) {
         this.#assertIsAwake();
@@ -3613,10 +3645,10 @@ class CameraManager {
             return;
         }
         this.#sensorRate = newSensorRate;
-        _console$10.log({ sensorRate: this.sensorRate });
+        _console$11.log({ sensorRate: this.sensorRate });
     }
     #parseCameraData(dataView, isFile) {
-        _console$10.log("parsing camera data", dataView, { isFile });
+        _console$11.log("parsing camera data", dataView, { isFile });
         parseMessage(dataView, CameraDataTypes, this.#onCameraData.bind(this), { isFile }, true);
     }
     #buildImageTimeout;
@@ -3624,7 +3656,7 @@ class CameraManager {
         if (this.#buildImageTimeout == undefined) {
             return;
         }
-        _console$10.log("clearBuildImageTimeout", this.#buildImageTimeout);
+        _console$11.log("clearBuildImageTimeout", this.#buildImageTimeout);
         clearTimeout(this.#buildImageTimeout);
         this.#buildImageTimeout = undefined;
     }
@@ -3633,16 +3665,16 @@ class CameraManager {
         return this.#incompleteImageTimeout;
     }
     set incompleteImageTimeout(newIncompleteImageTimeout) {
-        _console$10.assertWithError(newIncompleteImageTimeout > 0, `incompleteImageTimeout must be positive (got ${newIncompleteImageTimeout})`);
+        _console$11.assertWithError(newIncompleteImageTimeout > 0, `incompleteImageTimeout must be positive (got ${newIncompleteImageTimeout})`);
         this.#incompleteImageTimeout = newIncompleteImageTimeout;
     }
     #setBuildImageTimeout() {
         this.#clearBuildImageTimeout();
         const timeoutInterval = Math.max(4 * this.sensorRate, this.#incompleteImageTimeout);
-        _console$10.log("setBuildImageTimeout", { timeoutInterval });
+        _console$11.log("setBuildImageTimeout", { timeoutInterval });
         this.#buildImageTimeout = setTimeout(() => {
             this.#buildImageTimeout = undefined;
-            _console$10.log("buildImageTimeout triggered");
+            _console$11.log("buildImageTimeout triggered");
             this.#onIncompleteImage("timeout");
         }, timeoutInterval);
     }
@@ -3656,7 +3688,7 @@ class CameraManager {
     }
     #onIncompleteImage(reason) {
         this.#clearBuildImageTimeout();
-        if (!this.#isReceivingImage) {
+        if (!this.#isReceivingImage && reason != "file") {
             return;
         }
         const incomplete = {
@@ -3666,9 +3698,10 @@ class CameraManager {
             footerProgress: this.#footerProgress,
             timestamp: Date.now(),
         };
-        _console$10.log("incomplete image", incomplete);
+        _console$11.log("incomplete image", incomplete);
         this.#didBuildImage = true;
-        this.#imageData = undefined;
+        this.#imageChunks = [];
+        this.#imageBytes = 0;
         this.#imageProgress = 0;
         if (this.#headerProgress != 1) {
             this.#headerData = undefined;
@@ -3679,71 +3712,73 @@ class CameraManager {
             this.#footerProgress = 0;
         }
         this.#dispatchEvent("cameraImageIncomplete", incomplete);
-        if (this.autoPicture) {
-            this.takePicture();
-        }
+        this.#takeNextPicture();
     }
     #onCameraData(cameraDataType, dataView, context = { isFile: false }) {
         const { isFile } = context;
-        _console$10.log("#onCameraData", { cameraDataType, dataView, isFile });
+        _console$11.log("#onCameraData", { cameraDataType, dataView, isFile });
         this.#clearBuildImageTimeout();
         switch (cameraDataType) {
             case "headerSize":
                 this.#headerSize = dataView.getUint16(0, true);
-                _console$10.log({ headerSize: this.#headerSize });
+                _console$11.log({ headerSize: this.#headerSize });
                 this.#headerData = undefined;
                 this.#headerProgress = 0;
                 break;
             case "header":
                 this.#headerData = concatenateArrayBuffers(this.#headerData, dataView);
-                _console$10.log({ headerData: this.#headerData });
+                _console$11.log({ headerData: this.#headerData });
                 this.#headerProgress = this.#headerData?.byteLength / this.#headerSize;
-                _console$10.log({ headerProgress: this.#headerProgress });
+                _console$11.log({ headerProgress: this.#headerProgress });
                 this.#dispatchEvent("cameraImageProgress", {
                     progress: this.#headerProgress,
                     type: "header",
                 });
                 if (this.#headerProgress == 1) {
-                    _console$10.log("finished getting header data");
+                    _console$11.log("finished getting header data");
                 }
                 break;
             case "imageSize":
                 this.#imageSize = dataView.getUint32(0, true);
-                _console$10.log({ imageSize: this.#imageSize });
-                this.#imageData = undefined;
+                _console$11.log({ imageSize: this.#imageSize });
+                this.#imageChunks = [];
+                this.#imageBytes = 0;
                 this.#imageProgress = 0;
                 this.#didBuildImage = false;
                 break;
             case "image":
-                this.#imageData = concatenateArrayBuffers(this.#imageData, dataView);
-                _console$10.log({ imageData: this.#imageData });
-                this.#imageProgress = this.#imageData?.byteLength / this.#imageSize;
-                _console$10.log({ imageProgress: this.#imageProgress });
+                this.#imageChunks.push(dataView.byteOffset == 0 &&
+                    dataView.byteLength == dataView.buffer.byteLength
+                    ? dataView.buffer
+                    : dataView.buffer.slice(dataView.byteOffset, dataView.byteOffset + dataView.byteLength));
+                this.#imageBytes += dataView.byteLength;
+                this.#imageProgress = this.#imageBytes / this.#imageSize;
+                _console$11.log({ imageProgress: this.#imageProgress });
                 this.#dispatchEvent("cameraImageProgress", {
                     progress: this.#imageProgress,
                     type: "image",
                 });
                 if (this.#imageProgress == 1) {
-                    _console$10.log("finished getting image data");
+                    _console$11.log("finished getting image data");
                 }
                 break;
             case "footerSize":
                 this.#footerSize = dataView.getUint16(0, true);
-                _console$10.log({ footerSize: this.#footerSize });
+                _console$11.log({ footerSize: this.#footerSize });
                 this.#footerData = undefined;
                 this.#footerProgress = 0;
                 break;
             case "footer":
                 this.#footerData = concatenateArrayBuffers(this.#footerData, dataView);
-                _console$10.log({ footerData: this.#footerData });
+                _console$11.log({ footerData: this.#footerData });
                 this.#footerProgress = this.#footerData?.byteLength / this.#footerSize;
-                _console$10.log({ footerProgress: this.#footerProgress });
+                _console$11.log({ footerProgress: this.#footerProgress });
                 this.#dispatchEvent("cameraImageProgress", {
                     progress: this.#footerProgress,
                     type: "footer",
                 });
                 if (this.#footerProgress == 1) {
-                    _console$10.log("finished getting footer data");
+                    _console$11.log("finished getting footer data");
                 }
                 break;
         }
@@ -3761,21 +3796,24 @@ class CameraManager {
     #headerData;
     #headerProgress = 0;
     #imageSize = 0;
-    #imageData;
+    #imageChunks = [];
+    #imageBytes = 0;
     #imageProgress = 0;
     #footerSize = 0;
     #footerData;
     #footerProgress = 0;
     #didBuildImage = false;
+    #latestCameraImage;
     #buildImage(isFile) {
-        _console$10.log("building image...", { isFile });
+        _console$11.log("building image...", { isFile });
         const now = Date.now();
         const timestamp = this.#latestTakingPictureTimestamp;
-        const imageData = concatenateArrayBuffers(this.#headerData, this.#imageData, this.#footerData);
-        _console$10.log({ imageData });
+        const imageData = concatenateArrayBuffers(this.#headerData, ...this.#imageChunks, this.#footerData);
+        this.#imageChunks = [];
+        _console$11.log({ imageData });
         this.#didBuildImage = true;
-        const blob = new Blob([imageData], { type: "image/jpg" });
-        _console$10.log("created blob", blob);
+        const blob = new Blob([imageData], { type: "image/jpeg" });
+        _console$11.log("created blob", blob);
         const cameraImage = {
             get url() {
                 if (!this._url) {
@@ -3789,37 +3827,23 @@ class CameraManager {
             arrayBuffer: imageData,
             isFile,
         };
+        this.#latestCameraImage = cameraImage;
         this.#dispatchEvent("cameraImage", cameraImage);
-        if (this.isRecording) {
+        if (this.isRecording && !this.#isStoppingRecording) {
             this.#cameraRecordingData.push(cameraImage);
             if (isInBrowser) {
-                if (this.#recordingImage &&
-                    this.#recordingCanvasContext &&
-                    this.#recordingCanvas) {
-                    const promise = new Promise((resolve) => {
-                        this.#recordingImage.onload = () => resolve();
-                    });
-                    this.#recordingImage.src = cameraImage.url;
-                    promise.then(() => {
-                        const { width, height } = this.#recordingImage;
-                        if (this.#recordingCanvas.width != width) {
-                            this.#recordingCanvas.width = width;
-                        }
-                        if (this.#recordingCanvas.height != height) {
-                            this.#recordingCanvas.height = height;
-                        }
-                        this.#recordingCanvasContext.drawImage(this.#recordingImage, 0, 0, width, height);
-                    });
-                }
-                else {
-                    _console$10.error("camera recording failed - recording image/canvas/context not found");
-                    this.stopRecording();
-                }
+                this.#addRecordingFrame(cameraImage);
             }
         }
-        if (this.autoPicture) {
-            this.takePicture();
+        this.#takeNextPicture();
+    }
+    #takeNextPicture() {
+        if (!this.autoPicture) {
+            return;
         }
+        this.takePicture().catch((error) => {
+            _console$11.warn("autoPicture: couldn't take the next picture", error);
+        });
     }
     #buildHeaderCameraData() {
         if (this.#headerSize && this.#headerProgress == 1 && this.#headerData) {
@@ -3886,8 +3910,8 @@ class CameraManager {
         while (byteOffset < dataView.byteLength) {
             const cameraConfigurationTypeIndex = dataView.getUint8(byteOffset++);
             const cameraConfigurationType = CameraConfigurationTypes[cameraConfigurationTypeIndex];
-            _console$10.assertWithError(cameraConfigurationType, `invalid cameraConfigurationTypeIndex ${cameraConfigurationTypeIndex}`);
-            _console$10.log({ cameraConfigurationType });
+            _console$11.assertWithError(cameraConfigurationType, `invalid cameraConfigurationTypeIndex ${cameraConfigurationTypeIndex}`);
+            _console$11.log({ cameraConfigurationType });
             let value;
             switch (cameraConfigurationType) {
                 case "autoExposureLevel":
@@ -3901,12 +3925,12 @@ class CameraManager {
                     value = dataView.getUint16(byteOffset, true);
                     break;
             }
-            _console$10.log({ [cameraConfigurationType]: value });
-            _console$10.assertTypeWithError(value, "number");
+            _console$11.log({ [cameraConfigurationType]: value });
+            _console$11.assertTypeWithError(value, "number");
             parsedCameraConfiguration[cameraConfigurationType] = value;
             byteOffset += size;
         }
-        _console$10.log({ parsedCameraConfiguration });
+        _console$11.log({ parsedCameraConfiguration });
         this.#availableCameraConfigurationTypes = Object.keys(parsedCameraConfiguration);
         this.#cameraConfiguration = parsedCameraConfiguration;
         this.#dispatchEvent("getCameraConfiguration", {
@@ -3921,13 +3945,13 @@ class CameraManager {
         });
     }
     async setCameraConfiguration(newCameraConfiguration, sendImmediately) {
-        _console$10.log({ newCameraConfiguration });
+        _console$11.log({ newCameraConfiguration });
         if (this.#isCameraConfigurationRedundant(newCameraConfiguration)) {
-            _console$10.log("redundant camera configuration");
+            _console$11.log("redundant camera configuration");
             return;
         }
         const setCameraConfigurationData = this.#createData(newCameraConfiguration);
-        _console$10.log({ setCameraConfigurationData });
+        _console$11.log({ setCameraConfigurationData });
         const promise = this.waitForEvent("getCameraConfiguration");
         this.sendMessages([
             {
@@ -3938,17 +3962,17 @@ class CameraManager {
         await promise;
     }
     #assertAvailableCameraConfigurationType(cameraConfigurationType) {
-        _console$10.assertWithError(this.#availableCameraConfigurationTypes, "must get initial cameraConfiguration");
+        _console$11.assertWithError(this.#availableCameraConfigurationTypes, "must get initial cameraConfiguration");
         const isCameraConfigurationTypeAvailable = this.#availableCameraConfigurationTypes?.includes(cameraConfigurationType);
-        _console$10.assertWithError(isCameraConfigurationTypeAvailable, `unavailable camera configuration type "${cameraConfigurationType}"`);
+        _console$11.assertWithError(isCameraConfigurationTypeAvailable, `unavailable camera configuration type "${cameraConfigurationType}"`);
         return isCameraConfigurationTypeAvailable;
     }
     static AssertValidCameraConfigurationType(cameraConfigurationType) {
-        _console$10.assertEnumWithError(CameraConfigurationTypes, cameraConfigurationType);
+        _console$11.assertEnumWithError(CameraConfigurationTypes, cameraConfigurationType);
     }
     static AssertValidCameraConfigurationTypeEnum(cameraConfigurationTypeEnum) {
-        _console$10.assertTypeWithError(cameraConfigurationTypeEnum, "number");
-        _console$10.assertWithError(cameraConfigurationTypeEnum in CameraConfigurationTypes, `invalid cameraConfigurationTypeEnum ${cameraConfigurationTypeEnum}`);
+        _console$11.assertTypeWithError(cameraConfigurationTypeEnum, "number");
+        _console$11.assertWithError(cameraConfigurationTypeEnum in CameraConfigurationTypes, `invalid cameraConfigurationTypeEnum ${cameraConfigurationTypeEnum}`);
     }
     #createData(cameraConfiguration) {
         let cameraConfigurationTypes = Object.keys(cameraConfiguration);
@@ -3969,7 +3993,7 @@ class CameraManager {
                     break;
             }
         });
-        _console$10.log({ sensorConfigurationData: dataView });
+        _console$11.log({ sensorConfigurationData: dataView });
         return dataView;
     }
     #isRecording = false;
@@ -3980,45 +4004,86 @@ class CameraManager {
     get isRecordingAvailable() {
         return Boolean((isInBrowser && window.MediaRecorder) || isInNode);
     }
+    #recordingAudioStream;
     #recordingCanvas;
-    #recordingImage;
     #recordingCanvasContext;
     #recordingCanvasStream;
+    #recordingVideoTrack;
     #recordingMediaRecorder;
     #recordingChunks;
+    #recordingFrames = Promise.resolve();
+    #recordingSession = 0;
+    #stopRecordingMedia() {
+        this.#recordingCanvasStream?.getTracks().forEach((track) => track.stop());
+        this.#recordingCanvasStream = undefined;
+        this.#recordingVideoTrack = undefined;
+        this.#recordingMediaRecorder = undefined;
+        this.#recordingAudioStream = undefined;
+    }
+    #addRecordingFrame(cameraImage) {
+        const session = this.#recordingSession;
+        this.#recordingFrames = this.#recordingFrames.then(async () => {
+            let bitmap;
+            try {
+                bitmap = await createImageBitmap(cameraImage.blob);
+            }
+            catch (error) {
+                _console$11.warn("couldn't decode a picture for the recording", error);
+                return;
+            }
+            if (session != this.#recordingSession) {
+                bitmap.close();
+                return;
+            }
+            if (!this.#recordingMediaRecorder) {
+                this.#startRecordingMedia(bitmap.width, bitmap.height);
+            }
+            const canvas = this.#recordingCanvas;
+            this.#recordingCanvasContext.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+            bitmap.close();
+            this.#recordingVideoTrack?.requestFrame();
+        });
+    }
+    #startRecordingMedia(width, height) {
+        this.#recordingCanvas =
+            this.#recordingCanvas ?? document.createElement("canvas");
+        this.#recordingCanvas.width = width;
+        this.#recordingCanvas.height = height;
+        this.#recordingCanvasContext =
+            this.#recordingCanvasContext ?? this.#recordingCanvas.getContext("2d");
+        this.#recordingCanvasStream = this.#recordingCanvas.captureStream(0);
+        this.#recordingVideoTrack =
+            this.#recordingCanvasStream.getVideoTracks()[0];
+        const audioTracks = this.#recordingAudioStream?.getAudioTracks() ?? [];
+        const mediaStream = new MediaStream([
+            this.#recordingVideoTrack,
+            ...audioTracks,
+        ]);
+        const mimeType = RecordingMimeTypes.find((mimeType) => MediaRecorder.isTypeSupported(mimeType));
+        _console$11.log({ recordingMimeType: mimeType, width, height });
+        this.#recordingMediaRecorder = new MediaRecorder(mediaStream, mimeType ? { mimeType } : undefined);
+        const chunks = (this.#recordingChunks = []);
+        this.#recordingMediaRecorder.ondataavailable = (event) => {
+            if (event.data.size > 0) {
+                chunks.push(event.data);
+            }
+        };
+        this.#recordingMediaRecorder.start();
+    }
     startRecording(audioStream) {
         if (!this.isRecordingAvailable) {
-            _console$10.error("camera recording is not available");
+            _console$11.error("camera recording is not available");
             return;
         }
         if (this.isRecording) {
-            _console$10.log("already recording camera");
+            _console$11.log("already recording camera");
             return;
         }
         this.#cameraRecordingData = [];
         if (isInBrowser) {
-            this.#recordingCanvas =
-                this.#recordingCanvas ?? document.createElement("canvas");
-            this.#recordingCanvasContext =
-                this.#recordingCanvasContext ?? this.#recordingCanvas.getContext("2d");
-            this.#recordingImage =
-                this.#recordingImage ?? document.createElement("img");
-            this.#recordingCanvasStream = this.#recordingCanvas.captureStream(30);
-            const mediaStream = audioStream
-                ? new MediaStream([
-                    ...this.#recordingCanvasStream.getVideoTracks(),
-                    ...audioStream.getAudioTracks(),
-                ])
-                : this.#recordingCanvasStream;
-            this.#recordingMediaRecorder = new MediaRecorder(mediaStream, {
-                mimeType: "video/webm; codecs=vp9,opus",
-            });
-            this.#recordingChunks = [];
-            this.#recordingMediaRecorder.ondataavailable = (e) => {
-                _console$10.log("adding chunk", e.data);
-                this.#recordingChunks.push(e.data);
-            };
-            this.#recordingMediaRecorder.start();
+            this.#recordingSession++;
+            this.#recordingAudioStream = audioStream;
+            this.#recordingFrames = Promise.resolve();
         }
         this.#isRecording = true;
         this.#dispatchEvent("isRecordingCamera", {
@@ -4026,123 +4091,169 @@ class CameraManager {
         });
         this.#dispatchEvent("startRecordingCamera", {});
     }
+    #isStoppingRecording = false;
     async stopRecording() {
         if (!this.isRecording) {
-            _console$10.log("already not recording");
+            _console$11.log("already not recording");
             return;
         }
-        if (this.#cameraRecordingData && this.#cameraRecordingData.length > 0) {
-            const images = this.#cameraRecordingData;
-            if (images.length > 0) {
-                const imageFrames = images.map((image, index) => {
-                    const isLast = index == images.length - 1;
-                    const timeOffset = image.timestamp - images[0].timestamp;
-                    const duration = isLast
-                        ? 0
-                        : images[index + 1].timestamp - images[index].timestamp;
-                    return {
-                        ...image,
-                        timeOffset,
-                        duration,
-                    };
-                });
-                if (isInBrowser) {
-                    this.#recordingMediaRecorder.onstop = () => {
-                        _console$10.log("recordingMediaRecorder onstop");
-                        const blob = new Blob(this.#recordingChunks, {
-                            type: this.#recordingMediaRecorder?.mimeType,
-                        });
-                        this.#dispatchEvent("cameraRecording", {
-                            imageFrames,
-                            configuration: structuredClone(this.cameraConfiguration),
-                            blob,
-                            get url() {
-                                if (!this._url) {
-                                    this._url = URL.createObjectURL(this.blob);
-                                }
-                                return this._url;
-                            },
-                        });
-                        this.#recordingCanvasStream
-                            ?.getVideoTracks()
-                            .forEach((track) => track.stop());
-                    };
-                    this.#recordingMediaRecorder?.stop();
-                }
-                else if (isInNode) {
-                    const metadata = await sharp(images[0].arrayBuffer).metadata();
-                    const { width, height } = metadata;
-                    const fps = 30;
-                    const filename = `${new Date()
-                        .toLocaleString()
-                        .replaceAll("/", "-")}.mp4`;
-                    const ffmpeg = spawn("ffmpeg", [
-                        "-f",
-                        "rawvideo",
-                        "-pix_fmt",
-                        "rgba",
-                        "-s",
-                        `${width}x${height}`,
-                        "-r",
-                        `${fps}`,
-                        "-i",
-                        "-",
-                        "-c:v",
-                        "libx264",
-                        "-pix_fmt",
-                        "yuv420p",
-                        "-movflags",
-                        "+faststart",
-                        filename,
-                    ]);
-                    for (let i = 0; i < imageFrames.length; i++) {
-                        const imageFrame = imageFrames[i];
-                        const rawRGBA = await sharp(imageFrame.arrayBuffer, {
-                            failOn: "none",
-                        })
-                            .resize(width, height)
-                            .ensureAlpha()
-                            .raw()
-                            .toBuffer();
-                        const frames = Math.max(1, Math.round(Math.max(0, imageFrame.duration) / (1000 / fps)));
-                        for (let j = 0; j < frames; j++) {
-                            ffmpeg.stdin.write(rawRGBA);
-                        }
-                    }
-                    const promise = new Promise((resolve, reject) => {
-                        ffmpeg.on("close", (code) => {
-                            if (code === 0)
-                                resolve();
-                            else
-                                reject(new Error(`ffmpeg exited with ${code}`));
-                        });
-                        ffmpeg.on("error", reject);
-                    });
-                    ffmpeg.stdin.end();
-                    await promise;
-                    const videoData = await fs.readFile(filename);
-                    const blob = new Blob([videoData], { type: "video/mp4" });
-                    this.#dispatchEvent("cameraRecording", {
-                        imageFrames,
-                        configuration: structuredClone(this.cameraConfiguration),
-                        blob,
-                        get url() {
-                            if (!this._url) {
-                                this._url = URL.createObjectURL(this.blob);
-                            }
-                            return this._url;
-                        },
-                    });
-                    await fs.unlink(filename);
-                }
+        if (this.#isStoppingRecording) {
+            _console$11.log("already stopping recording");
+            return;
+        }
+        this.#isStoppingRecording = true;
+        const images = this.#cameraRecordingData ?? [];
+        const imageFrames = images.map((image, index) => {
+            const isLast = index == images.length - 1;
+            const timeOffset = image.timestamp - images[0].timestamp;
+            const duration = isLast
+                ? 0
+                : images[index + 1].timestamp - images[index].timestamp;
+            return {
+                ...image,
+                timeOffset,
+                duration,
+            };
+        });
+        let blob;
+        try {
+            if (isInBrowser) {
+                blob = await this.#finishBrowserRecording();
+            }
+            else if (isInNode && imageFrames.length > 0) {
+                blob = await this.#encodeNodeRecording(imageFrames);
             }
         }
+        catch (error) {
+            _console$11.error("camera recording failed", error);
+        }
+        if (blob && imageFrames.length > 0) {
+            this.#dispatchEvent("cameraRecording", {
+                imageFrames,
+                configuration: structuredClone(this.cameraConfiguration),
+                blob,
+                get url() {
+                    if (!this._url) {
+                        this._url = URL.createObjectURL(this.blob);
+                    }
+                    return this._url;
+                },
+            });
+        }
+        else {
+            _console$11.log("no pictures recorded - nothing to save");
+        }
+        this.#isStoppingRecording = false;
         this.#isRecording = false;
         this.#cameraRecordingData = undefined;
         this.#dispatchEvent("isRecordingCamera", {
             isRecordingCamera: this.isRecording,
         });
         this.#dispatchEvent("stopRecordingCamera", {});
+    }
+    async #finishBrowserRecording() {
+        await this.#recordingFrames;
+        this.#recordingSession++;
+        const mediaRecorder = this.#recordingMediaRecorder;
+        const chunks = this.#recordingChunks ?? [];
+        let blob;
+        if (mediaRecorder && mediaRecorder.state != "inactive") {
+            blob = await new Promise((resolve) => {
+                mediaRecorder.onstop = () => resolve(new Blob(chunks, { type: mediaRecorder.mimeType }));
+                mediaRecorder.stop();
+            });
+        }
+        this.#stopRecordingMedia();
+        this.#recordingChunks = undefined;
+        return blob;
+    }
+    async #encodeNodeRecording(imageFrames) {
+        const metadata = await sharp(imageFrames[0].arrayBuffer).metadata();
+        const { width, height } = metadata;
+        const fps = 30;
+        const filename = `${os.tmpdir()}/camera-recording-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`;
+        const ffmpeg = spawn("ffmpeg", [
+            "-loglevel",
+            "error",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgba",
+            "-s",
+            `${width}x${height}`,
+            "-r",
+            `${fps}`,
+            "-i",
+            "-",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-movflags",
+            "+faststart",
+            "-y",
+            filename,
+        ]);
+        let hasEnded = false;
+        const finished = new Promise((resolve, reject) => {
+            ffmpeg.on("close", (code) => {
+                hasEnded = true;
+                if (code === 0)
+                    resolve();
+                else
+                    reject(new Error(`ffmpeg exited with ${code}`));
+            });
+            ffmpeg.on("error", (error) => {
+                hasEnded = true;
+                reject(error);
+            });
+        });
+        finished.catch(() => { });
+        ffmpeg.stdin.on("error", () => { });
+        const write = async (data) => {
+            if (!ffmpeg.stdin.write(data)) {
+                await new Promise((resolve) => {
+                    const done = () => {
+                        ffmpeg.stdin.off("drain", done);
+                        ffmpeg.off("close", done);
+                        ffmpeg.off("error", done);
+                        resolve();
+                    };
+                    ffmpeg.stdin.once("drain", done);
+                    ffmpeg.once("close", done);
+                    ffmpeg.once("error", done);
+                });
+            }
+        };
+        try {
+            for (let i = 0; i < imageFrames.length; i++) {
+                if (hasEnded) {
+                    break;
+                }
+                const imageFrame = imageFrames[i];
+                const rawRGBA = await sharp(imageFrame.arrayBuffer, {
+                    failOn: "none",
+                })
+                    .resize(width, height)
+                    .ensureAlpha()
+                    .raw()
+                    .toBuffer();
+                const duration = i == imageFrames.length - 1 && i > 0
+                    ? imageFrames[i - 1].duration
+                    : imageFrame.duration;
+                const frames = Math.max(1, Math.round(Math.max(0, duration) / (1000 / fps)));
+                for (let j = 0; j < frames && !hasEnded; j++) {
+                    await write(rawRGBA);
+                }
+            }
+            ffmpeg.stdin.end();
+            await finished;
+            const videoData = await fs.readFile(filename);
+            return new Blob([videoData], { type: "video/mp4" });
+        }
+        finally {
+            await fs.unlink(filename).catch(() => { });
+        }
     }
     toggleRecording(audioStream) {
         if (this.isRecording) {
@@ -4161,11 +4272,11 @@ class CameraManager {
             return;
         }
         this.#autoPicture = newAutoPicture;
-        _console$10.log({ autoPicture: this.#autoPicture });
+        _console$11.log({ autoPicture: this.#autoPicture });
         this.#dispatchEvent("autoPicture", { autoPicture: this.autoPicture });
     }
     parseMessage(messageType, dataView, isSending) {
-        _console$10.log({ messageType, isSending }, dataView);
+        _console$11.log({ messageType, isSending }, dataView);
         switch (messageType) {
             case "cameraStatus":
                 this.#parseCameraStatus(dataView);
@@ -4190,7 +4301,8 @@ class CameraManager {
         this.#headerData = undefined;
         this.#headerProgress = 0;
         this.#imageSize = 0;
-        this.#imageData = undefined;
+        this.#imageChunks = [];
+        this.#imageBytes = 0;
         this.#imageProgress = 0;
         this.#footerSize = 0;
         this.#footerData = undefined;
@@ -4203,12 +4315,17 @@ class CameraManager {
         }
     }
     async onFileConfiguration(fileConfiguration) {
-        _console$10.log("onFileConfiguration", fileConfiguration);
+        _console$11.log("onFileConfiguration", fileConfiguration);
         const dataView = new DataView(fileConfiguration.buffer.slice(emptyHeaderDataView.byteLength));
+        const previousCameraImage = this.#latestCameraImage;
         this.#parseCameraData(dataView, true);
-        const { message: cameraImage } = await this.waitForEvent("cameraImage", {
-            immediate: true,
-        });
+        const cameraImage = this.#latestCameraImage;
+        if (!cameraImage || cameraImage == previousCameraImage) {
+            _console$11.warn("camera image file didn't contain a whole picture");
+            this.#onIncompleteImage("file");
+            this.onParseFile({ fileType: "cameraImage" });
+            return;
+        }
         this.onParseFile({ fileType: "cameraImage", cameraImage });
     }
     get isDisabled() {
@@ -4239,7 +4356,8 @@ function encodeWAV(interleaved, sampleRate, numChannels) {
     writeString(view, 36, "data");
     view.setUint32(40, interleaved.length * 2, true);
     for (let i = 0; i < interleaved.length; i++) {
-        view.setInt16(44 + i * 2, interleaved[i] * 0x7fff, true);
+        const sample = Math.max(-1, Math.min(1, interleaved[i]));
+        view.setInt16(44 + i * 2, sample * 0x7fff, true);
     }
     return buffer;
 }
@@ -4247,6 +4365,138 @@ function writeString(view, offset, string) {
     for (let i = 0; i < string.length; i++) {
         view.setUint8(offset + i, string.charCodeAt(i));
     }
+}
+
+const _console$10 = createConsole("MicrophonePlayer", { log: false });
+const MicrophonePlayerProcessorName = "brilliantwear-microphone-player";
+const MicrophonePlayerMinLatency = 0.1;
+const MicrophonePlayerMaxLatency = 0.4;
+const processorSource =  `
+const minLatency = ${MicrophonePlayerMinLatency};
+const maxLatency = ${MicrophonePlayerMaxLatency};
+const latencyMargin = 0.02;
+const latencyDecayPerSecond = 0.005;
+const maxRateAdjustment = 0.005;
+class MicrophonePlayer extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.size = 1 << 16; // input samples (4 s at 16 kHz)
+    this.mask = this.size - 1;
+    this.buffer = new Float32Array(this.size);
+    this.inputRate = 16000;
+    this.isClosed = false;
+    this.latency = minLatency;
+    this.reset();
+    this.port.onmessage = ({ data }) => {
+      if (data.close) {
+        this.isClosed = true;
+        return;
+      }
+      if (data.reset) {
+        this.reset();
+        return;
+      }
+      const { samples, sampleRate: inputRate } = data;
+      if (inputRate != this.inputRate) {
+        this.inputRate = inputRate;
+        this.reset();
+      }
+      for (let i = 0; i < samples.length; i++) {
+        this.buffer[(this.writeIndex + i) & this.mask] = samples[i];
+      }
+      this.writeIndex += samples.length;
+      const fill = this.writeIndex - this.readPosition;
+      if (fill > (this.latency + 0.2) * this.inputRate || fill > this.size - 4096) {
+        // far behind (eg the context was suspended): skip ahead
+        this.readPosition = this.writeIndex - this.latency * this.inputRate;
+        this.averageFill = this.latency * this.inputRate;
+      }
+    };
+  }
+  reset() {
+    this.writeIndex = 0;
+    this.readPosition = 0;
+    this.averageFill = 0;
+    this.isBuffering = true;
+    this.hasPlayed = false;
+    this.silentFrames = 0;
+  }
+  process(inputs, outputs) {
+    if (this.isClosed) {
+      return false;
+    }
+    const output = outputs[0][0];
+    const fill = this.writeIndex - this.readPosition;
+    if (this.isBuffering) {
+      if (this.hasPlayed) {
+        this.silentFrames += output.length;
+      }
+      if (fill < this.latency * this.inputRate) {
+        return true; // (outputs start as silence)
+      }
+      if (this.silentFrames > 0) {
+        // it ran out: a delay this much longer would have covered that stall
+        this.latency = Math.min(maxLatency, this.latency + this.silentFrames / sampleRate + latencyMargin);
+        this.silentFrames = 0;
+      }
+      this.isBuffering = false;
+      this.hasPlayed = true;
+      this.averageFill = fill;
+    }
+    // without stalls, the delay comes back down
+    this.latency = Math.max(minLatency, this.latency - (latencyDecayPerSecond * output.length) / sampleRate);
+    const target = this.latency * this.inputRate;
+    // follow the device's clock: a little faster when more is buffered than the target, slower when less
+    this.averageFill += (fill - this.averageFill) * 0.01;
+    const error = (this.averageFill - target) / target;
+    const adjustment = Math.max(-maxRateAdjustment, Math.min(maxRateAdjustment, error * 0.02));
+    const step = (this.inputRate / sampleRate) * (1 + adjustment);
+    for (let i = 0; i < output.length; i++) {
+      const index = Math.floor(this.readPosition);
+      if (index + 1 >= this.writeIndex) {
+        // ran out: silence until the delay has arrived again
+        this.isBuffering = true;
+        break;
+      }
+      const fraction = this.readPosition - index;
+      const a = this.buffer[index & this.mask];
+      const b = this.buffer[(index + 1) & this.mask];
+      output[i] = a + (b - a) * fraction;
+      this.readPosition += step;
+    }
+    return true;
+  }
+}
+registerProcessor("${MicrophonePlayerProcessorName}", MicrophonePlayer);
+`;
+const loadedContexts = new WeakMap();
+let processorUrl;
+function loadMicrophonePlayer(audioContext) {
+    let promise = loadedContexts.get(audioContext);
+    if (!promise) {
+        if (typeof AudioWorkletNode == "undefined" || !audioContext.audioWorklet) {
+            _console$10.log("AudioWorklet unavailable - using AudioBufferSourceNodes");
+            promise = Promise.resolve(false);
+        }
+        else {
+            processorUrl =
+                processorUrl ??
+                    URL.createObjectURL(new Blob([processorSource], { type: "application/javascript" }));
+            promise = audioContext.audioWorklet.addModule(processorUrl).then(() => true, (error) => {
+                _console$10.warn("couldn't load the microphone player (eg a Content Security Policy blocks blob: scripts) - using AudioBufferSourceNodes", error);
+                return false;
+            });
+        }
+        loadedContexts.set(audioContext, promise);
+    }
+    return promise;
+}
+function createMicrophonePlayer(audioContext) {
+    return new AudioWorkletNode(audioContext, MicrophonePlayerProcessorName, {
+        numberOfInputs: 0,
+        numberOfOutputs: 1,
+        outputChannelCount: [1],
+    });
 }
 
 const IMA_ADPCM_HEADER_SIZE = 4;
@@ -4327,6 +4577,18 @@ var _a$6;
 const alawmulaw = _alawmulaw.default ?? _alawmulaw;
 const { mulaw } = alawmulaw;
 const _console$$ = createConsole("MicrophoneManager", { log: false });
+function resampleLinear(samples, ratio) {
+    const output = new Float32Array(Math.max(1, Math.round(samples.length * ratio)));
+    const step = 1 / ratio;
+    for (let i = 0; i < output.length; i++) {
+        const position = i * step;
+        const index = Math.floor(position);
+        const a = samples[Math.min(index, samples.length - 1)];
+        const b = samples[Math.min(index + 1, samples.length - 1)];
+        output[i] = a + (b - a) * (position - index);
+    }
+    return output;
+}
 const MicrophoneSensorTypes = ["microphone"];
 const MicrophoneCommands = [
     "start",
@@ -4403,11 +4665,7 @@ class MicrophoneManager {
         const previousMicrophoneStatus = this.#microphoneStatus;
         this.#microphoneStatus = newMicrophoneStatus;
         _console$$.log(`updated microphoneStatus to "${this.microphoneStatus}"`);
-        this.#pendingBufferSources.forEach((bufferSource) => {
-            bufferSource.stop();
-            bufferSource.disconnect();
-        });
-        this.#pendingBufferSources.length = 0;
+        this.#clearPlayback();
         this.#nextSampleIndex = undefined;
         this.#dispatchEvent("microphoneStatus", {
             microphoneStatus: this.microphoneStatus,
@@ -4465,7 +4723,7 @@ class MicrophoneManager {
                 this.start(sendImmediately);
                 break;
             case "streaming":
-                this.stop(sendImmediately);
+                this.stop(undefined, sendImmediately);
                 break;
         }
     }
@@ -4552,49 +4810,30 @@ class MicrophoneManager {
             default:
                 throw `uncaught bitDepth "${this.bitDepth}"`;
         }
+        if (this.#gain != 1) {
+            const gain = this.#gain;
+            for (let i = 0; i < samples.length; i++) {
+                const sample = samples[i] * gain;
+                samples[i] = sample > 1 ? 1 : sample < -1 ? -1 : sample;
+            }
+        }
         _console$$.log("samples", samples);
+        const isIndexRestart = this.#nextSampleIndex == undefined;
         const skippedSamples = this.#getSkippedSamples(firstSampleIndex);
         if (skippedSamples > 0) {
             _console$$.log(`skipped ${skippedSamples} samples before ${firstSampleIndex}`);
         }
         this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
         if (this.#isRecording && this.#microphoneRecordingData) {
-            if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
-                _console$$.log(`adding ${skippedSamples} samples of silence`);
-                this.#microphoneRecordingData.push(new Float32Array(skippedSamples));
-            }
-            this.#microphoneRecordingData.push(samples);
+            this.#addRecordingSamples(samples, skippedSamples, isIndexRestart);
         }
-        if (this.#audioContext) {
-            if (this.#gainNode) {
-                const audioBuffer = this.#audioContext.createBuffer(1, samples.length, Number(this.sampleRate));
-                audioBuffer.getChannelData(0).set(samples);
-                const bufferSource = this.#audioContext.createBufferSource();
-                bufferSource.onended = () => {
-                    bufferSource.disconnect();
-                    this.#pendingBufferSources.splice(this.#pendingBufferSources.indexOf(bufferSource), 1);
-                };
-                bufferSource.buffer = audioBuffer;
-                const channelData = audioBuffer.getChannelData(0);
-                const sampleRate = Number(this.sampleRate);
-                if (this.#applyFade) {
-                    for (let i = 0; i < this.#fadeDuration * sampleRate; i++) {
-                        channelData[i] *= i / (this.#fadeDuration * sampleRate);
-                    }
-                    for (let i = channelData.length - 1; i >= channelData.length - this.#fadeDuration * sampleRate; i--) {
-                        channelData[i] *=
-                            (channelData.length - i) / (this.#fadeDuration * sampleRate);
-                    }
-                }
-                bufferSource.connect(this.#gainNode);
-                const now = this.#audioContext.currentTime;
-                if (this.#playbackTime < now + this.#minLead ||
-                    this.#playbackTime > now + this.#maxLead) {
-                    this.#playbackTime = now + this.#targetLead;
-                }
-                bufferSource.start(this.#playbackTime);
-                this.#pendingBufferSources.push(bufferSource);
-                this.#playbackTime += audioBuffer.duration;
+        if (this.#audioContext && this.#gainNode) {
+            if (this.#player) {
+                const copy = samples.slice();
+                this.#player.port.postMessage({ samples: copy, sampleRate: Number(this.sampleRate) }, [copy.buffer]);
+            }
+            else {
+                this.#scheduleBufferSource(samples);
             }
         }
         this.#dispatchEvent("microphoneData", {
@@ -4603,6 +4842,37 @@ class MicrophoneManager {
             bitDepth: this.bitDepth,
             skippedSamples,
         });
+    }
+    #scheduleBufferSource(samples) {
+        const audioContext = this.#audioContext;
+        const audioBuffer = audioContext.createBuffer(1, samples.length, Number(this.sampleRate));
+        audioBuffer.getChannelData(0).set(samples);
+        const bufferSource = audioContext.createBufferSource();
+        bufferSource.onended = () => {
+            bufferSource.disconnect();
+            this.#pendingBufferSources.splice(this.#pendingBufferSources.indexOf(bufferSource), 1);
+        };
+        bufferSource.buffer = audioBuffer;
+        const channelData = audioBuffer.getChannelData(0);
+        const sampleRate = Number(this.sampleRate);
+        if (this.#applyFade) {
+            for (let i = 0; i < this.#fadeDuration * sampleRate; i++) {
+                channelData[i] *= i / (this.#fadeDuration * sampleRate);
+            }
+            for (let i = channelData.length - 1; i >= channelData.length - this.#fadeDuration * sampleRate; i--) {
+                channelData[i] *=
+                    (channelData.length - i) / (this.#fadeDuration * sampleRate);
+            }
+        }
+        bufferSource.connect(this.#gainNode);
+        const now = audioContext.currentTime;
+        if (this.#playbackTime < now + this.#minLead ||
+            this.#playbackTime > now + this.#maxLead) {
+            this.#playbackTime = now + this.#targetLead;
+        }
+        bufferSource.start(this.#playbackTime);
+        this.#pendingBufferSources.push(bufferSource);
+        this.#playbackTime += audioBuffer.duration;
     }
     get #bytesPerSample() {
         switch (this.bitDepth) {
@@ -4735,21 +5005,52 @@ class MicrophoneManager {
             _console$$.log("redundant audioContext assignment", this.#audioContext);
             return;
         }
+        this.#clearPlayback();
+        if (this.#player) {
+            this.#player.port.postMessage({ close: true });
+            this.#player.disconnect();
+            this.#player = undefined;
+        }
+        if (this.#mediaStreamDestination) {
+            this.#mediaStreamDestination.disconnect();
+            this.#mediaStreamDestination = undefined;
+        }
+        if (this.#gainNode) {
+            this.#gainNode.disconnect();
+            this.#gainNode = undefined;
+        }
         this.#audioContext = newAudioContext;
         _console$$.log("assigned new audioContext", this.#audioContext);
-        if (this.#audioContext) {
-            this.#playbackTime = this.#audioContext.currentTime;
+        if (newAudioContext) {
+            this.#playbackTime = newAudioContext.currentTime;
+            loadMicrophonePlayer(newAudioContext).then((canUsePlayer) => {
+                if (!canUsePlayer || this.#audioContext != newAudioContext) {
+                    return;
+                }
+                this.#player = createMicrophonePlayer(newAudioContext);
+                if (this.#gainNode) {
+                    this.#player.connect(this.#gainNode);
+                }
+                _console$$.log("using the microphone player");
+            });
         }
-        else {
-            if (this.#mediaStreamDestination) {
-                this.#mediaStreamDestination.disconnect();
-                this.#mediaStreamDestination = undefined;
-            }
-            if (this.#gainNode) {
-                this.#gainNode.disconnect();
-                this.#gainNode = undefined;
-            }
-        }
+    }
+    #player;
+    #clearPlayback() {
+        this.#pendingBufferSources.forEach((bufferSource) => {
+            bufferSource.stop();
+            bufferSource.disconnect();
+        });
+        this.#pendingBufferSources.length = 0;
+        this.#player?.port.postMessage({ reset: true });
+    }
+    #gain = 1;
+    get gain() {
+        return this.#gain;
+    }
+    set gain(newGain) {
+        _console$$.assertWithError(Number.isFinite(newGain) && newGain >= 0, `microphone gain must be a number 0 or more (got ${newGain})`);
+        this.#gain = newGain;
     }
     #gainNode;
     get gainNode() {
@@ -4757,6 +5058,7 @@ class MicrophoneManager {
         if (!this.#gainNode) {
             _console$$.log("creating gainNode...");
             this.#gainNode = this.#audioContext.createGain();
+            this.#player?.connect(this.#gainNode);
             _console$$.log("created gainNode", this.#gainNode);
         }
         return this.#gainNode;
@@ -4778,12 +5080,47 @@ class MicrophoneManager {
         return this.#isRecording;
     }
     #microphoneRecordingData;
+    #recordingSampleRate;
+    #recordingLength = 0;
+    #recordingLastPacketTime;
+    #addRecordingSamples(samples, skippedSamples, isIndexRestart) {
+        const data = this.#microphoneRecordingData;
+        const sampleRate = Number(this.sampleRate);
+        const now = performance.now();
+        if (this.#recordingSampleRate == undefined) {
+            this.#recordingSampleRate = sampleRate;
+        }
+        const recordingSampleRate = this.#recordingSampleRate;
+        const rateRatio = recordingSampleRate / sampleRate;
+        if (data.length > 0) {
+            let silentSamples = Math.round(skippedSamples * rateRatio);
+            if (isIndexRestart && this.#recordingLastPacketTime != undefined) {
+                const pauseSeconds = (now - this.#recordingLastPacketTime) / 1000 -
+                    samples.length / sampleRate;
+                silentSamples = Math.max(silentSamples, Math.round(pauseSeconds * recordingSampleRate));
+            }
+            if (silentSamples > 0) {
+                _console$$.log(`adding ${silentSamples} samples of silence`);
+                data.push(new Float32Array(silentSamples));
+                this.#recordingLength += silentSamples;
+            }
+        }
+        const recordingSamples = sampleRate == recordingSampleRate
+            ? samples
+            : resampleLinear(samples, rateRatio);
+        data.push(recordingSamples);
+        this.#recordingLength += recordingSamples.length;
+        this.#recordingLastPacketTime = now;
+    }
     startRecording() {
         if (this.isRecording) {
             _console$$.log("already recording microphone");
             return;
         }
         this.#microphoneRecordingData = [];
+        this.#recordingSampleRate = undefined;
+        this.#recordingLength = 0;
+        this.#recordingLastPacketTime = undefined;
         this.#isRecording = true;
         this.#dispatchEvent("isRecordingMicrophone", {
             isRecordingMicrophone: this.isRecording,
@@ -4799,9 +5136,14 @@ class MicrophoneManager {
         if (this.#microphoneRecordingData &&
             this.#microphoneRecordingData.length > 0) {
             _console$$.log("parsing microphone data...", this.#microphoneRecordingData.length);
-            const arrayBuffer = concatenateArrayBuffers(...this.#microphoneRecordingData);
-            const samples = new Float32Array(arrayBuffer);
-            const blob = float32ArrayToWav(samples, Number(this.sampleRate), 1);
+            const samples = new Float32Array(this.#recordingLength);
+            let offset = 0;
+            for (const chunk of this.#microphoneRecordingData) {
+                samples.set(chunk, offset);
+                offset += chunk.length;
+            }
+            this.#microphoneRecordingData = undefined;
+            const blob = float32ArrayToWav(samples, this.#recordingSampleRate, 1);
             this.#dispatchEvent("microphoneRecording", {
                 get url() {
                     if (!this._url) {
@@ -4810,7 +5152,10 @@ class MicrophoneManager {
                     return this._url;
                 },
                 samples,
-                configuration: structuredClone(this.microphoneConfiguration),
+                configuration: {
+                    ...structuredClone(this.microphoneConfiguration),
+                    sampleRate: String(this.#recordingSampleRate),
+                },
                 blob,
             });
         }
@@ -7290,6 +7635,7 @@ const DeviceTypes = [
     "rightRing",
 ];
 const Sides = ["left", "right"];
+const ChargingStatuses = ["notCharging", "charging", "notSupported", "unknown"];
 const MinNameLength = 2;
 const MaxNameLength = 30;
 const InformationMessageTypes = [
@@ -7317,15 +7663,20 @@ class InformationManager {
     get waitForEvent() {
         return this.eventDispatcher.waitForEvent;
     }
-    #isCharging = false;
-    get isCharging() {
-        return this.#isCharging;
+    #chargingStatus = "unknown";
+    get chargingStatus() {
+        return this.#chargingStatus;
     }
-    #updateIsCharging(updatedIsCharging) {
-        _console$S.assertTypeWithError(updatedIsCharging, "boolean");
-        this.#isCharging = updatedIsCharging;
-        _console$S.log({ isCharging: this.#isCharging });
-        this.#dispatchEvent("isCharging", { isCharging: this.#isCharging });
+    get isCharging() {
+        return this.#chargingStatus == "charging";
+    }
+    #updateChargingStatus(updatedChargingStatus) {
+        this.#chargingStatus = updatedChargingStatus;
+        _console$S.log({ chargingStatus: this.#chargingStatus });
+        this.#dispatchEvent("isCharging", {
+            isCharging: this.isCharging,
+            chargingStatus: this.#chargingStatus,
+        });
     }
     #batteryCurrent;
     get batteryCurrent() {
@@ -7497,9 +7848,9 @@ class InformationManager {
         _console$S.log({ messageType, isSending }, dataView);
         switch (messageType) {
             case "isCharging":
-                const isCharging = Boolean(dataView.getUint8(0));
-                _console$S.log({ isCharging });
-                this.#updateIsCharging(isCharging);
+                const chargingStatus = ChargingStatuses[dataView.getUint8(0)] ?? "unknown";
+                _console$S.log({ chargingStatus });
+                this.#updateChargingStatus(chargingStatus);
                 break;
             case "getBatteryCurrent":
                 const batteryCurrent = dataView.getFloat32(0, true);
@@ -8905,6 +9256,12 @@ function updateContextState(state, newState) {
     });
     return differences;
 }
+function getDefaultColorIndices(numberOfColors) {
+    return new Array(numberOfColors).fill(0);
+}
+function getDefaultColors(numberOfColors) {
+    return new Array(numberOfColors).fill("#000000");
+}
 function resetContextState(state, numberOfColors, keepColorIndices, keepSpriteColorIndices) {
     _console$N.log("reset", {
         numberOfColors,
@@ -8925,9 +9282,9 @@ function resetContextState(state, numberOfColors, keepColorIndices, keepSpriteCo
         state.spriteColorIndices = spriteColorIndices;
     }
     else {
-        state.spriteColorIndices = new Array(numberOfColors).fill(0);
+        state.spriteColorIndices = getDefaultColorIndices(numberOfColors);
     }
-    state.bitmapColorIndices = new Array(numberOfColors).fill(0);
+    state.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
     return differences;
 }
 
@@ -9917,7 +10274,7 @@ function getMarkSideOffset(circumflexWidth, markWidth) {
 function getMarkSideLift(markRaise) {
     return Math.round(markRaise / 2);
 }
-function stringToSprites(string, spriteSheet, requireAll = false) {
+function textToSprites(string, spriteSheet, requireAll = false) {
     const sprites = [];
     let substring = string;
     while (substring.length > 0) {
@@ -9960,7 +10317,7 @@ function getReferencedSprites(sprite, spriteSheet) {
 function reduceSpriteSheet(spriteSheet, spriteNames, requireAll = false) {
     const reducedSpriteSheet = Object.assign({}, spriteSheet);
     if (!(spriteNames instanceof Array)) {
-        spriteNames = stringToSprites(spriteNames, spriteSheet, requireAll).map((sprite) => sprite.name);
+        spriteNames = textToSprites(spriteNames, spriteSheet, requireAll).map((sprite) => sprite.name);
     }
     _console$L.log("reducingSpriteSheet", spriteSheet, spriteNames);
     reducedSpriteSheet.sprites = [];
@@ -9973,9 +10330,26 @@ function reduceSpriteSheet(spriteSheet, spriteNames, requireAll = false) {
     _console$L.log("reducedSpriteSheet", reducedSpriteSheet);
     return reducedSpriteSheet;
 }
-function stringToSpriteLines(string, spriteSheets, contextState, requireAll = false, maxLineBreadth = Infinity, separators = [" "],
+function textToSpriteLines(string, spriteSheets, contextState, requireAll = false, maxLineBreadth = Infinity, separators = [" "],
 onMissingCharacter) {
-    _console$L.log("stringToSpriteLines", string);
+    return textToSpriteLinesWithRanges(string, spriteSheets, contextState, requireAll, maxLineBreadth, separators, onMissingCharacter).spriteLines;
+}
+function getComposedLineClusters(line, lineStart) {
+    const composedLine = line.normalize("NFC");
+    const clusters = [];
+    let composedStart = 0;
+    for (const match of line.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+        clusters.push({ composedStart, start: lineStart + match.index, end: lineStart + match.index + match[0].length });
+        composedStart += match[0].normalize("NFC").length;
+    }
+    if (composedStart != composedLine.length) {
+        return { composedLine, clusters: [{ composedStart: 0, start: lineStart, end: lineStart + line.length }] };
+    }
+    return { composedLine, clusters };
+}
+function textToSpriteLinesWithRanges(string, spriteSheets, contextState, requireAll = false, maxLineBreadth = Infinity, separators = [" "],
+onMissingCharacter) {
+    _console$L.log("textToSpriteLines", string);
     const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
     const isSpritesLineDirectionHorizontal = isDirectionHorizontal(contextState.spritesLineDirection);
     const areSpritesDirectionsOrthogonal = isSpritesDirectionHorizontal != isSpritesLineDirectionHorizontal;
@@ -9988,6 +10362,7 @@ onMissingCharacter) {
         maxLineBreadth /= contextState.spriteScaleY;
     }
     const sprites = [];
+    let range = { start: 0, end: 0 };
     let latestSeparatorIndex = -1;
     let latestSeparator;
     let latestSeparatorLineBreadth;
@@ -10021,12 +10396,12 @@ onMissingCharacter) {
         const mark = sprite.name;
         const placement = placeMark(cluster, mark, Boolean(sprite.markAbove));
         if (placement.level == 0 && !placement.side) {
-            sprites[i].push({ sprite, spriteSheet });
+            sprites[i].push({ sprite, spriteSheet, range });
             return;
         }
         const variant = findSprite(getMarkVariantName(mark, placement));
         if (variant) {
-            sprites[i].push(variant);
+            sprites[i].push({ ...variant, range });
             return;
         }
         const markRaise = spriteSheet.metrics?.markRaise ?? 0;
@@ -10037,9 +10412,9 @@ onMissingCharacter) {
             : 0;
         const across = -placement.level * markRaise - (placement.side ? getMarkSideLift(markRaise) : 0);
         if (along != 0 || across != 0) {
-            sprites[i].push({ op: { attach: { along, across } }, spriteSheet });
+            sprites[i].push({ op: { attach: { along, across } }, spriteSheet, range });
         }
-        sprites[i].push({ sprite, spriteSheet });
+        sprites[i].push({ sprite, spriteSheet, range });
     };
     let previousSprite;
     let lineKerning = 0;
@@ -10068,9 +10443,9 @@ onMissingCharacter) {
         const kerning = getKerning(sprite);
         previousSprite = { sprite, spriteSheet };
         if (kerning != 0) {
-            sprites[i].push({ op: { shift: kerning }, spriteSheet });
+            sprites[i].push({ op: { shift: kerning }, spriteSheet, range });
         }
-        sprites[i].push({ sprite, spriteSheet });
+        sprites[i].push({ sprite, spriteSheet, range });
         let newLineBreadth = lineBreadth + kerning;
         const spriteBreadth = isSpritesDirectionHorizontal
             ? sprite.width
@@ -10117,7 +10492,21 @@ onMissingCharacter) {
             }
         }
     };
+    let lineStart = 0;
     lineStrings.forEach((lineString) => {
+        const { composedLine, clusters } = getComposedLineClusters(lineString, lineStart);
+        lineStart += lineString.length + 1;
+        const setRange = (from, to) => {
+            let first = clusters[0];
+            let last = clusters[0];
+            for (const cluster of clusters) {
+                if (cluster.composedStart <= from)
+                    first = cluster;
+                if (cluster.composedStart < to)
+                    last = cluster;
+            }
+            range = first ? { start: first.start, end: last.end } : { start: lineStart, end: lineStart };
+        };
         sprites.push([]);
         spritesLineIndices.push([]);
         const i = sprites.length - 1;
@@ -10129,7 +10518,7 @@ onMissingCharacter) {
         }
         cluster = { isTall: false, marksAbove: [] };
         resetKerning();
-        const composedLineString = lineString.normalize("NFC");
+        const composedLineString = composedLine;
         const joiningForms = getJoiningForms(composedLineString);
         let lineSubstring = composedLineString;
         while (lineSubstring.length > 0) {
@@ -10143,6 +10532,7 @@ onMissingCharacter) {
                     }
                     const alef = lineSubstring[alefIndex];
                     if (alefCharacters.includes(alef)) {
+                        setRange(index, index + alefIndex + 1);
                         const joinsPrevious = form == "fina" || form == "medi";
                         const ligature = findSprite(getJoinedFormName(lamCharacter + alef, joinsPrevious ? "fina" : "isol")) ??
                             findSprite(lamCharacter + alef);
@@ -10157,6 +10547,7 @@ onMissingCharacter) {
                 }
                 const joined = form != "isol" ? findSprite(getJoinedFormName(lineSubstring[0], form)) : undefined;
                 if (joined) {
+                    setRange(index, index + 1);
                     pushSprite(i, joined.sprite, joined.spriteSheet);
                     lineSubstring = lineSubstring.substring(1);
                     continue;
@@ -10164,6 +10555,7 @@ onMissingCharacter) {
             }
             const longest = findLongestSprite(lineSubstring);
             if (longest) {
+                setRange(longest.sprite.combining ? Math.max(0, index - 1) : index, index + longest.sprite.name.length);
                 if (longest.sprite.combining) {
                     pushMark(i, longest.sprite, longest.spriteSheet);
                 }
@@ -10183,6 +10575,7 @@ onMissingCharacter) {
                     base = findSprite(dotless) ?? base;
                 }
                 if (base && marks.every((mark) => mark?.sprite.combining)) {
+                    setRange(index, index + character.length);
                     pushSprite(i, base.sprite, base.spriteSheet);
                     if (base.sprite.name == dotless) {
                         cluster.isTall = false;
@@ -10195,18 +10588,25 @@ onMissingCharacter) {
             if (requireAll) {
                 _console$L.assertWithError(false, `couldn't find sprite with name prefixing "${lineSubstring}"`);
             }
+            onMissingCharacter?.(character);
             lineSubstring = lineSubstring.substring(character.length);
         }
     });
     const spriteLines = [];
+    const ranges = [];
     sprites.forEach((_sprites, i) => {
         let spriteLine = [];
+        let lineRanges = [];
         spriteLines.push(spriteLine);
+        ranges.push(lineRanges);
         let spriteSubLine;
-        _sprites.forEach(({ sprite, op, spriteSheet }, index) => {
+        let subLineRanges = [];
+        _sprites.forEach(({ sprite, op, spriteSheet, range }, index) => {
             if (spritesLineIndices[i].includes(index)) {
                 spriteLine = [];
+                lineRanges = [];
                 spriteLines.push(spriteLine);
+                ranges.push(lineRanges);
                 spriteSubLine = undefined;
             }
             if (!spriteSubLine || spriteSubLine.spriteSheetName != spriteSheet.name) {
@@ -10214,13 +10614,16 @@ onMissingCharacter) {
                     spriteSheetName: spriteSheet.name,
                     spriteNames: [],
                 };
+                subLineRanges = [];
                 spriteLine.push(spriteSubLine);
+                lineRanges.push(subLineRanges);
             }
             spriteSubLine.spriteNames.push(op ?? sprite.name);
+            subLineRanges.push(range);
         });
     });
     _console$L.log(`spriteLines for "${string}"`, spriteLines);
-    return spriteLines;
+    return { spriteLines, ranges };
 }
 function assertValidSpriteLines(displayManager, spriteLines) {
     spriteLines.forEach((spriteLine) => {
@@ -10302,6 +10705,141 @@ function getExpandedSpriteLines(spriteLines, spriteSheets) {
     });
     return expandedSpritesLines;
 }
+function layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextState) {
+    const { expandedSpritesLines, lineBreadths, localSize } = getSpriteLinesMetrics(spriteLines, spriteSheets, contextState);
+    const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+    const isSpritesLineDirectionHorizontal = isDirectionHorizontal(contextState.spritesLineDirection);
+    const areSpritesDirectionsOrthogonal = isSpritesDirectionHorizontal != isSpritesLineDirectionHorizontal;
+    const spritesBreadthSign = isDirectionPositive(contextState.spritesDirection) ? 1 : -1;
+    const spritesDepthSign = isDirectionPositive(contextState.spritesLineDirection) ? 1 : -1;
+    const breadthSizeKey = isSpritesDirectionHorizontal ? "width" : "height";
+    const halfSizeAlong = (direction) => direction == "right" ? -localSize.width / 2
+        : direction == "left" ? localSize.width / 2
+            : direction == "up" ? localSize.height / 2
+                : -localSize.height / 2;
+    const spritesBreadthStart = halfSizeAlong(contextState.spritesDirection);
+    let breadth = spritesBreadthStart;
+    let depth = areSpritesDirectionsOrthogonal
+        ? halfSizeAlong(contextState.spritesLineDirection)
+        : isSpritesDirectionHorizontal
+            ? -localSize.height / 2
+            : -localSize.width / 2;
+    const lines = expandedSpritesLines.map((expandedEntries, lineIndex) => {
+        if (areSpritesDirectionsOrthogonal) {
+            const free = localSize[breadthSizeKey] - lineBreadths[lineIndex];
+            const alignmentOffset = contextState.spritesLineAlignment == "center" ? free / 2
+                : contextState.spritesLineAlignment == "end" ? free
+                    : 0;
+            breadth = spritesBreadthStart + spritesBreadthSign * alignmentOffset;
+        }
+        const lineStart = breadth;
+        const lineDepth = depth;
+        const { placements, breadth: lineBreadth } = layoutExpandedSpriteLine(expandedEntries, contextState);
+        const entries = [];
+        let placementIndex = 0;
+        spriteLines[lineIndex].forEach(({ spriteSheetName, spriteNames }, subLineIndex) => {
+            spriteNames.forEach((entry, entryIndex) => {
+                entries.push({
+                    spriteSheetName,
+                    entry,
+                    range: ranges[lineIndex]?.[subLineIndex]?.[entryIndex],
+                    placement: isSpriteOp(entry) ? undefined : placements[placementIndex++],
+                });
+            });
+        });
+        const getRect = (from, to) => {
+            const along1 = lineStart + spritesBreadthSign * from;
+            const along2 = lineStart + spritesBreadthSign * to;
+            const across1 = lineDepth;
+            const across2 = lineDepth + spritesDepthSign * contextState.spritesLineHeight;
+            const [x1, x2, y1, y2] = isSpritesDirectionHorizontal
+                ? [along1, along2, across1, across2]
+                : [across1, across2, along1, along2];
+            return {
+                line: lineIndex,
+                x: Math.min(x1, x2),
+                y: Math.min(y1, y2),
+                width: Math.abs(x2 - x1),
+                height: Math.abs(y2 - y1),
+            };
+        };
+        if (areSpritesDirectionsOrthogonal) {
+            depth += spritesDepthSign * (contextState.spritesLineHeight + contextState.spritesLineSpacing);
+        }
+        else {
+            breadth = lineStart + spritesBreadthSign * lineBreadth + spritesDepthSign * contextState.spritesLineSpacing;
+        }
+        return { entries, getRect };
+    });
+    return { lines, localSize, areSpritesDirectionsOrthogonal };
+}
+function getEntriesSpan(entries, isSpritesDirectionHorizontal) {
+    let from = Infinity;
+    let to = -Infinity;
+    for (const { placement } of entries) {
+        if (!placement)
+            continue;
+        const size = isSpritesDirectionHorizontal ? placement.sprite.width : placement.sprite.height;
+        from = Math.min(from, placement.along);
+        to = Math.max(to, placement.along + size);
+    }
+    return to > from ? { from, to } : undefined;
+}
+function isInRange(entryRange, range) {
+    return entryRange != undefined && entryRange.start < range.end && entryRange.end > range.start;
+}
+function getSpriteLinesRangeRects(spriteLines, ranges, spriteSheets, contextState, range) {
+    const { lines, localSize } = layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextState);
+    const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+    const rects = [];
+    lines.forEach(({ entries, getRect }) => {
+        const span = getEntriesSpan(entries.filter((entry) => isInRange(entry.range, range)), isSpritesDirectionHorizontal);
+        if (span)
+            rects.push(getRect(span.from, span.to));
+    });
+    return { rects, localSize };
+}
+function getSpriteLinesRuns(spriteLines, ranges, spriteSheets, contextState, getKey) {
+    const { lines, localSize, areSpritesDirectionsOrthogonal } = layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextState);
+    const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+    const runs = [];
+    lines.forEach(({ entries, getRect }) => {
+        let current;
+        const endRun = () => {
+            if (!current)
+                return;
+            const span = getEntriesSpan(current.entries, isSpritesDirectionHorizontal);
+            if (span) {
+                let entriesToDraw = current.entries;
+                while (entriesToDraw.length && isSpriteOp(entriesToDraw[0].entry) && "shift" in entriesToDraw[0].entry) {
+                    entriesToDraw = entriesToDraw.slice(1);
+                }
+                const spriteLine = [];
+                for (const { spriteSheetName, entry } of entriesToDraw) {
+                    const subLine = spriteLine.at(-1);
+                    if (subLine && subLine.spriteSheetName == spriteSheetName) {
+                        subLine.spriteNames.push(entry);
+                    }
+                    else {
+                        spriteLine.push({ spriteSheetName, spriteNames: [entry] });
+                    }
+                }
+                runs.push({ key: current.key, spriteLine, rect: getRect(span.from, span.to) });
+            }
+            current = undefined;
+        };
+        entries.forEach((entry) => {
+            const key = getKey(entry.range);
+            if (!current || current.key !== key) {
+                endRun();
+                current = { key, entries: [] };
+            }
+            current.entries.push(entry);
+        });
+        endRun();
+    });
+    return { runs, localSize, areSpritesDirectionsOrthogonal };
+}
 function getExpandedSpriteLinesSize(expandedSpritesLines, contextState) {
     const localSize = { width: 0, height: 0 };
     const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
@@ -10339,6 +10877,29 @@ function getExpandedSpriteLinesSize(expandedSpritesLines, contextState) {
     };
     return { localSize, size, lineBreadths };
 }
+function getSpriteLinesLineHeight(spriteLines, spriteSheets, contextState) {
+    const areLinesVertical = contextState.spritesLineDirection == "up" || contextState.spritesLineDirection == "down";
+    let lineHeight = 0;
+    for (const line of spriteLines) {
+        for (const { spriteSheetName, spriteNames } of line) {
+            const spriteSheet = spriteSheets[spriteSheetName];
+            if (!spriteSheet)
+                continue;
+            if (spriteSheet.metrics && areLinesVertical) {
+                lineHeight = Math.max(lineHeight, spriteSheet.metrics.lineHeight);
+                continue;
+            }
+            for (const spriteName of spriteNames) {
+                if (typeof spriteName != "string")
+                    continue;
+                const sprite = spriteSheet.sprites.find((sprite) => sprite.name == spriteName);
+                if (sprite)
+                    lineHeight = Math.max(lineHeight, areLinesVertical ? sprite.height : sprite.width);
+            }
+        }
+    }
+    return Math.round(lineHeight);
+}
 function getSpriteLinesMetrics(spriteLines, spriteSheets, contextState) {
     const expandedSpritesLines = getExpandedSpriteLines(spriteLines, spriteSheets);
     return {
@@ -10347,8 +10908,8 @@ function getSpriteLinesMetrics(spriteLines, spriteSheets, contextState) {
         ...getExpandedSpriteLinesSize(expandedSpritesLines, contextState),
     };
 }
-function stringToSpriteLinesMetrics(string, spriteSheets, contextState, requireAll, maxLineBreadth, separators) {
-    return getSpriteLinesMetrics(stringToSpriteLines(string, spriteSheets, contextState, requireAll, maxLineBreadth, separators), spriteSheets, contextState);
+function textToSpriteLinesMetrics(string, spriteSheets, contextState, requireAll, maxLineBreadth, separators) {
+    return getSpriteLinesMetrics(textToSpriteLines(string, spriteSheets, contextState, requireAll, maxLineBreadth, separators), spriteSheets, contextState);
 }
 function spriteLinesToSerializedLines(displayManager, spriteLines) {
     const spriteSerializedLines = [];
@@ -10450,7 +11011,8 @@ function parseBitmap(dataView, offset) {
 }
 function _quantizePixels(pixels, width, height, numberOfColors, colors, options = {}) {
     _console$K.assertWithError(numberOfColors > 1, "numberOfColors must be greater than 1");
-    const { dither = "none", transparent = false } = options;
+    const { dither = "none", transparent = false, matchColors } = options;
+    colors ??= options.colors;
     const background = hexToRGB(options.background ?? "#000000") ?? { r: 0, g: 0, b: 0 };
     const rgba = new Uint8ClampedArray(pixels);
     const transparentPixels = transparent ? new Uint8Array(width * height) : undefined;
@@ -10485,6 +11047,35 @@ function _quantizePixels(pixels, width, height, numberOfColors, colors, options 
             }
         });
         [order[0], order[closestToBlack]] = [order[closestToBlack], order[0]];
+    }
+    if (!givenPalette && matchColors?.length) {
+        const targets = matchColors.map((color) => hexToRGB(color));
+        const free = order.slice(1);
+        const slots = new Array(order.length).fill(undefined);
+        const pairs = [];
+        free.forEach((paletteIndex) => {
+            const { r, g, b } = paletteColors[paletteIndex];
+            for (let slot = 1; slot < order.length && slot < targets.length; slot++) {
+                const target = targets[slot];
+                if (!target)
+                    continue;
+                pairs.push({ paletteIndex, slot, distance: (r - target.r) ** 2 + (g - target.g) ** 2 + (b - target.b) ** 2 });
+            }
+        });
+        pairs.sort((a, b) => a.distance - b.distance);
+        const placed = new Set();
+        for (const { paletteIndex, slot, distance } of pairs) {
+            if (placed.has(paletteIndex) || slots[slot] != undefined)
+                continue;
+            slots[slot] = paletteIndex;
+            placed.add(paletteIndex);
+        }
+        const unplaced = free.filter((paletteIndex) => !placed.has(paletteIndex));
+        for (let slot = 1; slot < order.length; slot++) {
+            if (slots[slot] == undefined)
+                slots[slot] = unplaced.shift();
+            order[slot] = slots[slot];
+        }
     }
     const quantizedColors = order.map((index) => rgbToHex(paletteColors[index]));
     const finalIndex = new Array(paletteColors.length);
@@ -11296,6 +11887,9 @@ function removeRedundantWrites(commands, kinds, keep, initialState) {
         stack.push(saved);
     };
     kinds.forEach((k, i) => {
+        if (!keep[i]) {
+            return;
+        }
         switch (k.kind) {
             case "write": {
                 const { values, touched } = k.writes;
@@ -11525,8 +12119,14 @@ function trimContextCommands(commands, options = {}) {
     _console$J.log("trimming commands", commands, options);
     const kinds = commands.map(classify);
     const keep = commands.map(() => true);
-    removeRedundantWrites(commands, kinds, keep, initialState);
-    removeDeadWrites(commands, kinds, keep, keepFinalState);
+    for (let pass = 0; pass < 4; pass++) {
+        const numberKept = keep.filter(Boolean).length;
+        removeRedundantWrites(commands, kinds, keep, initialState);
+        removeDeadWrites(commands, kinds, keep, keepFinalState);
+        if (keep.filter(Boolean).length == numberKept) {
+            break;
+        }
+    }
     removeEmptySaveRestorePairs(commands, keep);
     let trimmedCommands = commands.filter((_, i) => keep[i]);
     if (merge) {
@@ -11619,6 +12219,11 @@ const DisplayContextCommandTypes = [
     "endSprite",
     "clearContext",
     "setFillRule",
+];
+const DisplayPaletteCommandTypes = [
+    "setColor",
+    "setColorOpacity",
+    "setOpacity",
 ];
 const ShowDisplayContextCommandTypes = [
     "show",
@@ -13026,8 +13631,8 @@ function parseDisplayContextCommands(displayManager, dataView) {
 function serializeContextState(displayManager, state, numberOfColors, other) {
     if (!other) {
         other = structuredClone(DefaultDisplayContextState);
-        other.spriteColorIndices = new Array(numberOfColors).fill(0);
-        other.bitmapColorIndices = new Array(numberOfColors).fill(0);
+        other.spriteColorIndices = getDefaultColorIndices(numberOfColors);
+        other.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
     }
     const contextCommands = [];
     const differences = diffContextState(state, other);
@@ -13653,9 +14258,9 @@ let DisplayCanvasHelper = (() => {
     let _selectSpriteSheet_decorators;
     let _drawSprite_decorators;
     let _drawSprites_decorators;
-    let _drawSpritesString_decorators;
-    let _stringToSpriteLines_decorators;
-    let _stringToSpriteLinesMetrics_decorators;
+    let _drawSpriteText_decorators;
+    let _textToSpriteLines_decorators;
+    let _textToSpriteLinesMetrics_decorators;
     let _selectSpriteSheetPalette_decorators;
     let _startSprite_decorators;
     let _endSprite_decorators;
@@ -13734,9 +14339,9 @@ let DisplayCanvasHelper = (() => {
             _selectSpriteSheet_decorators = [ForwardToDeviceIfClient(2)];
             _drawSprite_decorators = [ForwardToDeviceIfClient(4)];
             _drawSprites_decorators = [ForwardToDeviceIfClient(4)];
-            _drawSpritesString_decorators = [ForwardToDeviceIfClient(7)];
-            _stringToSpriteLines_decorators = [ForwardToDeviceIfClient(4)];
-            _stringToSpriteLinesMetrics_decorators = [ForwardToDeviceIfClient(4)];
+            _drawSpriteText_decorators = [ForwardToDeviceIfClient(7)];
+            _textToSpriteLines_decorators = [ForwardToDeviceIfClient(4)];
+            _textToSpriteLinesMetrics_decorators = [ForwardToDeviceIfClient(4)];
             _selectSpriteSheetPalette_decorators = [ForwardToDeviceIfClient(4)];
             _startSprite_decorators = [ForwardToDeviceIfClient(5)];
             _endSprite_decorators = [ForwardToDeviceIfClient(1)];
@@ -13812,9 +14417,9 @@ let DisplayCanvasHelper = (() => {
             __esDecorate(this, null, _selectSpriteSheet_decorators, { kind: "method", name: "selectSpriteSheet", static: false, private: false, access: { has: obj => "selectSpriteSheet" in obj, get: obj => obj.selectSpriteSheet }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _drawSprite_decorators, { kind: "method", name: "drawSprite", static: false, private: false, access: { has: obj => "drawSprite" in obj, get: obj => obj.drawSprite }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _drawSprites_decorators, { kind: "method", name: "drawSprites", static: false, private: false, access: { has: obj => "drawSprites" in obj, get: obj => obj.drawSprites }, metadata: _metadata }, null, _instanceExtraInitializers);
-            __esDecorate(this, null, _drawSpritesString_decorators, { kind: "method", name: "drawSpritesString", static: false, private: false, access: { has: obj => "drawSpritesString" in obj, get: obj => obj.drawSpritesString }, metadata: _metadata }, null, _instanceExtraInitializers);
-            __esDecorate(this, null, _stringToSpriteLines_decorators, { kind: "method", name: "stringToSpriteLines", static: false, private: false, access: { has: obj => "stringToSpriteLines" in obj, get: obj => obj.stringToSpriteLines }, metadata: _metadata }, null, _instanceExtraInitializers);
-            __esDecorate(this, null, _stringToSpriteLinesMetrics_decorators, { kind: "method", name: "stringToSpriteLinesMetrics", static: false, private: false, access: { has: obj => "stringToSpriteLinesMetrics" in obj, get: obj => obj.stringToSpriteLinesMetrics }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _drawSpriteText_decorators, { kind: "method", name: "drawSpriteText", static: false, private: false, access: { has: obj => "drawSpriteText" in obj, get: obj => obj.drawSpriteText }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _textToSpriteLines_decorators, { kind: "method", name: "textToSpriteLines", static: false, private: false, access: { has: obj => "textToSpriteLines" in obj, get: obj => obj.textToSpriteLines }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _textToSpriteLinesMetrics_decorators, { kind: "method", name: "textToSpriteLinesMetrics", static: false, private: false, access: { has: obj => "textToSpriteLinesMetrics" in obj, get: obj => obj.textToSpriteLinesMetrics }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _selectSpriteSheetPalette_decorators, { kind: "method", name: "selectSpriteSheetPalette", static: false, private: false, access: { has: obj => "selectSpriteSheetPalette" in obj, get: obj => obj.selectSpriteSheetPalette }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _startSprite_decorators, { kind: "method", name: "startSprite", static: false, private: false, access: { has: obj => "startSprite" in obj, get: obj => obj.startSprite }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _endSprite_decorators, { kind: "method", name: "endSprite", static: false, private: false, access: { has: obj => "endSprite" in obj, get: obj => obj.endSprite }, metadata: _metadata }, null, _instanceExtraInitializers);
@@ -14145,13 +14750,19 @@ let DisplayCanvasHelper = (() => {
         async #onDeviceDisplayContextCommands(event) {
             const { displayContextCommands } = event.message;
             _console$G.log("onDeviceDisplayContextCommands", displayContextCommands);
-            this.#onSentContextCommands();
+            const types = displayContextCommands.map((command) => command.type);
+            if (types.includes("show") || types.includes("clear")) {
+                return;
+            }
+            this.#onSentContextCommands(types.some((type) => DisplayPaletteCommandTypes.includes(type)));
         }
-        #onSentContextCommands() {
+        #onSentContextCommands(flushPalette = true) {
             let redraw = false;
-            redraw ||= this.#flushColors();
-            redraw ||= this.#flushOpacities();
-            redraw ||= this.#flushBrightness();
+            if (flushPalette) {
+                redraw = this.#flushColors() || redraw;
+                redraw = this.#flushOpacities() || redraw;
+            }
+            redraw = this.#flushBrightness() || redraw;
             _console$G.log("onSentContextCommands", { redraw });
             if (redraw) {
                 this.#drawFrontDrawStack();
@@ -14180,10 +14791,10 @@ let DisplayCanvasHelper = (() => {
                 return;
             }
             this.#numberOfColors = newNumberOfColors;
-            this.#colors = new Array(this.numberOfColors).fill("#000000");
+            this.#colors = getDefaultColors(this.numberOfColors);
             this.#opacities = new Array(this.numberOfColors).fill(1);
-            this.contextState.bitmapColorIndices = new Array(this.numberOfColors).fill(0);
-            this.contextState.spriteColorIndices = new Array(this.numberOfColors).fill(0);
+            this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
+            this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
             this.#dispatchEvent("numberOfColors", {
                 numberOfColors: this.numberOfColors,
             });
@@ -14213,7 +14824,7 @@ let DisplayCanvasHelper = (() => {
             return true;
         }
         #resetColors() {
-            this.#colors.length = 0;
+            this.#colors = getDefaultColors(this.numberOfColors);
             this.#pendingColors.length = 0;
         }
         async #updateDeviceColors(sendImmediately, updateSelf) {
@@ -15213,7 +15824,7 @@ let DisplayCanvasHelper = (() => {
             return this.setColorOpacity(this.spriteColorIndices[spriteColorIndex], opacity, sendImmediately, isSending);
         }
         async resetSpriteColors(sendImmediately, isSending) {
-            const spriteColorIndices = new Array(this.numberOfColors).fill(0);
+            const spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
             const differences = this.#contextStateHelper.update({
                 spriteColorIndices,
             });
@@ -16894,9 +17505,12 @@ let DisplayCanvasHelper = (() => {
             _console$G.log("finished #drawSpritesToCanvas");
         }
         async drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending) {
-            _console$G.assertWithError(this.contextState.spritesLineHeight > 0, `spritesLineHeight must be >0`);
             assertValidSpriteLines(this, spriteLines);
             const contextState = structuredClone(this.contextState);
+            if (contextState.spritesLineHeight == 0) {
+                contextState.spritesLineHeight = getSpriteLinesLineHeight(spriteLines, this.spriteSheets, contextState);
+                _console$G.assertWithError(contextState.spritesLineHeight > 0, "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight");
+            }
             this.#addSpritesDrawWeight(spriteLines, contextState);
             this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
             this.#recordFrameCall("drawSprites", [offsetX, offsetY, spriteLines, sendImmediately, isSending]);
@@ -16912,16 +17526,41 @@ let DisplayCanvasHelper = (() => {
         async drawSpriteFromSpriteSheet(offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending) {
             return drawSpriteFromSpriteSheet(this, offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending);
         }
-        async drawSpritesString(offsetX, offsetY, string, requireAll, maxLineBreadth, separators, sendImmediately, isSending) {
-            _console$G.log("drawSpritesString", { offsetX, offsetY, string, isSending });
-            const spriteLines = this.stringToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending);
-            await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+        async drawSpriteText(offsetX, offsetY, string, requireAllOrOptions, maxLineBreadth, separators, sendImmediately, isSending) {
+            _console$G.log("drawSpriteText", { offsetX, offsetY, string, isSending });
+            const options = getDrawSpriteTextOptions(this, requireAllOrOptions, maxLineBreadth, separators);
+            if (options.highlights?.length) {
+                await drawSpriteTextWithHighlights(this, offsetX, offsetY, string, options, this.#isDrawingBlankSprite, sendImmediately, isSending);
+                return;
+            }
+            const spriteLines = this.textToSpriteLines(string, options.requireAll, options.maxLineBreadth, options.separators, isSending);
+            const { colorIndex } = options;
+            const previousColorIndex = this.contextState.spriteColorIndices[1];
+            if (colorIndex == undefined || colorIndex == previousColorIndex) {
+                await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+                return;
+            }
+            _console$G.assertWithError(!this.#isDrawingBlankSprite, "colorIndex can't be used while defining a sprite: use selectSpriteColor");
+            await Promise.all([
+                this.selectSpriteColor(1, colorIndex, false, isSending),
+                this.drawSprites(offsetX, offsetY, spriteLines, false, isSending),
+                this.selectSpriteColor(1, previousColorIndex, sendImmediately, isSending),
+            ]);
         }
-        stringToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending) {
-            return stringToSpriteLines(string, this.spriteSheets, this.contextState, requireAll, maxLineBreadth, separators);
+        textToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending) {
+            return textToSpriteLines(string, this.spriteSheets, this.contextState, requireAll, maxLineBreadth, separators);
         }
-        stringToSpriteLinesMetrics(string, requireAll, maxLineBreadth, separators, isSending) {
-            return stringToSpriteLinesMetrics(string, this.spriteSheets, this.contextState, requireAll, maxLineBreadth, separators);
+        textToSpriteLinesMetrics(string, requireAll, maxLineBreadth, separators, isSending) {
+            return textToSpriteLinesMetrics(string, this.spriteSheets, this.contextState, requireAll, maxLineBreadth, separators);
+        }
+        drawSpritesString(...args) {
+            return this.drawSpriteText(...args);
+        }
+        stringToSpriteLines(...args) {
+            return this.textToSpriteLines(...args);
+        }
+        stringToSpriteLinesMetrics(...args) {
+            return this.textToSpriteLinesMetrics(...args);
         }
         #brightness = 50;
         get brightness() {
@@ -17927,8 +18566,106 @@ function getSpriteSheetByIndex(displayManagerInterface, index) {
         }
     }
 }
+function getDrawSpriteTextOptions(displayManager, requireAllOrOptions, maxLineBreadth, separators) {
+    const options = typeof requireAllOrOptions == "object" && requireAllOrOptions != null
+        ? requireAllOrOptions
+        : { requireAll: requireAllOrOptions, maxLineBreadth, separators };
+    const assertColorIndex = (name, colorIndex) => {
+        _console$F.assertWithError(typeof colorIndex == "number", `${name} is a palette slot (a number from 0 to ${displayManager.numberOfColors - 1}), not a color: set the slot's color first, eg setColor(1, ${JSON.stringify(colorIndex)}), then pass ${name}: 1`);
+        displayManager.assertValidColorIndex(colorIndex);
+    };
+    if (options.colorIndex != undefined) {
+        assertColorIndex("colorIndex", options.colorIndex);
+    }
+    options.highlights?.forEach((highlight, index) => {
+        _console$F.assertWithError(typeof highlight?.start == "number" && typeof highlight?.end == "number", `highlights[${index}] needs a start and an end (string positions, as text.slice(start, end))`);
+        assertColorIndex(`highlights[${index}].backgroundColorIndex`, highlight.backgroundColorIndex);
+        if (highlight.colorIndex != undefined) {
+            assertColorIndex(`highlights[${index}].colorIndex`, highlight.colorIndex);
+        }
+    });
+    return options;
+}
+async function drawSpriteTextWithHighlights(displayManager, offsetX, offsetY, string, options, isDrawingBlankSprite, sendImmediately, isSending) {
+    _console$F.assertWithError(!isDrawingBlankSprite, "highlights can't be used while defining a sprite (they draw their own): draw rectangles behind the text instead");
+    const state = structuredClone(displayManager.contextState);
+    const spriteSheets = displayManager.spriteSheets;
+    const layoutState = structuredClone(state);
+    const { spriteLines, ranges } = textToSpriteLinesWithRanges(string, spriteSheets, layoutState, options.requireAll, options.maxLineBreadth, options.separators);
+    if (layoutState.spritesLineHeight == 0) {
+        layoutState.spritesLineHeight = getSpriteLinesLineHeight(spriteLines, spriteSheets, layoutState);
+        _console$F.assertWithError(layoutState.spritesLineHeight > 0, "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight");
+    }
+    const highlights = (options.highlights ?? [])
+        .map((highlight) => ({
+        ...highlight,
+        start: Math.max(0, Math.min(string.length, Math.round(highlight.start))),
+        end: Math.max(0, Math.min(string.length, Math.round(highlight.end))),
+    }))
+        .filter((highlight) => highlight.end > highlight.start);
+    const textColorIndex = options.colorIndex ?? state.spriteColorIndices[1];
+    const holeColorIndex = state.spriteColorIndices[0];
+    const getKey = (range) => {
+        let key = -1;
+        highlights.forEach((highlight, index) => {
+            if (range && range.start < highlight.end && range.end > highlight.start)
+                key = index;
+        });
+        return key;
+    };
+    const { runs, localSize, areSpritesDirectionsOrthogonal } = getSpriteLinesRuns(spriteLines, ranges, spriteSheets, layoutState, getKey);
+    _console$F.assertWithError(areSpritesDirectionsOrthogonal, "highlights need the lines to go across the text (eg setSpritesDirection(\"right\") with lines going down)");
+    const usedColorIndices = new Set([textColorIndex, holeColorIndex]);
+    highlights.forEach(({ backgroundColorIndex, colorIndex }) => {
+        usedColorIndices.add(backgroundColorIndex);
+        if (colorIndex != undefined)
+            usedColorIndices.add(colorIndex);
+    });
+    const changedColorIndices = [...usedColorIndices].filter((index) => state.spriteColorIndices[index] != index);
+    const previousPairs = changedColorIndices.map((spriteColorIndex) => ({
+        spriteColorIndex,
+        colorIndex: state.spriteColorIndices[spriteColorIndex],
+    }));
+    const identityPairs = changedColorIndices.map((index) => ({ spriteColorIndex: index, colorIndex: index }));
+    const promises = [];
+    const queue = (promise) => promises.push(promise);
+    if (identityPairs.length > 0) {
+        queue(displayManager.selectSpriteColors(identityPairs, false, isSending));
+    }
+    queue(displayManager.startSprite(offsetX, offsetY, Math.ceil(localSize.width), Math.ceil(localSize.height), false, isSending));
+    queue(displayManager.setSpritesLineHeight(layoutState.spritesLineHeight, false, isSending));
+    queue(displayManager.setSpritesDirection(state.spritesDirection, false, isSending));
+    queue(displayManager.setSpritesLineDirection(state.spritesLineDirection, false, isSending));
+    queue(displayManager.setSpritesAlignment(state.spritesAlignment, false, isSending));
+    queue(displayManager.setSpritesSpacing(state.spritesSpacing, false, isSending));
+    queue(displayManager.setHorizontalAlignment("start", false, isSending));
+    queue(displayManager.setVerticalAlignment("start", false, isSending));
+    highlights.forEach((highlight) => {
+        const { rects } = getSpriteLinesRangeRects(spriteLines, ranges, spriteSheets, layoutState, highlight);
+        if (rects.length == 0)
+            return;
+        queue(displayManager.selectFillColor(highlight.backgroundColorIndex, false, isSending));
+        rects.forEach((rect) => {
+            queue(displayManager.drawRect(Math.round(rect.x), Math.round(rect.y), Math.round(rect.width), Math.round(rect.height), false, isSending));
+        });
+    });
+    if (highlights.length > 0) {
+        queue(displayManager.selectFillColor(state.fillColorIndex, false, isSending));
+    }
+    runs.forEach(({ key, spriteLine, rect }) => {
+        const highlight = highlights[key];
+        queue(displayManager.selectSpriteColor(0, highlight ? highlight.backgroundColorIndex : holeColorIndex, false, isSending));
+        queue(displayManager.selectSpriteColor(1, highlight?.colorIndex ?? textColorIndex, false, isSending));
+        queue(displayManager.drawSprites(rect.x, rect.y, [spriteLine], false, isSending));
+    });
+    queue(displayManager.endSprite(previousPairs.length > 0 ? false : sendImmediately, isSending));
+    if (previousPairs.length > 0) {
+        queue(displayManager.selectSpriteColors(previousPairs, sendImmediately, isSending));
+    }
+    await Promise.all(promises);
+}
 function serializeColors(displayManager, other) {
-    other = other ?? new Array(displayManager.numberOfColors).fill("#000000");
+    other = other ?? getDefaultColors(displayManager.numberOfColors);
     const commands = [];
     displayManager.colors.forEach((color, colorIndex) => {
         if (color != other[colorIndex]) {
@@ -18101,7 +18838,7 @@ let DisplayManager = (() => {
     let _selectSpriteSheet_decorators;
     let _drawSprite_decorators;
     let _drawSprites_decorators;
-    let _drawSpritesString_decorators;
+    let _drawSpriteText_decorators;
     let _drawSpriteFromSpriteSheet_decorators;
     let _selectSpriteSheetPalette_decorators;
     let _startSprite_decorators;
@@ -18182,7 +18919,7 @@ let DisplayManager = (() => {
             _selectSpriteSheet_decorators = [ForwardToHelper];
             _drawSprite_decorators = [ForwardToHelper];
             _drawSprites_decorators = [ForwardToHelper];
-            _drawSpritesString_decorators = [ForwardToHelper];
+            _drawSpriteText_decorators = [ForwardToHelper];
             _drawSpriteFromSpriteSheet_decorators = [ForwardToHelper];
             _selectSpriteSheetPalette_decorators = [ForwardToHelper];
             _startSprite_decorators = [ForwardToHelper];
@@ -18260,7 +18997,7 @@ let DisplayManager = (() => {
             __esDecorate(this, null, _selectSpriteSheet_decorators, { kind: "method", name: "selectSpriteSheet", static: false, private: false, access: { has: obj => "selectSpriteSheet" in obj, get: obj => obj.selectSpriteSheet }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _drawSprite_decorators, { kind: "method", name: "drawSprite", static: false, private: false, access: { has: obj => "drawSprite" in obj, get: obj => obj.drawSprite }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _drawSprites_decorators, { kind: "method", name: "drawSprites", static: false, private: false, access: { has: obj => "drawSprites" in obj, get: obj => obj.drawSprites }, metadata: _metadata }, null, _instanceExtraInitializers);
-            __esDecorate(this, null, _drawSpritesString_decorators, { kind: "method", name: "drawSpritesString", static: false, private: false, access: { has: obj => "drawSpritesString" in obj, get: obj => obj.drawSpritesString }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _drawSpriteText_decorators, { kind: "method", name: "drawSpriteText", static: false, private: false, access: { has: obj => "drawSpriteText" in obj, get: obj => obj.drawSpriteText }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _drawSpriteFromSpriteSheet_decorators, { kind: "method", name: "drawSpriteFromSpriteSheet", static: false, private: false, access: { has: obj => "drawSpriteFromSpriteSheet" in obj, get: obj => obj.drawSpriteFromSpriteSheet }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _selectSpriteSheetPalette_decorators, { kind: "method", name: "selectSpriteSheetPalette", static: false, private: false, access: { has: obj => "selectSpriteSheetPalette" in obj, get: obj => obj.selectSpriteSheetPalette }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _startSprite_decorators, { kind: "method", name: "startSprite", static: false, private: false, access: { has: obj => "startSprite" in obj, get: obj => obj.startSprite }, metadata: _metadata }, null, _instanceExtraInitializers);
@@ -18479,10 +19216,10 @@ let DisplayManager = (() => {
             const missingDisplayInformationType = DisplayInformationTypes.find((type) => !(type in parsedDisplayInformation));
             _console$E.assertWithError(!missingDisplayInformationType, `missingDisplayInformationType ${missingDisplayInformationType}`);
             this.#displayInformation = parsedDisplayInformation;
-            this.#colors = new Array(this.numberOfColors).fill("#000000");
+            this.#colors = getDefaultColors(this.numberOfColors);
             this.#opacities = new Array(this.numberOfColors).fill(1);
-            this.contextState.bitmapColorIndices = new Array(this.numberOfColors).fill(0);
-            this.contextState.spriteColorIndices = new Array(this.numberOfColors).fill(0);
+            this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
+            this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
             this.#pendingContextStateHelper.update(this.contextState);
             this.#dispatchEvent("displayInformation", {
                 displayInformation: this.#displayInformation,
@@ -18537,7 +19274,7 @@ let DisplayManager = (() => {
                 if (newLength > this.getMaxCommandDataLength() &&
                     !this.#isSendingContextCommands) {
                     _console$E.log("displayContextCommandBuffers too full - sending now");
-                    promise = this.#sendContextCommands(isSending);
+                    promise = this.#sendContextCommands(isSending, true);
                 }
                 this.#contextCommandBuffers.push(serializedContextCommand);
                 this.#contextCommandBufferCommands.push(contextCommand);
@@ -18591,11 +19328,54 @@ let DisplayManager = (() => {
             this.#contextCommandBufferCommands = trimmed.slice();
             this.#contextCommands = trimmed.slice();
         }
+        #chooseQueuedCommandsToSend(isPartial = false) {
+            const buffers = this.#contextCommandBuffers;
+            const commands = this.#contextCommandBufferCommands;
+            const maxLength = this.getMaxCommandDataLength();
+            const lengths = buffers.map((buffer) => buffer.byteLength);
+            const all = lengths.map((_, index) => index);
+            if (!isPartial && lengths.reduce((sum, length) => sum + length, 0) <= maxLength) {
+                return all;
+            }
+            const prefix = () => {
+                const indices = [];
+                let total = 0;
+                for (const index of all) {
+                    if (total + lengths[index] > maxLength)
+                        break;
+                    total += lengths[index];
+                    indices.push(index);
+                }
+                return indices;
+            };
+            const isPaletteCommand = (index) => DisplayPaletteCommandTypes.includes(commands[index].type);
+            const paletteLength = all.filter(isPaletteCommand).reduce((sum, index) => sum + lengths[index], 0);
+            if (!this.#canReorderQueuedCommands() || paletteLength == 0 || paletteLength > maxLength / 2) {
+                return prefix();
+            }
+            const others = all.filter((index) => !isPaletteCommand(index));
+            const indices = [];
+            let total = 0;
+            for (const index of isPartial ? others : others.slice(0, -1)) {
+                if (total + lengths[index] > maxLength)
+                    break;
+                total += lengths[index];
+                indices.push(index);
+            }
+            return indices.length > 0 ? indices : prefix();
+        }
+        #canReorderQueuedCommands() {
+            const commands = this.#contextCommandBufferCommands;
+            const isInSync = this.#contextCommands.length == commands.length &&
+                commands.every((command, index) => this.#contextCommands[index] === command);
+            return isInSync || (this.isClientConnectionType && this.#contextCommands.length == 0);
+        }
         #isSendingContextCommands = false;
         #sendContextCommandsWhenDone = false;
-        async #sendContextCommands(isSending) {
+        async #sendContextCommands(isSending, isPartial) {
             _console$E.log("sendContextCommands", { isSending });
             let numberOfCommands = 0;
+            let reorderedCommands;
             if (!isSending) {
                 if (this.#isSendingContextCommands) {
                     _console$E.log("already sending contextCommands");
@@ -18608,21 +19388,22 @@ let DisplayManager = (() => {
                 }
                 this.#isSendingContextCommands = true;
                 this.#trimQueuedContextCommands();
-                numberOfCommands = 0;
-                let totalBufferLength = 0;
-                const didntSendAllContextCommandBuffers = this.#contextCommandBuffers.some((contextCommandBuffer) => {
-                    const newTotalBufferLength = totalBufferLength + contextCommandBuffer.byteLength;
-                    if (newTotalBufferLength > this.getMaxCommandDataLength()) {
-                        return true;
-                    }
-                    totalBufferLength = newTotalBufferLength;
-                    numberOfCommands++;
-                });
+                const indices = this.#chooseQueuedCommandsToSend(isPartial);
+                numberOfCommands = indices.length;
+                const isPrefix = indices.every((queueIndex, index) => queueIndex == index);
+                const isSent = new Set(indices);
+                const contextCommandBuffers = indices.map((index) => this.#contextCommandBuffers[index]);
+                const contextCommandBufferCommands = indices.map((index) => this.#contextCommandBufferCommands[index]);
+                this.#contextCommandBuffers = this.#contextCommandBuffers.filter((_, index) => !isSent.has(index));
+                this.#contextCommandBufferCommands = this.#contextCommandBufferCommands.filter((_, index) => !isSent.has(index));
+                if (!isPrefix && !this.isClientConnectionType) {
+                    this.#contextCommands = this.#contextCommands.filter((_, index) => !isSent.has(index));
+                    reorderedCommands = contextCommandBufferCommands;
+                }
+                const didntSendAllContextCommandBuffers = this.#contextCommandBuffers.length > 0;
                 this.#sendContextCommandsWhenDone =
                     this.#sendContextCommandsWhenDone || didntSendAllContextCommandBuffers;
                 _console$E.log({ numberOfCommands, didntSendAllContextCommandBuffers });
-                const contextCommandBuffers = this.#contextCommandBuffers.splice(0, numberOfCommands);
-                const contextCommandBufferCommands = this.#contextCommandBufferCommands.splice(0, numberOfCommands);
                 if (contextCommandBuffers.length > 0) {
                     const data = concatenateArrayBuffers(contextCommandBuffers);
                     _console$E.log("sending displayContextCommands buffers", contextCommandBuffers.slice(), data, contextCommandBufferCommands);
@@ -18633,7 +19414,13 @@ let DisplayManager = (() => {
             else {
                 numberOfCommands = this.#contextCommands.length;
             }
-            if (!this.#shouldWait(isSending)) {
+            if (reorderedCommands) {
+                _console$E.log("dispatching contextCommands", reorderedCommands);
+                this.#dispatchEvent("displayContextCommands", {
+                    displayContextCommands: reorderedCommands,
+                });
+            }
+            else if (!this.#shouldWait(isSending)) {
                 if (this.#contextCommands.length > 0) {
                     const displayContextCommands = this.#contextCommands.splice(0, numberOfCommands);
                     _console$E.log("dispatching contextCommands", displayContextCommands);
@@ -19515,7 +20302,7 @@ let DisplayManager = (() => {
             await this.#sendContextCommand({ type: "resetSpriteColors" }, sendImmediately, isSending);
         }
         async resetSpriteColors(sendImmediately, isSending, displayCanvasHelper) {
-            const spriteColorIndices = new Array(this.numberOfColors).fill(0);
+            const spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
             const partialState = { spriteColorIndices };
             if (this.#shouldWait(isSending)) {
                 this.#pendingContextStateHelper.update(partialState);
@@ -20268,7 +21055,16 @@ let DisplayManager = (() => {
                 isSending,
                 contextState,
             });
-            _console$E.assertWithError(contextState.spritesLineHeight > 0, `spritesLineHeight must be >0`);
+            if (contextState.spritesLineHeight == 0) {
+                const spritesLineHeight = getSpriteLinesLineHeight(spriteLines, this.spriteSheets, contextState);
+                _console$E.assertWithError(spritesLineHeight > 0, "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight");
+                await Promise.all([
+                    this.setSpritesLineHeight(spritesLineHeight, false, isSending, displayCanvasHelper),
+                    this.drawSprites(offsetX, offsetY, spriteLines, false, isSending, displayCanvasHelper),
+                    this.setSpritesLineHeight(0, sendImmediately, isSending, displayCanvasHelper),
+                ]);
+                return;
+            }
             const spriteSerializedLines = spriteLinesToSerializedLines(this, spriteLines);
             _console$E.log("spriteSerializedLines", spriteSerializedLines);
             const commandType = "drawSprites";
@@ -20358,16 +21154,41 @@ let DisplayManager = (() => {
                 await this.#sendContextCommand({ type: "drawSprites", spriteSerializedLines, offsetX, offsetY }, sendImmediately, isSending);
             }
         }
-        async drawSpritesString(offsetX, offsetY, string, requireAll, maxLineBreadth, separators, sendImmediately, isSending, displayCanvasHelper) {
-            _console$E.log("drawSpritesString", { offsetX, offsetY, string, isSending });
-            const spriteLines = this.stringToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending);
-            await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+        async drawSpriteText(offsetX, offsetY, string, requireAllOrOptions, maxLineBreadth, separators, sendImmediately, isSending, displayCanvasHelper) {
+            _console$E.log("drawSpriteText", { offsetX, offsetY, string, isSending });
+            const options = getDrawSpriteTextOptions(this, requireAllOrOptions, maxLineBreadth, separators);
+            if (options.highlights?.length) {
+                await drawSpriteTextWithHighlights(this, offsetX, offsetY, string, options, this.#isDrawingBlankSprite, sendImmediately, isSending);
+                return;
+            }
+            const spriteLines = this.textToSpriteLines(string, options.requireAll, options.maxLineBreadth, options.separators, isSending);
+            const { colorIndex } = options;
+            const previousColorIndex = this.#getContextState(isSending).spriteColorIndices[1];
+            if (colorIndex == undefined || colorIndex == previousColorIndex) {
+                await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+                return;
+            }
+            _console$E.assertWithError(!this.#isDrawingBlankSprite, "colorIndex can't be used while defining a sprite: use selectSpriteColor");
+            await Promise.all([
+                this.selectSpriteColor(1, colorIndex, false, isSending),
+                this.drawSprites(offsetX, offsetY, spriteLines, false, isSending),
+                this.selectSpriteColor(1, previousColorIndex, sendImmediately, isSending),
+            ]);
         }
-        stringToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending) {
-            return stringToSpriteLines(string, this.spriteSheets, this.#getContextState(isSending), requireAll, maxLineBreadth, separators);
+        textToSpriteLines(string, requireAll, maxLineBreadth, separators, isSending) {
+            return textToSpriteLines(string, this.spriteSheets, this.#getContextState(isSending), requireAll, maxLineBreadth, separators);
         }
-        stringToSpriteLinesMetrics(string, requireAll, maxLineBreadth, separators, isSending) {
-            return stringToSpriteLinesMetrics(string, this.spriteSheets, this.#getContextState(isSending), requireAll, maxLineBreadth, separators);
+        textToSpriteLinesMetrics(string, requireAll, maxLineBreadth, separators, isSending) {
+            return textToSpriteLinesMetrics(string, this.spriteSheets, this.#getContextState(isSending), requireAll, maxLineBreadth, separators);
+        }
+        drawSpritesString(...args) {
+            return this.drawSpriteText(...args);
+        }
+        stringToSpriteLines(...args) {
+            return this.textToSpriteLines(...args);
+        }
+        stringToSpriteLinesMetrics(...args) {
+            return this.textToSpriteLinesMetrics(...args);
         }
         async drawSpriteFromSpriteSheet(offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending, displayCanvasHelper) {
             return drawSpriteFromSpriteSheet(this, offsetX, offsetY, spriteName, spriteSheet, paletteName, sendImmediately, isSending);
@@ -21889,6 +22710,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
             }
             _console$w.log("fully connected");
             this.deviceMap.set(this.#device, this);
+            this.isInRange = true;
             this.status = "connected";
             return true;
         }
@@ -21962,9 +22784,6 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
         }
     }
     async #removeEventListeners() {
-        if (this.device) {
-            removeEventListeners(this.device, this.#boundBluetoothDeviceEventListeners);
-        }
         const promises = Array.from(this.#characteristics.keys()).map((characteristicName) => {
             const characteristic = this.#characteristics.get(characteristicName);
             removeEventListeners(characteristic, this.#boundBluetoothCharacteristicEventListeners);
@@ -22038,7 +22857,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
         this.status = "notConnected";
     }
     get canReconnect() {
-        return Boolean(this.server && !this.server.connected && this.isInRange);
+        return Boolean(this.server && !this.server.connected);
     }
     async reconnect() {
         const canContinue = await super.reconnect();
@@ -22056,6 +22875,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
         }
         if (this.isConnected) {
             _console$w.log("successfully reconnected!");
+            this.isInRange = true;
             await this.#getServicesAndCharacteristics();
             this.status = "connected";
             return true;
@@ -24158,6 +24978,8 @@ const webSocketPingMessage = createWebSocketMessage$1("ping");
 const webSocketPongMessage = createWebSocketMessage$1("pong");
 
 const _console$n = createConsole("WebSocketConnectionManager", { log: false });
+const webSocketPingInterval = webSocketPingTimeout / 3;
+const webSocketReceiveTimeout = 1.5 * webSocketPingInterval;
 const WebSocketMessageTypes = [
     "ping",
     "pong",
@@ -24208,6 +25030,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
             }
         }
         if (newWebSocket) {
+            newWebSocket.binaryType = "arraybuffer";
             addEventListeners(newWebSocket, this.#boundWebSocketEventListeners);
         }
         this.#webSocket = newWebSocket;
@@ -24264,6 +25087,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
         }
         _console$n.log("closing websocket");
         this.#pingTimer.stop();
+        this.#stopReceiveCheck();
         this.#webSocket?.close();
         return true;
     }
@@ -24307,11 +25131,27 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     #onWebSocketOpen(event) {
         _console$n.log("webSocket.open", event);
         this.#pingTimer.start();
+        this.#startReceiveCheck();
         this.status = "connected";
         this.#requestDeviceInformation();
     }
     async #onWebSocketMessage(event) {
-        const arrayBuffer = await event.data.arrayBuffer();
+        this.#lastReceivedTime = Date.now();
+        const { data } = event;
+        let arrayBuffer;
+        if (data instanceof ArrayBuffer) {
+            arrayBuffer = data;
+        }
+        else if (ArrayBuffer.isView(data)) {
+            arrayBuffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+        }
+        else if (data instanceof Blob) {
+            arrayBuffer = await data.arrayBuffer();
+        }
+        else {
+            _console$n.error("unexpected webSocket message data", data);
+            return;
+        }
         const dataView = new DataView(arrayBuffer);
         _console$n.log(`webSocket.message (${dataView.byteLength} bytes)`);
         this.#parseWebSocketMessage(dataView);
@@ -24320,6 +25160,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
         _console$n.log("webSocket.close", event);
         this.status = "notConnected";
         this.#pingTimer.stop();
+        this.#stopReceiveCheck();
     }
     #onWebSocketError(event) {
         _console$n.error("webSocket.error", event);
@@ -24351,7 +25192,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
                 break;
         }
     }
-    #pingTimer = new Timer(this.#ping.bind(this), webSocketPingTimeout - 1_000);
+    #pingTimer = new Timer(this.#ping.bind(this), webSocketPingInterval);
     #ping() {
         _console$n.log("pinging");
         this.#sendWebSocketMessage("ping");
@@ -24360,11 +25201,40 @@ class WebSocketConnectionManager extends BaseConnectionManager {
         _console$n.log("ponging");
         this.#sendWebSocketMessage("pong");
     }
+    #lastReceivedTime = 0;
+    #receiveCheckTimer = new Timer(this.#checkReceived.bind(this), webSocketPingInterval / 4);
+    #startReceiveCheck() {
+        this.#lastReceivedTime = Date.now();
+        this.#receiveCheckTimer.start();
+    }
+    #stopReceiveCheck() {
+        this.#receiveCheckTimer.stop();
+    }
+    #checkReceived() {
+        const timeSinceReceived = Date.now() - this.#lastReceivedTime;
+        if (timeSinceReceived < webSocketReceiveTimeout) {
+            if (timeSinceReceived >= webSocketPingInterval && this.isConnected) {
+                this.#ping();
+            }
+            return;
+        }
+        _console$n.warn(`nothing received from ${this.url} in ${timeSinceReceived}ms - closing the connection`);
+        this.#stopReceiveCheck();
+        this.#pingTimer.stop();
+        const webSocket = this.#webSocket;
+        if (webSocket) {
+            removeEventListeners(webSocket, this.#boundWebSocketEventListeners);
+            webSocket.close();
+        }
+        this.status = "notConnected";
+    }
     #requestDeviceInformation() {
         this.#sendWebSocketMessage(...WebSocketDeviceInformationMessageTypes);
     }
     remove() {
         super.remove();
+        this.#pingTimer.stop();
+        this.#stopReceiveCheck();
         this.webSocket = undefined;
     }
 }
@@ -25182,6 +26052,40 @@ class Device {
         }
         return hasRequiredInformation;
     }
+    static #DefaultConnectionTimeout = 10_000;
+    static get DefaultConnectionTimeout() {
+        return this.#DefaultConnectionTimeout;
+    }
+    static set DefaultConnectionTimeout(newDefaultConnectionTimeout) {
+        _console$l.assertTypeWithError(newDefaultConnectionTimeout, "number");
+        this.#DefaultConnectionTimeout = newDefaultConnectionTimeout;
+    }
+    connectionTimeout = _a$3.DefaultConnectionTimeout;
+    #connectionTimeoutId;
+    #updateConnectionTimeout() {
+        const isSettingUp = this.connectionManager?.status == "connected" && !this.isConnected;
+        if (!isSettingUp || this.#isInBootloader) {
+            if (this.#connectionTimeoutId != undefined) {
+                clearTimeout(this.#connectionTimeoutId);
+                this.#connectionTimeoutId = undefined;
+            }
+            return;
+        }
+        if (this.#connectionTimeoutId != undefined || !this.connectionTimeout) {
+            return;
+        }
+        this.#connectionTimeoutId = setTimeout(() => {
+            this.#connectionTimeoutId = undefined;
+            if (this.connectionManager?.status != "connected" || this.isConnected) {
+                return;
+            }
+            const missing = RequiredInformationConnectionMessages.filter((messageType) => messageType != "getLedInformation" &&
+                messageType != "isDisplayAvailable" &&
+                !this.latestConnectionMessages.has(messageType));
+            console.warn(`couldn't connect to "${this.name}": its information didn't arrive within ${this.connectionTimeout} ms (${missing.length > 0 ? `missing: ${missing.join(", ")}` : "missing: setup information after the first messages"}). Disconnecting`);
+            this.connectionManager?.disconnect();
+        }, this.connectionTimeout);
+    }
     #requestRequiredInformation() {
         _console$l.log("requesting required information");
         const messages = RequiredInformationConnectionMessages.map((messageType) => ({
@@ -25288,6 +26192,7 @@ class Device {
         return this.connectionManager?.type ?? "none";
     }
     async disconnect() {
+        this.#stopReconnectInterval();
         if (this.connectionStatus == "notConnected") {
             _console$l.log("already not connected");
             return;
@@ -25382,6 +26287,7 @@ class Device {
                 this.#requestRequiredInformation();
             }
         }
+        this.#updateConnectionTimeout();
         _a$3.OnDeviceConnectionStatusUpdated(this, connectionStatus);
     }
     #connectionAbortController = new AbortController();
@@ -25412,6 +26318,7 @@ class Device {
                 this.#hasRequiredInformation &&
                 this._informationManager.isCurrentTimeSet;
         _console$l.log("#isConnected", this.#isConnected);
+        this.#updateConnectionTimeout();
         switch (this.connectionStatus) {
             case "connected":
                 if (this.#isConnected) {
@@ -25564,6 +26471,9 @@ class Device {
     }
     get isCharging() {
         return this._informationManager.isCharging;
+    }
+    get chargingStatus() {
+        return this._informationManager.chargingStatus;
     }
     get batteryCurrent() {
         return this._informationManager.batteryCurrent;
@@ -26206,7 +27116,7 @@ class Device {
     }
     async stopMicrophone(sendImmediately) {
         this.#assertHasMicrophone();
-        await this.#microphoneManager.stop(sendImmediately);
+        await this.#microphoneManager.stop(undefined, sendImmediately);
     }
     async enableMicrophoneVad(sensorRate, sendImmediately) {
         this.#assertHasMicrophone();
@@ -26254,6 +27164,12 @@ class Device {
     get microphoneGainNode() {
         this.#assertWebAudioSupport();
         return this.#microphoneManager.gainNode;
+    }
+    get microphoneGain() {
+        return this.#microphoneManager.gain;
+    }
+    set microphoneGain(newMicrophoneGain) {
+        this.#microphoneManager.gain = newMicrophoneGain;
     }
     get isRecordingMicrophone() {
         return this.#microphoneManager.isRecording;
@@ -26860,7 +27776,15 @@ let DeviceManager = (() => {
         };
         #localStorageConfiguration;
         get canUseLocalStorage() {
-            return isInBrowser && window.localStorage;
+            if (!isInBrowser) {
+                return false;
+            }
+            try {
+                return Boolean(window.localStorage);
+            }
+            catch {
+                return false;
+            }
         }
         #assertLocalStorage() {
             _console$k.assertWithError(isInBrowser, "localStorage is only available in the browser");
@@ -28560,6 +29484,16 @@ function verifyBasePubSubManagerOptions(options) {
     const { peers, ignorePeers } = options;
     _console$b.assertWithError(!peers || peers.length > 0, "peers cannot be an empty list");
 }
+function doesBasePubSubManagerOptionsIncludeLocal(options) {
+    const { peers, ignorePeers } = options;
+    if (peers && !peers.includes("local")) {
+        return false;
+    }
+    if (ignorePeers?.includes("local")) {
+        return false;
+    }
+    return true;
+}
 function verifyPubSubManagerEventTypeLength(type) {
     _console$b.assertRangeWithError(type, type.length, 1, 255);
 }
@@ -28623,6 +29557,9 @@ let PubSubManager = (() => {
         #peerSubscriptions = new Map();
         #latestEvents = {};
         subscribe(type, listener, options = structuredClone(DefaultPubSubListenerOptions)) {
+            this._subscribe(type, listener, options);
+        }
+        _subscribe(type, listener, options = structuredClone(DefaultPubSubListenerOptions), channel) {
             verifyPubSubManagerEventTypeLength(type);
             verifyBasePubSubManagerOptions(options);
             _console$b.log("subscribe", { type, listener, options });
@@ -28631,6 +29568,7 @@ let PubSubManager = (() => {
             }
             const alreadyAdded = this.#listeners[type].find((listenerObject) => {
                 return (listenerObject.listener === listener &&
+                    listenerObject.channel === channel &&
                     listenerObject.once === options.once &&
                     listenerObject.immediate === options.immediate
                 );
@@ -28643,7 +29581,7 @@ let PubSubManager = (() => {
                 _console$b.log(`listening to "abort" signal`);
                 options.signal.addEventListener("abort", () => {
                     _console$b.log(`removing "${type}" listener after receiving "abort" signal`);
-                    this.unsubscribe(type, listener);
+                    this._unsubscribe(type, listener, channel);
                 }, { once: true });
             }
             const listenerObject = {
@@ -28651,15 +29589,17 @@ let PubSubManager = (() => {
                 once: options.once,
                 immediate: options.immediate,
                 signal: options.signal,
+                channel,
             };
             _console$b.log(`adding "${type}" listener`, listenerObject);
             this.#listeners[type].push(listenerObject);
             _console$b.log(`currently have ${this.#listeners[type].length} "${type}" listeners`);
             if (options.immediate) {
                 const latestEvent = this.#latestEvents[type];
-                if (latestEvent) {
+                if (latestEvent && this.#shouldInvokeListener(listenerObject, latestEvent)) {
                     this.#invokeListener(listenerObject, latestEvent);
                     if (options.once) {
+                        this.#updateListeners(type);
                         return;
                     }
                 }
@@ -28694,12 +29634,15 @@ let PubSubManager = (() => {
             types.forEach((type) => this.#peerSubscriptions.get(peer).add(type));
         }
         unsubscribe(type, listener) {
+            this._unsubscribe(type, listener);
+        }
+        _unsubscribe(type, listener, channel) {
             _console$b.log("unsubscribe", { type, listener });
             if (!this.#listeners[type])
                 return;
             let foundListener = false;
             this.#listeners[type].forEach((listenerObj) => {
-                const isListenerToRemove = listenerObj.listener === listener;
+                const isListenerToRemove = listenerObj.listener === listener && listenerObj.channel === channel;
                 if (isListenerToRemove) {
                     _console$b.log(`flagging "${type}" listener for removal`, listener);
                     listenerObj.shouldRemove = true;
@@ -28731,30 +29674,93 @@ let PubSubManager = (() => {
             types.forEach((type) => this.#peerSubscriptions.get(peer).delete(type));
         }
         publish(type, data, options = structuredClone(DefaultPubSubManagerPublishOptions)) {
+            return this._publish(type, data, options);
+        }
+        _publish(type, data, options = structuredClone(DefaultPubSubManagerPublishOptions), channel) {
             verifyPubSubManagerEventTypeLength(type);
             verifyBasePubSubManagerOptions(options);
             _console$b.assertWithError(data instanceof DataView || data instanceof ArrayBuffer, "data is not DataView or ArrayBuffer");
             data = data instanceof DataView ? data : new DataView(data);
             _console$b.log("publish", { type, data, options });
-            const messageData = concatenateArrayBuffers(type, data);
-            const peersPublishedTo = [];
+            const peers = [];
             this.#peersSubscriptions.forEach((subscriptions, peer) => {
                 if (subscriptions.has(type) &&
                     doesBasePubSubManagerOptionsIncludePeer(options, peer)) {
-                    if (data.byteLength > serverMtus[peer.type]) {
-                        _console$b.error(`data.byteLength ${data.byteLength} too large for peer.type "${peer.type} (max ${serverMtus[peer.type]})"`, peer);
-                    }
-                    if (this.#allowPeerSubscription(peer, type, data)) {
-                        peersPublishedTo.push(peer);
-                        this.#sendToPeer(peer, {
-                            type: "publish",
-                            data: messageData,
-                        });
-                    }
+                    peers.push(peer);
+                }
+            });
+            peers.forEach((peer) => {
+                _console$b.assertWithError(data.byteLength <= serverMtus[peer.type], `data is too large (${data.byteLength} bytes) for peer type "${peer.type}" (max ${serverMtus[peer.type]} bytes)`);
+            });
+            if (doesBasePubSubManagerOptionsIncludeLocal(options)) {
+                this.#publishLocally(type, copyDataView(data), channel);
+            }
+            const messageData = concatenateArrayBuffers(type, data);
+            const peersPublishedTo = [];
+            peers.forEach((peer) => {
+                if (this.#allowPeerSubscription(peer, type, data)) {
+                    peersPublishedTo.push(peer);
+                    this.#sendToPeer(peer, {
+                        type: "publish",
+                        data: messageData,
+                    });
                 }
             });
             _console$b.log("peersPublishedTo", peersPublishedTo);
             return peersPublishedTo;
+        }
+        #publishLocally(type, data, channel) {
+            const event = {
+                target: this,
+                type,
+                message: { peer: undefined, isLocal: true, channel, data },
+            };
+            this.#latestEvents[type] = event;
+            queueMicrotask(() => this.#dispatchToListeners(event));
+        }
+        #dispatchToListeners(event) {
+            const listenerObjects = this.#listeners[event.type];
+            if (!listenerObjects) {
+                _console$b.log(`self has no subscriptions for "${event.type}"`);
+                return;
+            }
+            listenerObjects.slice().forEach((listenerObject) => {
+                if (this.#shouldInvokeListener(listenerObject, event)) {
+                    this.#invokeListener(listenerObject, event);
+                }
+            });
+            this.#updateListeners(event.type);
+        }
+        #shouldInvokeListener(listenerObject, event) {
+            if (listenerObject.shouldRemove) {
+                return false;
+            }
+            if (event.message.isLocal && event.message.channel === listenerObject.channel) {
+                return false;
+            }
+            return true;
+        }
+        #channels = new Set();
+        get channels() {
+            return Array.from(this.#channels);
+        }
+        createChannel() {
+            const channel = new PubSubChannel(this);
+            this.#channels.add(channel);
+            return channel;
+        }
+        _closeChannel(channel) {
+            this.#channels.delete(channel);
+            const types = [];
+            Object.entries(this.#listeners).forEach(([type, listenerObjects]) => {
+                listenerObjects.forEach((listenerObject) => {
+                    if (listenerObject.channel === channel) {
+                        listenerObject.shouldRemove = true;
+                        types.push(type);
+                    }
+                });
+            });
+            this.#updateListeners(...new Set(types));
         }
         #onPeerConnected(peer) {
             _console$b.log("#onPeerConnected", peer);
@@ -28922,23 +29928,20 @@ let PubSubManager = (() => {
             offset += typeLength;
             const data = new DataView(dataView.buffer.slice(offset));
             _console$b.log({ type, typeLength, data });
-            const message = { peer, data };
+            const message = { peer, isLocal: false, data };
             const event = { target: this, type, message };
-            if (this.#listeners[type]) {
-                this.#listeners[type].forEach((listenerObject) => {
-                    this.#invokeListener(listenerObject, event);
-                });
-            }
-            else {
-                _console$b.log(`self has no subscriptions for "${type}"`);
-            }
             this.#latestEvents[type] = event;
+            this.#dispatchToListeners(event);
             this.#dispatchEvent("peerPublished", { peer, type, data });
             this.#peersSubscriptions.forEach((subscriptions, _peer) => {
                 if (_peer == peer) {
                     return;
                 }
                 if (!subscriptions.has(type)) {
+                    return;
+                }
+                if (data.byteLength > serverMtus[_peer.type]) {
+                    _console$b.error(`not relaying "${type}" to a "${_peer.type}" peer: too large (${data.byteLength} bytes, max ${serverMtus[_peer.type]})`);
                     return;
                 }
                 if (this.#allowPeerSubscription(_peer, type, dataView, peer)) {
@@ -28950,7 +29953,10 @@ let PubSubManager = (() => {
         #invokeListener(listenerObject, event) {
             _console$b.log(`dispatching "${event.type}" listener`, listenerObject);
             try {
-                listenerObject.listener(event);
+                listenerObject.listener({
+                    ...event,
+                    message: { ...event.message, data: copyDataView(event.message.data) },
+                });
             }
             catch (error) {
                 _console$b.error(error);
@@ -29039,6 +30045,39 @@ let PubSubManager = (() => {
     });
     return _classThis;
 })();
+function copyDataView(data) {
+    return new DataView(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+}
+class PubSubChannel {
+    #manager;
+    constructor(manager) {
+        this.#manager = manager;
+    }
+    #isClosed = false;
+    get isClosed() {
+        return this.#isClosed;
+    }
+    #assertOpen() {
+        _console$b.assertWithError(!this.#isClosed, "this channel is closed");
+    }
+    subscribe(type, listener, options) {
+        this.#assertOpen();
+        this.#manager._subscribe(type, listener, options, this);
+    }
+    unsubscribe(type, listener) {
+        this.#manager._unsubscribe(type, listener, this);
+    }
+    publish(type, data, options) {
+        this.#assertOpen();
+        return this.#manager._publish(type, data, options, this);
+    }
+    close() {
+        if (this.#isClosed)
+            return;
+        this.#isClosed = true;
+        this.#manager._closeChannel(this);
+    }
+}
 var PubSubManager$1 = PubSubManager.shared;
 
 var _a;
@@ -29058,8 +30097,8 @@ const _console$a = createConsole("BaseServer", { log: false });
 const serverMtus = {
     udp: 1024,
     webSocket: 1024,
-    window: 1024 * 5,
-    broadcast: 1024 * 5,
+    window: 1024 * 60,
+    broadcast: 1024 * 60,
 };
 const ServerEventTypes = [
     "clientConnected",
@@ -32212,5 +33251,5 @@ const ThrottleUtils = {
     debounce,
 };
 
-export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, BuildTime, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DfuTypes, DiscoveredDevice, environment as Environment, EventUtils, FirmwareStatuses, FirmwareUpdateTypes, LedTypes, LedValueTypes, NobleDfuTransport, NullScanner_default as NullScanner, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, ServerManager_default as ServerManager, Servers, ThrottleUtils, TxRxMessageTypes, UDPServer, Version, WebBluetoothDfuTransport, WebSocketServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, createCanvas, extractEspAppImage, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isZip, listTensorflowModels, loadImage, parseDfuPackage, parseEspAppImage, projectColor, quantizeImage, quantizePixels, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, uploadDfuFirmware };
+export { BaseScanner, BluetoothConnectionManager, bluetoothUUIDs$1 as BluetoothUUIDs, BuildTime, ClientManager$1 as ClientManager, Clients, ConnectionEventTypes, ConnectionManagers, ConnectionMessageTypes, ConnectionStatuses, Device, DeviceEventTypes, DeviceManager$1 as DeviceManager, DevicePair, DevicePairTypes, DfuTypes, DiscoveredDevice, environment as Environment, EventUtils, FirmwareStatuses, FirmwareUpdateTypes, LedTypes, LedValueTypes, NobleDfuTransport, NullScanner_default as NullScanner, PubSubChannel, PubSubManager$1 as PubSubManager, RangeHelper, RangeHelper2, ScannerManager_default as ScannerManager, ServerManager_default as ServerManager, Servers, ThrottleUtils, TxRxMessageTypes, UDPServer, Version, WebBluetoothDfuTransport, WebSocketServer, canvasToBitmaps, canvasToSprite, canvasToSpriteSheet, createCanvas, extractEspAppImage, getTensorFlowModel, hexToRGB, imageToBitmaps, imageToSprite, imageToSpriteSheet, isEspAppImage, isTensorFlowAvailable, isTensorFlowModelAvailable, isZip, listTensorflowModels, loadImage, parseDfuPackage, parseEspAppImage, projectColor, quantizeImage, quantizePixels, resizeAndQuantizeImage, resizeImage, rgbToHex, setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, uploadDfuFirmware };
 //# sourceMappingURL=brilliantwear.node.module.js.map

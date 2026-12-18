@@ -474,6 +474,9 @@ function removeRedundantWrites(
   };
 
   kinds.forEach((k, i) => {
+    if (!keep[i]) {
+      return; // already removed (an earlier pass)
+    }
     switch (k.kind) {
       case "write": {
         const { values, touched } = k.writes;
@@ -740,8 +743,17 @@ export function trimContextCommands(
   const kinds = commands.map(classify);
   const keep = commands.map(() => true);
 
-  removeRedundantWrites(commands, kinds, keep, initialState);
-  removeDeadWrites(commands, kinds, keep, keepFinalState);
+  // repeated while it finds more: removing a dead write can make a later write redundant (eg drawing text with the
+  // same colorIndex twice: the first one's restore is dead, so the second one's select repeats the first) and the other
+  // way round. Each pass keeps what's drawn and the final state, so any number of them does too
+  for (let pass = 0; pass < 4; pass++) {
+    const numberKept = keep.filter(Boolean).length;
+    removeRedundantWrites(commands, kinds, keep, initialState);
+    removeDeadWrites(commands, kinds, keep, keepFinalState);
+    if (keep.filter(Boolean).length == numberKept) {
+      break;
+    }
+  }
   removeEmptySaveRestorePairs(commands, keep);
 
   let trimmedCommands = commands.filter((_, i) => keep[i]);

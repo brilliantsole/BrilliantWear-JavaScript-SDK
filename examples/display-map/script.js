@@ -327,7 +327,7 @@ const draw = async () => {
 
     if (selectedPlace || isAnimatingPlace) {
       displayCanvasHelper.clearRotation();
-      displayCanvasHelper.drawSpritesString(
+      displayCanvasHelper.drawSpriteText(
         displayCanvasHelper.width / 2,
         y,
         text,

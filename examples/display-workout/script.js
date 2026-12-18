@@ -191,7 +191,7 @@ const draw = async () => {
       }
       break;
   }
-  displayCanvasHelper.drawSpritesString(0, 0, string);
+  displayCanvasHelper.drawSpriteText(0, 0, string);
   displayCanvasHelper.restoreContext();
 
   displayCanvasHelper.show();

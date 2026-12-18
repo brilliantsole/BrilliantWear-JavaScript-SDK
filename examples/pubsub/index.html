@@ -109,7 +109,8 @@
               required
             />
             <select id="publishPeers" title="which peers to send to">
-              <option value="">all peers</option>
+              <option value="">all peers (and this page's modules)</option>
+              <option value="local">this page's modules only (local)</option>
               <option value="broadcast">windows only (broadcast)</option>
               <option value="window">iframes/parent only (window)</option>
             </select>
@@ -123,6 +124,35 @@
         <datalist id="knownTypes">
           <option value="chat"></option>
         </datalist>
+      </section>
+
+      <section id="modulesSection">
+        <h2>Modules in this page (optional)</h2>
+        <p class="dim small">
+          A module can talk to the rest of this page with its own channel
+          (<code>PubSubManager.createChannel()</code>). Everyone hears everyone
+          else, never themselves: a module hears peers, the other module and
+          Publish above, and Subscribe above hears peers and the modules (but
+          not Publish above). Closing a channel removes all of its listeners.
+        </p>
+        <div id="modules"></div>
+        <template id="moduleTemplate">
+          <div class="module">
+            <div class="row">
+              <strong class="moduleName"></strong>
+              <span class="badge moduleStatus"></span>
+              <button class="toggleChannel"></button>
+            </div>
+            <form class="row moduleSubscribeForm">
+              <input class="moduleType" list="knownTypes" value="chat" maxlength="255" required />
+              <button class="moduleSubscribe"></button>
+            </form>
+            <form class="row modulePublishForm">
+              <input class="moduleText" placeholder="message" />
+              <button>Publish</button>
+            </form>
+          </div>
+        </template>
       </section>
 
       <section id="logSection">

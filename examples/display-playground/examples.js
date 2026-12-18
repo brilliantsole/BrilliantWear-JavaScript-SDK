@@ -40,6 +40,30 @@ export const examples = {
       { type: "text", params: { x: 24, y: 16, text: "Hello, display!", color: 1 } },
     ],
   },
+  // text over a colored shape (a sprite's shapes are placed from its center). Outside a sprite, each draw replaces the box it covers: text on its own blacks out its
+  // box (top), so give it a highlight in the shape's color, with that color as its background (its holes, the inside
+  // of "o", "d", draw in the background too). Inside a sprite, shapes layer: just the holes need the background (a
+  // highlight there colors the holes but draws no box: draw a rectangle behind the text instead)
+  "text on a color": {
+    colors,
+    blocks: [
+      { type: "alignment", params: { horizontal: "start", vertical: "start" } },
+      { type: "fillColor", params: { color: 13 } },
+      { type: "rect", params: { x: 20, y: 20, width: 600, height: 150 } },
+      { type: "text", params: { x: 40, y: 30, text: "plain: its box is black", color: 1 } },
+      { type: "text", params: { x: 40, y: 80, text: "highlight 13, background 13: good", color: 1, background: 13, highlight: true } },
+      { type: "text", params: { x: 40, y: 125, text: "highlight 3, background 3: a label", color: 1, background: 3, highlight: true } },
+      { type: "alignment", params: { horizontal: "center", vertical: "center" } },
+      { type: "startSprite", params: { x: 320, y: 290, width: 600, height: 180 } },
+      { type: "fillColor", params: { color: 13 } },
+      { type: "rect", params: { x: 0, y: 0, width: 600, height: 180 } },
+      { type: "alignment", params: { horizontal: "start", vertical: "start" } },
+      { type: "text", params: { x: -280, y: -80, text: "in a sprite, background 0: holes", color: 1 } },
+      { type: "text", params: { x: -280, y: -30, text: "in a sprite, background 13: good", color: 1, background: 13 } },
+      { type: "text", params: { x: -280, y: 20, text: "in a sprite, highlight 3: no box", color: 1, background: 3, highlight: true } },
+      { type: "endSprite", params: {} },
+    ],
+  },
   // overlapping shapes need a sprite: outside one, each shape replaces the rectangle under it
   face: {
     colors,

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Connection | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <h1>Connection</h1>
+    <p class="note">
+      Test connecting over Bluetooth and Wi-Fi, switching between them,
+      dropping and reconnecting. Everything that happens is in the log at the
+      bottom, with timings.
+    </p>
+    <p class="note" id="httpsNote" hidden>
+      This page is served over https: browsers block <code>ws://</code> from
+      https pages, so Wi-Fi only works with <code>wss://</code> (tick wss, and
+      the device has to serve wss). Serve this page over http (eg localhost) to
+      test <code>ws://</code>.
+    </p>
+
+    <section>
+      <h2>Add a device</h2>
+      <div class="row">
+        <button id="addBluetooth" class="primary">Connect over Bluetooth…</button>
+        <button id="getDevices">Find devices used before</button>
+        <span id="bluetoothAvailability" class="note"></span>
+      </div>
+      <div class="row">
+        <label
+          >Wi-Fi IP address
+          <input id="ipAddress" type="text" placeholder="192.168.1.50" />
+        </label>
+        <label title="isWifiSecure: wss:// instead of ws://"><input id="isWifiSecure" type="checkbox" /> wss</label>
+        <button id="addWifi">Connect over Wi-Fi</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Defaults for new devices</h2>
+      <div class="row">
+        <label
+          ><input id="defaultReconnect" type="checkbox" /> reconnect on
+          disconnection</label
+        >
+        <label
+          >connection timeout (ms, 0 = none)
+          <input id="defaultTimeout" type="number" min="0" step="1000" />
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Devices</h2>
+      <div id="devices"><p class="empty">No devices yet.</p></div>
+    </section>
+
+    <section>
+      <div class="row" style="justify-content: space-between">
+        <h2 style="margin: 0">Log</h2>
+        <div class="row" style="margin: 0">
+          <label><input id="logVerbose" type="checkbox" /> every event</label>
+          <button id="copyLog">Copy</button>
+          <button id="clearLog">Clear</button>
+        </div>
+      </div>
+      <pre id="log"></pre>
+    </section>
+
+    <template id="deviceTemplate">
+      <div class="device">
+        <header>
+          <h2 data-name>Device</h2>
+          <span class="status" data-status>notConnected</span>
+        </header>
+        <dl data-info></dl>
+
+        <h3>Connection</h3>
+        <div class="row">
+          <button data-connect-bluetooth>Connect (Bluetooth)</button>
+          <button data-connect-wifi>Connect (Wi-Fi)</button>
+          <button data-reconnect>Reconnect</button>
+          <button data-disconnect>Disconnect</button>
+        </div>
+        <div class="row">
+          <button data-switch-wifi>Switch to Wi-Fi</button>
+          <button data-switch-bluetooth>Switch to Bluetooth</button>
+        </div>
+        <div class="row">
+          <label
+            >IP <input data-ip type="text" placeholder="from the device" size="14"
+          /></label>
+          <label title="isWifiSecure: wss:// instead of ws:// (starts as what the device says it serves)"><input data-secure type="checkbox" /> wss</label>
+        </div>
+        <div class="row">
+          <label
+            ><input data-reconnect-on-disconnection type="checkbox" /> reconnect
+            on disconnection</label
+          >
+          <label
+            >timeout <input data-timeout type="number" min="0" step="1000"
+          /></label>
+        </div>
+
+        <h3>Wi-Fi settings (sent to the device)</h3>
+        <div class="row">
+          <input data-ssid type="text" placeholder="SSID" size="12" />
+          <input data-password type="password" placeholder="password" size="12" />
+          <button data-save-wifi>Save</button>
+          <label><input data-wifi-enabled type="checkbox" /> Wi-Fi on</label>
+        </div>
+
+        <h3>Stream test</h3>
+        <div class="row">
+          <select data-sensor></select>
+          <label>every <input data-rate type="number" min="0" step="5" value="20" /> ms</label>
+          <button data-stream>Start</button>
+        </div>
+        <div class="stats" data-stats>Not streaming.</div>
+        <p class="hint" data-camera-hint hidden>Camera: pictures are taken one after another (autoPicture). The rate is how often a chunk of the picture is sent; 0 sends it as a file transfer.</p>
+        <img class="picture" data-picture alt="latest picture" hidden />
+      </div>
+    </template>
+  </body>
+</html>

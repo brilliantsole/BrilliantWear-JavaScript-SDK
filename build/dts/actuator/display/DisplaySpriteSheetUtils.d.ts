@@ -208,7 +208,15 @@ export type FontToSpriteSheetOptions = {
     maxSpriteY?: number;
 };
 export declare const defaultFontToSpriteSheetOptions: FontToSpriteSheetOptions;
-export declare function parseFont(arrayBuffer: ArrayBuffer): Promise<opentype.Font>;
+/** what parseFont takes: the font file's bytes, a File or Blob, a fetch Response, or a URL to fetch it from */
+export type FontSource = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
+/**
+ * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet.
+ * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
+ * @example await parseFont(fileInput.files[0]) // a File or Blob
+ * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
+ */
+export declare function parseFont(source: FontSource): Promise<opentype.Font>;
 export declare function getFontUnicodeRange(font: Font): import("../../utils/RangeHelper.ts").Range | undefined;
 export declare const englishRegex: RegExp;
 export type DisplayJoiningForm = "isol" | "init" | "medi" | "fina";
@@ -285,12 +293,30 @@ export declare function fontToSpriteSheet(font: Font | Font[], options: FontToSp
 }): Promise<DisplaySpriteSheet>;
 /** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
 export declare function fontToSpriteSheet(font: Font | Font[], fontSize: number, spriteSheetName?: string, options?: FontToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
-export declare function stringToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
+export declare function textToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
 export declare function getReferencedSprites(sprite: DisplaySprite, spriteSheet: DisplaySpriteSheet): DisplaySprite[];
 export declare function reduceSpriteSheet(spriteSheet: DisplaySpriteSheet, spriteNames: string | string[], requireAll?: boolean): DisplaySpriteSheet;
-export declare function stringToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+export declare function textToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
 /** called for each character no sprite (or base + marks, or joined form) draws */
 onMissingCharacter?: (character: string) => void): DisplaySpriteLines;
+/** the part of the string a sprite line entry came from: string.slice(start, end), like a selection */
+export type DisplaySpriteRange = {
+    start: number;
+    end: number;
+};
+/** ranges[line][subLine][entry]: the same shape as the sprite lines, each entry's range in the string */
+export type DisplaySpriteLinesRanges = DisplaySpriteRange[][][];
+/**
+ * textToSpriteLines, and where each sprite line entry came from in the string (by index, like string.slice), eg to
+ * highlight part of the text. An accent drawn as its own sprite, a joined form or a kerning op gets the range of the
+ * character it belongs to (so a range covers whole characters: "é" as e + ´ is one character)
+ */
+export declare function textToSpriteLinesWithRanges(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], 
+/** called for each character no sprite (or base + marks, or joined form) draws */
+onMissingCharacter?: (character: string) => void): {
+    spriteLines: DisplaySpriteLines;
+    ranges: DisplaySpriteLinesRanges;
+};
 /**
  * The characters in `text` these sprite sheets can't draw (each once, in order), eg to make a small sheet with
  * just those, next to a sheet with a whole alphabet. Accented letters count as covered when their letter and accents
@@ -325,6 +351,51 @@ export declare function layoutExpandedSpriteLine(entries: DisplayExpandedSpriteL
     breadth: number;
 };
 export declare function getExpandedSpriteLines(spriteLines: DisplaySpriteLines, spriteSheets: Record<string, DisplaySpriteSheet>): DisplayExpandedSpriteLineEntry[][];
+/** a rectangle a range of the text covers on one line, in the text block's own coordinates */
+export type DisplaySpriteRangeRect = {
+    /** which line (of the sprite lines, so wrapped lines count) */
+    line: number;
+    /** its top-left corner, from the text block's center (unscaled sprite pixels, like a sprite's commands) */
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+};
+/**
+ * The rectangles a range of the string covers, one per line it's on: from its first character's start to its last
+ * character's end along the line, and the line's height across it. In the text block's own coordinates: from its
+ * center, unscaled (as drawn inside a sprite the size of the block), laid out like drawSprites (alignment, direction,
+ * spacing, kerning). Ranges are by string index, from textToSpriteLinesWithRanges
+ * @example
+ * const { spriteLines, ranges } = textToSpriteLinesWithRanges(text, sheets, state);
+ * const { rects, localSize } = getSpriteLinesRangeRects(spriteLines, ranges, sheets, state, { start: 4, end: 9 });
+ */
+export declare function getSpriteLinesRangeRects(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, range: DisplaySpriteRange): {
+    rects: DisplaySpriteRangeRect[];
+    localSize: {
+        width: number;
+        height: number;
+    };
+};
+/** a run of a line's sprites drawn the same way (eg the highlighted part), and the rectangle it covers */
+export type DisplaySpriteLineRun<Key> = {
+    key: Key;
+    /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
+    spriteLine: DisplaySpriteLine;
+    rect: DisplaySpriteRangeRect;
+};
+/**
+ * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
+ * block's own coordinates, eg to draw the highlighted part of a line differently. Ops go with the sprite they move
+ */
+export declare function getSpriteLinesRuns<Key>(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, getKey: (range: DisplaySpriteRange | undefined) => Key): {
+    runs: DisplaySpriteLineRun<Key>[];
+    localSize: {
+        width: number;
+        height: number;
+    };
+    areSpritesDirectionsOrthogonal: boolean;
+};
 export declare function getExpandedSpriteLinesSize(expandedSpritesLines: DisplayExpandedSpriteLineEntry[][], contextState: DisplayContextState): {
     localSize: {
         width: number;
@@ -333,6 +404,12 @@ export declare function getExpandedSpriteLinesSize(expandedSpritesLines: Display
     size: DisplaySize;
     lineBreadths: number[];
 };
+/**
+ * The line height drawSprites uses when spritesLineHeight is 0 (the default): the tallest font line height of the
+ * sheets drawn from (their metrics), or for other sheets the deepest sprite drawn (its height when lines go up or
+ * down, its width when they go left or right)
+ */
+export declare function getSpriteLinesLineHeight(spriteLines: DisplaySpriteLines, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState): number;
 export declare function getSpriteLinesMetrics(spriteLines: DisplaySpriteLines, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState): {
     localSize: {
         width: number;
@@ -350,6 +427,14 @@ export type DisplaySpriteLinesMetrics = {
     expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
     numberOfLines: number;
 };
-export declare function stringToSpriteLinesMetrics(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
+export declare function textToSpriteLinesMetrics(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
 export declare function spriteLinesToSerializedLines(displayManager: DisplayManagerInterface, spriteLines: DisplaySpriteLines): DisplaySpriteSerializedLines;
 export declare function verifySpriteSheet(spriteSheet: DisplaySpriteSheet): void;
+/** @deprecated renamed textToSprites */
+export declare const stringToSprites: typeof textToSprites;
+/** @deprecated renamed textToSpriteLines */
+export declare const stringToSpriteLines: typeof textToSpriteLines;
+/** @deprecated renamed textToSpriteLinesWithRanges */
+export declare const stringToSpriteLinesWithRanges: typeof textToSpriteLinesWithRanges;
+/** @deprecated renamed textToSpriteLinesMetrics */
+export declare const stringToSpriteLinesMetrics: typeof textToSpriteLinesMetrics;

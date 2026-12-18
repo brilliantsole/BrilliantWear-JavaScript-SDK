@@ -18,6 +18,7 @@ import {
   DisplaySegmentCap,
   DisplayFillRule,
   PartialDisplayContextState,
+  getDefaultColors,
 } from "./DisplayContextState.ts";
 import {
   DisplaySprite,
@@ -29,6 +30,11 @@ import {
   DisplaySpriteSubLine,
   isSpriteOp,
   reduceSpriteSheet,
+  textToSpriteLinesWithRanges,
+  getSpriteLinesLineHeight,
+  getSpriteLinesRangeRects,
+  getSpriteLinesRuns,
+  DisplaySpriteRange,
 } from "./DisplaySpriteSheetUtils.ts";
 import {
   DisplayScaleDirection,
@@ -90,6 +96,11 @@ export interface DisplayManagerInterface {
 
   get colors(): string[];
   get numberOfColors(): number;
+  /**
+   * Colors change with the frame: sent before a show, they change when that frame appears (so what's on screen isn't
+   * recolored before it's replaced). Sent without a show (eg sendImmediately, to recolor what's on screen without
+   * redrawing it), they change right away
+   */
   setColor(
     colorIndex: number,
     color: DisplayColorRGBOrString,
@@ -104,12 +115,14 @@ export interface DisplayManagerInterface {
   assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
 
   get opacities(): number[];
+  /** changes with the frame, like setColor */
   setColorOpacity(
     colorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
     isSending?: boolean,
   ): Promise<void>;
+  /** changes with the frame, like setColor */
   setOpacity(
     opacity: number,
     sendImmediately?: boolean,
@@ -665,13 +678,13 @@ export interface DisplayManagerInterface {
     sendImmediately?: boolean,
     isSending?: boolean,
   ): Promise<void>;
-  stringToSpriteLines(
+  textToSpriteLines(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
   ): DisplaySpriteLines;
-  stringToSpriteLinesMetrics(
+  textToSpriteLinesMetrics(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
@@ -684,16 +697,24 @@ export interface DisplayManagerInterface {
     sendImmediately?: boolean,
     isSending?: boolean,
   ): Promise<void>;
-  drawSpritesString(
+  drawSpriteText(
     offsetX: number,
     offsetY: number,
     string: string,
-    requireAll?: boolean,
+    requireAllOrOptions?: boolean | DrawSpriteTextOptions,
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
     isSending?: boolean,
   ): Promise<void>;
+  /** @deprecated renamed drawSpriteText */
+  drawSpritesString(...args: Parameters<DisplayManagerInterface["drawSpriteText"]>): Promise<void>;
+  /** @deprecated renamed textToSpriteLines */
+  stringToSpriteLines(...args: Parameters<DisplayManagerInterface["textToSpriteLines"]>): DisplaySpriteLines;
+  /** @deprecated renamed textToSpriteLinesMetrics */
+  stringToSpriteLinesMetrics(
+    ...args: Parameters<DisplayManagerInterface["textToSpriteLinesMetrics"]>
+  ): DisplaySpriteLinesMetrics;
   assertLoadedSpriteSheet(spriteSheetName: string): void;
   assertSelectedSpriteSheet(spriteSheetName: string, isSending?: boolean): void;
   assertAnySelectedSpriteSheet(isSending?: boolean): void;
@@ -1808,11 +1829,237 @@ export function getSpriteSheetByIndex(
   }
 }
 
+/** drawSpriteText's options (its 4th argument, instead of requireAll, maxLineBreadth and separators) */
+export type DrawSpriteTextOptions = {
+  /**
+   * The palette slot (a number, 0 to numberOfColors - 1) the glyphs draw in, for this text only: their color 1 is
+   * mapped to it while drawing, then the mapping goes back. Left out: whatever selectSpriteColor set. The slot's color is
+   * set with setColor (eg setColor(1, "white"), then colorIndex: 1).
+   *
+   * Applying it and putting it back costs a few bytes per frame (strings in a row with the same colorIndex share it).
+   * For text drawn every frame, call selectSpriteColor(1, slot) and setSpritesLineHeight(...) once instead: they stay
+   * set, so later frames send nothing extra.
+   *
+   * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+   * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+   * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+   * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+   * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+   */
+  colorIndex?: number;
+  /** throw if a character isn't in any uploaded sheet (default false: it's skipped) */
+  requireAll?: boolean;
+  /** wrap lines wider than this (px) */
+  maxLineBreadth?: number;
+  /** where lines may wrap (default: spaces) */
+  separators?: string[];
+  /**
+   * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
+   * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
+   * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
+   * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 70 bytes more
+   * for one highlight on one line), so use it for what's meant to stand out
+   * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
+   */
+  highlights?: DisplaySpritesHighlight[];
+};
+/** @deprecated renamed DrawSpriteTextOptions */
+export type DrawSpritesStringOptions = DrawSpriteTextOptions;
+/** part of the text with a background color (drawSpriteText's highlights) */
+export type DisplaySpritesHighlight = {
+  /** the first character (a string position, as text.slice(start, end)) */
+  start: number;
+  /** after the last character */
+  end: number;
+  /** the palette slot behind these characters (and inside their holes, like the inside of an "o") */
+  backgroundColorIndex: number;
+  /** the palette slot the characters themselves draw in (default: the rest of the text's) */
+  colorIndex?: number;
+};
+/** drawSpriteText's arguments, from either form: (requireAll, maxLineBreadth, separators) or an options object */
+export function getDrawSpriteTextOptions(
+  displayManager: DisplayManagerInterface,
+  requireAllOrOptions?: boolean | DrawSpriteTextOptions,
+  maxLineBreadth?: number,
+  separators?: string[],
+): DrawSpriteTextOptions {
+  const options: DrawSpriteTextOptions =
+    typeof requireAllOrOptions == "object" && requireAllOrOptions != null
+      ? requireAllOrOptions
+      : { requireAll: requireAllOrOptions, maxLineBreadth, separators };
+  const assertColorIndex = (name: string, colorIndex: unknown) => {
+    _console.assertWithError(
+      typeof colorIndex == "number",
+      `${name} is a palette slot (a number from 0 to ${displayManager.numberOfColors - 1}), not a color: set the slot's color first, eg setColor(1, ${JSON.stringify(colorIndex)}), then pass ${name}: 1`,
+    );
+    displayManager.assertValidColorIndex(colorIndex as number);
+  };
+  if (options.colorIndex != undefined) {
+    assertColorIndex("colorIndex", options.colorIndex);
+  }
+  options.highlights?.forEach((highlight, index) => {
+    _console.assertWithError(
+      typeof highlight?.start == "number" && typeof highlight?.end == "number",
+      `highlights[${index}] needs a start and an end (string positions, as text.slice(start, end))`,
+    );
+    assertColorIndex(`highlights[${index}].backgroundColorIndex`, highlight.backgroundColorIndex);
+    if (highlight.colorIndex != undefined) {
+      assertColorIndex(`highlights[${index}].colorIndex`, highlight.colorIndex);
+    }
+  });
+  return options;
+}
+
+/**
+ * drawSpriteText with highlights: inside a sprite the size of the text, a rectangle behind each highlighted part
+ * of each line, then the text in runs, each with its own text and hole colors (glyphs draw their holes in their color
+ * 0). The palette slots used are mapped to themselves for the sprite (blank sprites draw through the sprite colors),
+ * and put back after
+ */
+export async function drawSpriteTextWithHighlights(
+  displayManager: DisplayManagerInterface,
+  offsetX: number,
+  offsetY: number,
+  string: string,
+  options: DrawSpriteTextOptions,
+  isDrawingBlankSprite: boolean,
+  sendImmediately?: boolean,
+  isSending?: boolean,
+) {
+  _console.assertWithError(
+    !isDrawingBlankSprite,
+    "highlights can't be used while defining a sprite (they draw their own): draw rectangles behind the text instead",
+  );
+  // (a copy: the state changes as the calls below are made)
+  const state = structuredClone(displayManager.contextState);
+  const spriteSheets = displayManager.spriteSheets;
+  const layoutState = structuredClone(state);
+  const { spriteLines, ranges } = textToSpriteLinesWithRanges(
+    string,
+    spriteSheets,
+    layoutState,
+    options.requireAll,
+    options.maxLineBreadth,
+    options.separators,
+  );
+  if (layoutState.spritesLineHeight == 0) {
+    layoutState.spritesLineHeight = getSpriteLinesLineHeight(spriteLines, spriteSheets, layoutState);
+    _console.assertWithError(
+      layoutState.spritesLineHeight > 0,
+      "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight",
+    );
+  }
+
+  // (clamped to the string, empty ones left out)
+  const highlights = (options.highlights ?? [])
+    .map((highlight) => ({
+      ...highlight,
+      start: Math.max(0, Math.min(string.length, Math.round(highlight.start))),
+      end: Math.max(0, Math.min(string.length, Math.round(highlight.end))),
+    }))
+    .filter((highlight) => highlight.end > highlight.start);
+
+  // each entry's colors: the last highlight it's in, else the rest of the text's
+  const textColorIndex = options.colorIndex ?? state.spriteColorIndices[1];
+  const holeColorIndex = state.spriteColorIndices[0];
+  const getKey = (range: DisplaySpriteRange | undefined) => {
+    let key = -1;
+    highlights.forEach((highlight, index) => {
+      if (range && range.start < highlight.end && range.end > highlight.start) key = index;
+    });
+    return key;
+  };
+  const { runs, localSize, areSpritesDirectionsOrthogonal } = getSpriteLinesRuns(
+    spriteLines,
+    ranges,
+    spriteSheets,
+    layoutState,
+    getKey,
+  );
+  _console.assertWithError(
+    areSpritesDirectionsOrthogonal,
+    "highlights need the lines to go across the text (eg setSpritesDirection(\"right\") with lines going down)",
+  );
+
+  // the slots used, mapped to themselves for the sprite (and put back after)
+  const usedColorIndices = new Set<number>([textColorIndex, holeColorIndex]);
+  highlights.forEach(({ backgroundColorIndex, colorIndex }) => {
+    usedColorIndices.add(backgroundColorIndex);
+    if (colorIndex != undefined) usedColorIndices.add(colorIndex);
+  });
+  // (only the ones that aren't already)
+  const changedColorIndices = [...usedColorIndices].filter((index) => state.spriteColorIndices[index] != index);
+  const previousPairs = changedColorIndices.map((spriteColorIndex) => ({
+    spriteColorIndex,
+    colorIndex: state.spriteColorIndices[spriteColorIndex],
+  }));
+  const identityPairs = changedColorIndices.map((index) => ({ spriteColorIndex: index, colorIndex: index }));
+
+  // queued in order, before awaiting any (so calls made right after this one go after all of it)
+  const promises: Promise<unknown>[] = [];
+  const queue = (promise: Promise<unknown>) => promises.push(promise);
+  if (identityPairs.length > 0) {
+    queue(displayManager.selectSpriteColors(identityPairs, false, isSending));
+  }
+  queue(
+    displayManager.startSprite(
+      offsetX,
+      offsetY,
+      Math.ceil(localSize.width),
+      Math.ceil(localSize.height),
+      false,
+      isSending,
+    ),
+  );
+  // inside the sprite: the text's layout, placed by top-left corners from the sprite's center
+  queue(displayManager.setSpritesLineHeight(layoutState.spritesLineHeight, false, isSending));
+  queue(displayManager.setSpritesDirection(state.spritesDirection, false, isSending));
+  queue(displayManager.setSpritesLineDirection(state.spritesLineDirection, false, isSending));
+  queue(displayManager.setSpritesAlignment(state.spritesAlignment, false, isSending));
+  queue(displayManager.setSpritesSpacing(state.spritesSpacing, false, isSending));
+  queue(displayManager.setHorizontalAlignment("start", false, isSending));
+  queue(displayManager.setVerticalAlignment("start", false, isSending));
+  // the backgrounds, in order (later ones over earlier ones)
+  highlights.forEach((highlight) => {
+    const { rects } = getSpriteLinesRangeRects(spriteLines, ranges, spriteSheets, layoutState, highlight);
+    if (rects.length == 0) return;
+    queue(displayManager.selectFillColor(highlight.backgroundColorIndex, false, isSending));
+    rects.forEach((rect) => {
+      queue(
+        displayManager.drawRect(
+          Math.round(rect.x),
+          Math.round(rect.y),
+          Math.round(rect.width),
+          Math.round(rect.height),
+          false,
+          isSending,
+        ),
+      );
+    });
+  });
+  // the text, run by run, with each run's text and hole colors. Glyphs draw with the fill color (through the sprite
+  // colors), so it's put back after the rectangles
+  if (highlights.length > 0) {
+    queue(displayManager.selectFillColor(state.fillColorIndex, false, isSending));
+  }
+  runs.forEach(({ key, spriteLine, rect }) => {
+    const highlight = highlights[key];
+    queue(displayManager.selectSpriteColor(0, highlight ? highlight.backgroundColorIndex : holeColorIndex, false, isSending));
+    queue(displayManager.selectSpriteColor(1, highlight?.colorIndex ?? textColorIndex, false, isSending));
+    queue(displayManager.drawSprites(rect.x, rect.y, [spriteLine], false, isSending));
+  });
+  queue(displayManager.endSprite(previousPairs.length > 0 ? false : sendImmediately, isSending));
+  if (previousPairs.length > 0) {
+    queue(displayManager.selectSpriteColors(previousPairs, sendImmediately, isSending));
+  }
+  await Promise.all(promises);
+}
+
 export function serializeColors(
   displayManager: DisplayManagerInterface,
   other?: string[],
 ): DisplayContextCommand[] {
-  other = other ?? new Array(displayManager.numberOfColors).fill("#000000");
+  other = other ?? getDefaultColors(displayManager.numberOfColors);
   const commands: DisplayContextCommand[] = [];
   displayManager.colors.forEach((color, colorIndex) => {
     if (color != other[colorIndex]) {

@@ -146,8 +146,31 @@ button {
   color: var(--dim);
   font-size: 0.85em;
 }
-#logSection {
+#logSection,
+#modulesSection {
   grid-column: 1 / -1;
+}
+#modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+.module {
+  border: 1px dashed var(--border);
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.6rem;
+}
+.module .moduleName {
+  margin-right: auto;
+}
+.module .moduleType,
+.module .moduleText {
+  flex: 1;
+  min-width: 6rem;
+}
+.badge[data-value="open"] {
+  border-color: #3a3;
+  color: #3a3;
 }
 #logSection h2 {
   margin: 0;

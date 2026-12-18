@@ -1,3 +1,6 @@
+// first: only one copy of the SDK can run (see instance.ts)
+import "./instance.ts";
+
 import {
   setAllConsoleLevelFlags,
   setConsoleLevelFlagsForType,
@@ -72,8 +75,9 @@ export { ServerManager };
 import { default as ClientManager } from "./server/ClientManager.ts";
 export { ClientManager };
 
-import { default as PubSubManager } from "./pubSub/PubSubManager.ts";
-export { PubSubManager };
+import { default as PubSubManager, PubSubChannel } from "./pubSub/PubSubManager.ts";
+export { PubSubManager, PubSubChannel };
+export type { PubSubEvent, PubSubEventMessage, PubSubListener, PubSubPeerOrType } from "./pubSub/PubSubManager.ts";
 
 import { default as ScannerManager } from "./scanner/ScannerManager.ts";
 export { ScannerManager };
@@ -127,8 +131,10 @@ import {
   MaxNameLength,
   Sides,
   Side,
+  ChargingStatuses,
+  ChargingStatus,
 } from "./InformationManager.ts";
-export { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side };
+export { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side, ChargingStatuses, ChargingStatus };
 
 import {
   MinWifiSSIDLength,
@@ -337,6 +343,7 @@ export {
 };
 
 import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
+export type { DrawSpriteTextOptions, DrawSpritesStringOptions, DisplaySpritesHighlight } from "./actuator/display/DisplayManagerInterface.ts";
 export { DisplayManagerInterface };
 
 import { wait, Timer } from "./utils/Timer.ts";
@@ -442,8 +449,18 @@ import {
   DisplaySpriteSheetPalette,
   parseFont,
   getFontUnicodeRange,
+  textToSprites,
+  textToSpriteLines,
+  textToSpriteLinesWithRanges,
   stringToSprites,
   stringToSpriteLines,
+  stringToSpriteLinesWithRanges,
+  DisplaySpriteRange,
+  DisplaySpriteLinesRanges,
+  getSpriteLinesRangeRects,
+  DisplaySpriteRangeRect,
+  getSpriteLinesRuns,
+  DisplaySpriteLineRun,
   getMissingSpriteCharacters,
   fontToSpriteSheet,
   getFontMetrics,
@@ -460,6 +477,7 @@ import {
   englishRegex,
   FontToSpriteSheetOptions,
   FontMetrics,
+  FontSource,
 } from "./actuator/display/DisplaySpriteSheetUtils.ts";
 import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
 export { setHarfBuzzUrl };
@@ -471,8 +489,18 @@ export {
   DisplaySpriteSheetPalette,
   parseFont,
   getFontUnicodeRange,
+  textToSprites,
+  textToSpriteLines,
+  textToSpriteLinesWithRanges,
   stringToSprites,
   stringToSpriteLines,
+  stringToSpriteLinesWithRanges,
+  DisplaySpriteRange,
+  DisplaySpriteLinesRanges,
+  getSpriteLinesRangeRects,
+  DisplaySpriteRangeRect,
+  getSpriteLinesRuns,
+  DisplaySpriteLineRun,
   getMissingSpriteCharacters,
   fontToSpriteSheet,
   getFontMetrics,
@@ -489,6 +517,7 @@ export {
   englishRegex,
   FontToSpriteSheetOptions,
   FontMetrics,
+  FontSource,
 };
 
 import {

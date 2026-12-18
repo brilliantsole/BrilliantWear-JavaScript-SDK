@@ -89,23 +89,35 @@ export type PubSubEvent = {
   message: PubSubEventMessage;
 };
 export type PubSubEventMessage = {
-  peer: PubSubPeer;
+  /** the peer (another window, an iframe, a server...) it came from. Undefined when isLocal */
+  peer?: PubSubPeer;
+  /** published in this page (by a channel, or by the manager for a channel's listeners), not received from a peer */
+  isLocal: boolean;
+  /** the channel that published it, when isLocal and it came from one (undefined: published on the manager) */
+  channel?: PubSubChannel;
+  /** this listener's own copy */
   data: DataView;
 };
 export type PubSubListener = (event: PubSubEvent) => void;
 export type PubSubManagerLatestEventMap = Record<string, PubSubEvent>;
 
-export type PubSubPeerOrType = PubSubPeer | ServerType;
+/**
+ * "local": the others in this page: its channels (see PubSubManager.createChannel), and the manager's own listeners
+ * when a channel publishes
+ */
+export type PubSubPeerOrType = PubSubPeer | ServerType | "local";
 
 export type BasePubSubManagerOptions = {
   /**
-   * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection)
-   * and/or peer types (eg "broadcast", "window").
+   * Usually left out: messages are matched by type, whoever sent them. Peers can be peer objects (one connection),
+   * peer types (eg "broadcast", "window"), and/or "local" (the others in this page).
    *
-   * When publishing: only send to these peers.
+   * When publishing: only send to these (eg ["local"]: only this page, no peers). Left out: every peer that
+   * subscribed, and everyone in this page but the publisher.
    *
    * When subscribing: only ask these peers, out of the ones connected right now, to send this type. It doesn't filter
-   * what the listener gets (it gets this type from any peer that sends it), and peers that connect later are asked too.
+   * what the listener gets (it gets this type from any peer that sends it), and peers that connect
+   * later are asked too. ["local"]: ask no peers.
    */
   peers?: PubSubPeerOrType[];
   /** the opposite of peers: skip these (when publishing, don't send to them; when subscribing, don't ask them) */
@@ -123,7 +135,10 @@ export type PubSubManagerListenerOptions = BasePubSubManagerOptions &
   EventDispatcherOptions;
 
 export type PubSubManagerListenerObject = PubSubManagerListenerOptions &
-  EventDispatcherListenerObject;
+  EventDispatcherListenerObject & {
+    /** the channel that added it (undefined: added on the manager) */
+    channel?: PubSubChannel;
+  };
 
 export const DefaultPubSubListenerOptions: PubSubManagerListenerOptions = {
   ...DefaultBasePubSubManagerOptions,
@@ -138,6 +153,18 @@ export function verifyBasePubSubManagerOptions(
     !peers || peers.length > 0,
     "peers cannot be an empty list",
   );
+}
+
+/** whether a publish with these options goes to the others in this page */
+export function doesBasePubSubManagerOptionsIncludeLocal(options: BasePubSubManagerOptions) {
+  const { peers, ignorePeers } = options;
+  if (peers && !peers.includes("local")) {
+    return false;
+  }
+  if (ignorePeers?.includes("local")) {
+    return false;
+  }
+  return true;
 }
 
 export function verifyPubSubManagerEventTypeLength(type: string) {
@@ -214,14 +241,30 @@ class PubSubManager {
   }
   #peersSubscriptions: Map<PubSubPeer, Set<string>> = new Map();
   #peerSubscriptions: Map<PubSubPeer, Set<string>> = new Map();
+  /** the latest message of each type, from a peer or this page (for "immediate") */
   #latestEvents: PubSubManagerLatestEventMap = {};
 
+  /**
+   * Listen for a type from peers (other windows, iframes, the parent page, servers) and from this page's channels.
+   * Never from the manager's own publish: like everyone here, the manager doesn't hear itself
+   */
   subscribe(
     type: string,
     listener: PubSubListener,
     options: PubSubManagerListenerOptions = structuredClone(
       DefaultPubSubListenerOptions,
     ),
+  ) {
+    this._subscribe(type, listener, options);
+  }
+  /** @internal (a channel's subscribe) */
+  _subscribe(
+    type: string,
+    listener: PubSubListener,
+    options: PubSubManagerListenerOptions = structuredClone(
+      DefaultPubSubListenerOptions,
+    ),
+    channel?: PubSubChannel,
   ) {
     verifyPubSubManagerEventTypeLength(type);
     verifyBasePubSubManagerOptions(options);
@@ -235,6 +278,7 @@ class PubSubManager {
     const alreadyAdded = this.#listeners[type].find((listenerObject) => {
       return (
         listenerObject.listener === listener &&
+        listenerObject.channel === channel &&
         listenerObject.once === options.once &&
         listenerObject.immediate === options.immediate
         // && listenerObject.signal == options.signal
@@ -253,7 +297,7 @@ class PubSubManager {
           _console.log(
             `removing "${type}" listener after receiving "abort" signal`,
           );
-          this.unsubscribe(type, listener);
+          this._unsubscribe(type, listener, channel);
         },
         { once: true },
       );
@@ -264,6 +308,7 @@ class PubSubManager {
       once: options.once,
       immediate: options.immediate,
       signal: options.signal,
+      channel,
     };
     _console.log(`adding "${type}" listener`, listenerObject);
     this.#listeners[type].push(listenerObject);
@@ -274,9 +319,10 @@ class PubSubManager {
 
     if (options.immediate) {
       const latestEvent = this.#latestEvents[type];
-      if (latestEvent) {
+      if (latestEvent && this.#shouldInvokeListener(listenerObject, latestEvent)) {
         this.#invokeListener(listenerObject, latestEvent);
         if (options.once) {
+          this.#updateListeners(type);
           return;
         }
       }
@@ -318,13 +364,18 @@ class PubSubManager {
     });
     types.forEach((type) => this.#peerSubscriptions.get(peer)!.add(type));
   }
+  /** removes a listener added with subscribe (a channel's are removed with its own unsubscribe or close) */
   unsubscribe(type: string, listener: PubSubListener) {
+    this._unsubscribe(type, listener);
+  }
+  /** @internal (a channel's unsubscribe) */
+  _unsubscribe(type: string, listener: PubSubListener, channel?: PubSubChannel) {
     _console.log("unsubscribe", { type, listener });
     if (!this.#listeners[type]) return;
 
     let foundListener = false;
     this.#listeners[type]!.forEach((listenerObj) => {
-      const isListenerToRemove = listenerObj.listener === listener;
+      const isListenerToRemove = listenerObj.listener === listener && listenerObj.channel === channel;
       if (isListenerToRemove) {
         _console.log(`flagging "${type}" listener for removal`, listener);
         listenerObj.shouldRemove = true;
@@ -362,12 +413,27 @@ class PubSubManager {
     types.forEach((type) => this.#peerSubscriptions.get(peer)!.delete(type));
   }
 
+  /**
+   * Send a type to every peer that subscribed to it, and to this page's channels (a moment later, as messages from
+   * peers arrive). Not to the manager's own listeners: nobody hears itself. Returns the peers it was sent to
+   */
   publish(
     type: string,
     data: DataView | ArrayBuffer,
     options: PubSubManagerPublishOptions = structuredClone(
       DefaultPubSubManagerPublishOptions,
     ),
+  ) {
+    return this._publish(type, data, options);
+  }
+  /** @internal (a channel's publish: its own listeners don't get it) */
+  _publish(
+    type: string,
+    data: DataView | ArrayBuffer,
+    options: PubSubManagerPublishOptions = structuredClone(
+      DefaultPubSubManagerPublishOptions,
+    ),
+    channel?: PubSubChannel,
   ) {
     verifyPubSubManagerEventTypeLength(type);
     verifyBasePubSubManagerOptions(options);
@@ -381,31 +447,110 @@ class PubSubManager {
 
     _console.log("publish", { type, data, options });
 
-    const messageData = concatenateArrayBuffers(type, data);
-
-    const peersPublishedTo: PubSubPeer[] = [];
+    const peers: PubSubPeer[] = [];
     this.#peersSubscriptions.forEach((subscriptions, peer) => {
       if (
         subscriptions.has(type) &&
         doesBasePubSubManagerOptionsIncludePeer(options, peer)
       ) {
-        if (data.byteLength > serverMtus[peer.type]) {
-          _console.error(
-            `data.byteLength ${data.byteLength} too large for peer.type "${peer.type} (max ${serverMtus[peer.type]})"`,
-            peer,
-          );
-        }
-        if (this.#allowPeerSubscription(peer, type, data)) {
-          peersPublishedTo.push(peer);
-          this.#sendToPeer(peer, {
-            type: "publish",
-            data: messageData,
-          });
-        }
+        peers.push(peer);
+      }
+    });
+    // checked before sending anything, so it's sent to everyone or no one (a message too big for a peer would arrive
+    // cut off)
+    peers.forEach((peer) => {
+      _console.assertWithError(
+        data.byteLength <= serverMtus[peer.type],
+        `data is too large (${data.byteLength} bytes) for peer type "${peer.type}" (max ${serverMtus[peer.type]} bytes)`,
+      );
+    });
+
+    if (doesBasePubSubManagerOptionsIncludeLocal(options)) {
+      this.#publishLocally(type, copyDataView(data), channel);
+    }
+
+    const messageData = concatenateArrayBuffers(type, data);
+
+    const peersPublishedTo: PubSubPeer[] = [];
+    peers.forEach((peer) => {
+      if (this.#allowPeerSubscription(peer, type, data)) {
+        peersPublishedTo.push(peer);
+        this.#sendToPeer(peer, {
+          type: "publish",
+          data: messageData,
+        });
       }
     });
     _console.log("peersPublishedTo", peersPublishedTo);
     return peersPublishedTo;
+  }
+
+  // LOCAL (this page)
+  #publishLocally(type: string, data: DataView, channel?: PubSubChannel) {
+    const event: PubSubEvent = {
+      target: this,
+      type,
+      message: { peer: undefined, isLocal: true, channel, data },
+    };
+    this.#latestEvents[type] = event;
+    // a moment later, as messages from peers arrive: every listener sees the same timing, and a listener that
+    // publishes doesn't run inside another one
+    queueMicrotask(() => this.#dispatchToListeners(event));
+  }
+  #dispatchToListeners(event: PubSubEvent) {
+    const listenerObjects = this.#listeners[event.type];
+    if (!listenerObjects) {
+      _console.log(`self has no subscriptions for "${event.type}"`);
+      return;
+    }
+    listenerObjects.slice().forEach((listenerObject) => {
+      if (this.#shouldInvokeListener(listenerObject, event)) {
+        this.#invokeListener(listenerObject, event);
+      }
+    });
+    this.#updateListeners(event.type); // (removes "once" listeners that ran)
+  }
+  #shouldInvokeListener(listenerObject: PubSubManagerListenerObject, event: PubSubEvent) {
+    if (listenerObject.shouldRemove) {
+      return false;
+    }
+    // nobody hears itself: the manager's listeners skip the manager's own publish, a channel's skip that channel's
+    if (event.message.isLocal && event.message.channel === listenerObject.channel) {
+      return false;
+    }
+    return true;
+  }
+
+  // CHANNELS
+  #channels: Set<PubSubChannel> = new Set();
+  /** the channels that are open */
+  get channels() {
+    return Array.from(this.#channels);
+  }
+  /**
+   * Optional: a module's own handle, so it can talk to the rest of this page too. Everyone hears everyone else and
+   * nobody hears itself: its listeners get messages from peers, other channels and the manager's publish, and what it
+   * publishes goes to peers, other channels and the manager's listeners, never back to itself. close() removes all of
+   * its listeners. Each call gives a new channel
+   */
+  createChannel() {
+    const channel = new PubSubChannel(this);
+    this.#channels.add(channel);
+    return channel;
+  }
+  /** @internal (PubSubChannel.close) */
+  _closeChannel(channel: PubSubChannel) {
+    this.#channels.delete(channel);
+    const types: string[] = [];
+    Object.entries(this.#listeners).forEach(([type, listenerObjects]) => {
+      listenerObjects.forEach((listenerObject) => {
+        if (listenerObject.channel === channel) {
+          listenerObject.shouldRemove = true;
+          types.push(type);
+        }
+      });
+    });
+    this.#updateListeners(...new Set(types));
   }
 
   // PEERS
@@ -640,16 +785,10 @@ class PubSubManager {
     const data = new DataView(dataView.buffer.slice(offset));
     _console.log({ type, typeLength, data });
 
-    const message: PubSubEventMessage = { peer, data };
+    const message: PubSubEventMessage = { peer, isLocal: false, data };
     const event: PubSubEvent = { target: this, type, message };
-    if (this.#listeners[type]) {
-      this.#listeners[type].forEach((listenerObject) => {
-        this.#invokeListener(listenerObject, event);
-      });
-    } else {
-      _console.log(`self has no subscriptions for "${type}"`);
-    }
     this.#latestEvents[type] = event;
+    this.#dispatchToListeners(event);
 
     this.#dispatchEvent("peerPublished", { peer, type, data });
 
@@ -658,6 +797,13 @@ class PubSubManager {
         return;
       }
       if (!subscriptions.has(type)) {
+        return;
+      }
+      if (data.byteLength > serverMtus[_peer.type]) {
+        // (eg from an iframe to a webSocket peer, with a smaller max): it would arrive cut off
+        _console.error(
+          `not relaying "${type}" to a "${_peer.type}" peer: too large (${data.byteLength} bytes, max ${serverMtus[_peer.type]})`,
+        );
         return;
       }
       if (this.#allowPeerSubscription(_peer, type, dataView, peer)) {
@@ -674,7 +820,11 @@ class PubSubManager {
     _console.log(`dispatching "${event.type}" listener`, listenerObject);
 
     try {
-      listenerObject.listener(event);
+      // each listener gets its own copy of the data (so one changing it doesn't affect another)
+      listenerObject.listener({
+        ...event,
+        message: { ...event.message, data: copyDataView(event.message.data) },
+      });
     } catch (error) {
       _console.error(error);
     }
@@ -785,6 +935,49 @@ class PubSubManager {
       data,
       sendingPeer,
     });
+  }
+}
+
+function copyDataView(data: DataView) {
+  return new DataView(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+}
+
+/**
+ * A module's own handle on the PubSubManager (PubSubManager.createChannel): same types, peers and options, plus the
+ * other modules in this page. What it publishes never comes back to its own listeners, and close() removes all of them
+ */
+export class PubSubChannel {
+  #manager: PubSubManager;
+  constructor(manager: PubSubManager) {
+    this.#manager = manager;
+  }
+
+  #isClosed = false;
+  get isClosed() {
+    return this.#isClosed;
+  }
+  #assertOpen() {
+    _console.assertWithError(!this.#isClosed, "this channel is closed");
+  }
+
+  /** listen for a type: from peers, other channels and the manager's publish (not from this channel's own publish) */
+  subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions) {
+    this.#assertOpen();
+    this.#manager._subscribe(type, listener, options, this);
+  }
+  unsubscribe(type: string, listener: PubSubListener) {
+    this.#manager._unsubscribe(type, listener, this);
+  }
+  /** send a type to peers that subscribed, the other channels and the manager's listeners (not this channel's own) */
+  publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions) {
+    this.#assertOpen();
+    return this.#manager._publish(type, data, options, this);
+  }
+  /** removes all of this channel's listeners: it can't be used after */
+  close() {
+    if (this.#isClosed) return;
+    this.#isClosed = true;
+    this.#manager._closeChannel(this);
   }
 }
 

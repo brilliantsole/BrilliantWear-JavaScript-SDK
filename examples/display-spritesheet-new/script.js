@@ -191,7 +191,7 @@ const loadGoogleFont = async (family, characters) => {
     const fontUrls = [...css.matchAll(/url\((https:[^)]+)\)/g)].map((match) => match[1]);
     if (!fontUrls.length) throw new Error(`no Google Font named "${family}"`);
     const fonts = [];
-    for (const url of fontUrls) fonts.push(await BW.parseFont(await (await fetch(url)).arrayBuffer()));
+    for (const url of fontUrls) fonts.push(await BW.parseFont(url));
     googleFontCache.set(key, fonts);
   }
   return googleFontCache.get(key);
@@ -202,7 +202,7 @@ fontFileInput.addEventListener("input", async () => {
   const file = fontFileInput.files[0];
   if (!file) return;
   try {
-    fontFile = await BW.parseFont(await file.arrayBuffer());
+    fontFile = await BW.parseFont(file);
     fontFamilyInput.value = "";
     setStatus(`loaded ${file.name}`);
   } catch (error) {
@@ -823,7 +823,7 @@ const drawPreview = async (display) => {
     // kerning comes from the sheet: without it, the same sheet minus its kerning table
     const sheets = { [sheet.name]: settings.useKerning ? sheet : { ...sheet, kerning: undefined } };
     const missing = new Set();
-    spriteLines = BW.stringToSpriteLines(settings.text, sheets, display.contextState, false, maxLineBreadth, undefined, (character) =>
+    spriteLines = BW.textToSpriteLines(settings.text, sheets, display.contextState, false, maxLineBreadth, undefined, (character) =>
       missing.add(character),
     );
     missingCharacters = missing;

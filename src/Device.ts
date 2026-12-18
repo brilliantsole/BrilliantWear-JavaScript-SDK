@@ -844,6 +844,55 @@ class Device {
     }
     return hasRequiredInformation;
   }
+  // CONNECTION TIMEOUT
+  static #DefaultConnectionTimeout = 10_000;
+  /** the default connectionTimeout (ms) for new devices */
+  static get DefaultConnectionTimeout() {
+    return this.#DefaultConnectionTimeout;
+  }
+  static set DefaultConnectionTimeout(newDefaultConnectionTimeout) {
+    _console.assertTypeWithError(newDefaultConnectionTimeout, "number");
+    this.#DefaultConnectionTimeout = newDefaultConnectionTimeout;
+  }
+  /**
+   * How long (ms) setting up a connection may take once the device is reached (not counting the time in the
+   * browser's device chooser): the device's information has to arrive. If it doesn't (eg firmware that doesn't answer
+   * one of the messages), the connection is closed with a warning naming what didn't arrive, and connect() resolves
+   * false - instead of staying "connecting" forever. 0: no limit
+   */
+  connectionTimeout = Device.DefaultConnectionTimeout;
+  #connectionTimeoutId?: ReturnType<typeof setTimeout>;
+  #updateConnectionTimeout() {
+    const isSettingUp =
+      this.connectionManager?.status == "connected" && !this.isConnected;
+    if (!isSettingUp || this.#isInBootloader) {
+      if (this.#connectionTimeoutId != undefined) {
+        clearTimeout(this.#connectionTimeoutId);
+        this.#connectionTimeoutId = undefined;
+      }
+      return;
+    }
+    if (this.#connectionTimeoutId != undefined || !this.connectionTimeout) {
+      return;
+    }
+    this.#connectionTimeoutId = setTimeout(() => {
+      this.#connectionTimeoutId = undefined;
+      if (this.connectionManager?.status != "connected" || this.isConnected) {
+        return;
+      }
+      const missing = RequiredInformationConnectionMessages.filter(
+        (messageType) =>
+          messageType != "getLedInformation" &&
+          messageType != "isDisplayAvailable" &&
+          !this.latestConnectionMessages.has(messageType),
+      );
+      console.warn(
+        `couldn't connect to "${this.name}": its information didn't arrive within ${this.connectionTimeout} ms (${missing.length > 0 ? `missing: ${missing.join(", ")}` : "missing: setup information after the first messages"}). Disconnecting`,
+      );
+      this.connectionManager?.disconnect();
+    }, this.connectionTimeout);
+  }
+
   #requestRequiredInformation() {
     _console.log("requesting required information");
     const messages: TxMessage[] = RequiredInformationConnectionMessages.map(
@@ -968,6 +1017,8 @@ class Device {
     return this.connectionManager?.type ?? "none";
   }
   async disconnect() {
+    // disconnecting on purpose also stops reconnecting (eg while the device is out of range)
+    this.#stopReconnectInterval();
     if (this.connectionStatus == "notConnected") {
       _console.log("already not connected");
       return;
@@ -1081,6 +1132,7 @@ class Device {
         this.#requestRequiredInformation();
       }
     }
+    this.#updateConnectionTimeout();
 
     Device.OnDeviceConnectionStatusUpdated(this, connectionStatus);
   }
@@ -1114,6 +1166,7 @@ class Device {
       this._informationManager.isCurrentTimeSet;
 
     _console.log("#isConnected", this.#isConnected);
+    this.#updateConnectionTimeout();
 
     switch (this.connectionStatus) {
       case "connected":
@@ -1378,8 +1431,16 @@ class Device {
     return this._informationManager.id;
   }
 
+  /** true only while it's charging (false if the device can't tell: see chargingStatus) */
   get isCharging() {
     return this._informationManager.isCharging;
+  }
+  /**
+   * "charging", "notCharging", "notSupported" (the device can't tell, eg no charger chip it can ask) or "unknown" (it
+   * doesn't know yet). Updated with the "isCharging" event
+   */
+  get chargingStatus() {
+    return this._informationManager.chargingStatus;
   }
   get batteryCurrent() {
     return this._informationManager.batteryCurrent;
@@ -2161,7 +2222,7 @@ class Device {
   }
   async stopMicrophone(sendImmediately?: boolean) {
     this.#assertHasMicrophone();
-    await this.#microphoneManager.stop(sendImmediately);
+    await this.#microphoneManager.stop(undefined, sendImmediately);
   }
   async enableMicrophoneVad(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasMicrophone();
@@ -2213,9 +2274,24 @@ class Device {
     this.#assertWebAudioSupport();
     return this.#microphoneManager.mediaStreamDestination;
   }
+  /**
+   * Playback only: how loud the microphone plays through the audioContext (it needs one). The samples themselves
+   * don't change (see microphoneGain)
+   */
   get microphoneGainNode() {
     this.#assertWebAudioSupport();
     return this.#microphoneManager.gainNode;
+  }
+  /**
+   * Multiplies every microphone sample as it's received (default 1, eg 4 for a quiet microphone), so the
+   * microphoneData event, recordings and playback all get it. Samples stay in [-1, 1], so loud parts clip. Done here in
+   * the SDK (the device's own gain is set in its firmware). Multiplies with microphoneGainNode for playback
+   */
+  get microphoneGain() {
+    return this.#microphoneManager.gain;
+  }
+  set microphoneGain(newMicrophoneGain: number) {
+    this.#microphoneManager.gain = newMicrophoneGain;
   }
 
   get isRecordingMicrophone() {

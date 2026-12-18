@@ -59,7 +59,7 @@ declare class DeviceManager {
     get connectedDevices(): Device[];
     get useLocalStorage(): boolean;
     set useLocalStorage(newUseLocalStorage: boolean);
-    get canUseLocalStorage(): false | Storage;
+    get canUseLocalStorage(): boolean;
     get availableDevices(): Device[];
     getAvailableDeviceByBluetoothId(bluetoothId: string, connectionType?: ConnectionType): Device | undefined;
     bluetoothDeviceMap: Record<string, Device>;

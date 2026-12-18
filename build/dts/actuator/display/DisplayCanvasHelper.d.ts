@@ -2,7 +2,7 @@ import Device from "../../Device.ts";
 import { DisplayBitmapColorPair, DisplaySpriteColorPair, DisplayBitmap, DisplayBezierCurve, DisplayBezierCurveType, DisplayWireframe } from "./DisplayManager.ts";
 import { type DisplayImageOptions } from "./DisplayBitmapUtils.ts";
 import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, DisplayFillRule, PartialDisplayContextState } from "./DisplayContextState.ts";
-import { DisplayDrawCallback, DisplayManagerInterface } from "./DisplayManagerInterface.ts";
+import { DisplayDrawCallback, DisplayManagerInterface, DrawSpriteTextOptions } from "./DisplayManagerInterface.ts";
 import { DisplayScaleDirection, DisplayColorRGB, DisplayCropDirection, DisplayColorRGBOrString } from "./DisplayUtils.ts";
 import { EventDispatcherTypes } from "../../utils/EventDispatcher.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
@@ -234,6 +234,18 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     selectLineColor(lineColorIndex: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /**
+     * Fill each shape's box with the background color (selectBackgroundColor) before drawing it. For text (drawSprites,
+     * drawSpriteText) the box is the whole text block: as wide as its widest line, as tall as its lines, eg a highlight
+     * or label behind it. Not inside a sprite (startSprite...endSprite): there, draw a rectangle behind the text instead.
+     *
+     * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+     * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+     * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+     * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+     * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+     * @example setColor(2, "#2050c0"); selectBackgroundColor(2); setFillBackground(true); selectSpriteColor(0, 2)
+     */
     setFillBackground(fillBackground: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     assertValidLineWidth(lineWidth: number): void;
@@ -287,6 +299,10 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     setSpriteScaleY(spriteScaleY: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpriteScale(spriteScale: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     resetSpriteScale(sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    /**
+     * The distance between lines of sprites (px). 0 (the default): each drawSprites uses its sheets' own line height,
+     * applied and put back for that draw (a few bytes per frame). Set it once to avoid that for text drawn every frame
+     */
     setSpritesLineHeight(spritesLineHeight: number, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpritesDirectionGeneric(direction: DisplayDirection, isOrthogonal: boolean, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     setSpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
@@ -343,9 +359,25 @@ declare class DisplayCanvasHelper implements DisplayManagerInterface {
     drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    drawSpritesString(offsetX: number, offsetY: number, string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
-    stringToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
-    stringToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
+    /**
+     * Draws text with the uploaded sprite sheets, at (offsetX, offsetY) by the current alignment.
+     * @example drawSpriteText(320, 200, "Hello", { colorIndex: 1, maxLineBreadth: 600 })
+     * The 4th argument is an options object (DrawSpriteTextOptions), or the original requireAll (then maxLineBreadth
+     * and separators).
+     *
+     * Line height: the sheets' own unless setSpritesLineHeight set one, and colorIndex: for this text only. Both are
+     * applied and put back, a few bytes per frame. For text drawn every frame, set them once by hand
+     * (setSpritesLineHeight, selectSpriteColor): they stay set, so later frames send nothing extra
+     */
+    drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean): Promise<void>;
+    textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
+    textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
+    /** @deprecated renamed drawSpriteText */
+    drawSpritesString(...args: Parameters<DisplayCanvasHelper["drawSpriteText"]>): Promise<void>;
+    /** @deprecated renamed textToSpriteLines */
+    stringToSpriteLines(...args: Parameters<DisplayCanvasHelper["textToSpriteLines"]>): DisplaySpriteLines;
+    /** @deprecated renamed textToSpriteLinesMetrics */
+    stringToSpriteLinesMetrics(...args: Parameters<DisplayCanvasHelper["textToSpriteLinesMetrics"]>): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
     get brightness(): number;
     setBrightness(newBrightness: number, sendImmediately?: boolean): Promise<void>;
     runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean, isSending?: boolean): Promise<void>;

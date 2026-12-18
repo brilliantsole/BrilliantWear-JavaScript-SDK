@@ -82,6 +82,9 @@ const settings = {
   joining: true,
   diacritics: "decomposed",
   color: "#ffffff",
+  background: "#000000",
+  highlight: "off", // "off", "block" (the whole text block's box) or "selection" (the text selected in the textarea)
+  highlightColor: "#2050c0",
   x: 20,
   y: 20,
   wrapWidth: 600,
@@ -89,6 +92,7 @@ const settings = {
   scale: 1, // sprite scale: the same sheet drawn bigger or smaller (blockier above 1x than a bigger fontSize)
   letterSpacing: 0, // px between characters, like CSS letter-spacing
   lineHeight: 1, // × the font's line height, like a unitless CSS line-height
+  lineSpacing: 0, // px added between lines (after the line height), like letterSpacing between characters
   align: "start",
 };
 
@@ -144,7 +148,7 @@ const loadGoogleFont = async (family, characters) => {
   const fontUrls = [...css.matchAll(/url\((https:[^)]+)\)/g)].map((match) => match[1]);
   const loadedFonts = [];
   for (const url of fontUrls) {
-    loadedFonts.push(await BW.parseFont(await (await fetch(url)).arrayBuffer()));
+    loadedFonts.push(await BW.parseFont(url));
   }
   googleFontCache.set(key, loadedFonts);
   return loadedFonts;
@@ -152,7 +156,9 @@ const loadGoogleFont = async (family, characters) => {
 
 // SPRITE SHEETS
 
+// palette slots: 0 is the display's background, then the text and its highlight
 const textColorIndex = 1;
+const highlightColorIndex = 2;
 
 /** @type {BW.DisplaySpriteSheet | undefined} the language's alphabet */
 let baseSheet;
@@ -298,9 +304,20 @@ display.setDrawCallback(async (display) => {
   const lineHeight = Math.max(...Object.values(getSheets()).map((sheet) => sheet.metrics.lineHeight));
   await display.setSpritesLineHeight(Math.round(lineHeight * settings.lineHeight));
   display.setSpritesSpacing(settings.letterSpacing);
+  display.setSpritesLineSpacing(settings.lineSpacing);
 
+  display.setColor(0, settings.background); // slot 0: the whole display's background
   display.setColor(textColorIndex, settings.color);
   display.selectSpriteColor(1, textColorIndex); // the glyphs' color 1 -> our text color
+
+  // highlight "block": fillBackground fills the text block's box (as wide as its widest line, as tall as its lines)
+  // with the background color before drawing the text. Glyphs draw their holes (the inside of "o", "d") in their color
+  // 0, so that's mapped to the highlight too: otherwise the holes would show the display's background through it
+  const isBlockHighlighted = settings.highlight == "block";
+  display.setColor(highlightColorIndex, settings.highlightColor);
+  display.selectBackgroundColor(highlightColorIndex);
+  display.setFillBackground(isBlockHighlighted);
+  display.selectSpriteColor(0, isBlockHighlighted ? highlightColorIndex : 0);
 
   // place the block of text by its top-left corner, and align its lines with each other
   display.setHorizontalAlignment("start");
@@ -311,9 +328,19 @@ display.setDrawCallback(async (display) => {
   display.setRotation(settings.rotation); // degrees, around (x, y)
   display.setSpriteScale(settings.scale); // scales the sprites (and their spacing and line height) on the device
 
-  // the text as sprites from our two sheets (drawSpritesString would use every sheet the display has), wrapped at
+  // highlight "selection": the textarea's selected text gets a background, like selecting text with the mouse.
+  // drawSpriteText's highlights take string positions, which is what selectionStart / selectionEnd are
+  if (settings.highlight == "selection" && selection.end > selection.start) {
+    display.drawSpriteText(settings.x, settings.y, settings.text, {
+      maxLineBreadth: settings.wrapWidth,
+      highlights: [{ start: selection.start, end: selection.end, backgroundColorIndex: highlightColorIndex }],
+    });
+    return;
+  }
+
+  // the text as sprites from our two sheets (drawSpriteText would use every sheet the display has), wrapped at
   // wrapWidth. Characters the sheets don't have yet are skipped until the extra sheet arrives
-  const spriteLines = BW.stringToSpriteLines(settings.text, getSheets(), display.contextState, false, settings.wrapWidth);
+  const spriteLines = BW.textToSpriteLines(settings.text, getSheets(), display.contextState, false, settings.wrapWidth);
   display.drawSprites(settings.x, settings.y, spriteLines);
 });
 
@@ -338,7 +365,7 @@ const updateStats = () => {
   parts.push(`${numberOfUploads} uploads`);
   if (baseSheet) {
     // what drawing the text sends: a byte per sprite, plus a few per positioning op (eg kerning)
-    const entries = BW.stringToSpriteLines(settings.text, getSheets(), display.contextState)
+    const entries = BW.textToSpriteLines(settings.text, getSheets(), display.contextState)
       .flat()
       .flatMap((subLine) => subLine.spriteNames);
     const numberOfOps = entries.filter((entry) => typeof entry != "string").length;
@@ -403,6 +430,18 @@ languageSelect.addEventListener("input", () => {
 });
 textInput.value = languages[settings.language].text;
 
+// the textarea's selection (kept when it loses focus, as the textarea keeps it): highlighted with "selection"
+const selection = { start: 0, end: 0 };
+const updateSelection = () => {
+  const { selectionStart: start, selectionEnd: end } = textInput;
+  if (start == selection.start && end == selection.end) return;
+  Object.assign(selection, { start, end });
+  if (settings.highlight == "selection") display.draw();
+};
+document.addEventListener("selectionchange", updateSelection);
+textInput.addEventListener("select", updateSelection);
+textInput.addEventListener("input", updateSelection);
+
 // CONTROLS
 
 /** binds an input to settings[key]; onChange runs after the setting updates */
@@ -438,6 +477,9 @@ bindInput("diacritics", rebuildSheets);
 bindInput("kerning", rebuildSheets);
 bindInput("joining", rebuildSheets);
 bindInput("color", redraw);
+bindInput("background", redraw);
+bindInput("highlight", redraw);
+bindInput("highlightColor", redraw);
 bindInput("x", redraw);
 bindInput("y", redraw);
 bindInput("wrapWidth", redraw);
@@ -445,6 +487,7 @@ bindInput("rotation", redraw);
 bindInput("scale", redraw);
 bindInput("letterSpacing", redraw);
 bindInput("lineHeight", redraw);
+bindInput("lineSpacing", redraw);
 bindInput("align", redraw);
 bindInput("latency", () => {
   display.simulatedLatency = settings.latency;

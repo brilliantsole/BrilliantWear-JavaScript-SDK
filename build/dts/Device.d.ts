@@ -58,6 +58,16 @@ declare class Device {
     private sendTxMessages;
     connect(options?: ConnectOptions): Promise<boolean | undefined>;
     get isConnected(): boolean;
+    /** the default connectionTimeout (ms) for new devices */
+    static get DefaultConnectionTimeout(): number;
+    static set DefaultConnectionTimeout(newDefaultConnectionTimeout: number);
+    /**
+     * How long (ms) setting up a connection may take once the device is reached (not counting the time in the
+     * browser's device chooser): the device's information has to arrive. If it doesn't (eg firmware that doesn't answer
+     * one of the messages), the connection is closed with a warning naming what didn't arrive, and connect() resolves
+     * false - instead of staying "connecting" forever. 0: no limit
+     */
+    connectionTimeout: number;
     get canReconnect(): boolean | undefined;
     reconnect(): Promise<boolean | undefined>;
     static CanConnect(): Promise<boolean>;
@@ -80,7 +90,13 @@ declare class Device {
     get batteryLevel(): number;
     private _informationManager;
     get id(): string;
+    /** true only while it's charging (false if the device can't tell: see chargingStatus) */
     get isCharging(): boolean;
+    /**
+     * "charging", "notCharging", "notSupported" (the device can't tell, eg no charger chip it can ask) or "unknown" (it
+     * doesn't know yet). Updated with the "isCharging" event
+     */
+    get chargingStatus(): "unknown" | "notCharging" | "charging" | "notSupported";
     get batteryCurrent(): number;
     get getBatteryCurrent(): () => Promise<void>;
     get name(): string;
@@ -259,7 +275,18 @@ declare class Device {
     get audioContext(): AudioContext | undefined;
     set audioContext(newAudioContext: AudioContext | undefined);
     get microphoneMediaStreamDestination(): MediaStreamAudioDestinationNode;
+    /**
+     * Playback only: how loud the microphone plays through the audioContext (it needs one). The samples themselves
+     * don't change (see microphoneGain)
+     */
     get microphoneGainNode(): GainNode;
+    /**
+     * Multiplies every microphone sample as it's received (default 1, eg 4 for a quiet microphone), so the
+     * microphoneData event, recordings and playback all get it. Samples stay in [-1, 1], so loud parts clip. Done here in
+     * the SDK (the device's own gain is set in its firmware). Multiplies with microphoneGainNode for playback
+     */
+    get microphoneGain(): number;
+    set microphoneGain(newMicrophoneGain: number);
     get isRecordingMicrophone(): boolean;
     startRecordingMicrophone(): void;
     stopRecordingMicrophone(): void;

@@ -623,7 +623,7 @@ function finalizeGlyph() {
 
   const strokes = getStrokes(raw);
   if (!strokes.length) return; // e.g. heatmap noise with no real touch
-  lastGlyph = { raw, strokes };
+  lastGlyph = { raw, strokes, time: now() };
   requestDraw();
   handleGlyph(raw, strokes);
 }
@@ -668,6 +668,7 @@ BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
   connectButton.disabled = false;
   connectionStatus.textContent = "not connected";
   dataStatus.textContent = "";
+  updateDemoConnect();
 });
 
 const TRACKPAD_SENSOR_TYPES = [
@@ -681,6 +682,7 @@ function onConnected(newDevice) {
   connectButton.textContent = "disconnect";
   connectButton.disabled = false;
   connectionStatus.textContent = `connected: ${device.name ?? "ring"}`;
+  updateDemoConnect();
 
   const information = device.trackpadsInformation?.[0];
   if (information?.actualSize) padSize = { ...information.actualSize };
@@ -728,11 +730,26 @@ setInterval(() => {
 const padCanvas = $("#pad");
 const padContext = padCanvas.getContext("2d");
 const PAD_CSS_HEIGHT = 340;
+const DEMO_FADE_MS = 1200;
+
+const isDemo = () => document.body.classList.contains("demo");
 
 function resizePad() {
   const size = getDisplaySize();
-  const cssHeight = PAD_CSS_HEIGHT;
-  const cssWidth = Math.min(600, Math.max(140, (cssHeight * size.width) / size.height));
+  const aspect = size.width / size.height;
+  let cssHeight = PAD_CSS_HEIGHT;
+  let maxWidth = 600;
+  if (isDemo()) {
+    const isPortrait = window.innerHeight > window.innerWidth;
+    cssHeight = window.innerHeight * (isPortrait ? 0.45 : 0.68);
+    maxWidth = window.innerWidth * (isPortrait ? 0.85 : 0.42);
+  }
+  // keep the pad's aspect ratio so letters aren't distorted
+  let cssWidth = cssHeight * aspect;
+  if (cssWidth > maxWidth) {
+    cssWidth = maxWidth;
+    cssHeight = cssWidth / aspect;
+  }
   const ratio = window.devicePixelRatio || 1;
   padCanvas.style.width = `${cssWidth}px`;
   padCanvas.style.height = `${cssHeight}px`;
@@ -843,14 +860,25 @@ function drawPad() {
       heatmaps: glyph.heatmaps,
       heatmapSize: glyph.heatmapSize,
     };
-    drawStrokes(getStrokes(pending, otherSource), "rgba(80, 200, 255, 0.35)", 2 * ratio);
-    drawStrokes(getStrokes(pending), "white", 4 * ratio);
+    if (!isDemo()) {
+      drawStrokes(getStrokes(pending, otherSource), "rgba(80, 200, 255, 0.35)", 2 * ratio);
+    }
+    drawStrokes(getStrokes(pending), "white", (isDemo() ? 6 : 4) * ratio);
   } else if (lastGlyph) {
-    drawStrokes(lastGlyph.strokes, "rgba(255,255,255,0.3)", 4 * ratio);
+    if (isDemo()) {
+      // finished letters fade out so the pad is clean for the next one
+      const fade = 1 - (now() - lastGlyph.time) / DEMO_FADE_MS;
+      if (fade > 0) {
+        drawStrokes(lastGlyph.strokes, `rgba(255,255,255,${0.9 * fade})`, 6 * ratio);
+        requestDraw();
+      }
+    } else {
+      drawStrokes(lastGlyph.strokes, "rgba(255,255,255,0.3)", 4 * ratio);
+    }
   }
 
   if (live.isDown && live.position) drawDot(toPad(live.position), "#ff4d4d");
-  if (heatmap) {
+  if (heatmap && !isDemo()) {
     const centroid = heatmapCentroid(heatmap.v, heatmap);
     if (centroid) drawDot(toPad(centroid), "#ffd24d");
   }
@@ -1103,22 +1131,155 @@ function updateGuide(label) {
 // MODES
 
 let mode = "collect";
+let modeBeforeDemo = "test";
 const collectTab = $("#collectTab");
 const testTab = $("#testTab");
 function setMode(newMode) {
+  const wasDemo = mode == "demo";
+  if (newMode == "demo" && !wasDemo) modeBeforeDemo = mode;
   mode = newMode;
   collectTab.classList.toggle("active", mode == "collect");
   testTab.classList.toggle("active", mode == "test");
   $("#collectView").classList.toggle("hidden", mode != "collect");
   $("#testView").classList.toggle("hidden", mode != "test");
+  if (mode == "demo") enterDemo();
+  else if (wasDemo) exitDemo();
 }
 collectTab.addEventListener("click", () => setMode("collect"));
 testTab.addEventListener("click", () => setMode("test"));
+$("#demoTab").addEventListener("click", () => setMode("demo"));
 
 function handleGlyph(raw, strokes) {
-  if (mode == "collect") onCollectGlyph(raw, strokes);
-  else onTestGlyph(raw, strokes);
+  if (mode == "collect") {
+    onCollectGlyph(raw, strokes);
+    return;
+  }
+  onTestGlyph(raw, strokes);
+  if (mode == "demo") {
+    renderDemoText();
+    // only pop if this glyph was actually recognized (not "no samples yet")
+    if (lastPrediction?.raw === raw) showDemoPop(lastPrediction.label);
+  }
 }
+
+// DEMO
+// Full-window view for recording: live trackpad on one side, written text on
+// the other. Recognition works like test mode and shares its text.
+
+const demoView = $("#demoView");
+const demoText = $("#demoText");
+const demoPop = $("#demoPop");
+const demoHint = $("#demoHint");
+const demoTitle = $("#demoTitle");
+const demoControls = demoView.querySelector(".demo-controls");
+const demoConnect = $("#demoConnect");
+/** where the pad canvas lives outside demo mode, to put it back */
+const padHome = { parent: padCanvas.parentElement, next: padCanvas.nextSibling };
+let demoTextLength = 0;
+let demoHintTimeout;
+
+demoTitle.textContent = settings.demoTitle ?? "";
+demoTitle.addEventListener("input", () => {
+  settings.demoTitle = demoTitle.textContent;
+  saveSettings();
+});
+demoTitle.addEventListener("keydown", (event) => {
+  if (event.key == "Enter" || event.key == "Escape") {
+    event.preventDefault();
+    demoTitle.blur();
+  }
+  event.stopPropagation();
+});
+
+function enterDemo() {
+  document.body.classList.add("demo");
+  demoView.classList.remove("hidden");
+  $("#demoPadSlot").append(padCanvas);
+  demoTextLength = outputElement.value.length;
+  renderDemoText();
+  updateDemoConnect();
+  resizePad();
+  demoHint.classList.remove("faded");
+  clearTimeout(demoHintTimeout);
+  demoHintTimeout = setTimeout(() => demoHint.classList.add("faded"), 5000);
+  // show the controls briefly so it's clear where they are
+  demoControls.classList.add("visible");
+  setTimeout(() => demoControls.classList.remove("visible"), 2500);
+}
+
+function exitDemo() {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  document.body.classList.remove("demo");
+  demoView.classList.add("hidden");
+  padHome.parent.insertBefore(padCanvas, padHome.next);
+  resizePad();
+}
+
+/** render the shared output text, animating a newly added letter */
+function renderDemoText() {
+  const text = outputElement.value;
+  if (text.length > demoTextLength && text.length) {
+    const last = document.createElement("span");
+    last.className = "new";
+    last.textContent = text.slice(-1);
+    demoText.replaceChildren(text.slice(0, -1), last);
+  } else {
+    demoText.textContent = text;
+  }
+  demoTextLength = text.length;
+}
+
+function showDemoPop(label) {
+  if (!label || label == "?") return;
+  demoPop.textContent = displayLabel(label);
+  demoPop.classList.remove("show");
+  void demoPop.offsetWidth; // restart the animation
+  demoPop.classList.add("show");
+}
+
+function clearDemoText() {
+  $("#clearOutput").click();
+  renderDemoText();
+}
+
+function updateDemoConnect() {
+  demoConnect.classList.toggle("hidden", Boolean(device));
+}
+
+demoConnect.addEventListener("click", () => connectButton.click());
+$("#demoClear").addEventListener("click", clearDemoText);
+$("#demoExit").addEventListener("click", () => setMode(modeBeforeDemo));
+$("#demoFullscreen").addEventListener("click", () => {
+  if (document.fullscreenElement) document.exitFullscreen?.();
+  else demoView.requestFullscreen?.();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (mode != "demo") return;
+  switch (event.key) {
+    case "Escape":
+      setMode(modeBeforeDemo);
+      break;
+    case "Delete":
+      clearDemoText();
+      break;
+    case "Backspace":
+      event.preventDefault();
+      outputElement.value = outputElement.value.slice(0, -1);
+      renderDemoText();
+      break;
+    case "f":
+      $("#demoFullscreen").click();
+      break;
+  }
+});
+window.addEventListener("resize", () => {
+  if (mode == "demo") resizePad();
+});
+// re-fit when entering/leaving fullscreen
+document.addEventListener("fullscreenchange", () => {
+  if (mode == "demo") setTimeout(resizePad, 50);
+});
 
 // COLLECT
 

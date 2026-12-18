@@ -59,4 +59,11 @@ export declare function isDirectionPositive(direction: DisplayDirection): boolea
 export declare function isDirectionHorizontal(direction: DisplayDirection): boolean;
 export declare function diffContextState(state: PartialDisplayContextState, other?: PartialDisplayContextState): (keyof DisplayContextState)[];
 export declare function updateContextState(state: DisplayContextState, newState: PartialDisplayContextState): (keyof DisplayContextState)[];
+/**
+ * The default bitmap and sprite color mapping, as the firmware starts: every color to slot 0 (the background). Colors
+ * are set up explicitly (selectSpriteColor / selectBitmapColor), since what a display can show differs by device
+ */
+export declare function getDefaultColorIndices(numberOfColors: number): any[];
+/** the palette the display starts with, as the firmware: every slot black (set the ones you use with setColor) */
+export declare function getDefaultColors(numberOfColors: number): any[];
 export declare function resetContextState(state: DisplayContextState, numberOfColors: number, keepColorIndices?: boolean, keepSpriteColorIndices?: boolean): (keyof DisplayContextState)[];

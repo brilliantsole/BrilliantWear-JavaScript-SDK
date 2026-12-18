@@ -414,7 +414,7 @@ let draw = async () => {
       displayCanvasHelper.selectSpriteSheet("english");
       displayCanvasHelper.selectFillColor(getTextColorIndex());
       // displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-      displayCanvasHelper.drawSpritesString(
+      displayCanvasHelper.drawSpriteText(
         2 * x - 3,
         sprite.height + 20 + 10,
         frequencies[0].toNote().slice(0, -1),

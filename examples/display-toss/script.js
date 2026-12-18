@@ -205,7 +205,7 @@ const draw = async () => {
   }
   console.log({ string });
   // console.log("color", structuredClone(displayCanvasHelper.contextState));
-  displayCanvasHelper.drawSpritesString(0, 0, string);
+  displayCanvasHelper.drawSpriteText(0, 0, string);
   displayCanvasHelper.restoreContext();
 
   displayCanvasHelper.show();

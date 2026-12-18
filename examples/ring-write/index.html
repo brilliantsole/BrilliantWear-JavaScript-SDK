@@ -221,6 +221,163 @@
         font-family: ui-monospace, monospace;
         font-weight: 600;
       }
+      /* DEMO */
+      #demoView {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        background: radial-gradient(circle at 25% 45%, #1c1c26, #060608 70%);
+        color: #f4f4f4;
+        display: flex;
+        flex-direction: column;
+        padding: 2rem 3rem 1.2rem;
+        box-sizing: border-box;
+        overflow: hidden;
+      }
+      body.demo {
+        overflow: hidden;
+      }
+      .demo-controls {
+        position: absolute;
+        top: 0.8rem;
+        right: 1rem;
+        display: flex;
+        gap: 0.5rem;
+        opacity: 0;
+        transition: opacity 0.3s;
+        z-index: 1;
+      }
+      .demo-controls:hover,
+      .demo-controls.visible {
+        opacity: 1;
+      }
+      .demo-title {
+        font-size: clamp(1.2rem, 2.4vw, 2rem);
+        font-weight: 600;
+        color: #b8b8c4;
+        min-height: 1.4em;
+        outline: none;
+        max-width: 70%;
+      }
+      .demo-title:empty:hover::before,
+      .demo-title:empty:focus::before {
+        content: "type a title (optional)";
+        color: #555;
+      }
+      .demo-stage {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        gap: clamp(2rem, 5vw, 5rem);
+      }
+      .demo-pad {
+        position: relative;
+        flex: none;
+      }
+      #demoView #pad {
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.08),
+          0 20px 60px rgba(0, 0, 0, 0.7);
+      }
+      #demoPop {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: clamp(5rem, 12vw, 10rem);
+        font-weight: 700;
+        color: white;
+        text-shadow: 0 0 40px rgba(229, 72, 77, 0.9);
+        pointer-events: none;
+        opacity: 0;
+      }
+      #demoPop.show {
+        animation: demo-pop 0.9s ease-out;
+      }
+      @keyframes demo-pop {
+        0% {
+          opacity: 0;
+          transform: scale(0.6);
+        }
+        20% {
+          opacity: 0.95;
+          transform: scale(1.05);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(1.3);
+        }
+      }
+      .demo-text {
+        flex: 1;
+        align-self: stretch;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        overflow: hidden;
+        font-size: clamp(2.5rem, 6vw, 6.5rem);
+        font-weight: 600;
+        line-height: 1.15;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .demo-text .new {
+        display: inline-block;
+        animation: demo-letter 0.35s ease-out;
+        color: #ff8a8d;
+        animation-fill-mode: both;
+      }
+      @keyframes demo-letter {
+        from {
+          transform: translateY(0.25em) scale(1.3);
+          opacity: 0;
+        }
+        to {
+          transform: none;
+          opacity: 1;
+          color: inherit;
+        }
+      }
+      .caret {
+        display: inline-block;
+        width: 0.07em;
+        height: 0.95em;
+        margin-left: 0.04em;
+        background: var(--accent);
+        vertical-align: -0.12em;
+        animation: demo-blink 1s steps(1) infinite;
+      }
+      @keyframes demo-blink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .demo-hint {
+        color: #666;
+        font-size: 0.8rem;
+        text-align: center;
+        transition: opacity 1s;
+      }
+      .demo-hint.faded {
+        opacity: 0;
+      }
+      @media (orientation: portrait) {
+        #demoView {
+          padding: 1.5rem;
+        }
+        .demo-stage {
+          flex-direction: column;
+          justify-content: center;
+        }
+        .demo-text {
+          flex: none;
+          align-self: stretch;
+          text-align: center;
+        }
+      }
       .hidden {
         display: none !important;
       }
@@ -232,6 +389,36 @@
   </head>
 
   <body>
+    <!-- DEMO (full-window view for recording) -->
+    <div id="demoView" class="hidden">
+      <div class="demo-controls">
+        <button id="demoConnect">connect ring</button>
+        <button id="demoClear">clear text</button>
+        <button id="demoFullscreen">fullscreen</button>
+        <button id="demoExit">exit demo</button>
+      </div>
+      <div
+        id="demoTitle"
+        class="demo-title"
+        contenteditable="true"
+        spellcheck="false"
+      ></div>
+      <div class="demo-stage">
+        <div class="demo-pad">
+          <div id="demoPadSlot"></div>
+          <div id="demoPop"></div>
+        </div>
+        <div class="demo-text">
+          <div><span id="demoText"></span><span class="caret"></span></div>
+        </div>
+      </div>
+      <div id="demoHint" class="demo-hint">
+        Esc to exit · Backspace removes a letter · Delete clears the text ·
+        hover the top-right corner for controls · click the top-left to add
+        a title
+      </div>
+    </div>
+
     <nav>
       <a href="../../">home</a> · <a href="../ring/">ring</a>
     </nav>
@@ -267,6 +454,7 @@
         <div class="row tabs" style="margin-bottom: 0.8rem">
           <button id="collectTab" class="active">collect</button>
           <button id="testTab">test</button>
+          <button id="demoTab" title="full-window view for recording">demo</button>
           <span id="datasetStats" class="status"></span>
         </div>
 

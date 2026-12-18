@@ -2,8 +2,11 @@ import Device, { SendMessagesCallback } from "../../Device.ts";
 import { createConsole } from "../../utils/Console.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
-import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
 import { float32ArrayToWav } from "./AudioUtils.ts";
+import {
+  createMicrophonePlayer,
+  loadMicrophonePlayer,
+} from "./MicrophonePlayer.ts";
 
 import * as _alawmulaw from "alawmulaw";
 import { enumToArrayBuffer } from "../../utils/ParseUtils.ts";
@@ -16,6 +19,22 @@ const alawmulaw = (_alawmulaw as any).default ?? _alawmulaw;
 const { mulaw } = alawmulaw;
 
 const _console = createConsole("MicrophoneManager", { log: false });
+
+/** resamples by `ratio` (output rate / input rate), linearly: cheap, and fine for speech */
+function resampleLinear(samples: Float32Array, ratio: number) {
+  const output = new Float32Array(
+    Math.max(1, Math.round(samples.length * ratio)),
+  );
+  const step = 1 / ratio;
+  for (let i = 0; i < output.length; i++) {
+    const position = i * step;
+    const index = Math.floor(position);
+    const a = samples[Math.min(index, samples.length - 1)];
+    const b = samples[Math.min(index + 1, samples.length - 1)];
+    output[i] = a + (b - a) * (position - index);
+  }
+  return output;
+}
 
 export const MicrophoneSensorTypes = ["microphone"] as const;
 export type MicrophoneSensorType = (typeof MicrophoneSensorTypes)[number];
@@ -160,11 +179,7 @@ class MicrophoneManager {
     this.#microphoneStatus = newMicrophoneStatus;
     _console.log(`updated microphoneStatus to "${this.microphoneStatus}"`);
 
-    this.#pendingBufferSources.forEach((bufferSource) => {
-      bufferSource.stop();
-      bufferSource.disconnect();
-    });
-    this.#pendingBufferSources.length = 0;
+    this.#clearPlayback();
 
     // every status change restarts the device's sample index at 0
     this.#nextSampleIndex = undefined;
@@ -252,7 +267,7 @@ class MicrophoneManager {
         this.start(sendImmediately);
         break;
       case "streaming":
-        this.stop(sendImmediately);
+        this.stop(undefined, sendImmediately);
         break;
     }
   }
@@ -366,8 +381,18 @@ class MicrophoneManager {
         break;
     }
 
+    if (this.#gain != 1) {
+      const gain = this.#gain;
+      for (let i = 0; i < samples.length; i++) {
+        const sample = samples[i] * gain;
+        samples[i] = sample > 1 ? 1 : sample < -1 ? -1 : sample; // (stays in [-1, 1]: loud parts clip)
+      }
+    }
+
     _console.log("samples", samples);
 
+    // (the first packet after a status change: the device's index restarted, so a pause can only be timed)
+    const isIndexRestart = this.#nextSampleIndex == undefined;
     const skippedSamples = this.#getSkippedSamples(firstSampleIndex);
     if (skippedSamples > 0) {
       _console.log(
@@ -378,64 +403,19 @@ class MicrophoneManager {
     this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
 
     if (this.#isRecording && this.#microphoneRecordingData) {
-      // only fill gaps that happen during a recording - not the time before its first packet
-      if (skippedSamples > 0 && this.#microphoneRecordingData.length > 0) {
-        _console.log(`adding ${skippedSamples} samples of silence`);
-        this.#microphoneRecordingData.push(new Float32Array(skippedSamples)); // silence
-      }
-      this.#microphoneRecordingData.push(samples);
+      this.#addRecordingSamples(samples, skippedSamples, isIndexRestart);
     }
 
-    if (this.#audioContext) {
-      if (this.#gainNode) {
-        const audioBuffer = this.#audioContext.createBuffer(
-          1,
-          samples.length,
-          Number(this.sampleRate!),
+    if (this.#audioContext && this.#gainNode) {
+      if (this.#player) {
+        // (a copy: the samples also go to the microphoneData event and recordings)
+        const copy = samples.slice();
+        this.#player.port.postMessage(
+          { samples: copy, sampleRate: Number(this.sampleRate!) },
+          [copy.buffer],
         );
-        audioBuffer.getChannelData(0).set(samples);
-
-        const bufferSource = this.#audioContext.createBufferSource();
-        bufferSource.onended = () => {
-          bufferSource.disconnect();
-          this.#pendingBufferSources.splice(
-            this.#pendingBufferSources.indexOf(bufferSource),
-            1,
-          );
-        };
-        bufferSource.buffer = audioBuffer;
-
-        const channelData = audioBuffer.getChannelData(0);
-        const sampleRate = Number(this.sampleRate!);
-
-        if (this.#applyFade) {
-          for (let i = 0; i < this.#fadeDuration * sampleRate; i++) {
-            channelData[i] *= i / (this.#fadeDuration * sampleRate);
-          }
-
-          for (
-            let i = channelData.length - 1;
-            i >= channelData.length - this.#fadeDuration * sampleRate;
-            i--
-          ) {
-            channelData[i] *=
-              (channelData.length - i) / (this.#fadeDuration * sampleRate);
-          }
-        }
-
-        bufferSource.connect(this.#gainNode!);
-
-        const now = this.#audioContext.currentTime;
-
-        if (
-          this.#playbackTime < now + this.#minLead ||
-          this.#playbackTime > now + this.#maxLead
-        ) {
-          this.#playbackTime = now + this.#targetLead;
-        }
-        bufferSource.start(this.#playbackTime);
-        this.#pendingBufferSources.push(bufferSource);
-        this.#playbackTime += audioBuffer.duration;
+      } else {
+        this.#scheduleBufferSource(samples);
       }
     }
 
@@ -445,6 +425,61 @@ class MicrophoneManager {
       bitDepth: this.bitDepth!,
       skippedSamples,
     });
+  }
+  /**
+   * Fallback playback (no AudioWorklet): a node per packet, each starting where the last one ends, about
+   * #targetLead ahead (re-anchored when that drifts outside #minLead..#maxLead)
+   */
+  #scheduleBufferSource(samples: Float32Array) {
+    const audioContext = this.#audioContext!;
+    const audioBuffer = audioContext.createBuffer(
+      1,
+      samples.length,
+      Number(this.sampleRate!),
+    );
+    audioBuffer.getChannelData(0).set(samples);
+
+    const bufferSource = audioContext.createBufferSource();
+    bufferSource.onended = () => {
+      bufferSource.disconnect();
+      this.#pendingBufferSources.splice(
+        this.#pendingBufferSources.indexOf(bufferSource),
+        1,
+      );
+    };
+    bufferSource.buffer = audioBuffer;
+
+    const channelData = audioBuffer.getChannelData(0);
+    const sampleRate = Number(this.sampleRate!);
+
+    if (this.#applyFade) {
+      for (let i = 0; i < this.#fadeDuration * sampleRate; i++) {
+        channelData[i] *= i / (this.#fadeDuration * sampleRate);
+      }
+
+      for (
+        let i = channelData.length - 1;
+        i >= channelData.length - this.#fadeDuration * sampleRate;
+        i--
+      ) {
+        channelData[i] *=
+          (channelData.length - i) / (this.#fadeDuration * sampleRate);
+      }
+    }
+
+    bufferSource.connect(this.#gainNode!);
+
+    const now = audioContext.currentTime;
+
+    if (
+      this.#playbackTime < now + this.#minLead ||
+      this.#playbackTime > now + this.#maxLead
+    ) {
+      this.#playbackTime = now + this.#targetLead;
+    }
+    bufferSource.start(this.#playbackTime);
+    this.#pendingBufferSources.push(bufferSource);
+    this.#playbackTime += audioBuffer.duration;
   }
   get #bytesPerSample() {
     switch (this.bitDepth) {
@@ -648,30 +683,85 @@ class MicrophoneManager {
   get audioContext() {
     return this.#audioContext;
   }
+  /**
+   * Where the microphone plays (through gainNode, then mediaStreamDestination). Assigning another context replaces
+   * gainNode and mediaStreamDestination with new ones (nodes can't be shared between contexts)
+   */
   set audioContext(newAudioContext) {
     if (this.#audioContext == newAudioContext) {
       _console.log("redundant audioContext assignment", this.#audioContext);
       return;
     }
 
+    // the previous context's nodes
+    this.#clearPlayback();
+    if (this.#player) {
+      this.#player.port.postMessage({ close: true });
+      this.#player.disconnect();
+      this.#player = undefined;
+    }
+    if (this.#mediaStreamDestination) {
+      this.#mediaStreamDestination.disconnect();
+      this.#mediaStreamDestination = undefined;
+    }
+    if (this.#gainNode) {
+      this.#gainNode.disconnect();
+      this.#gainNode = undefined;
+    }
+
     this.#audioContext = newAudioContext;
 
     _console.log("assigned new audioContext", this.#audioContext);
-    if (this.#audioContext) {
-      this.#playbackTime = this.#audioContext.currentTime;
-    } else {
-      if (this.#mediaStreamDestination) {
-        this.#mediaStreamDestination.disconnect();
-        this.#mediaStreamDestination = undefined;
-      }
-      if (this.#gainNode) {
-        this.#gainNode.disconnect();
-        this.#gainNode = undefined;
-      }
+    if (newAudioContext) {
+      this.#playbackTime = newAudioContext.currentTime;
+      // (until it's loaded, or if it can't be, packets are played with AudioBufferSourceNodes)
+      loadMicrophonePlayer(newAudioContext).then((canUsePlayer) => {
+        if (!canUsePlayer || this.#audioContext != newAudioContext) {
+          return;
+        }
+        this.#player = createMicrophonePlayer(newAudioContext);
+        if (this.#gainNode) {
+          this.#player.connect(this.#gainNode);
+        }
+        _console.log("using the microphone player");
+      });
     }
   }
 
+  /** the AudioWorkletNode playing the samples (see MicrophonePlayer.ts) */
+  #player?: AudioWorkletNode;
+  /** drops what's waiting to be played (eg the microphone stopped) */
+  #clearPlayback() {
+    this.#pendingBufferSources.forEach((bufferSource) => {
+      bufferSource.stop();
+      bufferSource.disconnect();
+    });
+    this.#pendingBufferSources.length = 0;
+    this.#player?.port.postMessage({ reset: true });
+  }
+
+  #gain = 1;
+  /**
+   * Multiplies every sample as it's received (default 1, eg 4 for a quiet microphone), so everything gets it: the
+   * microphoneData event's samples, recordings and playback. Samples stay in [-1, 1], so loud parts clip.
+   * gainNode is separate and only changes playback (it needs an audioContext): the two multiply
+   */
+  get gain() {
+    return this.#gain;
+  }
+  set gain(newGain: number) {
+    _console.assertWithError(
+      Number.isFinite(newGain) && newGain >= 0,
+      `microphone gain must be a number 0 or more (got ${newGain})`,
+    );
+    this.#gain = newGain;
+  }
+
   #gainNode?: GainNode;
+  /**
+   * Playback only (the audioContext's output, mediaStreamDestination): changes how loud it plays, not the samples
+   * (see gain for that). Needs an audioContext
+   */
   get gainNode() {
     _console.assertWithError(
       this.#audioContext,
@@ -680,6 +770,7 @@ class MicrophoneManager {
     if (!this.#gainNode) {
       _console.log("creating gainNode...");
       this.#gainNode = this.#audioContext!.createGain();
+      this.#player?.connect(this.#gainNode);
       _console.log("created gainNode", this.#gainNode);
     }
     return this.#gainNode;
@@ -709,12 +800,62 @@ class MicrophoneManager {
     return this.#isRecording;
   }
   #microphoneRecordingData?: Float32Array[];
+  /** the recording's rate: the rate of its first samples (later samples at another rate are resampled to it) */
+  #recordingSampleRate?: number;
+  #recordingLength = 0;
+  /** when the last recorded packet arrived (ms), to time a pause in the microphone */
+  #recordingLastPacketTime?: number;
+  #addRecordingSamples(
+    samples: Float32Array,
+    skippedSamples: number,
+    isIndexRestart: boolean,
+  ) {
+    const data = this.#microphoneRecordingData!;
+    const sampleRate = Number(this.sampleRate!);
+    const now = performance.now();
+    if (this.#recordingSampleRate == undefined) {
+      this.#recordingSampleRate = sampleRate;
+    }
+    const recordingSampleRate = this.#recordingSampleRate;
+    const rateRatio = recordingSampleRate / sampleRate;
+
+    // only gaps that happen during a recording are filled - not the time before its first packet
+    if (data.length > 0) {
+      let silentSamples = Math.round(skippedSamples * rateRatio);
+      if (isIndexRestart && this.#recordingLastPacketTime != undefined) {
+        // the microphone was stopped (or changed mode) and started again: keep the pause, so the recording lasts
+        // as long as it ran (and stays in sync with eg a camera recording)
+        const pauseSeconds =
+          (now - this.#recordingLastPacketTime) / 1000 -
+          samples.length / sampleRate;
+        silentSamples = Math.max(
+          silentSamples,
+          Math.round(pauseSeconds * recordingSampleRate),
+        );
+      }
+      if (silentSamples > 0) {
+        _console.log(`adding ${silentSamples} samples of silence`);
+        data.push(new Float32Array(silentSamples));
+        this.#recordingLength += silentSamples;
+      }
+    }
+    const recordingSamples =
+      sampleRate == recordingSampleRate
+        ? samples
+        : resampleLinear(samples, rateRatio);
+    data.push(recordingSamples);
+    this.#recordingLength += recordingSamples.length;
+    this.#recordingLastPacketTime = now;
+  }
   startRecording() {
     if (this.isRecording) {
       _console.log("already recording microphone");
       return;
     }
     this.#microphoneRecordingData = [];
+    this.#recordingSampleRate = undefined;
+    this.#recordingLength = 0;
+    this.#recordingLastPacketTime = undefined;
     this.#isRecording = true;
     this.#dispatchEvent("isRecordingMicrophone", {
       isRecordingMicrophone: this.isRecording,
@@ -735,12 +876,16 @@ class MicrophoneManager {
         "parsing microphone data...",
         this.#microphoneRecordingData.length,
       );
-      const arrayBuffer = concatenateArrayBuffers(
-        ...this.#microphoneRecordingData,
-      );
-      const samples = new Float32Array(arrayBuffer);
+      // (one copy into the final array; the chunks are let go before the WAV is made)
+      const samples = new Float32Array(this.#recordingLength);
+      let offset = 0;
+      for (const chunk of this.#microphoneRecordingData) {
+        samples.set(chunk, offset);
+        offset += chunk.length;
+      }
+      this.#microphoneRecordingData = undefined;
 
-      const blob = float32ArrayToWav(samples, Number(this.sampleRate)!, 1);
+      const blob = float32ArrayToWav(samples, this.#recordingSampleRate!, 1);
       this.#dispatchEvent("microphoneRecording", {
         get url() {
           if (!this._url) {
@@ -749,7 +894,11 @@ class MicrophoneManager {
           return this._url;
         },
         samples,
-        configuration: structuredClone(this.microphoneConfiguration),
+        configuration: {
+          ...structuredClone(this.microphoneConfiguration),
+          // (the recording's rate: the one it started with)
+          sampleRate: String(this.#recordingSampleRate) as MicrophoneSampleRate,
+        },
         blob,
       });
     }

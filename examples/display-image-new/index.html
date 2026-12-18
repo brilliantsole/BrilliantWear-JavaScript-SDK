@@ -59,6 +59,37 @@
       .camera {
         align-items: flex-end;
       }
+      #uploadsSummary,
+      #uploadsTable {
+        font-family: ui-monospace, monospace;
+        font-size: 0.9rem;
+      }
+      #uploadsSummary {
+        white-space: pre-line;
+      }
+      .controls label.inline {
+        flex-direction: row;
+        align-items: center;
+        gap: 0.3rem;
+      }
+      #compareCount {
+        width: 3.5rem;
+      }
+      .note {
+        color: #a60;
+      }
+      #uploadsTable {
+        border-collapse: collapse;
+      }
+      #uploadsTable th,
+      #uploadsTable td {
+        text-align: left;
+        padding: 0.15rem 0.75rem 0.15rem 0;
+        border-bottom: 1px solid #8884;
+      }
+      #uploadsTable tr.compressed td:nth-child(3) {
+        color: #2a7;
+      }
       body.dragging {
         outline: 4px dashed #4a90e2;
         outline-offset: -4px;
@@ -171,6 +202,10 @@
         &nbsp;
         <button id="toggleStream" disabled>stream</button>
       </label>
+      <label title="draw every streamed frame with the same colors (the palette never changes)">
+        <span>lock colors</span>
+        <input id="lockColors" type="checkbox" disabled />
+      </label>
     </div>
 
     <p>
@@ -195,5 +230,35 @@
         <figcaption>camera</figcaption>
       </figure>
     </div>
+
+    <h2>Uploads</h2>
+    <div class="controls" style="align-items: center">
+      <label class="inline">
+        <input id="compressUploads" type="checkbox" checked />
+        compress uploads
+      </label>
+      <button id="reupload">send the image again</button>
+      <span>
+        <button id="compareUploads">compare</button>
+        <label class="inline"
+          ><input id="compareCount" type="number" min="1" max="20" value="3" /> × each way</label
+        >
+      </span>
+      <button id="clearUploads">clear</button>
+    </div>
+    <p id="uploadsNote" class="note"></p>
+    <p id="uploadsSummary"></p>
+    <table id="uploadsTable">
+      <thead>
+        <tr>
+          <th>sent as</th>
+          <th>size</th>
+          <th>sent</th>
+          <th>time</th>
+          <th>speed (of the image)</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
   </body>
 </html>

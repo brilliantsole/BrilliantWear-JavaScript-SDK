@@ -219,7 +219,7 @@ const draw = async () => {
     if (isThinking) {
       text += " (Thinking...)";
     }
-    await displayCanvasHelper.drawSpritesString(
+    await displayCanvasHelper.drawSpriteText(
       0,
       0,
       text,

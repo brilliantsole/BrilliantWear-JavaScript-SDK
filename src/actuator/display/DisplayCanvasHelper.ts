@@ -34,6 +34,8 @@ import {
   isDirectionHorizontal,
   isDirectionPositive,
   PartialDisplayContextState,
+  getDefaultColorIndices,
+  getDefaultColors,
 } from "./DisplayContextState.ts";
 import DisplayContextStateHelper from "./DisplayContextStateHelper.ts";
 import {
@@ -53,6 +55,9 @@ import {
   selectSpriteSheetPalette,
   serializeColors,
   serializeOpacities,
+  DrawSpriteTextOptions,
+  getDrawSpriteTextOptions,
+  drawSpriteTextWithHighlights,
 } from "./DisplayManagerInterface.ts";
 import {
   assertValidColor,
@@ -103,6 +108,8 @@ import {
 import { wait } from "../../utils/Timer.ts";
 import {
   DisplayContextCommand,
+  DisplayPaletteCommandType,
+  DisplayPaletteCommandTypes,
   parseDisplayContextCommands,
   serializeContextState,
   serializeDisplayContextCommand,
@@ -114,10 +121,11 @@ import {
   DisplaySpriteSheet,
   DisplaySpriteSheetPalette,
   getSpriteLinesMetrics,
+  getSpriteLinesLineHeight,
   parseSpriteSheet,
   serializeSpriteSheet,
-  stringToSpriteLines,
-  stringToSpriteLinesMetrics,
+  textToSpriteLines,
+  textToSpriteLinesMetrics,
   isSpriteOp,
   layoutExpandedSpriteLine,
   verifySpriteSheet,
@@ -823,14 +831,24 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
   ) {
     const { displayContextCommands } = event.message;
     _console.log("onDeviceDisplayContextCommands", displayContextCommands);
-    this.#onSentContextCommands();
+    // like the device: colors sent with a show change when it's ready (with the frame), colors sent without one now.
+    // A message without colors (eg the first part of a frame) changes none
+    const types = displayContextCommands.map((command) => command.type);
+    if (types.includes("show") || types.includes("clear")) {
+      return;
+    }
+    this.#onSentContextCommands(
+      types.some((type) => DisplayPaletteCommandTypes.includes(type as DisplayPaletteCommandType)),
+    );
   }
 
-  #onSentContextCommands() {
+  #onSentContextCommands(flushPalette = true) {
     let redraw = false;
-    redraw ||= this.#flushColors();
-    redraw ||= this.#flushOpacities();
-    redraw ||= this.#flushBrightness();
+    if (flushPalette) {
+      redraw = this.#flushColors() || redraw;
+      redraw = this.#flushOpacities() || redraw;
+    }
+    redraw = this.#flushBrightness() || redraw; // (each flushed, even once one has)
     _console.log("onSentContextCommands", { redraw });
     if (redraw) {
       this.#drawFrontDrawStack();
@@ -865,14 +883,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#numberOfColors = newNumberOfColors;
     // _console.log({ numberOfColors: this.numberOfColors });
 
-    this.#colors = new Array(this.numberOfColors).fill("#000000");
+    this.#colors = getDefaultColors(this.numberOfColors);
     this.#opacities = new Array(this.numberOfColors).fill(1);
-    this.contextState.bitmapColorIndices = new Array(this.numberOfColors).fill(
-      0,
-    );
-    this.contextState.spriteColorIndices = new Array(this.numberOfColors).fill(
-      0,
-    );
+    this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
+    this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
 
     this.#dispatchEvent("numberOfColors", {
       numberOfColors: this.numberOfColors,
@@ -910,7 +924,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     return true;
   }
   #resetColors() {
-    this.#colors.length = 0;
+    this.#colors = getDefaultColors(this.numberOfColors);
     this.#pendingColors.length = 0;
   }
   async #updateDeviceColors(sendImmediately?: boolean, updateSelf?: boolean) {
@@ -1678,6 +1692,18 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     }
     this.#onContextStateUpdate(differences);
   }
+  /**
+   * Fill each shape's box with the background color (selectBackgroundColor) before drawing it. For text (drawSprites,
+   * drawSpriteText) the box is the whole text block: as wide as its widest line, as tall as its lines, eg a highlight
+   * or label behind it. Not inside a sprite (startSprite...endSprite): there, draw a rectangle behind the text instead.
+   *
+   * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+   * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+   * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+   * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+   * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+   * @example setColor(2, "#2050c0"); selectBackgroundColor(2); setFillBackground(true); selectSpriteColor(0, 2)
+   */
   @ForwardToDeviceIfClient(2)
   async setFillBackground(
     fillBackground: boolean,
@@ -2600,7 +2626,7 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
 
   @ForwardToDeviceIfClient(1)
   async resetSpriteColors(sendImmediately?: boolean, isSending?: boolean) {
-    const spriteColorIndices = new Array(this.numberOfColors).fill(0);
+    const spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
     const differences = this.#contextStateHelper.update({
       spriteColorIndices,
     });
@@ -2722,6 +2748,10 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     this.#onContextStateUpdate(differences);
   }
 
+  /**
+   * The distance between lines of sprites (px). 0 (the default): each drawSprites uses its sheets' own line height,
+   * applied and put back for that draw (a few bytes per frame). Set it once to avoid that for text drawn every frame
+   */
   @ForwardToDeviceIfClient(2)
   async setSpritesLineHeight(
     spritesLineHeight: number,
@@ -5439,13 +5469,17 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     sendImmediately?: boolean,
     isSending?: boolean,
   ) {
-    _console.assertWithError(
-      this.contextState.spritesLineHeight > 0,
-      `spritesLineHeight must be >0`,
-    );
     assertValidSpriteLines(this, spriteLines);
 
     const contextState = structuredClone(this.contextState);
+    if (contextState.spritesLineHeight == 0) {
+      // 0 (the default): the line height of the sheets drawn from, for just this draw (as the device does)
+      contextState.spritesLineHeight = getSpriteLinesLineHeight(spriteLines, this.spriteSheets, contextState);
+      _console.assertWithError(
+        contextState.spritesLineHeight > 0,
+        "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight",
+      );
+    }
     this.#addSpritesDrawWeight(spriteLines, contextState);
     this.#drawSpritesToCanvas(offsetX, offsetY, spriteLines, contextState);
 
@@ -5486,42 +5520,75 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       isSending,
     );
   }
+  /**
+   * Draws text with the uploaded sprite sheets, at (offsetX, offsetY) by the current alignment.
+   * @example drawSpriteText(320, 200, "Hello", { colorIndex: 1, maxLineBreadth: 600 })
+   * The 4th argument is an options object (DrawSpriteTextOptions), or the original requireAll (then maxLineBreadth
+   * and separators).
+   *
+   * Line height: the sheets' own unless setSpritesLineHeight set one, and colorIndex: for this text only. Both are
+   * applied and put back, a few bytes per frame. For text drawn every frame, set them once by hand
+   * (setSpritesLineHeight, selectSpriteColor): they stay set, so later frames send nothing extra
+   */
   @ForwardToDeviceIfClient(7)
-  async drawSpritesString(
+  async drawSpriteText(
     offsetX: number,
     offsetY: number,
     string: string,
-    requireAll?: boolean,
+    requireAllOrOptions?: boolean | DrawSpriteTextOptions,
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
     isSending?: boolean,
   ) {
-    _console.log("drawSpritesString", { offsetX, offsetY, string, isSending });
-    const spriteLines = this.stringToSpriteLines(
+    _console.log("drawSpriteText", { offsetX, offsetY, string, isSending });
+    const options = getDrawSpriteTextOptions(this, requireAllOrOptions, maxLineBreadth, separators);
+    if (options.highlights?.length) {
+      await drawSpriteTextWithHighlights(
+        this,
+        offsetX,
+        offsetY,
+        string,
+        options,
+        this.#isDrawingBlankSprite,
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    const spriteLines = this.textToSpriteLines(
       string,
-      requireAll,
-      maxLineBreadth,
-      separators,
+      options.requireAll,
+      options.maxLineBreadth,
+      options.separators,
       isSending,
     );
-    await this.drawSprites(
-      offsetX,
-      offsetY,
-      spriteLines,
-      sendImmediately,
-      isSending,
+    const { colorIndex } = options;
+    const previousColorIndex = this.contextState.spriteColorIndices[1];
+    if (colorIndex == undefined || colorIndex == previousColorIndex) {
+      await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+      return;
+    }
+    _console.assertWithError(
+      !this.#isDrawingBlankSprite,
+      "colorIndex can't be used while defining a sprite: use selectSpriteColor",
     );
+    // glyph color 1 -> colorIndex for this text only (queued together, before awaiting any)
+    await Promise.all([
+      this.selectSpriteColor(1, colorIndex, false, isSending),
+      this.drawSprites(offsetX, offsetY, spriteLines, false, isSending),
+      this.selectSpriteColor(1, previousColorIndex, sendImmediately, isSending),
+    ]);
   }
   @ForwardToDeviceIfClient(4)
-  stringToSpriteLines(
+  textToSpriteLines(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
     isSending?: boolean,
   ): DisplaySpriteLines {
-    return stringToSpriteLines(
+    return textToSpriteLines(
       string,
       this.spriteSheets,
       this.contextState,
@@ -5531,14 +5598,14 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
     );
   }
   @ForwardToDeviceIfClient(4)
-  stringToSpriteLinesMetrics(
+  textToSpriteLinesMetrics(
     string: string,
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
     isSending?: boolean,
   ) {
-    return stringToSpriteLinesMetrics(
+    return textToSpriteLinesMetrics(
       string,
       this.spriteSheets,
       this.contextState,
@@ -5546,6 +5613,19 @@ class DisplayCanvasHelper implements DisplayManagerInterface {
       maxLineBreadth,
       separators,
     );
+  }
+
+  /** @deprecated renamed drawSpriteText */
+  drawSpritesString(...args: Parameters<DisplayCanvasHelper["drawSpriteText"]>) {
+    return this.drawSpriteText(...args);
+  }
+  /** @deprecated renamed textToSpriteLines */
+  stringToSpriteLines(...args: Parameters<DisplayCanvasHelper["textToSpriteLines"]>) {
+    return this.textToSpriteLines(...args);
+  }
+  /** @deprecated renamed textToSpriteLinesMetrics */
+  stringToSpriteLinesMetrics(...args: Parameters<DisplayCanvasHelper["textToSpriteLinesMetrics"]>) {
+    return this.textToSpriteLinesMetrics(...args);
   }
 
   // BRIGHTNESS

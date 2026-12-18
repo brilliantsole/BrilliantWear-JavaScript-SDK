@@ -81,7 +81,22 @@ declare class MicrophoneManager {
     static AssertValidMicrophoneConfigurationTypeEnum(microphoneConfigurationTypeEnum: number): void;
     parseMessage(messageType: MicrophoneMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     get audioContext(): AudioContext | undefined;
+    /**
+     * Where the microphone plays (through gainNode, then mediaStreamDestination). Assigning another context replaces
+     * gainNode and mediaStreamDestination with new ones (nodes can't be shared between contexts)
+     */
     set audioContext(newAudioContext: AudioContext | undefined);
+    /**
+     * Multiplies every sample as it's received (default 1, eg 4 for a quiet microphone), so everything gets it: the
+     * microphoneData event's samples, recordings and playback. Samples stay in [-1, 1], so loud parts clip.
+     * gainNode is separate and only changes playback (it needs an audioContext): the two multiply
+     */
+    get gain(): number;
+    set gain(newGain: number);
+    /**
+     * Playback only (the audioContext's output, mediaStreamDestination): changes how loud it plays, not the samples
+     * (see gain for that). Needs an audioContext
+     */
     get gainNode(): GainNode;
     get mediaStreamDestination(): MediaStreamAudioDestinationNode;
     get isRecording(): boolean;

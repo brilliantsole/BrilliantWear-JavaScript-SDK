@@ -23,6 +23,16 @@ export type DeviceType = (typeof DeviceTypes)[number];
 export const Sides = ["left", "right"] as const;
 export type Side = (typeof Sides)[number];
 
+/**
+ * What the device says about charging (the "isCharging" message's byte):
+ * - "notCharging" (0), "charging" (1)
+ * - "notSupported" (2): the device can't tell whether it's charging (eg no charger chip it can ask)
+ * - "unknown" (3): it can tell, but doesn't know yet (eg its charger chip hasn't answered). Also the value before the
+ *   device has said anything
+ */
+export const ChargingStatuses = ["notCharging", "charging", "notSupported", "unknown"] as const;
+export type ChargingStatus = (typeof ChargingStatuses)[number];
+
 export const MinNameLength = 2;
 export const MaxNameLength = 30;
 
@@ -44,7 +54,7 @@ export const InformationEventTypes = InformationMessageTypes;
 export type InformationEventType = (typeof InformationEventTypes)[number];
 
 export interface InformationEventMessages {
-  isCharging: { isCharging: boolean };
+  isCharging: { isCharging: boolean; chargingStatus: ChargingStatus };
   getBatteryCurrent: { batteryCurrent: number };
   getMtu: { mtu: number };
   getId: { id: string };
@@ -78,15 +88,22 @@ class InformationManager {
 
   // PROPERTIES
 
-  #isCharging = false;
-  get isCharging() {
-    return this.#isCharging;
+  #chargingStatus: ChargingStatus = "unknown";
+  /** whether it's charging, or "notSupported" if the device can't tell, or "unknown" if it doesn't know yet */
+  get chargingStatus() {
+    return this.#chargingStatus;
   }
-  #updateIsCharging(updatedIsCharging: boolean) {
-    _console.assertTypeWithError(updatedIsCharging, "boolean");
-    this.#isCharging = updatedIsCharging;
-    _console.log({ isCharging: this.#isCharging });
-    this.#dispatchEvent("isCharging", { isCharging: this.#isCharging });
+  /** true only while it's charging (false if the device can't tell: see chargingStatus) */
+  get isCharging() {
+    return this.#chargingStatus == "charging";
+  }
+  #updateChargingStatus(updatedChargingStatus: ChargingStatus) {
+    this.#chargingStatus = updatedChargingStatus;
+    _console.log({ chargingStatus: this.#chargingStatus });
+    this.#dispatchEvent("isCharging", {
+      isCharging: this.isCharging,
+      chargingStatus: this.#chargingStatus,
+    });
   }
 
   #batteryCurrent!: number;
@@ -305,9 +322,10 @@ class InformationManager {
 
     switch (messageType) {
       case "isCharging":
-        const isCharging = Boolean(dataView.getUint8(0));
-        _console.log({ isCharging });
-        this.#updateIsCharging(isCharging);
+        // (a value newer firmware might add counts as "unknown")
+        const chargingStatus = ChargingStatuses[dataView.getUint8(0)] ?? "unknown";
+        _console.log({ chargingStatus });
+        this.#updateChargingStatus(chargingStatus);
         break;
       case "getBatteryCurrent":
         const batteryCurrent = dataView.getFloat32(0, true);

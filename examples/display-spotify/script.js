@@ -207,7 +207,7 @@ const draw = async () => {
             ? currentLyric.line
             : currentLyric.line + " ";
 
-        currentLyricMetrics = displayCanvasHelper.stringToSpriteLinesMetrics(
+        currentLyricMetrics = displayCanvasHelper.textToSpriteLinesMetrics(
           currentLyricLine,
           false,
           maxLyricWidth,
@@ -222,7 +222,7 @@ const draw = async () => {
             ? nextLyric.line
             : nextLyric.line + " ";
 
-        const nextLyricMetrics = displayCanvasHelper.stringToSpriteLinesMetrics(
+        const nextLyricMetrics = displayCanvasHelper.textToSpriteLinesMetrics(
           nextLyricLine,
           false,
           maxLyricWidth,
@@ -238,7 +238,7 @@ const draw = async () => {
             : nextNextLyric.line + " ";
 
         const nextNextLyricMetrics =
-          displayCanvasHelper.stringToSpriteLinesMetrics(
+          displayCanvasHelper.textToSpriteLinesMetrics(
             nextNextLyricLine,
             false,
             maxLyricWidth,
@@ -302,7 +302,7 @@ const draw = async () => {
 
         drawCurrentLyric = () => {
           console.log("drawCurrentLyric");
-          displayCanvasHelper.drawSpritesString(
+          displayCanvasHelper.drawSpriteText(
             lyricX,
             currentLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
             currentLyricLine,
@@ -320,7 +320,7 @@ const draw = async () => {
 
           drawNextLyric = () => {
             console.log("drawNextLyric");
-            displayCanvasHelper.drawSpritesString(
+            displayCanvasHelper.drawSpriteText(
               lyricX,
               nextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextLyricLine,
@@ -340,7 +340,7 @@ const draw = async () => {
 
           drawNextNextLyric = () => {
             console.log("drawNextNextLyric");
-            displayCanvasHelper.drawSpritesString(
+            displayCanvasHelper.drawSpriteText(
               lyricX,
               nextNextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextNextLyricLine,
@@ -445,7 +445,7 @@ const draw = async () => {
           lastTrackStringOffsetXUpdate = now;
         }
       }
-      displayCanvasHelper.drawSpritesString(
+      displayCanvasHelper.drawSpriteText(
         imageHeight + imagePadding - trackStringOffsetX,
         displayCanvasHelper.height - timelineHeight - 10,
         trackString,
@@ -870,7 +870,7 @@ const setSpotifyState = async (newSpotifyState) => {
 
       trackString = `${trackName} - ${artistName}`;
       trackMetrics =
-        displayCanvasHelper.stringToSpriteLinesMetrics(trackString);
+        displayCanvasHelper.textToSpriteLinesMetrics(trackString);
       trackStringOffsetX = 0;
       lastTrackStringOffsetXUpdate = Date.now() + 1000;
 

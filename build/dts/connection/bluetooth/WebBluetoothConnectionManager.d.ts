@@ -22,6 +22,10 @@ declare class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
     disconnect(): Promise<boolean>;
     writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
+    /**
+     * a device chosen before, not connected now. Whether it's in range is only known by trying (isInRange: the last
+     * attempt's result), so it doesn't stop reconnecting: the device may come back in range
+     */
     get canReconnect(): boolean;
     reconnect(): Promise<boolean>;
     remove(): void;

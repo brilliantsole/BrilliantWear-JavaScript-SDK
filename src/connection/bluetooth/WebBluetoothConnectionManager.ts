@@ -186,6 +186,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
 
       this.deviceMap.set(this.#device!, this);
 
+      this.isInRange = true;
       this.status = "connected";
 
       return true;
@@ -278,14 +279,11 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
       }
     }
   }
+  /**
+   * the characteristics' listeners and notifications. (The device's "gattserverdisconnected" listener stays while it's
+   * this connection's device - see the device setter - so a disconnection is always noticed)
+   */
   async #removeEventListeners() {
-    if (this.device) {
-      removeEventListeners(
-        this.device,
-        this.#boundBluetoothDeviceEventListeners,
-      );
-    }
-
     const promises = Array.from(this.#characteristics.keys()).map(
       (characteristicName) => {
         const characteristic = this.#characteristics.get(characteristicName)!;
@@ -397,8 +395,12 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     this.status = "notConnected";
   }
 
+  /**
+   * a device chosen before, not connected now. Whether it's in range is only known by trying (isInRange: the last
+   * attempt's result), so it doesn't stop reconnecting: the device may come back in range
+   */
   get canReconnect() {
-    return Boolean(this.server && !this.server.connected && this.isInRange);
+    return Boolean(this.server && !this.server.connected);
   }
   async reconnect() {
     const canContinue = await super.reconnect();
@@ -416,6 +418,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
 
     if (this.isConnected) {
       _console.log("successfully reconnected!");
+      this.isInRange = true;
       await this.#getServicesAndCharacteristics();
       this.status = "connected";
       return true;

@@ -31,6 +31,8 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isDisplayAvailable) {
     display.device = device;
+    if ("compressFiles" in device) device.compressFiles = compressUploadsCheckbox.checked;
+    renderUploads();
     updateSpriteSheet(); // the device's file size limit may differ
   }
 });
@@ -165,6 +167,7 @@ const cameraSelect = document.getElementById("cameraSelect");
 const mirrorCheckbox = document.getElementById("mirror");
 const takePictureButton = document.getElementById("takePicture");
 const toggleStreamButton = document.getElementById("toggleStream");
+const lockColorsCheckbox = document.getElementById("lockColors");
 
 /** @type {MediaStream | undefined} */
 let cameraStream;
@@ -177,6 +180,7 @@ const renderCamera = () => {
   takePictureButton.disabled = !cameraStream || isStreaming;
   toggleStreamButton.disabled = !cameraStream;
   toggleStreamButton.innerText = isStreaming ? "stop stream" : "stream";
+  lockColorsCheckbox.disabled = !cameraStream;
   video.classList.toggle("mirrored", mirrorCheckbox.checked);
 };
 
@@ -243,6 +247,27 @@ takePictureButton.addEventListener("click", async () => {
   replaceImage(await grabFrame());
   updateSpriteSheet();
 });
+
+// Each frame gets its own palette. Its colors are kept in the slots of the nearest of the last frame's (matchColors),
+// so the palette doesn't reshuffle between frames. "lock colors" goes further: every frame is drawn with the colors
+// the stream had when it was checked (colors), so the palette never changes (steadiest, but a new scene keeps old colors)
+/** @type {string[] | undefined} */
+let lockedColors;
+lockColorsCheckbox.addEventListener("input", () => {
+  lockedColors = lockColorsCheckbox.checked ? spriteSheet?.palettes[0]?.colors.slice() : undefined;
+});
+/** the palette options for the next stream frame */
+const getStreamColorOptions = () => {
+  if (!isStreaming) return {};
+  const previousColors = spriteSheet?.palettes[0]?.colors;
+  if (lockColorsCheckbox.checked) {
+    if (lockedColors?.length != settings.numberOfColors) {
+      lockedColors = previousColors?.length == settings.numberOfColors ? previousColors.slice() : undefined;
+    }
+    if (lockedColors) return { colors: lockedColors };
+  }
+  return previousColors ? { matchColors: previousColors } : {};
+};
 
 let streamFrames = 0;
 let streamStartTime = 0;
@@ -317,18 +342,20 @@ const buildAndDraw = async () => {
     transparent: settings.transparent, // mostly transparent pixels -> color 0 (the display's background)
     background: settings.background, // what semi-transparent pixels blend over
     maxFileLength, // bigger images are split into strips (sprites "image0", "image1"...) that each fit
+    ...getStreamColorOptions(), // while streaming: keep the colors in their slots (or locked)
   });
   buildTime = performance.now() - start;
 
   // one file the device can hold: upload it now, and just draw it from then on
   isUploaded = display.serializeSpriteSheet(newSpriteSheet).byteLength <= maxFileLength;
   if (isUploaded) {
-    await display.uploadSpriteSheet(newSpriteSheet);
+    await timeUpload("sheet", newSpriteSheet, () => display.uploadSpriteSheet(newSpriteSheet));
   }
   setStatus("");
   spriteSheet = newSpriteSheet;
   updateStats();
-  await display.draw(); // (resolves once the frame is drawn: on the device, when it's ready for the next)
+  // (resolves once the frame is drawn: on the device, when it's ready for the next). Strips are uploaded while drawing
+  await (isUploaded ? display.draw() : timeUpload("strips", newSpriteSheet, () => display.draw()));
 };
 
 // debounced, since rebuilding on every slider step is wasteful
@@ -463,9 +490,11 @@ const updateStats = () => {
     const bytes = display.serializeSpriteSheet(spriteSheet).byteLength;
     const { width, height } = spriteSheet.sprites[0];
     const totalHeight = spriteSheet.sprites.reduce((sum, sprite) => sum + sprite.height, 0);
+    const { compressedBytes } = getUploadSizes(spriteSheet, isUploaded ? "sheet" : "strips");
     parts.push(
       `${width}×${totalHeight}px`,
-      `${(bytes / 1024).toFixed(1)} KB (max ${(getMaxFileLength() / 1024).toFixed(0)} KB)`,
+      `${(bytes / 1024).toFixed(1)} KB (max ${(getMaxFileLength() / 1024).toFixed(0)} KB), ` +
+        `${(compressedBytes / 1024).toFixed(1)} KB compressed (${Math.round((compressedBytes / bytes) * 100)}%)`,
       isUploaded
         ? "uploaded once"
         : `${spriteSheet.sprites.length} strips of ≤${height}px, sent each draw`,
@@ -536,6 +565,181 @@ bindInput("latency", () => {
   display.simulatedLatency = settings.latency;
 });
 display.simulatedLatency = settings.latency;
+
+// UPLOADS
+// Each time the image goes to the device it's timed, from sending it to the device having it, so compressed and
+// uncompressed uploads can be compared. An image that fits the device's file size is uploaded as one sprite sheet; a
+// bigger one as strips (a sheet each) while drawing, so then the draw is timed. A sheet is sent compressed when the
+// device accepts compressed sprite sheets, compression is on (device.compressFiles), and it saves at least 10%
+
+const formatBytes = (bytes) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
+const formatTime = (ms) => (ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(2)} s`);
+
+/** what's uploaded, as is and LZ4-compressed: the sheet, or each strip as the one-sprite sheet it's sent as */
+const uploadSizes = new WeakMap();
+const getUploadSizes = (sheet, kind) => {
+  const key = `${kind}`;
+  if (!uploadSizes.has(sheet)) uploadSizes.set(sheet, {});
+  const sizes = uploadSizes.get(sheet);
+  if (!sizes[key]) {
+    const sheets = kind == "sheet" ? [sheet] : sheet.sprites.map((sprite) => ({ ...sheet, sprites: [sprite] }));
+    sizes[key] = { bytes: 0, compressedBytes: 0 };
+    for (const part of sheets) {
+      const serialized = new Uint8Array(display.serializeSpriteSheet(part));
+      sizes[key].bytes += serialized.byteLength;
+      sizes[key].compressedBytes += BW.compressLz4Frame(serialized).byteLength;
+    }
+  }
+  return sizes[key];
+};
+
+const compressUploadsCheckbox = document.getElementById("compressUploads");
+const reuploadButton = document.getElementById("reupload");
+const compareButton = document.getElementById("compareUploads");
+const compareCountInput = document.getElementById("compareCount");
+const clearUploadsButton = document.getElementById("clearUploads");
+const uploadsNote = document.getElementById("uploadsNote");
+const uploadsSummary = document.getElementById("uploadsSummary");
+const uploadsTableBody = document.querySelector("#uploadsTable tbody");
+
+/** @type {{kind: "sheet" | "strips", strips: number, bytes: number, compressedBytes: number, isCompressed?: boolean, ms: number}[]} */
+const uploads = [];
+const maxUploadsShown = 50;
+let isComparing = false;
+
+const getConnectedDevice = () => (display.device?.isConnected ? display.device : undefined);
+/** runs send() (an upload, or a draw that uploads strips), timed when a device is connected */
+const timeUpload = async (kind, sheet, send) => {
+  const device = getConnectedDevice();
+  const start = performance.now();
+  const result = await send();
+  if (device) {
+    try {
+      const { bytes, compressedBytes } = getUploadSizes(sheet, kind);
+      // (undefined with an SDK build from before compressFiles was on Device)
+      const isCompressed = "isFileTransferCompressed" in device ? device.isFileTransferCompressed : undefined;
+      uploads.push({ kind, strips: sheet.sprites.length, bytes, compressedBytes, isCompressed, ms: performance.now() - start });
+      if (uploads.length > 500) uploads.splice(0, uploads.length - 500);
+      renderUploads();
+    } catch (error) {
+      console.error("couldn't record the upload", error); // (the upload itself went fine)
+    }
+  }
+  return result;
+};
+
+const renderUploads = () => {
+  const device = getConnectedDevice();
+  const canToggleCompression = device && "compressibleFileTypes" in device;
+  const acceptsCompressed = canToggleCompression && device.compressibleFileTypes.includes("spriteSheet");
+  uploadsNote.innerText = !device
+    ? "Connect a device to time uploads."
+    : !canToggleCompression
+      ? "This SDK build is too old to turn compression on and off: run npm run build."
+      : !acceptsCompressed
+        ? "This device doesn't accept compressed sprite sheets, so every upload is sent uncompressed."
+        : "";
+  reuploadButton.disabled = isComparing || !device || !spriteSheet;
+  compareButton.disabled = isComparing || !device || !spriteSheet || !acceptsCompressed;
+  compareCountInput.disabled = isComparing;
+  compressUploadsCheckbox.disabled = isComparing || (device && !canToggleCompression);
+
+  uploadsTableBody.replaceChildren(
+    ...uploads
+      .slice(-maxUploadsShown)
+      .reverse()
+      .map((upload) => {
+        const row = document.createElement("tr");
+        const sent = upload.isCompressed ? upload.compressedBytes : upload.bytes;
+        const cells = [
+          upload.kind == "sheet" ? "one sheet" : `${upload.strips} strips`,
+          formatBytes(upload.bytes),
+          upload.isCompressed == undefined ? "?" : `${formatBytes(sent)} ${upload.isCompressed ? "compressed" : "uncompressed"}`,
+          formatTime(upload.ms),
+          `${(upload.bytes / 1024 / (upload.ms / 1000)).toFixed(1)} KB/s`,
+        ];
+        row.append(
+          ...cells.map((text) => {
+            const cell = document.createElement("td");
+            cell.innerText = text;
+            return cell;
+          }),
+        );
+        row.classList.toggle("compressed", Boolean(upload.isCompressed));
+        return row;
+      }),
+  );
+
+  // each way: the average speed (of the image, so images of different sizes compare), per way it was sent
+  const average = (values) => values.reduce((sum, value) => sum + value, 0) / values.length;
+  const lines = [];
+  for (const kind of ["sheet", "strips"]) {
+    const ofKind = uploads.filter((upload) => upload.kind == kind && upload.isCompressed != undefined);
+    const speeds = (isCompressed) =>
+      ofKind.filter((upload) => upload.isCompressed == isCompressed).map((upload) => upload.bytes / 1024 / (upload.ms / 1000));
+    const [compressed, uncompressed] = [speeds(true), speeds(false)];
+    if (compressed.length + uncompressed.length == 0) continue;
+    const parts = [];
+    if (compressed.length) parts.push(`compressed ${average(compressed).toFixed(1)} KB/s (×${compressed.length})`);
+    if (uncompressed.length) parts.push(`uncompressed ${average(uncompressed).toFixed(1)} KB/s (×${uncompressed.length})`);
+    if (compressed.length && uncompressed.length) {
+      const ratio = average(compressed) / average(uncompressed);
+      parts.push(ratio >= 1 ? `compressed is ${ratio.toFixed(2)}× faster` : `compressed is ${(1 / ratio).toFixed(2)}× slower`);
+    }
+    lines.push(`${kind == "sheet" ? "one sheet" : "strips"}: ${parts.join(", ")}`);
+  }
+  uploadsSummary.innerText = lines.join("\n");
+};
+
+compressUploadsCheckbox.addEventListener("input", () => {
+  const device = getConnectedDevice();
+  if (device && "compressFiles" in device) device.compressFiles = compressUploadsCheckbox.checked;
+});
+/** sends the current image again: the sheet, or (as strips) a draw */
+const sendImageAgain = () =>
+  isUploaded
+    ? timeUpload("sheet", spriteSheet, () => display.uploadSpriteSheet(spriteSheet))
+    : timeUpload("strips", spriteSheet, () => display.draw());
+reuploadButton.addEventListener("click", async () => {
+  stopStream();
+  reuploadButton.disabled = true;
+  try {
+    await sendImageAgain();
+  } finally {
+    renderUploads();
+  }
+});
+// alternates compressed and uncompressed (so a slow patch of the connection affects both)
+compareButton.addEventListener("click", async () => {
+  stopStream();
+  const device = getConnectedDevice();
+  const count = Math.max(1, Number(compareCountInput.value) || 1);
+  isComparing = true;
+  renderUploads();
+  const wasCompressing = device.compressFiles;
+  try {
+    for (let i = 0; i < count; i++) {
+      for (const compress of [true, false]) {
+        device.compressFiles = compress;
+        setStatus(`comparing: ${i * 2 + (compress ? 1 : 2)} of ${count * 2} (${compress ? "compressed" : "uncompressed"})`);
+        await sendImageAgain();
+      }
+    }
+    setStatus("");
+  } catch (error) {
+    console.error(error);
+    setStatus(`comparing failed: ${error.message ?? error}`);
+  } finally {
+    device.compressFiles = wasCompressing;
+    isComparing = false;
+    renderUploads();
+  }
+});
+clearUploadsButton.addEventListener("click", () => {
+  uploads.length = 0;
+  renderUploads();
+});
+renderUploads();
 
 // an image to start with
 replaceImage(await makeSampleImage());

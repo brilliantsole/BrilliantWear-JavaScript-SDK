@@ -5,7 +5,7 @@ import { DisplayScaleDirection, DisplayColorRGB, DisplayCropDirection, DisplayCo
 import { type DisplayImageOptions } from "./DisplayBitmapUtils.ts";
 import { DisplayAlignment, DisplayAlignmentDirection, DisplayContextState, DisplayContextStateKey, DisplayDirection, DisplaySegmentCap, DisplayFillRule, PartialDisplayContextState } from "./DisplayContextState.ts";
 import { DisplayContextCommand, DisplayContextCommandType } from "./DisplayContextCommand.ts";
-import { DisplayDrawCallback, DisplayManagerInterface } from "./DisplayManagerInterface.ts";
+import { DisplayDrawCallback, DisplayManagerInterface, DrawSpriteTextOptions } from "./DisplayManagerInterface.ts";
 import { BaseExtendedFileConfiguration, BaseFileConfiguration, OnParseFileCallback, SendFileCallback } from "../../FileTransferManager.ts";
 import { DisplaySprite, DisplaySpriteSheetPalette, DisplaySpriteSheet, DisplaySpriteLines } from "./DisplaySpriteSheetUtils.ts";
 import { default as DisplayCanvasHelper } from "./DisplayCanvasHelper.ts";
@@ -361,9 +361,16 @@ declare class DisplayManager implements DisplayManagerInterface {
     selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    drawSpritesString(offsetX: number, offsetY: number, string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
-    stringToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
-    stringToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
+    /** see DisplayCanvasHelper.drawSpriteText */
+    drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
+    textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): DisplaySpriteLines;
+    textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[], isSending?: boolean): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
+    /** @deprecated renamed drawSpriteText */
+    drawSpritesString(...args: Parameters<DisplayManager["drawSpriteText"]>): Promise<void>;
+    /** @deprecated renamed textToSpriteLines */
+    stringToSpriteLines(...args: Parameters<DisplayManager["textToSpriteLines"]>): DisplaySpriteLines;
+    /** @deprecated renamed textToSpriteLinesMetrics */
+    stringToSpriteLinesMetrics(...args: Parameters<DisplayManager["textToSpriteLinesMetrics"]>): import("./DisplaySpriteSheetUtils.ts").DisplaySpriteLinesMetrics;
     drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean, isSending?: boolean, displayCanvasHelper?: DisplayCanvasHelper): Promise<void>;
     parseMessage(messageType: DisplayMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
     assertSpriteSheetPalette(paletteName: string, isSending?: boolean): void;

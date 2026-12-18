@@ -19,6 +19,15 @@ import type * as ws from "ws";
 
 const _console = createConsole("WebSocketConnectionManager", { log: false });
 
+const webSocketPingInterval = webSocketPingTimeout / 3;
+/**
+ * A device that sends nothing for this long (not even a pong to the pings) has dropped without closing the
+ * connection (out of range, powered off, Wi-Fi lost): the connection is closed, like any other disconnection.
+ * A silent device is pinged after webSocketPingInterval, and a device that's there answers right away, so this leaves
+ * it 5 s to answer (for Wi-Fi hiccups and a busy device).
+ */
+const webSocketReceiveTimeout = 1.5 * webSocketPingInterval;
+
 const WebSocketMessageTypes = [
   "ping",
   "pong",
@@ -88,6 +97,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     }
 
     if (newWebSocket) {
+      newWebSocket.binaryType = "arraybuffer";
       addEventListeners(newWebSocket, this.#boundWebSocketEventListeners);
     }
     this.#webSocket = newWebSocket;
@@ -152,6 +162,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     }
     _console.log("closing websocket");
     this.#pingTimer.stop();
+    this.#stopReceiveCheck();
     this.#webSocket?.close();
     return true;
   }
@@ -205,13 +216,29 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   #onWebSocketOpen(event: ws.Event) {
     _console.log("webSocket.open", event);
     this.#pingTimer.start();
+    this.#startReceiveCheck();
     this.status = "connected";
     this.#requestDeviceInformation();
   }
   async #onWebSocketMessage(event: ws.MessageEvent) {
     // this.#pingTimer.restart();
-    //@ts-expect-error
-    const arrayBuffer = await event.data.arrayBuffer();
+    this.#lastReceivedTime = Date.now();
+    const { data } = event as { data: unknown };
+    let arrayBuffer: ArrayBuffer;
+    if (data instanceof ArrayBuffer) {
+      arrayBuffer = data;
+    } else if (ArrayBuffer.isView(data)) {
+      // (eg a Node Buffer)
+      arrayBuffer = data.buffer.slice(
+        data.byteOffset,
+        data.byteOffset + data.byteLength,
+      ) as ArrayBuffer;
+    } else if (data instanceof Blob) {
+      arrayBuffer = await data.arrayBuffer();
+    } else {
+      _console.error("unexpected webSocket message data", data);
+      return;
+    }
     const dataView = new DataView(arrayBuffer);
     _console.log(`webSocket.message (${dataView.byteLength} bytes)`);
     this.#parseWebSocketMessage(dataView);
@@ -220,6 +247,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     _console.log("webSocket.close", event);
     this.status = "notConnected";
     this.#pingTimer.stop();
+    this.#stopReceiveCheck();
   }
   #onWebSocketError(event: ws.ErrorEvent) {
     _console.error("webSocket.error", event);
@@ -271,7 +299,9 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   }
 
   // PING
-  #pingTimer = new Timer(this.#ping.bind(this), webSocketPingTimeout - 1_000);
+  // the device closes a client it hasn't heard from in webSocketPingTimeout (30 s): when nothing else is sent, ping
+  // every 10 s, so a late or lost ping doesn't get the connection closed
+  #pingTimer = new Timer(this.#ping.bind(this), webSocketPingInterval);
   #ping() {
     _console.log("pinging");
     this.#sendWebSocketMessage("ping");
@@ -281,6 +311,44 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     this.#sendWebSocketMessage("pong");
   }
 
+  // RECEIVE CHECK
+  // a connection that drops without closing (no close frame, eg the device lost power) can stay "open" in the
+  // browser for minutes: nothing received for webSocketReceiveTimeout means it's gone
+  #lastReceivedTime = 0;
+  #receiveCheckTimer = new Timer(
+    this.#checkReceived.bind(this),
+    webSocketPingInterval / 4,
+  );
+  #startReceiveCheck() {
+    this.#lastReceivedTime = Date.now();
+    this.#receiveCheckTimer.start();
+  }
+  #stopReceiveCheck() {
+    this.#receiveCheckTimer.stop();
+  }
+  #checkReceived() {
+    const timeSinceReceived = Date.now() - this.#lastReceivedTime;
+    if (timeSinceReceived < webSocketReceiveTimeout) {
+      if (timeSinceReceived >= webSocketPingInterval && this.isConnected) {
+        // (the ping timer only pings when nothing is being sent: a device that's sent to but silent gets asked)
+        this.#ping();
+      }
+      return;
+    }
+    _console.warn(
+      `nothing received from ${this.url} in ${timeSinceReceived}ms - closing the connection`,
+    );
+    this.#stopReceiveCheck();
+    this.#pingTimer.stop();
+    const webSocket = this.#webSocket;
+    if (webSocket) {
+      // (its own close event may come much later, or never: the connection is treated as closed now)
+      removeEventListeners(webSocket, this.#boundWebSocketEventListeners);
+      webSocket.close();
+    }
+    this.status = "notConnected";
+  }
+
   // DEVICE INFORMATION
   #requestDeviceInformation() {
     this.#sendWebSocketMessage(...WebSocketDeviceInformationMessageTypes);
@@ -288,6 +356,8 @@ class WebSocketConnectionManager extends BaseConnectionManager {
 
   remove() {
     super.remove();
+    this.#pingTimer.stop();
+    this.#stopReceiveCheck();
     this.webSocket = undefined;
   }
 }

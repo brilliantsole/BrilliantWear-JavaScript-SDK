@@ -331,7 +331,7 @@ const draw = async () => {
         .slice(0, useInterests ? 2 : 1)
         .join("\n");
       displayCanvasHelper.setSpriteScale(fontScale);
-      displayCanvasHelper.drawSpritesString(paddingX, profileY, string);
+      displayCanvasHelper.drawSpriteText(paddingX, profileY, string);
 
       displayCanvasHelper.setSpriteScale(1);
       displayCanvasHelper.selectSpriteSheet(profile.id);
@@ -367,7 +367,7 @@ const draw = async () => {
         displayCanvasHelper.numberOfColors - 1,
       );
       displayCanvasHelper.setSpriteScale(fontScale);
-      displayCanvasHelper.drawSpritesString(
+      displayCanvasHelper.drawSpriteText(
         displayCanvasHelper.width - paddingX,
         scanningY,
         "scanning...",

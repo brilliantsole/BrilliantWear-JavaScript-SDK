@@ -73,6 +73,28 @@ function getPeerLabel(peer) {
   return peer.type;
 }
 
+/**
+ * who a message came to this listener from: a peer, or this page (a module's channel, or the page's own publish)
+ * @param {BW.PubSubEventMessage} message
+ */
+function getSenderLabel(message) {
+  if (message.isLocal) {
+    return message.channel ? (moduleNames.get(message.channel) ?? "a module") : "this page";
+  }
+  return getPeerLabel(message.peer);
+}
+
+/**
+ * "from ..." for the log: who published it, and the peer that passed it on if that's someone else
+ * @param {BW.PubSubEventMessage} message
+ * @param {string | undefined} from the publisher's name, from the message itself
+ */
+function describeFrom(message, from) {
+  const via = getSenderLabel(message);
+  if (message.isLocal) return `from ${via}`;
+  return from && from != via ? `from ${from} via ${via}` : `from ${via}`;
+}
+
 /** the label each peer had while connected (a server window's id is gone once it leaves) */
 const peerLabels = new Map();
 /** @param {BW.PubSubPeer} peer */
@@ -178,11 +200,8 @@ function subscribe(type, immediate = false) {
   if (subscriptions.has(type)) return;
   /** @param {BW.PubSubEvent} event */
   const listener = (event) => {
-    const { peer, data } = event.message;
-    const { from, text } = decodeMessage(data);
-    const via = getPeerLabel(peer);
-    const fromText = from && from != via ? `from ${from} via ${via}` : `from ${via}`;
-    log(`"${event.type}" ${fromText}: ${text}`);
+    const { from, text } = decodeMessage(event.message.data);
+    log(`"${event.type}" ${describeFrom(event.message, from)}: ${text}`);
   };
   PubSubManager.subscribe(type, listener, { immediate });
   subscriptions.set(type, listener);
@@ -235,11 +254,16 @@ document.getElementById("publishForm").addEventListener("submit", (event) => {
     return;
   }
   addKnownType(type);
-  if (peers.length == 0) {
-    publishResult.textContent = `no peer has subscribed to "${type}": subscribe to it in another window or iframe first`;
-  } else {
-    publishResult.textContent = `sent to ${peers.length} peer${peers.length == 1 ? "" : "s"}: ${peers.map(getPeerLabel).join(", ")}`;
-  }
+  // (in this page, only modules with a channel hear it: Subscribe above, like the manager, never hears its own publish)
+  const toPage = (!options || options.peers.includes("local")) && PubSubManager.channels.length > 0;
+  const toPeers =
+    peers.length > 0
+      ? `${peers.length} peer${peers.length == 1 ? "" : "s"}: ${peers.map(getPeerLabel).join(", ")}`
+      : publishPeersSelect.value == "local"
+        ? ""
+        : `no peers (none subscribed to "${type}")`;
+  const sentTo = [toPage ? "this page's modules" : "", toPeers].filter(Boolean).join(" and ");
+  publishResult.textContent = sentTo ? `sent to ${sentTo}` : "sent to nobody (no modules have a channel open)";
   log(`published "${type}": ${text}`, "sent");
 });
 publishTextArea.addEventListener("keydown", (event) => {
@@ -257,6 +281,97 @@ function addKnownType(type) {
   option.value = type;
   knownTypes.append(option);
 }
+
+// MODULES (in this page)
+// Two independent parts of this page, each with its own channel: what one publishes goes to the other (and this page's
+// listeners and peers), never back to itself
+
+const modulesContainer = document.getElementById("modules");
+/** channel → the module's name (channels have no name of their own: the page keeps track) */
+const moduleNames = new Map();
+const moduleTemplate = document.getElementById("moduleTemplate");
+
+/** @param {string} name */
+function createModule(name) {
+  const element = moduleTemplate.content.firstElementChild.cloneNode(true);
+  element.querySelector(".moduleName").textContent = name;
+  const statusBadge = element.querySelector(".moduleStatus");
+  const toggleChannelButton = element.querySelector(".toggleChannel");
+  const typeInput = element.querySelector(".moduleType");
+  const subscribeButton = element.querySelector(".moduleSubscribe");
+  const textInput = element.querySelector(".moduleText");
+  textInput.value = `hi from ${name}`;
+
+  /** @type {BW.PubSubChannel | undefined} */
+  let channel;
+  /** type → listener */
+  const listeners = new Map();
+
+  const render = () => {
+    const isOpen = !!channel && !channel.isClosed;
+    statusBadge.textContent = isOpen ? "open" : "closed";
+    statusBadge.dataset.value = isOpen ? "open" : "closed";
+    toggleChannelButton.textContent = isOpen ? "Close channel" : "Open channel";
+    for (const control of element.querySelectorAll("form input, form button")) {
+      control.disabled = !isOpen;
+    }
+    const type = typeInput.value.trim();
+    subscribeButton.textContent = listeners.has(type) ? "Unsubscribe" : "Subscribe";
+  };
+
+  const open = () => {
+    channel = PubSubManager.createChannel();
+    moduleNames.set(channel, name);
+    log(`${name}: opened its channel`, "event");
+    render();
+  };
+  const close = () => {
+    channel.close(); // (removes all of its listeners)
+    moduleNames.delete(channel);
+    listeners.clear();
+    log(`${name}: closed its channel (and its listeners)`, "event");
+    render();
+  };
+  toggleChannelButton.addEventListener("click", () => (channel && !channel.isClosed ? close() : open()));
+  typeInput.addEventListener("input", render);
+
+  element.querySelector(".moduleSubscribeForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const type = typeInput.value.trim();
+    if (!type) return;
+    if (listeners.has(type)) {
+      channel.unsubscribe(type, listeners.get(type));
+      listeners.delete(type);
+      log(`${name}: unsubscribed from "${type}"`, "event");
+    } else {
+      /** @param {BW.PubSubEvent} event */
+      const listener = (event) => {
+        const { from, text } = decodeMessage(event.message.data);
+        log(`${name} got "${event.type}" ${describeFrom(event.message, from)}: ${text}`);
+      };
+      channel.subscribe(type, listener);
+      listeners.set(type, listener);
+      addKnownType(type);
+      log(`${name}: subscribed to "${type}"`, "event");
+    }
+    render();
+  });
+  element.querySelector(".modulePublishForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const type = typeInput.value.trim();
+    if (!type) return;
+    const text = textInput.value;
+    const data = textEncoder.encode(JSON.stringify({ from: `${pageName} › ${name}`, text }));
+    channel.publish(type, data.buffer);
+    addKnownType(type);
+    log(`${name} published "${type}": ${text}`, "sent");
+  });
+
+  modulesContainer.append(element);
+  open();
+}
+createModule("module A");
+createModule("module B");
 
 // BROADCAST (other windows)
 // joining is off by default (BroadcastManager.autoStart), so this page joins when asked, or when opened with ?join=1

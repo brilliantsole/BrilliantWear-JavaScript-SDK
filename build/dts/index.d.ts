@@ -1,3 +1,4 @@
+import "./instance.ts";
 import { setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions, type ConsoleOptions } from "./utils/Console.ts";
 export { setAllConsoleLevelFlags, setConsoleLevelFlagsForType, setConsoleOptions };
 export type { ConsoleOptions };
@@ -18,8 +19,9 @@ import { default as ServerManager } from "./server/ServerManager.ts";
 export { ServerManager };
 import { default as ClientManager } from "./server/ClientManager.ts";
 export { ClientManager };
-import { default as PubSubManager } from "./pubSub/PubSubManager.ts";
-export { PubSubManager };
+import { default as PubSubManager, PubSubChannel } from "./pubSub/PubSubManager.ts";
+export { PubSubManager, PubSubChannel };
+export type { PubSubEvent, PubSubEventMessage, PubSubListener, PubSubPeerOrType } from "./pubSub/PubSubManager.ts";
 import { default as ScannerManager } from "./scanner/ScannerManager.ts";
 export { ScannerManager };
 import { default as BaseScanner } from "./scanner/BaseScanner.ts";
@@ -44,8 +46,8 @@ export { BroadcastClient };
 /** BROWSER_END */
 import { DeviceInformation } from "./DeviceInformationManager.ts";
 export { DeviceInformation };
-import { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side } from "./InformationManager.ts";
-export { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side };
+import { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side, ChargingStatuses, ChargingStatus } from "./InformationManager.ts";
+export { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side, ChargingStatuses, ChargingStatus };
 import { MinWifiSSIDLength, MaxWifiSSIDLength, MinWifiPasswordLength, MaxWifiPasswordLength } from "./WifiManager.ts";
 export { MinWifiSSIDLength, MaxWifiSSIDLength, MinWifiPasswordLength, MaxWifiPasswordLength, };
 import { SensorType, SensorTypes, ContinuousSensorType, ContinuousSensorTypes } from "./sensor/SensorDataManager.ts";
@@ -79,6 +81,7 @@ export { MicrophoneConfiguration, MicrophoneCommand, MicrophoneCommands, Microph
 import { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes } from "./actuator/display/DisplayManager.ts";
 export { DisplaySize, DisplayBitmapColorPair, DisplayPixelDepths, DefaultNumberOfDisplayColors, MinSpriteSheetNameLength, MaxSpriteSheetNameLength, DisplayBitmap, DisplaySpriteColorPair, DisplayWireframeEdge, DisplayWireframe, DisplayBezierCurveType, DisplayBezierCurveTypes, };
 import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
+export type { DrawSpriteTextOptions, DrawSpritesStringOptions, DisplaySpritesHighlight } from "./actuator/display/DisplayManagerInterface.ts";
 export { DisplayManagerInterface };
 import { wait, Timer } from "./utils/Timer.ts";
 export { wait, Timer };
@@ -93,10 +96,10 @@ import { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommand
 export { DisplayContextCommand, DisplayContextCommandType, DisplayContextCommandTypes, DisplaySpriteContextCommandType, DisplaySpriteContextCommandTypes, };
 import { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints } from "./actuator/display/PathUtils.ts";
 export { simplifyPoints, simplifyCurves, simplifyPointsAsCubicCurveControlPoints, };
-import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, stringToSprites, stringToSpriteLines, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics } from "./actuator/display/DisplaySpriteSheetUtils.ts";
+import { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, textToSprites, textToSpriteLines, textToSpriteLinesWithRanges, stringToSprites, stringToSpriteLines, stringToSpriteLinesWithRanges, DisplaySpriteRange, DisplaySpriteLinesRanges, getSpriteLinesRangeRects, DisplaySpriteRangeRect, getSpriteLinesRuns, DisplaySpriteLineRun, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, FontSource } from "./actuator/display/DisplaySpriteSheetUtils.ts";
 import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
 export { setHarfBuzzUrl };
-export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, stringToSprites, stringToSpriteLines, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, };
+export { DisplaySprite, DisplaySpriteSheet, DisplaySpriteSheetMetrics, DisplaySpriteSheetKerning, DisplaySpriteSheetPalette, parseFont, getFontUnicodeRange, textToSprites, textToSpriteLines, textToSpriteLinesWithRanges, stringToSprites, stringToSpriteLines, stringToSpriteLinesWithRanges, DisplaySpriteRange, DisplaySpriteLinesRanges, getSpriteLinesRangeRects, DisplaySpriteRangeRect, getSpriteLinesRuns, DisplaySpriteLineRun, getMissingSpriteCharacters, fontToSpriteSheet, getFontMetrics, DisplaySpriteSubLine, DisplaySpriteLine, DisplaySpriteLines, DisplaySpriteLineEntry, DisplaySpriteOp, DisplaySpriteShiftOp, DisplaySpriteAttachOp, DisplaySpriteOffset, getFontMaxHeight, getMaxSpriteSheetSize, englishRegex, FontToSpriteSheetOptions, FontMetrics, FontSource, };
 import { WildcardEventType, wildcardEventType, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
 /** BROWSER_START */

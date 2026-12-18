@@ -48,7 +48,9 @@ function encodeWAV(
 
   // Write interleaved audio data
   for (let i = 0; i < interleaved.length; i++) {
-    view.setInt16(44 + i * 2, interleaved[i] * 0x7fff, true); // Convert float [-1, 1] to int16
+    // float [-1, 1] to int16 (clamped first: setInt16 wraps a value out of range, turning a loud sample into noise)
+    const sample = Math.max(-1, Math.min(1, interleaved[i]));
+    view.setInt16(44 + i * 2, sample * 0x7fff, true);
   }
 
   return buffer;

@@ -28,6 +28,7 @@ import { simplifyCurves } from "./PathUtils.ts";
 import {
   DisplayContextState,
   isDirectionHorizontal,
+  isDirectionPositive,
 } from "./DisplayContextState.ts";
 import { classifySubpath, doCurvesCrossThemselves } from "./SvgUtils.ts";
 import { removeRedundantCharacters, removeSubstrings } from "../../utils/stringUtils.ts";
@@ -863,7 +864,57 @@ function isWoff2(arrayBuffer: ArrayBuffer) {
     header[3] === 0x32 // '2'
   );
 }
-export async function parseFont(arrayBuffer: ArrayBuffer) {
+/** what parseFont takes: the font file's bytes, a File or Blob, a fetch Response, or a URL to fetch it from */
+export type FontSource = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
+
+/** the first 4 bytes of each font format parseFont reads (TrueType, OpenType, a collection, WOFF, WOFF2) */
+const fontSignatures = ["\x00\x01\x00\x00", "true", "OTTO", "ttcf", "wOFF", "wOF2"];
+function getFontSignature(arrayBuffer: ArrayBuffer) {
+  return String.fromCharCode(...new Uint8Array(arrayBuffer, 0, Math.min(4, arrayBuffer.byteLength)));
+}
+
+/** the font file's bytes, from any FontSource */
+async function fontSourceToArrayBuffer(source: FontSource): Promise<ArrayBuffer> {
+  if (source instanceof ArrayBuffer) {
+    return source;
+  }
+  if (ArrayBuffer.isView(source)) {
+    // (eg a Uint8Array or a Node Buffer: just its bytes, as a view can be part of a bigger buffer)
+    return new Uint8Array(source.buffer, source.byteOffset, source.byteLength).slice().buffer;
+  }
+  if (typeof Blob != "undefined" && source instanceof Blob) {
+    return source.arrayBuffer(); // eg a File from <input type="file"> or a drop
+  }
+  if (typeof Response != "undefined" && source instanceof Response) {
+    return source.arrayBuffer();
+  }
+  if (typeof source == "string" || source instanceof URL) {
+    const url = source.toString();
+    const response = await fetch(url); // (a relative URL is relative to the page, as with fetch)
+    if (!response.ok) {
+      throw new Error(`couldn't load the font at ${url}: ${response.status} ${response.statusText}`);
+    }
+    const arrayBuffer = await response.arrayBuffer();
+    if (!fontSignatures.includes(getFontSignature(arrayBuffer))) {
+      const contentType = response.headers.get("content-type") ?? "";
+      throw new Error(
+        `${url} isn't a font file${contentType ? ` (it's ${contentType})` : ""}` +
+          (contentType.includes("css") ? ": that's a stylesheet, use the font file's URL from inside it" : ""),
+      );
+    }
+    return arrayBuffer;
+  }
+  throw new Error("parseFont takes a URL, a File or Blob, a Response, or the font file's bytes (ArrayBuffer)");
+}
+
+/**
+ * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet.
+ * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
+ * @example await parseFont(fileInput.files[0]) // a File or Blob
+ * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
+ */
+export async function parseFont(source: FontSource) {
+  let arrayBuffer = await fontSourceToArrayBuffer(source);
   if (isWoff2(arrayBuffer)) {
     const result = await decompress(arrayBuffer);
     // @ts-expect-error
@@ -2169,7 +2220,7 @@ export async function fontToSpriteSheet(
   return spriteSheet;
 }
 
-export function stringToSprites(
+export function textToSprites(
   string: string,
   spriteSheet: DisplaySpriteSheet,
   requireAll = false,
@@ -2233,7 +2284,7 @@ export function reduceSpriteSheet(
 ) {
   const reducedSpriteSheet = Object.assign({}, spriteSheet);
   if (!(spriteNames instanceof Array)) {
-    spriteNames = stringToSprites(spriteNames, spriteSheet, requireAll).map(
+    spriteNames = textToSprites(spriteNames, spriteSheet, requireAll).map(
       (sprite) => sprite.name,
     );
   }
@@ -2251,7 +2302,7 @@ export function reduceSpriteSheet(
   return reducedSpriteSheet;
 }
 
-export function stringToSpriteLines(
+export function textToSpriteLines(
   string: string,
   spriteSheets: Record<string, DisplaySpriteSheet>,
   contextState: DisplayContextState,
@@ -2261,7 +2312,58 @@ export function stringToSpriteLines(
   /** called for each character no sprite (or base + marks, or joined form) draws */
   onMissingCharacter?: (character: string) => void,
 ): DisplaySpriteLines {
-  _console.log("stringToSpriteLines", string);
+  return textToSpriteLinesWithRanges(
+    string,
+    spriteSheets,
+    contextState,
+    requireAll,
+    maxLineBreadth,
+    separators,
+    onMissingCharacter,
+  ).spriteLines;
+}
+
+/** the part of the string a sprite line entry came from: string.slice(start, end), like a selection */
+export type DisplaySpriteRange = { start: number; end: number };
+/** ranges[line][subLine][entry]: the same shape as the sprite lines, each entry's range in the string */
+export type DisplaySpriteLinesRanges = DisplaySpriteRange[][][];
+
+/**
+ * The original line split into clusters (a character and the combining marks after it), each composed (NFC) on its
+ * own: where each cluster starts in the composed line and in the original string. Composing per cluster matches
+ * composing the whole line except for rare cases (eg Hangul syllables typed as separate jamo): then the whole line is
+ * one cluster
+ */
+function getComposedLineClusters(line: string, lineStart: number) {
+  const composedLine = line.normalize("NFC");
+  const clusters: { composedStart: number; start: number; end: number }[] = [];
+  let composedStart = 0;
+  for (const match of line.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
+    clusters.push({ composedStart, start: lineStart + match.index!, end: lineStart + match.index! + match[0].length });
+    composedStart += match[0].normalize("NFC").length;
+  }
+  if (composedStart != composedLine.length) {
+    return { composedLine, clusters: [{ composedStart: 0, start: lineStart, end: lineStart + line.length }] };
+  }
+  return { composedLine, clusters };
+}
+
+/**
+ * textToSpriteLines, and where each sprite line entry came from in the string (by index, like string.slice), eg to
+ * highlight part of the text. An accent drawn as its own sprite, a joined form or a kerning op gets the range of the
+ * character it belongs to (so a range covers whole characters: "é" as e + ´ is one character)
+ */
+export function textToSpriteLinesWithRanges(
+  string: string,
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+  requireAll = false,
+  maxLineBreadth = Infinity,
+  separators = [" "],
+  /** called for each character no sprite (or base + marks, or joined form) draws */
+  onMissingCharacter?: (character: string) => void,
+): { spriteLines: DisplaySpriteLines; ranges: DisplaySpriteLinesRanges } {
+  _console.log("textToSpriteLines", string);
   const isSpritesDirectionHorizontal = isDirectionHorizontal(
     contextState.spritesDirection,
   );
@@ -2285,7 +2387,10 @@ export function stringToSpriteLines(
     sprite?: DisplaySprite;
     op?: DisplaySpriteOp;
     spriteSheet: DisplaySpriteSheet;
+    range: DisplaySpriteRange;
   }[][] = [];
+  /** the range of what's being pushed (set before each push) */
+  let range: DisplaySpriteRange = { start: 0, end: 0 };
   let latestSeparatorIndex = -1;
   let latestSeparator: string | undefined;
   let latestSeparatorLineBreadth: number | undefined;
@@ -2326,12 +2431,12 @@ export function stringToSpriteLines(
     const mark = sprite.name;
     const placement = placeMark(cluster, mark, Boolean(sprite.markAbove));
     if (placement.level == 0 && !placement.side) {
-      sprites[i].push({ sprite, spriteSheet });
+      sprites[i].push({ sprite, spriteSheet, range });
       return;
     }
     const variant = findSprite(getMarkVariantName(mark, placement));
     if (variant) {
-      sprites[i].push(variant);
+      sprites[i].push({ ...variant, range });
       return;
     }
     // no variant in the sheets: the plain mark, moved with an attach op (3-5 bytes)
@@ -2344,9 +2449,9 @@ export function stringToSpriteLines(
     const across =
       -placement.level * markRaise - (placement.side ? getMarkSideLift(markRaise) : 0);
     if (along != 0 || across != 0) {
-      sprites[i].push({ op: { attach: { along, across } }, spriteSheet });
+      sprites[i].push({ op: { attach: { along, across } }, spriteSheet, range });
     }
-    sprites[i].push({ sprite, spriteSheet });
+    sprites[i].push({ sprite, spriteSheet, range });
   };
 
   // kerning (sheets made with `kerning: true`): the previous sprite, and the kerning so far on this line, so
@@ -2385,9 +2490,9 @@ export function stringToSpriteLines(
     const kerning = getKerning(sprite);
     previousSprite = { sprite, spriteSheet };
     if (kerning != 0) {
-      sprites[i].push({ op: { shift: kerning }, spriteSheet });
+      sprites[i].push({ op: { shift: kerning }, spriteSheet, range });
     }
-    sprites[i].push({ sprite, spriteSheet });
+    sprites[i].push({ sprite, spriteSheet, range });
 
     let newLineBreadth = lineBreadth + kerning;
     const spriteBreadth = isSpritesDirectionHorizontal
@@ -2435,7 +2540,20 @@ export function stringToSpriteLines(
     }
   };
 
+  let lineStart = 0;
   lineStrings.forEach((lineString) => {
+    const { composedLine, clusters } = getComposedLineClusters(lineString, lineStart);
+    lineStart += lineString.length + 1; // (the "\n")
+    /** the original string's range for composedLine's [from, to) (whole clusters) */
+    const setRange = (from: number, to: number) => {
+      let first = clusters[0];
+      let last = clusters[0];
+      for (const cluster of clusters) {
+        if (cluster.composedStart <= from) first = cluster;
+        if (cluster.composedStart < to) last = cluster;
+      }
+      range = first ? { start: first.start, end: last.end } : { start: lineStart, end: lineStart };
+    };
     sprites.push([]);
     spritesLineIndices.push([]);
     const i = sprites.length - 1;
@@ -2448,7 +2566,7 @@ export function stringToSpriteLines(
     resetKerning();
 
     // composed (NFC), so precomposed sprites match whichever way the text was typed
-    const composedLineString = lineString.normalize("NFC");
+    const composedLineString = composedLine;
     // joined forms (Arabic script), by index in composedLineString
     const joiningForms = getJoiningForms(composedLineString);
     let lineSubstring = composedLineString;
@@ -2465,6 +2583,7 @@ export function stringToSpriteLines(
           }
           const alef = lineSubstring[alefIndex];
           if (alefCharacters.includes(alef)) {
+            setRange(index, index + alefIndex + 1);
             const joinsPrevious = form == "fina" || form == "medi";
             const ligature =
               findSprite(getJoinedFormName(lamCharacter + alef, joinsPrevious ? "fina" : "isol")) ??
@@ -2482,6 +2601,7 @@ export function stringToSpriteLines(
         const joined =
           form != "isol" ? findSprite(getJoinedFormName(lineSubstring[0], form)) : undefined;
         if (joined) {
+          setRange(index, index + 1);
           pushSprite(i, joined.sprite, joined.spriteSheet);
           lineSubstring = lineSubstring.substring(1);
           continue;
@@ -2490,6 +2610,8 @@ export function stringToSpriteLines(
 
       const longest = findLongestSprite(lineSubstring);
       if (longest) {
+        // (a mark belongs to the character before it)
+        setRange(longest.sprite.combining ? Math.max(0, index - 1) : index, index + longest.sprite.name.length);
         if (longest.sprite.combining) {
           pushMark(i, longest.sprite, longest.spriteSheet);
         } else {
@@ -2510,6 +2632,7 @@ export function stringToSpriteLines(
           base = findSprite(dotless) ?? base;
         }
         if (base && marks.every((mark) => mark?.sprite.combining)) {
+          setRange(index, index + character.length);
           pushSprite(i, base.sprite, base.spriteSheet);
           if (base.sprite.name == dotless) {
             // dotless letters are x-height: marks above it aren't raised
@@ -2533,16 +2656,22 @@ export function stringToSpriteLines(
   });
 
   const spriteLines: DisplaySpriteLine[] = [];
+  const ranges: DisplaySpriteLinesRanges = [];
   sprites.forEach((_sprites, i) => {
     let spriteLine: DisplaySpriteLine = [];
+    let lineRanges: DisplaySpriteRange[][] = [];
     spriteLines.push(spriteLine);
+    ranges.push(lineRanges);
 
     let spriteSubLine: DisplaySpriteSubLine | undefined;
+    let subLineRanges: DisplaySpriteRange[] = [];
 
-    _sprites.forEach(({ sprite, op, spriteSheet }, index) => {
+    _sprites.forEach(({ sprite, op, spriteSheet, range }, index) => {
       if (spritesLineIndices[i].includes(index)) {
         spriteLine = [];
+        lineRanges = [];
         spriteLines.push(spriteLine);
+        ranges.push(lineRanges);
         spriteSubLine = undefined;
       }
 
@@ -2551,13 +2680,16 @@ export function stringToSpriteLines(
           spriteSheetName: spriteSheet.name,
           spriteNames: [],
         };
+        subLineRanges = [];
         spriteLine.push(spriteSubLine);
+        lineRanges.push(subLineRanges);
       }
       spriteSubLine.spriteNames.push(op ?? sprite!.name);
+      subLineRanges.push(range);
     });
   });
   _console.log(`spriteLines for "${string}"`, spriteLines);
-  return spriteLines;
+  return { spriteLines, ranges };
 }
 
 /**
@@ -2584,7 +2716,7 @@ export function getMissingSpriteCharacters(
     spriteScaleX: 1,
     spriteScaleY: 1,
   } as DisplayContextState;
-  stringToSpriteLines(text, sheets, contextState, false, Infinity, [" "], (character) => {
+  textToSpriteLines(text, sheets, contextState, false, Infinity, [" "], (character) => {
     if (!/^\p{Cf}$/u.test(character)) {
       missing.add(character);
     }
@@ -2739,6 +2871,231 @@ export function getExpandedSpriteLines(
   return expandedSpritesLines;
 }
 
+/** a rectangle a range of the text covers on one line, in the text block's own coordinates */
+export type DisplaySpriteRangeRect = {
+  /** which line (of the sprite lines, so wrapped lines count) */
+  line: number;
+  /** its top-left corner, from the text block's center (unscaled sprite pixels, like a sprite's commands) */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/** one entry of a sprite line, with what it came from and where it's drawn */
+type DisplaySpriteLineLayoutEntry = {
+  spriteSheetName: string;
+  entry: DisplaySpriteLineEntry;
+  range?: DisplaySpriteRange;
+  /** sprites only (ops are placed by the sprites they move) */
+  placement?: DisplaySpritePlacement;
+};
+
+/**
+ * Lays out sprite lines as drawSprites does (see #drawSpritesToCanvas), keeping each entry's range: for each line,
+ * its entries, and a function giving the rectangle a span along it covers (in the text block's own coordinates: from
+ * its center, unscaled)
+ */
+function layoutSpriteLinesWithRanges(
+  spriteLines: DisplaySpriteLines,
+  ranges: DisplaySpriteLinesRanges,
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+) {
+  const { expandedSpritesLines, lineBreadths, localSize } = getSpriteLinesMetrics(
+    spriteLines,
+    spriteSheets,
+    contextState,
+  );
+  const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+  const isSpritesLineDirectionHorizontal = isDirectionHorizontal(contextState.spritesLineDirection);
+  const areSpritesDirectionsOrthogonal = isSpritesDirectionHorizontal != isSpritesLineDirectionHorizontal;
+  const spritesBreadthSign = isDirectionPositive(contextState.spritesDirection) ? 1 : -1;
+  const spritesDepthSign = isDirectionPositive(contextState.spritesLineDirection) ? 1 : -1;
+  const breadthSizeKey = isSpritesDirectionHorizontal ? "width" : "height";
+
+  // where lines start: from the block's center
+  const halfSizeAlong = (direction: string) =>
+    direction == "right" ? -localSize.width / 2
+    : direction == "left" ? localSize.width / 2
+    : direction == "up" ? localSize.height / 2
+    : -localSize.height / 2;
+  const spritesBreadthStart = halfSizeAlong(contextState.spritesDirection);
+  let breadth = spritesBreadthStart;
+  let depth = areSpritesDirectionsOrthogonal
+    ? halfSizeAlong(contextState.spritesLineDirection)
+    : isSpritesDirectionHorizontal
+      ? -localSize.height / 2
+      : -localSize.width / 2;
+
+  const lines = expandedSpritesLines.map((expandedEntries, lineIndex) => {
+    if (areSpritesDirectionsOrthogonal) {
+      const free = localSize[breadthSizeKey] - lineBreadths[lineIndex];
+      const alignmentOffset =
+        contextState.spritesLineAlignment == "center" ? free / 2
+        : contextState.spritesLineAlignment == "end" ? free
+        : 0;
+      breadth = spritesBreadthStart + spritesBreadthSign * alignmentOffset;
+    }
+    const lineStart = breadth;
+    const lineDepth = depth;
+    const { placements, breadth: lineBreadth } = layoutExpandedSpriteLine(expandedEntries, contextState);
+
+    // the line's entries in order (as getExpandedSpriteLines flattens them), with their ranges and placements
+    const entries: DisplaySpriteLineLayoutEntry[] = [];
+    let placementIndex = 0;
+    spriteLines[lineIndex].forEach(({ spriteSheetName, spriteNames }, subLineIndex) => {
+      spriteNames.forEach((entry, entryIndex) => {
+        entries.push({
+          spriteSheetName,
+          entry,
+          range: ranges[lineIndex]?.[subLineIndex]?.[entryIndex],
+          placement: isSpriteOp(entry) ? undefined : placements[placementIndex++],
+        });
+      });
+    });
+
+    /** the rectangle from `from` to `to` along this line (sprite pixels from its start), the line's height across */
+    const getRect = (from: number, to: number): DisplaySpriteRangeRect => {
+      const along1 = lineStart + spritesBreadthSign * from;
+      const along2 = lineStart + spritesBreadthSign * to;
+      const across1 = lineDepth;
+      const across2 = lineDepth + spritesDepthSign * contextState.spritesLineHeight;
+      const [x1, x2, y1, y2] = isSpritesDirectionHorizontal
+        ? [along1, along2, across1, across2]
+        : [across1, across2, along1, along2];
+      return {
+        line: lineIndex,
+        x: Math.min(x1, x2),
+        y: Math.min(y1, y2),
+        width: Math.abs(x2 - x1),
+        height: Math.abs(y2 - y1),
+      };
+    };
+
+    // the next line
+    if (areSpritesDirectionsOrthogonal) {
+      depth += spritesDepthSign * (contextState.spritesLineHeight + contextState.spritesLineSpacing);
+    } else {
+      // (lines continue along the same axis)
+      breadth = lineStart + spritesBreadthSign * lineBreadth + spritesDepthSign * contextState.spritesLineSpacing;
+    }
+    return { entries, getRect };
+  });
+  return { lines, localSize, areSpritesDirectionsOrthogonal };
+}
+
+/** how far along its line a set of entries reaches: from the first sprite's start to the last one's end */
+function getEntriesSpan(entries: DisplaySpriteLineLayoutEntry[], isSpritesDirectionHorizontal: boolean) {
+  let from = Infinity;
+  let to = -Infinity;
+  for (const { placement } of entries) {
+    if (!placement) continue;
+    const size = isSpritesDirectionHorizontal ? placement.sprite.width : placement.sprite.height;
+    from = Math.min(from, placement.along);
+    to = Math.max(to, placement.along + size);
+  }
+  return to > from ? { from, to } : undefined;
+}
+
+/** whether an entry's range overlaps a range (any part of the character: a range covers whole characters) */
+function isInRange(entryRange: DisplaySpriteRange | undefined, range: DisplaySpriteRange) {
+  return entryRange != undefined && entryRange.start < range.end && entryRange.end > range.start;
+}
+
+/**
+ * The rectangles a range of the string covers, one per line it's on: from its first character's start to its last
+ * character's end along the line, and the line's height across it. In the text block's own coordinates: from its
+ * center, unscaled (as drawn inside a sprite the size of the block), laid out like drawSprites (alignment, direction,
+ * spacing, kerning). Ranges are by string index, from textToSpriteLinesWithRanges
+ * @example
+ * const { spriteLines, ranges } = textToSpriteLinesWithRanges(text, sheets, state);
+ * const { rects, localSize } = getSpriteLinesRangeRects(spriteLines, ranges, sheets, state, { start: 4, end: 9 });
+ */
+export function getSpriteLinesRangeRects(
+  spriteLines: DisplaySpriteLines,
+  ranges: DisplaySpriteLinesRanges,
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+  range: DisplaySpriteRange,
+) {
+  const { lines, localSize } = layoutSpriteLinesWithRanges(spriteLines, ranges, spriteSheets, contextState);
+  const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+  const rects: DisplaySpriteRangeRect[] = [];
+  lines.forEach(({ entries, getRect }) => {
+    const span = getEntriesSpan(
+      entries.filter((entry) => isInRange(entry.range, range)),
+      isSpritesDirectionHorizontal,
+    );
+    if (span) rects.push(getRect(span.from, span.to));
+  });
+  return { rects, localSize };
+}
+
+/** a run of a line's sprites drawn the same way (eg the highlighted part), and the rectangle it covers */
+export type DisplaySpriteLineRun<Key> = {
+  key: Key;
+  /** the run as a one-line sprite lines (kerning before its first sprite left out: its position has it) */
+  spriteLine: DisplaySpriteLine;
+  rect: DisplaySpriteRangeRect;
+};
+
+/**
+ * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
+ * block's own coordinates, eg to draw the highlighted part of a line differently. Ops go with the sprite they move
+ */
+export function getSpriteLinesRuns<Key>(
+  spriteLines: DisplaySpriteLines,
+  ranges: DisplaySpriteLinesRanges,
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+  getKey: (range: DisplaySpriteRange | undefined) => Key,
+) {
+  const { lines, localSize, areSpritesDirectionsOrthogonal } = layoutSpriteLinesWithRanges(
+    spriteLines,
+    ranges,
+    spriteSheets,
+    contextState,
+  );
+  const isSpritesDirectionHorizontal = isDirectionHorizontal(contextState.spritesDirection);
+  const runs: DisplaySpriteLineRun<Key>[] = [];
+  lines.forEach(({ entries, getRect }) => {
+    let current: { key: Key; entries: DisplaySpriteLineLayoutEntry[] } | undefined;
+    const endRun = () => {
+      if (!current) return;
+      const span = getEntriesSpan(current.entries, isSpritesDirectionHorizontal);
+      if (span) {
+        // a shift op before the run's first sprite is already in its position
+        let entriesToDraw = current.entries;
+        while (entriesToDraw.length && isSpriteOp(entriesToDraw[0].entry) && "shift" in entriesToDraw[0].entry) {
+          entriesToDraw = entriesToDraw.slice(1);
+        }
+        const spriteLine: DisplaySpriteLine = [];
+        for (const { spriteSheetName, entry } of entriesToDraw) {
+          const subLine = spriteLine.at(-1);
+          if (subLine && subLine.spriteSheetName == spriteSheetName) {
+            subLine.spriteNames.push(entry);
+          } else {
+            spriteLine.push({ spriteSheetName, spriteNames: [entry] });
+          }
+        }
+        runs.push({ key: current.key, spriteLine, rect: getRect(span.from, span.to) });
+      }
+      current = undefined;
+    };
+    entries.forEach((entry) => {
+      const key = getKey(entry.range);
+      if (!current || current.key !== key) {
+        endRun();
+        current = { key, entries: [] };
+      }
+      current.entries.push(entry);
+    });
+    endRun();
+  });
+  return { runs, localSize, areSpritesDirectionsOrthogonal };
+}
+
 export function getExpandedSpriteLinesSize(
   expandedSpritesLines: DisplayExpandedSpriteLineEntry[][],
   contextState: DisplayContextState,
@@ -2819,6 +3176,36 @@ export function getExpandedSpriteLinesSize(
   return { localSize, size, lineBreadths };
 }
 
+/**
+ * The line height drawSprites uses when spritesLineHeight is 0 (the default): the tallest font line height of the
+ * sheets drawn from (their metrics), or for other sheets the deepest sprite drawn (its height when lines go up or
+ * down, its width when they go left or right)
+ */
+export function getSpriteLinesLineHeight(
+  spriteLines: DisplaySpriteLines,
+  spriteSheets: Record<string, DisplaySpriteSheet>,
+  contextState: DisplayContextState,
+) {
+  const areLinesVertical = contextState.spritesLineDirection == "up" || contextState.spritesLineDirection == "down";
+  let lineHeight = 0;
+  for (const line of spriteLines) {
+    for (const { spriteSheetName, spriteNames } of line) {
+      const spriteSheet = spriteSheets[spriteSheetName];
+      if (!spriteSheet) continue;
+      if (spriteSheet.metrics && areLinesVertical) {
+        lineHeight = Math.max(lineHeight, spriteSheet.metrics.lineHeight);
+        continue;
+      }
+      for (const spriteName of spriteNames) {
+        if (typeof spriteName != "string") continue;
+        const sprite = spriteSheet.sprites.find((sprite) => sprite.name == spriteName);
+        if (sprite) lineHeight = Math.max(lineHeight, areLinesVertical ? sprite.height : sprite.width);
+      }
+    }
+  }
+  return Math.round(lineHeight);
+}
+
 export function getSpriteLinesMetrics(
   spriteLines: DisplaySpriteLines,
   spriteSheets: Record<string, DisplaySpriteSheet>,
@@ -2842,7 +3229,7 @@ export type DisplaySpriteLinesMetrics = {
   expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
   numberOfLines: number;
 };
-export function stringToSpriteLinesMetrics(
+export function textToSpriteLinesMetrics(
   string: string,
   spriteSheets: Record<string, DisplaySpriteSheet>,
   contextState: DisplayContextState,
@@ -2851,7 +3238,7 @@ export function stringToSpriteLinesMetrics(
   separators?: string[],
 ): DisplaySpriteLinesMetrics {
   return getSpriteLinesMetrics(
-    stringToSpriteLines(
+    textToSpriteLines(
       string,
       spriteSheets,
       contextState,
@@ -2915,3 +3302,12 @@ export function verifySpriteSheet(spriteSheet: DisplaySpriteSheet) {
     255,
   );
 }
+
+/** @deprecated renamed textToSprites */
+export const stringToSprites = textToSprites;
+/** @deprecated renamed textToSpriteLines */
+export const stringToSpriteLines = textToSpriteLines;
+/** @deprecated renamed textToSpriteLinesWithRanges */
+export const stringToSpriteLinesWithRanges = textToSpriteLinesWithRanges;
+/** @deprecated renamed textToSpriteLinesMetrics */
+export const stringToSpriteLinesMetrics = textToSpriteLinesMetrics;

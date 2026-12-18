@@ -1,0 +1,164 @@
+[hidden] {
+  display: none !important;
+}
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  --border: color-mix(in srgb, currentColor 20%, transparent);
+  --dim: color-mix(in srgb, currentColor 60%, transparent);
+  --accent: #3b7ddd;
+  --good: #2e9e5b;
+  --bad: #d0453a;
+  --warn: #c98a12;
+}
+body {
+  margin: 0;
+  padding: 1rem;
+  max-width: 1200px;
+}
+h1 {
+  margin: 0 0 0.25rem;
+}
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+h3 {
+  margin: 0.75rem 0 0.35rem;
+  font-size: 0.95rem;
+}
+p.note {
+  margin: 0.25rem 0 1rem;
+  color: var(--dim);
+  font-size: 0.9rem;
+}
+section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  margin: 0.35rem 0;
+}
+button {
+  font: inherit;
+  padding: 0.3rem 0.7rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  cursor: pointer;
+}
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+input[type="text"],
+input[type="number"],
+input[type="password"],
+select {
+  font: inherit;
+  padding: 0.2rem 0.4rem;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: transparent;
+}
+input[type="number"] {
+  width: 6em;
+}
+#devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 1rem;
+}
+.device {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+}
+.device header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.status {
+  font-weight: 600;
+  padding: 0.05rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  border: 1px solid currentColor;
+}
+.status[data-status="connected"] {
+  color: var(--good);
+}
+.status[data-status="connecting"],
+.status[data-status="disconnecting"] {
+  color: var(--warn);
+}
+.status[data-status="notConnected"] {
+  color: var(--dim);
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.1rem 0.75rem;
+  margin: 0.5rem 0;
+  font-size: 0.9rem;
+}
+dt {
+  color: var(--dim);
+}
+dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stats {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+#log {
+  height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: 0.5rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  font: 12px/1.45 ui-monospace, monospace;
+  white-space: pre-wrap;
+}
+#log .warn {
+  color: var(--warn);
+}
+#log .error {
+  color: var(--bad);
+}
+#log .good {
+  color: var(--good);
+}
+.empty {
+  color: var(--dim);
+}
+
+.hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #666;
+}
+.picture {
+  display: block;
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: #eee;
+}

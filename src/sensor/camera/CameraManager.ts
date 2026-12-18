@@ -16,6 +16,7 @@ import {
 import sharp from "sharp";
 import { spawn } from "child_process";
 import fs from "fs/promises";
+import os from "os";
 /** NODE_END */
 
 const _console = createConsole("CameraManager", { log: false });
@@ -108,6 +109,19 @@ export const CameraEventTypes = [
 ] as const;
 export type CameraEventType = (typeof CameraEventTypes)[number];
 
+// recording formats, in order of preference: the first one this browser can record is used. mp4 (H.264) plays and
+// seeks everywhere (Safari records it with AAC, Chrome with Opus); webm is the fallback (Firefox), and Chrome's webm has
+// no duration or seek index
+const RecordingMimeTypes = [
+  "video/mp4;codecs=avc1,mp4a.40.2",
+  "video/mp4;codecs=avc1,opus",
+  "video/mp4;codecs=avc1",
+  "video/mp4",
+  "video/webm;codecs=vp9,opus",
+  "video/webm;codecs=vp8,opus",
+  "video/webm",
+];
+
 export interface CameraImage {
   blob: Blob;
   url: string;
@@ -122,9 +136,10 @@ export interface CameraImage {
  * `autoPicture` on, the next picture is requested right away.
  * - `"timeout"`: no camera data for `incompleteImageTimeout` ms (or 4 x the camera sensor rate, if longer)
  * - `"stopped"`: the camera stopped taking the picture (e.g. a `stop` command) before all of it arrived
+ * - `"file"`: a picture received as a file transfer (camera sensor rate 0) didn't contain the whole picture
  */
 export interface CameraImageIncomplete {
-  reason: "timeout" | "stopped";
+  reason: "timeout" | "stopped" | "file";
   headerProgress: number;
   imageProgress: number;
   footerProgress: number;
@@ -380,7 +395,7 @@ class CameraManager {
   }
   #onIncompleteImage(reason: CameraImageIncomplete["reason"]) {
     this.#clearBuildImageTimeout();
-    if (!this.#isReceivingImage) {
+    if (!this.#isReceivingImage && reason != "file") {
       return;
     }
     const incomplete: CameraImageIncomplete = {
@@ -394,7 +409,8 @@ class CameraManager {
 
     // drop this picture's partial data; a complete header/footer is kept (the firmware only sends them once)
     this.#didBuildImage = true; // handled: don't build or report it again
-    this.#imageData = undefined;
+    this.#imageChunks = [];
+    this.#imageBytes = 0;
     this.#imageProgress = 0;
     if (this.#headerProgress != 1) {
       this.#headerData = undefined;
@@ -408,9 +424,7 @@ class CameraManager {
     this.#dispatchEvent("cameraImageIncomplete", incomplete);
 
     // streaming: ask for the next picture instead of stalling (the firmware restarts with a fresh frame)
-    if (this.autoPicture) {
-      this.takePicture();
-    }
+    this.#takeNextPicture();
   }
   #onCameraData(
     cameraDataType: CameraDataType,
@@ -443,14 +457,24 @@ class CameraManager {
       case "imageSize":
         this.#imageSize = dataView.getUint32(0, true);
         _console.log({ imageSize: this.#imageSize });
-        this.#imageData = undefined;
+        this.#imageChunks = [];
+        this.#imageBytes = 0;
         this.#imageProgress = 0;
         this.#didBuildImage = false;
         break;
       case "image":
-        this.#imageData = concatenateArrayBuffers(this.#imageData, dataView);
-        _console.log({ imageData: this.#imageData });
-        this.#imageProgress = this.#imageData?.byteLength / this.#imageSize;
+        // kept as chunks and joined once in #buildImage (joining per chunk copies the picture over and over)
+        this.#imageChunks.push(
+          dataView.byteOffset == 0 &&
+            dataView.byteLength == dataView.buffer.byteLength
+            ? dataView.buffer
+            : dataView.buffer.slice(
+                dataView.byteOffset,
+                dataView.byteOffset + dataView.byteLength,
+              ),
+        );
+        this.#imageBytes += dataView.byteLength;
+        this.#imageProgress = this.#imageBytes / this.#imageSize;
         _console.log({ imageProgress: this.#imageProgress });
         this.#dispatchEvent("cameraImageProgress", {
           progress: this.#imageProgress,
@@ -498,7 +522,8 @@ class CameraManager {
   #headerProgress: number = 0;
 
   #imageSize: number = 0;
-  #imageData?: ArrayBuffer;
+  #imageChunks: ArrayBuffer[] = [];
+  #imageBytes: number = 0;
   #imageProgress: number = 0;
 
   #footerSize: number = 0;
@@ -506,6 +531,7 @@ class CameraManager {
   #footerProgress: number = 0;
 
   #didBuildImage: boolean = false;
+  #latestCameraImage?: CameraImage;
   #buildImage(isFile?: boolean) {
     _console.log("building image...", { isFile });
     const now = Date.now();
@@ -513,13 +539,14 @@ class CameraManager {
     //_console.log({ now, timestamp });
     const imageData = concatenateArrayBuffers(
       this.#headerData,
-      this.#imageData,
+      ...this.#imageChunks,
       this.#footerData,
     );
+    this.#imageChunks = []; // (joined: free the chunks)
     _console.log({ imageData });
     this.#didBuildImage = true;
 
-    const blob = new Blob([imageData], { type: "image/jpg" });
+    const blob = new Blob([imageData], { type: "image/jpeg" });
     _console.log("created blob", blob);
 
     const cameraImage: CameraImage = {
@@ -536,48 +563,27 @@ class CameraManager {
       isFile,
     };
 
+    this.#latestCameraImage = cameraImage;
     this.#dispatchEvent("cameraImage", cameraImage);
 
-    if (this.isRecording) {
+    if (this.isRecording && !this.#isStoppingRecording) {
       this.#cameraRecordingData!.push(cameraImage);
       if (isInBrowser) {
-        if (
-          this.#recordingImage &&
-          this.#recordingCanvasContext &&
-          this.#recordingCanvas
-        ) {
-          const promise = new Promise<void>((resolve) => {
-            this.#recordingImage!.onload = () => resolve();
-          });
-          this.#recordingImage.src = cameraImage.url;
-          promise.then(() => {
-            const { width, height } = this.#recordingImage!;
-            if (this.#recordingCanvas!.width != width) {
-              this.#recordingCanvas!.width = width;
-            }
-            if (this.#recordingCanvas!.height != height) {
-              this.#recordingCanvas!.height = height;
-            }
-            this.#recordingCanvasContext!.drawImage(
-              this.#recordingImage!,
-              0,
-              0,
-              width,
-              height,
-            );
-          });
-        } else {
-          _console.error(
-            "camera recording failed - recording image/canvas/context not found",
-          );
-          this.stopRecording();
-        }
+        this.#addRecordingFrame(cameraImage);
       }
     }
 
-    if (this.autoPicture) {
-      this.takePicture();
+    this.#takeNextPicture();
+  }
+
+  /** autoPicture: request the next picture. A failure (eg the camera is asleep) is logged, not thrown */
+  #takeNextPicture() {
+    if (!this.autoPicture) {
+      return;
     }
+    this.takePicture().catch((error) => {
+      _console.warn("autoPicture: couldn't take the next picture", error);
+    });
   }
 
   #buildHeaderCameraData() {
@@ -810,12 +816,92 @@ class CameraManager {
   get isRecordingAvailable() {
     return Boolean((isInBrowser && window.MediaRecorder) || isInNode);
   }
+  // browser: each picture is drawn on a canvas that's filmed one frame per picture (captureStream(0) + requestFrame,
+  // so nothing is encoded between pictures, and it works in a background tab). The MediaRecorder starts with the first
+  // picture, so the video has that picture's size from its first frame
+  #recordingAudioStream?: MediaStream;
   #recordingCanvas?: HTMLCanvasElement;
-  #recordingImage?: HTMLImageElement;
   #recordingCanvasContext?: CanvasRenderingContext2D;
   #recordingCanvasStream?: MediaStream;
+  #recordingVideoTrack?: CanvasCaptureMediaStreamTrack;
   #recordingMediaRecorder?: MediaRecorder;
   #recordingChunks?: Blob[];
+  /** pictures are decoded asynchronously: chained, so they're drawn in order (and stopRecording can wait for them) */
+  #recordingFrames: Promise<void> = Promise.resolve();
+  #recordingSession = 0;
+  #stopRecordingMedia() {
+    this.#recordingCanvasStream?.getTracks().forEach((track) => track.stop());
+    this.#recordingCanvasStream = undefined;
+    this.#recordingVideoTrack = undefined;
+    this.#recordingMediaRecorder = undefined;
+    this.#recordingAudioStream = undefined;
+  }
+  #addRecordingFrame(cameraImage: CameraImage) {
+    const session = this.#recordingSession;
+    this.#recordingFrames = this.#recordingFrames.then(async () => {
+      let bitmap: ImageBitmap;
+      try {
+        bitmap = await createImageBitmap(cameraImage.blob);
+      } catch (error) {
+        _console.warn("couldn't decode a picture for the recording", error);
+        return;
+      }
+      if (session != this.#recordingSession) {
+        bitmap.close();
+        return;
+      }
+      if (!this.#recordingMediaRecorder) {
+        this.#startRecordingMedia(bitmap.width, bitmap.height);
+      }
+      const canvas = this.#recordingCanvas!;
+      // (a picture of another size, eg the resolution changed while recording, is scaled to the video's size)
+      this.#recordingCanvasContext!.drawImage(
+        bitmap,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+      bitmap.close();
+      this.#recordingVideoTrack?.requestFrame();
+    });
+  }
+  #startRecordingMedia(width: number, height: number) {
+    this.#recordingCanvas =
+      this.#recordingCanvas ?? document.createElement("canvas");
+    this.#recordingCanvas.width = width;
+    this.#recordingCanvas.height = height;
+    this.#recordingCanvasContext =
+      this.#recordingCanvasContext ?? this.#recordingCanvas.getContext("2d")!;
+
+    this.#recordingCanvasStream = this.#recordingCanvas.captureStream(0);
+    this.#recordingVideoTrack =
+      this.#recordingCanvasStream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack;
+    const audioTracks = this.#recordingAudioStream?.getAudioTracks() ?? [];
+    const mediaStream = new MediaStream([
+      this.#recordingVideoTrack,
+      ...audioTracks,
+    ]);
+    const mimeType = RecordingMimeTypes.find((mimeType) =>
+      MediaRecorder.isTypeSupported(mimeType),
+    );
+    _console.log({ recordingMimeType: mimeType, width, height });
+    this.#recordingMediaRecorder = new MediaRecorder(
+      mediaStream,
+      mimeType ? { mimeType } : undefined,
+    );
+    const chunks: Blob[] = (this.#recordingChunks = []);
+    this.#recordingMediaRecorder.ondataavailable = (event) => {
+      if (event.data.size > 0) {
+        chunks.push(event.data);
+      }
+    };
+    this.#recordingMediaRecorder.start();
+  }
+  /**
+   * Records the pictures (see `autoPicture`) into a video, dispatched as `cameraRecording` by `stopRecording`.
+   * In a browser, `audioStream`'s audio (eg the microphone) is recorded with it, in sync with when the pictures arrive.
+   */
   startRecording(audioStream?: MediaStream) {
     if (!this.isRecordingAvailable) {
       _console.error("camera recording is not available");
@@ -827,28 +913,9 @@ class CameraManager {
     }
     this.#cameraRecordingData = [];
     if (isInBrowser) {
-      this.#recordingCanvas =
-        this.#recordingCanvas ?? document.createElement("canvas");
-      this.#recordingCanvasContext =
-        this.#recordingCanvasContext ?? this.#recordingCanvas.getContext("2d")!;
-      this.#recordingImage =
-        this.#recordingImage ?? document.createElement("img");
-      this.#recordingCanvasStream = this.#recordingCanvas.captureStream(30);
-      const mediaStream = audioStream
-        ? new MediaStream([
-            ...this.#recordingCanvasStream.getVideoTracks(),
-            ...audioStream.getAudioTracks(),
-          ])
-        : this.#recordingCanvasStream;
-      this.#recordingMediaRecorder = new MediaRecorder(mediaStream, {
-        mimeType: "video/webm; codecs=vp9,opus",
-      });
-      this.#recordingChunks = [];
-      this.#recordingMediaRecorder.ondataavailable = (e) => {
-        _console.log("adding chunk", e.data);
-        this.#recordingChunks!.push(e.data);
-      };
-      this.#recordingMediaRecorder.start();
+      this.#recordingSession++;
+      this.#recordingAudioStream = audioStream;
+      this.#recordingFrames = Promise.resolve();
     }
     this.#isRecording = true;
     this.#dispatchEvent("isRecordingCamera", {
@@ -856,128 +923,181 @@ class CameraManager {
     });
     this.#dispatchEvent("startRecordingCamera", {});
   }
+  #isStoppingRecording = false;
+  /** Stops recording: `cameraRecording` is dispatched with the video once it's ready (if any pictures were recorded) */
   async stopRecording() {
     if (!this.isRecording) {
       _console.log("already not recording");
       return;
     }
-    if (this.#cameraRecordingData && this.#cameraRecordingData.length > 0) {
-      const images = this.#cameraRecordingData;
-      if (images.length > 0) {
-        const imageFrames: CameraImageFrame[] = images.map((image, index) => {
-          const isLast = index == images.length - 1;
-          const timeOffset = image.timestamp - images[0].timestamp;
-          const duration = isLast
-            ? 0
-            : images[index + 1].timestamp - images[index].timestamp;
-          return {
-            ...image,
-            timeOffset,
-            duration,
-          };
-        });
-        if (isInBrowser) {
-          this.#recordingMediaRecorder!.onstop = () => {
-            _console.log("recordingMediaRecorder onstop");
-            const blob = new Blob(this.#recordingChunks, {
-              type: this.#recordingMediaRecorder?.mimeType,
-            });
-            this.#dispatchEvent("cameraRecording", {
-              imageFrames,
-              configuration: structuredClone(this.cameraConfiguration),
-              blob,
-              get url() {
-                if (!this._url) {
-                  this._url = URL.createObjectURL(this.blob);
-                }
-                return this._url;
-              },
-            });
-            this.#recordingCanvasStream
-              ?.getVideoTracks()
-              .forEach((track) => track.stop());
-          };
-          this.#recordingMediaRecorder?.stop();
-        } else if (isInNode) {
-          const metadata = await sharp(images[0].arrayBuffer).metadata();
-          const { width, height } = metadata;
-          const fps = 30;
-          const filename = `${new Date()
-            .toLocaleString()
-            .replaceAll("/", "-")}.mp4`;
-          const ffmpeg = spawn("ffmpeg", [
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgba",
-            "-s",
-            `${width}x${height}`,
-            "-r",
-            `${fps}`,
-            "-i",
-            "-",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-movflags",
-            "+faststart",
-            filename,
-          ]);
-
-          for (let i = 0; i < imageFrames.length; i++) {
-            const imageFrame = imageFrames[i];
-            const rawRGBA = await sharp(imageFrame.arrayBuffer, {
-              failOn: "none",
-            })
-              .resize(width, height)
-              .ensureAlpha()
-              .raw()
-              .toBuffer();
-
-            const frames = Math.max(
-              1,
-              Math.round(Math.max(0, imageFrame.duration) / (1000 / fps)),
-            );
-            for (let j = 0; j < frames; j++) {
-              ffmpeg.stdin.write(rawRGBA);
-            }
-          }
-          const promise = new Promise<void>((resolve, reject) => {
-            ffmpeg.on("close", (code) => {
-              if (code === 0) resolve();
-              else reject(new Error(`ffmpeg exited with ${code}`));
-            });
-            ffmpeg.on("error", reject);
-          });
-          ffmpeg.stdin.end();
-          await promise;
-
-          const videoData = await fs.readFile(filename);
-
-          const blob = new Blob([videoData], { type: "video/mp4" });
-
-          this.#dispatchEvent("cameraRecording", {
-            imageFrames,
-            configuration: structuredClone(this.cameraConfiguration),
-            blob,
-            get url() {
-              if (!this._url) {
-                this._url = URL.createObjectURL(this.blob);
-              }
-              return this._url;
-            },
-          });
-          await fs.unlink(filename);
-        }
-      }
+    if (this.#isStoppingRecording) {
+      _console.log("already stopping recording");
+      return;
     }
+    this.#isStoppingRecording = true;
+    const images = this.#cameraRecordingData ?? [];
+    const imageFrames: CameraImageFrame[] = images.map((image, index) => {
+      const isLast = index == images.length - 1;
+      const timeOffset = image.timestamp - images[0].timestamp;
+      const duration = isLast
+        ? 0
+        : images[index + 1].timestamp - images[index].timestamp;
+      return {
+        ...image,
+        timeOffset,
+        duration,
+      };
+    });
+
+    let blob: Blob | undefined;
+    try {
+      if (isInBrowser) {
+        blob = await this.#finishBrowserRecording();
+      } else if (isInNode && imageFrames.length > 0) {
+        blob = await this.#encodeNodeRecording(imageFrames);
+      }
+    } catch (error) {
+      _console.error("camera recording failed", error);
+    }
+
+    if (blob && imageFrames.length > 0) {
+      this.#dispatchEvent("cameraRecording", {
+        imageFrames,
+        configuration: structuredClone(this.cameraConfiguration),
+        blob,
+        get url() {
+          if (!this._url) {
+            this._url = URL.createObjectURL(this.blob);
+          }
+          return this._url;
+        },
+      });
+    } else {
+      _console.log("no pictures recorded - nothing to save");
+    }
+
+    this.#isStoppingRecording = false;
     this.#isRecording = false;
     this.#cameraRecordingData = undefined;
     this.#dispatchEvent("isRecordingCamera", {
       isRecordingCamera: this.isRecording,
     });
     this.#dispatchEvent("stopRecordingCamera", {});
+  }
+  async #finishBrowserRecording() {
+    // (the pictures still being decoded go in first)
+    await this.#recordingFrames;
+    this.#recordingSession++;
+    const mediaRecorder = this.#recordingMediaRecorder;
+    const chunks = this.#recordingChunks ?? [];
+    let blob: Blob | undefined;
+    if (mediaRecorder && mediaRecorder.state != "inactive") {
+      blob = await new Promise<Blob>((resolve) => {
+        mediaRecorder.onstop = () =>
+          resolve(new Blob(chunks, { type: mediaRecorder.mimeType }));
+        mediaRecorder.stop();
+      });
+    }
+    this.#stopRecordingMedia();
+    this.#recordingChunks = undefined;
+    return blob;
+  }
+  /** Node: an mp4 made with ffmpeg (which has to be installed), each picture shown for as long as it was current */
+  async #encodeNodeRecording(imageFrames: CameraImageFrame[]) {
+    const metadata = await sharp(imageFrames[0].arrayBuffer).metadata();
+    const { width, height } = metadata;
+    const fps = 30;
+    const filename = `${os.tmpdir()}/camera-recording-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`;
+    const ffmpeg = spawn("ffmpeg", [
+      "-loglevel",
+      "error",
+      "-f",
+      "rawvideo",
+      "-pix_fmt",
+      "rgba",
+      "-s",
+      `${width}x${height}`,
+      "-r",
+      `${fps}`,
+      "-i",
+      "-",
+      "-c:v",
+      "libx264",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      "-y",
+      filename,
+    ]);
+    let hasEnded = false;
+    const finished = new Promise<void>((resolve, reject) => {
+      ffmpeg.on("close", (code) => {
+        hasEnded = true;
+        if (code === 0) resolve();
+        else reject(new Error(`ffmpeg exited with ${code}`));
+      });
+      ffmpeg.on("error", (error) => {
+        // (eg ffmpeg isn't installed)
+        hasEnded = true;
+        reject(error);
+      });
+    });
+    // (awaited below, after the frames are written: this keeps an early failure from being an unhandled rejection)
+    finished.catch(() => {});
+    // (a write error, eg ffmpeg exited, is reported by "close"/"error" above)
+    ffmpeg.stdin.on("error", () => {});
+    const write = async (data: Buffer) => {
+      if (!ffmpeg.stdin.write(data)) {
+        // wait until ffmpeg has caught up, instead of queueing every frame in memory
+        await new Promise<void>((resolve) => {
+          const done = () => {
+            ffmpeg.stdin.off("drain", done);
+            ffmpeg.off("close", done);
+            ffmpeg.off("error", done);
+            resolve();
+          };
+          ffmpeg.stdin.once("drain", done);
+          ffmpeg.once("close", done);
+          ffmpeg.once("error", done);
+        });
+      }
+    };
+
+    try {
+      for (let i = 0; i < imageFrames.length; i++) {
+        if (hasEnded) {
+          break;
+        }
+        const imageFrame = imageFrames[i];
+        const rawRGBA = await sharp(imageFrame.arrayBuffer, {
+          failOn: "none",
+        })
+          .resize(width, height)
+          .ensureAlpha()
+          .raw()
+          .toBuffer();
+
+        // (the last picture is shown as long as the one before it)
+        const duration =
+          i == imageFrames.length - 1 && i > 0
+            ? imageFrames[i - 1].duration
+            : imageFrame.duration;
+        const frames = Math.max(
+          1,
+          Math.round(Math.max(0, duration) / (1000 / fps)),
+        );
+        for (let j = 0; j < frames && !hasEnded; j++) {
+          await write(rawRGBA);
+        }
+      }
+      ffmpeg.stdin.end();
+      await finished;
+      const videoData = await fs.readFile(filename);
+      return new Blob([videoData], { type: "video/mp4" });
+    } finally {
+      await fs.unlink(filename).catch(() => {});
+    }
   }
   toggleRecording(audioStream?: MediaStream) {
     if (this.isRecording) {
@@ -1035,7 +1155,8 @@ class CameraManager {
     this.#headerData = undefined;
     this.#headerProgress = 0;
     this.#imageSize = 0;
-    this.#imageData = undefined;
+    this.#imageChunks = [];
+    this.#imageBytes = 0;
     this.#imageProgress = 0;
     this.#footerSize = 0;
     this.#footerData = undefined;
@@ -1056,10 +1177,17 @@ class CameraManager {
     const dataView = new DataView(
       fileConfiguration.buffer.slice(emptyHeaderDataView.byteLength),
     );
+    // building the picture is synchronous: if this file didn't complete one, it's reported as incomplete
+    // (not as the previous picture)
+    const previousCameraImage = this.#latestCameraImage;
     this.#parseCameraData(dataView, true);
-    const { message: cameraImage } = await this.waitForEvent("cameraImage", {
-      immediate: true,
-    });
+    const cameraImage = this.#latestCameraImage;
+    if (!cameraImage || cameraImage == previousCameraImage) {
+      _console.warn("camera image file didn't contain a whole picture");
+      this.#onIncompleteImage("file");
+      this.onParseFile({ fileType: "cameraImage" });
+      return;
+    }
     this.onParseFile({ fileType: "cameraImage", cameraImage });
   }
 

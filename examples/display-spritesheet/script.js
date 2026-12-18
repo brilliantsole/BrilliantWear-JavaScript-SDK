@@ -779,7 +779,7 @@ const drawSprites = async () => {
   const { x, y, drawSpritesMaxNumberOfSprites, numberOfSpritesPerLine } =
     drawSpriteParams;
   if (drawSpritesText.length > 0) {
-    await displayCanvasHelper.drawSpritesString(x, y, drawSpritesText);
+    await displayCanvasHelper.drawSpriteText(x, y, drawSpritesText);
     await displayCanvasHelper.show();
   } else {
     let _drawSpritesText = "";
@@ -796,7 +796,7 @@ const drawSprites = async () => {
       _drawSpritesText += sprite.name;
     });
     console.log("spriteLines", _drawSpritesText);
-    await displayCanvasHelper.drawSpritesString(x, y, _drawSpritesText);
+    await displayCanvasHelper.drawSpriteText(x, y, _drawSpritesText);
     await displayCanvasHelper.show();
   }
 };
