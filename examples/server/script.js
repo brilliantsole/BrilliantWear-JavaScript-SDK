@@ -1,4 +1,13 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
+import {
+  parseMicrophoneConfigurationValue,
+  setMicrophoneConfigurationOptions,
+} from "../utils/microphone-configuration.js";
 window.BW = BW;
 console.log({ BW });
 //BW.setAllConsoleLevelFlags({ log: true });
@@ -604,17 +613,23 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         const updateInput = () => {
           const value = device.cameraConfiguration[cameraConfigurationType];
           span.innerText = value;
-          input.value = value;
+          input.value = getCameraConfigurationInputValue(
+            device,
+            cameraConfigurationType,
+          );
         };
 
         const updateRange = () => {
           if (!device.hasCamera) {
             return;
           }
-          const range =
-            device.cameraConfigurationRanges[cameraConfigurationType];
+          const range = getCameraConfigurationRange(
+            device,
+            cameraConfigurationType,
+          );
           input.min = range.min;
           input.max = range.max;
+          input.step = range.step;
         };
         device.addEventListener("connected", () => {
           updateRange();
@@ -630,9 +645,13 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         });
 
         input.addEventListener("change", () => {
-          const value = Number(input.value);
+          const value = parseCameraConfigurationValue(
+            device,
+            cameraConfigurationType,
+            input.value,
+          );
           // console.log(`updating ${cameraConfigurationType} to ${value}`);
-          device.setCameraConfiguration({
+          device.setNormalizedCameraConfiguration({
             [cameraConfigurationType]: value,
           });
           if (takePictureAfterUpdate) {
@@ -657,7 +676,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
             return;
           }
 
-          device.setCameraConfiguration(config);
+          device.setNormalizedCameraConfiguration(config);
 
           if (takePictureAfterUpdate) {
             device.addEventListener(
@@ -677,9 +696,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           .replace("#", "")
           .match(/.{1,2}/g)
           .map((value) => Number(`0x${value}`))
-          .map((value) => value / 255)
-          .map((value) => value * device.cameraConfigurationRanges.blueGain.max)
-          .map((value) => Math.round(value));
+          .map((value) => value / 255);
 
         updateWhiteBalance({ redGain, greenGain, blueGain });
       });
@@ -692,10 +709,9 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           !device.hasCamera ||
           device.cameraStatus != "idle";
 
-        const { redGain, blueGain, greenGain } = device.cameraConfiguration;
+        const { redGain, blueGain, greenGain } = device.normalizedCameraConfiguration;
 
-        cameraWhiteBalanceInput.value = `#${[redGain, blueGain, greenGain]
-          .map((value) => value / device.cameraConfigurationRanges.redGain.max)
+        cameraWhiteBalanceInput.value = `#${[redGain, greenGain, blueGain]
           .map((value) => value * 255)
           .map((value) => Math.round(value))
           .map((value) => value.toString(16).padStart(2, "0"))
@@ -778,11 +794,6 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         const optgroup = select.querySelector("optgroup");
         optgroup.label = microphoneConfigurationType;
 
-        BW.MicrophoneConfigurationValues[microphoneConfigurationType].forEach(
-          (value) => {
-            optgroup.appendChild(new Option(value));
-          },
-        );
 
         /** @type {HTMLSpanElement} */
         const span = microphoneConfigurationTypeContainer.querySelector("span");
@@ -797,12 +808,19 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           select.disabled =
             !device.isConnected ||
             !device.hasMicrophone ||
-            device.microphoneStatus != "idle";
+            ({ vadSensitivity: 1, vadHangover: 1 }[microphoneConfigurationType]
+        ? device.microphoneStatus == "inferencing"
+        : device.microphoneStatus != "idle");
         };
 
         const updateSelect = () => {
           const value =
             device.microphoneConfiguration[microphoneConfigurationType];
+          setMicrophoneConfigurationOptions(
+            optgroup,
+            device,
+            microphoneConfigurationType,
+          );
           span.innerText = value;
           select.value = value;
         };
@@ -825,7 +843,10 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           const value = select.value;
           // console.log(`updating ${microphoneConfigurationType} to ${value}`);
           device.setMicrophoneConfiguration({
-            [microphoneConfigurationType]: value,
+            [microphoneConfigurationType]: parseMicrophoneConfigurationValue(
+        microphoneConfigurationType,
+        value,
+      ),
           });
         });
       });
@@ -1076,11 +1097,15 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       toggleFileTransferButton.addEventListener("click", async () => {
         if (device.fileTransferStatus == "idle") {
           if (fileTransferDirection == "send") {
-            if (fileType == "tflite") {
-              await device.setTfliteName(file.name.replaceAll(".tflite", ""));
-            }
             console.log("sending file", fileType, file);
-            device.sendFile(fileType, file);
+            if (fileType == "tflite") {
+              // (checks the model against what the device supports, and waits for the device to load it)
+              device
+                .uploadTfliteModel(file)
+                .catch((error) => console.error("couldn't upload the model", error));
+            } else {
+              device.sendFile(fileType, file);
+            }
           } else {
             device.receiveFile(fileType);
           }
@@ -1143,247 +1168,90 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       const deviceTfliteContainer =
         connectedDeviceContainer.querySelector(".tflite");
 
-      /** @type {HTMLSpanElement} */
-      const tfliteNameSpan = deviceTfliteContainer.querySelector(".tfliteName");
       /** @type {HTMLInputElement} */
-      const setTfliteNameInput = deviceTfliteContainer.querySelector(
-        ".setTfliteNameInput",
-      );
+      const tfliteModelFileInput =
+        deviceTfliteContainer.querySelector(".tfliteModelFile");
       /** @type {HTMLButtonElement} */
-      const setTfliteNameButton = deviceTfliteContainer.querySelector(
-        ".setTfliteNameButton",
-      );
-
-      device.addEventListener("getTfliteName", () => {
-        tfliteNameSpan.innerText = device.tfliteName;
-
-        setTfliteNameButton.innerText = "set name";
-        setTfliteNameButton.disabled = !device.isConnected;
-
-        setTfliteNameInput.value = "";
-        setTfliteNameInput.disabled = !device.isConnected;
-      });
-      tfliteNameSpan.innerText = device.tfliteName;
-
-      setTfliteNameButton.addEventListener("click", () => {
-        device.setTfliteName(setTfliteNameInput.value);
-
-        setTfliteNameInput.disabled = true;
-
-        setTfliteNameButton.innerText = "setting name...";
-        setTfliteNameButton.disabled = true;
-      });
-
+      const uploadTfliteModelButton =
+        deviceTfliteContainer.querySelector(".uploadTfliteModel");
       /** @type {HTMLSpanElement} */
-      const tfliteTaskSpan = deviceTfliteContainer.querySelector(".tfliteTask");
-      /** @type {HTMLSelectElement} */
-      const setTfliteTaskSelect = deviceTfliteContainer.querySelector(
-        ".setTfliteTaskSelect",
-      );
-      /** @type {HTMLOptGroupElement} */
-      const setTfliteTaskOptgroup =
-        setTfliteTaskSelect.querySelector("optgroup");
-      /** @type {HTMLButtonElement} */
-      const setTfliteTaskButton = deviceTfliteContainer.querySelector(
-        ".setTfliteTaskButton",
-      );
-
-      BW.TfliteTasks.forEach((task) => {
-        setTfliteTaskOptgroup.appendChild(new Option(task));
-      });
-
-      device.addEventListener("getTfliteTask", () => {
-        const task = device.tfliteTask;
-        setTfliteTaskSelect.value = task;
-        tfliteTaskSpan.innerText = task;
-      });
-      setTfliteTaskSelect.value = device.tfliteTask;
-      tfliteTaskSpan.innerText = device.tfliteTask;
-
-      setTfliteTaskButton.addEventListener("click", () => {
-        device.setTfliteTask(setTfliteTaskSelect.value);
-      });
-      device.addEventListener("getTfliteInferencingEnabled", () => {
-        setTfliteTaskButton.disabled = device.tfliteInferencingEnabled;
-      });
-
-      /** @type {HTMLSpanElement} */
-      const tfliteSampleRateSpan =
-        deviceTfliteContainer.querySelector(".tfliteSampleRate");
-      /** @type {HTMLInputElement} */
-      const setTfliteSampleRateInput = deviceTfliteContainer.querySelector(
-        ".setTfliteSampleRateInput",
-      );
-      /** @type {HTMLButtonElement} */
-      const setTfliteSampleRateButton = deviceTfliteContainer.querySelector(
-        ".setTfliteSampleRateButton",
-      );
-
-      device.addEventListener("getTfliteSampleRate", () => {
-        tfliteSampleRateSpan.innerText = device.tfliteSampleRate;
-
-        setTfliteSampleRateInput.value = "";
-        setTfliteSampleRateInput.disabled = false;
-
-        setTfliteSampleRateButton.disabled = false;
-        setTfliteSampleRateButton.innerText = "set sample rate";
-      });
-      tfliteSampleRateSpan.innerText = device.tfliteSampleRate;
-
-      setTfliteSampleRateButton.addEventListener("click", () => {
-        device.setTfliteSampleRate(Number(setTfliteSampleRateInput.value));
-
-        setTfliteSampleRateInput.disabled = true;
-
-        setTfliteSampleRateButton.disabled = true;
-        setTfliteSampleRateButton.innerText = "setting sample rate...";
-      });
-      device.addEventListener("getTfliteInferencingEnabled", () => {
-        setTfliteSampleRateButton.disabled = device.tfliteInferencingEnabled;
-      });
-
-      const tfliteSensorTypesContainer =
-        deviceTfliteContainer.querySelector(".tfliteSensorTypes");
-      /** @type {HTMLTemplateElement} */
-      const tfliteSensorTypeTemplate = deviceTfliteContainer.querySelector(
-        ".tfliteSensorTypeTemplate",
-      );
-      /** @type {Object.<string, HTMLElement>} */
-      const tfliteSensorTypeContainers = {};
-      /** @type {BW.SensorType[]} */
-      let tfliteSensorTypes = [];
-      /** @type {HTMLButtonElement} */
-      const setTfliteSensorTypesButton = deviceTfliteContainer.querySelector(
-        ".setTfliteSensorTypes",
-      );
-
-      const updateTfliteSensorTypes = () => {
-        device.allowedTfliteSensorTypes.forEach((sensorType) => {
-          if (tfliteSensorTypeContainers[sensorType]) {
-            return;
-          }
-          const sensorTypeContainer = tfliteSensorTypeTemplate.content
-            .cloneNode(true)
-            .querySelector(".sensorType");
-          sensorTypeContainer.querySelector(".name").innerText = sensorType;
-
-          /** @type {HTMLInputElement} */
-          const isSensorEnabledInput =
-            sensorTypeContainer.querySelector(".enabled");
-          isSensorEnabledInput.addEventListener("input", () => {
-            if (isSensorEnabledInput.checked) {
-              tfliteSensorTypes.push(sensorType);
-            } else {
-              tfliteSensorTypes.splice(
-                tfliteSensorTypes.indexOf(sensorType),
-                1,
-              );
-            }
-            console.log("tfliteSensorTypes", tfliteSensorTypes);
-          });
-
-          device.addEventListener("getTfliteSensorTypes", () => {
-            isSensorEnabledInput.checked =
-              device.tfliteSensorTypes.includes(sensorType);
-          });
-          isSensorEnabledInput.checked =
-            device.tfliteSensorTypes.includes(sensorType);
-
-          tfliteSensorTypeContainers[sensorType] = sensorTypeContainer;
-
-          tfliteSensorTypesContainer.appendChild(sensorTypeContainer);
-        });
+      const tfliteModelIssuesSpan =
+        deviceTfliteContainer.querySelector(".tfliteModelIssues");
+      /** @type {ArrayBuffer | undefined} */
+      let tfliteModelFile;
+      const updateUploadTfliteModelButton = () => {
+        uploadTfliteModelButton.disabled =
+          !tfliteModelFile ||
+          !device.isConnected ||
+          device.fileTransferStatus != "idle";
       };
-
-      device.addEventListener("getTfliteSensorTypes", () => {
-        tfliteSensorTypes = device.tfliteSensorTypes;
+      // checks the model against what the device supports before it's uploaded
+      tfliteModelFileInput.addEventListener("input", async () => {
+        const file = tfliteModelFileInput.files[0];
+        tfliteModelFile = file ? await file.arrayBuffer() : undefined;
+        tfliteModelIssuesSpan.innerText = "";
+        if (tfliteModelFile) {
+          const { status, issues } = device.validateTfliteModel(tfliteModelFile);
+          tfliteModelIssuesSpan.innerText =
+            status == "ready"
+              ? issues.map((issue) => `⚠️ ${issue.message}`).join("\n")
+              : `❌ ${status}: ${issues
+                  .filter((issue) => issue.level == "error")
+                  .map((issue) => issue.message)
+                  .join("; ")}`;
+        }
+        updateUploadTfliteModelButton();
       });
-
-      setTfliteSensorTypesButton.addEventListener("click", () => {
-        setTfliteSensorTypesButton.disabled = true;
-        setTfliteSensorTypesButton.innerText = "setting sensor types...";
-        device.setTfliteSensorTypes(tfliteSensorTypes);
+      uploadTfliteModelButton.addEventListener("click", async () => {
+        uploadTfliteModelButton.disabled = true;
+        try {
+          await device.uploadTfliteModel(tfliteModelFile);
+        } catch (error) {
+          console.error(error);
+          tfliteModelIssuesSpan.innerText = `❌ ${error.message}`;
+        }
+        updateUploadTfliteModelButton();
       });
-      device.addEventListener("getTfliteSensorTypes", () => {
-        setTfliteSensorTypesButton.disabled = false;
-        setTfliteSensorTypesButton.innerText = "set sensor types";
-      });
-      device.addEventListener("getTfliteInferencingEnabled", () => {
-        setTfliteSensorTypesButton.disabled = device.tfliteInferencingEnabled;
-      });
-      setTfliteSensorTypesButton.disabled = false;
-
-      /** @type {HTMLInputElement} */
-      const setTfliteIsReadyInput =
-        deviceTfliteContainer.querySelector(".tfliteIsReady");
-      device.addEventListener("tfliteIsReady", () => {
-        setTfliteIsReadyInput.checked = device.tfliteIsReady;
-      });
-      setTfliteIsReadyInput.checked = device.tfliteIsReady;
-
-      /** @type {HTMLSpanElement} */
-      const tfliteThresholdSpan =
-        deviceTfliteContainer.querySelector(".tfliteThreshold");
-      /** @type {HTMLInputElement} */
-      const setTfliteThresholdInput = deviceTfliteContainer.querySelector(
-        ".setTfliteThresholdInput",
-      );
-      /** @type {HTMLButtonElement} */
-      const setTfliteThresholdButton = deviceTfliteContainer.querySelector(
-        ".setTfliteThresholdButton",
-      );
-
-      device.addEventListener("getTfliteThreshold", () => {
-        tfliteThresholdSpan.innerText = device.tfliteThreshold;
-
-        setTfliteThresholdInput.value = "";
-        setTfliteThresholdInput.disabled = false;
-
-        setTfliteThresholdButton.disabled = false;
-        setTfliteThresholdButton.innerText = "set threshold";
-      });
-      tfliteThresholdSpan.innerText = device.tfliteThreshold;
-
-      setTfliteThresholdButton.addEventListener("click", () => {
-        device.setTfliteThreshold(Number(setTfliteThresholdInput.value));
-
-        setTfliteThresholdInput.disabled = true;
-
-        setTfliteThresholdButton.disabled = true;
-        setTfliteThresholdButton.innerText = "setting threshold...";
+      device.addEventListener("fileTransferStatus", () => {
+        updateUploadTfliteModelButton();
       });
 
       /** @type {HTMLSpanElement} */
-      const tfliteCaptureDelaySpan = deviceTfliteContainer.querySelector(
-        ".tfliteCaptureDelay",
-      );
-      /** @type {HTMLInputElement} */
-      const setTfliteCaptureDelayInput = deviceTfliteContainer.querySelector(
-        ".setTfliteCaptureDelayInput",
-      );
-      /** @type {HTMLButtonElement} */
-      const setTfliteCaptureDelayButton = deviceTfliteContainer.querySelector(
-        ".setTfliteCaptureDelayButton",
-      );
+      const tfliteStatusSpan =
+        deviceTfliteContainer.querySelector(".tfliteStatus");
+      /** @type {HTMLPreElement} */
+      const tfliteModelPre = deviceTfliteContainer.querySelector(".tfliteModel");
+      const updateTfliteStatus = () => {
+        tfliteStatusSpan.innerText = device.tfliteStatus;
+        tfliteModelPre.textContent = JSON.stringify(
+          device.tfliteModel ?? null,
+          null,
+          2,
+        );
+      };
+      device.addEventListener("tfliteStatus", updateTfliteStatus);
+      device.addEventListener("getTfliteModel", updateTfliteStatus);
+      updateTfliteStatus();
 
-      device.addEventListener("getTfliteCaptureDelay", () => {
-        tfliteCaptureDelaySpan.innerText = device.tfliteCaptureDelay;
-
-        setTfliteCaptureDelayInput.value = "";
-        setTfliteCaptureDelayInput.disabled = false;
-
-        setTfliteCaptureDelayButton.disabled = false;
-        setTfliteCaptureDelayButton.innerText = "set capture delay";
-      });
-      tfliteCaptureDelaySpan.innerText = device.tfliteCaptureDelay;
-
-      setTfliteCaptureDelayButton.addEventListener("click", () => {
-        device.setTfliteCaptureDelay(Number(setTfliteCaptureDelayInput.value));
-
-        setTfliteCaptureDelayInput.disabled = true;
-
-        setTfliteCaptureDelayButton.disabled = true;
-        setTfliteCaptureDelayButton.innerText = "setting capture delay...";
+      /** @type {Record<string, HTMLInputElement>} */
+      const tfliteConfigurationInputs = {
+        threshold: deviceTfliteContainer.querySelector(".tfliteThreshold"),
+        inferenceInterval: deviceTfliteContainer.querySelector(
+          ".tfliteInferenceInterval",
+        ),
+        captureDelay: deviceTfliteContainer.querySelector(".tfliteCaptureDelay"),
+      };
+      Object.entries(tfliteConfigurationInputs).forEach(([type, input]) => {
+        input.addEventListener("change", async () => {
+          input.disabled = true;
+          try {
+            await device.setTfliteConfiguration({ [type]: Number(input.value) });
+          } catch (error) {
+            console.error(error);
+          }
+          input.disabled = false;
+          input.value = device.tfliteConfiguration[type];
+        });
       });
 
       /** @type {HTMLInputElement} */
@@ -1393,29 +1261,6 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       /** @type {HTMLButtonElement} */
       const toggleTfliteInferencingEnabledButton =
         deviceTfliteContainer.querySelector(".toggleTfliteInferencingEnabled");
-
-      const updateTfliteInferencingUI = () => {
-        toggleTfliteInferencingEnabledButton.disabled = !device.tfliteIsReady;
-
-        tfliteInferencingEnabledInput.checked = device.tfliteInferencingEnabled;
-        toggleTfliteInferencingEnabledButton.innerText =
-          device.tfliteInferencingEnabled
-            ? "disable inferencing"
-            : "enable inferencing";
-      };
-
-      device.addEventListener("tfliteIsReady", () => {
-        toggleTfliteInferencingEnabledButton.disabled = !device.tfliteIsReady;
-      });
-      device.addEventListener("getTfliteInferencingEnabled", () => {
-        tfliteInferencingEnabledInput.checked = device.tfliteInferencingEnabled;
-        toggleTfliteInferencingEnabledButton.innerText =
-          device.tfliteInferencingEnabled
-            ? "disable inferencing"
-            : "enable inferencing";
-      });
-      updateTfliteInferencingUI();
-
       toggleTfliteInferencingEnabledButton.addEventListener("click", () => {
         device.toggleTfliteInferencing();
       });
@@ -1424,7 +1269,6 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       const tfliteInferencePre =
         deviceTfliteContainer.querySelector(".tfliteInference");
       device.addEventListener("tfliteInference", (event) => {
-        console.log("inference", event.message.tfliteInference);
         tfliteInferencePre.textContent = JSON.stringify(
           event.message.tfliteInference,
           null,
@@ -1434,33 +1278,30 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
 
       const updateDeviceTfliteContainer = () => {
         const enabled = device.isConnected && device.isTfliteAvailable;
-        const disabled = !enabled;
         if (enabled) {
           deviceTfliteContainer.removeAttribute("hidden");
         } else {
           deviceTfliteContainer.setAttribute("hidden", "");
         }
-
-        setTfliteCaptureDelayInput.disabled = disabled;
-        setTfliteCaptureDelayButton.disabled = disabled;
-
-        setTfliteTaskSelect.disabled = disabled;
-        setTfliteTaskButton.disabled = disabled;
-
-        setTfliteThresholdInput.disabled = disabled;
-        setTfliteThresholdButton.disabled = disabled;
-
-        setTfliteNameInput.disabled = disabled;
-        setTfliteNameButton.disabled = disabled;
-
-        setTfliteSampleRateInput.disabled = disabled;
-        setTfliteSampleRateButton.disabled = disabled;
-
-        updateTfliteSensorTypes();
+        const { tfliteConfiguration } = device;
+        Object.entries(tfliteConfigurationInputs).forEach(([type, input]) => {
+          input.value = tfliteConfiguration[type];
+          input.disabled = !enabled;
+        });
+        tfliteInferencingEnabledInput.checked = tfliteConfiguration.enabled;
+        toggleTfliteInferencingEnabledButton.innerText =
+          tfliteConfiguration.enabled
+            ? "disable inferencing"
+            : "enable inferencing";
+        toggleTfliteInferencingEnabledButton.disabled =
+          !enabled || (!device.tfliteIsReady && !tfliteConfiguration.enabled);
+        updateUploadTfliteModelButton();
       };
-      device.addEventListener("isConnected", () => {
-        updateDeviceTfliteContainer();
-      });
+      ["isConnected", "getTfliteConfiguration", "tfliteStatus", "getTfliteInformation"].forEach(
+        (eventType) => {
+          device.addEventListener(eventType, updateDeviceTfliteContainer);
+        },
+      );
       updateDeviceTfliteContainer();
 
       // DEVICE VIBRATION

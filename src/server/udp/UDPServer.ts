@@ -21,9 +21,7 @@ import {
 } from "./UDPUtils.ts";
 import { Timer } from "../../utils/Timer.ts";
 
-/** NODE_START */
 import type * as dgram from "dgram";
-/** NODE_END */
 
 const _console = createConsole("UDPServer", { log: false });
 

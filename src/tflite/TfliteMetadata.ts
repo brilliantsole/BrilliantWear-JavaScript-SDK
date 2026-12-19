@@ -1,42 +1,54 @@
 import { createConsole } from "../utils/Console.ts";
 import { textDecoder, textEncoder } from "../utils/Text.ts";
-import type { TfliteSensorType } from "./TfliteManager.ts";
-import {
-  MicrophoneSampleRates,
-  type MicrophoneSampleRate,
-} from "../sensor/microphone/MicrophoneManager.ts";
+import { SensorType, SensorTypes } from "../sensor/SensorDataManager.ts";
 
 const _console = createConsole("TfliteMetadata", { log: false });
 
 /**
- * Read and write the "bw_config" metadata entry of a .tflite model, plus general model inspection.
+ * Read and write a .tflite model's metadata, including the "bw_tflite" entry that describes how the device runs the
+ * model (sensor types, sample rate, preprocessing, classes and defaults), so it doesn't have to be set separately.
  *
- * The firmware reads bw_config when a model loads and applies it like the "key=value" pairs in the model name
- * (it takes priority over the name). Writing doesn't re-serialize the model: a small block holding a new root
- * table and new buffers/metadata vectors is placed in front of the original bytes, which stay untouched and keep
- * their 16-byte alignment. The payload is stored zero-padded to at least 128 bytes so later edits that fit are made
- * in place; readers stop at the first zero byte.
+ * Writing doesn't re-serialize the model: a small block holding a new root table and new buffers/metadata vectors is
+ * placed in front of the original bytes, which stay untouched and keep their 16-byte alignment.
  */
 
 // MARK: - CONSTANTS
 
-export const TfliteModelConfigMetadataName = "bw_config";
-/** The firmware ignores a bw_config longer than this (tflite.cpp MODEL_CONFIG_MAX_LENGTH) */
-export const TfliteModelConfigMaxLength = 255;
-/** Payloads are zero-padded to at least this many bytes so later edits can be made in place */
+/** Text payloads are zero-padded to at least this many bytes so later edits can be made in place */
 export const TfliteMetadataMinCapacity = 128;
 /** The firmware supports 1 to TFLITE_MODEL_MAX_NUMBER_OF_CLASSES outputs */
 export const TfliteMaxNumberOfOutputs = 10;
 /** With an automatic inferenceInterval the model runs this many times per window (tflite.cpp TFLITE_INFERENCE_SLICES_PER_WINDOW) */
 export const TfliteInferenceSlicesPerWindow = 4;
 
+export const TfliteTasks = ["classification", "regression"] as const;
+export type TfliteTask = (typeof TfliteTasks)[number];
+
+/** Sensor types a model can use (a device may support fewer, see TfliteInformation.sensorTypes) */
+export const TfliteSensorTypes = [
+  "pressure",
+  "acceleration",
+  "linearAcceleration",
+  "gyroscope",
+  "magnetometer",
+  "microphone",
+  "camera",
+  "gravity",
+  "tiltCompensatedGameRotatedGyroscope",
+  "tiltCompensatedGameRotatedLinearAcceleration",
+] as const satisfies readonly SensorType[];
+export type TfliteSensorType = (typeof TfliteSensorTypes)[number];
+
 const FILE_IDENTIFIER = "TFL3";
 // field indices from tensorflow/lite/schema/schema.fbs
 const MODEL_VERSION = 0; // uint32, the only scalar field of Model; every other known field is an offset
+const MODEL_OPERATOR_CODES = 1;
 const MODEL_SUBGRAPHS = 2;
 const MODEL_BUFFERS = 4;
 const MODEL_METADATA = 6;
 const MODEL_KNOWN_FIELD_COUNT = 10;
+const OPERATOR_CODE_DEPRECATED_BUILTIN_CODE = 0;
+const OPERATOR_CODE_BUILTIN_CODE = 3;
 const METADATA_NAME = 0;
 const METADATA_BUFFER = 1;
 const BUFFER_DATA = 0;
@@ -219,6 +231,20 @@ export function getTfliteMetadata(
   const end = payload.indexOf(0);
   return payload.slice(0, end == -1 ? payload.length : end);
 }
+/** The whole payload of a metadata entry (binary entries like "bw_tflite"), or undefined if the model doesn't have it */
+export function getTfliteMetadataBytes(
+  model: TfliteModelSource,
+  name: string,
+): Uint8Array | undefined {
+  const bytes = toBytes(model);
+  const { view, buffers, metadata } = parseModel(bytes);
+  const entry = metadata.find((m) => m.name == name);
+  if (!entry || entry.bufferIndex >= buffers.length) {
+    return undefined;
+  }
+  const data = bufferData(view, buffers[entry.bufferIndex]);
+  return data ? bytes.slice(data.pos, data.pos + data.length) : new Uint8Array(0);
+}
 export function getTfliteMetadataString(
   model: TfliteModelSource,
   name: string,
@@ -237,19 +263,45 @@ export function setTfliteMetadata(
   payload: string | TfliteModelSource,
   minCapacity: number = TfliteMetadataMinCapacity,
 ): ArrayBuffer {
-  const original = toBytes(model);
   const payloadBytes = toBytes(payload);
   _console.assertWithError(
     !payloadBytes.includes(0),
     "metadata payload can't contain zero bytes",
   );
-
+  return writeTfliteMetadata(model, name, payloadBytes, minCapacity, false);
+}
+/**
+ * Returns a new model whose metadata entry `name` holds exactly `payload` (any bytes, unpadded), for binary entries
+ * like "bw_tflite"
+ */
+export function setTfliteMetadataBytes(
+  model: TfliteModelSource,
+  name: string,
+  payload: TfliteModelSource,
+): ArrayBuffer {
+  const payloadBytes = toBytes(payload);
+  return writeTfliteMetadata(model, name, payloadBytes, 0, true);
+}
+function writeTfliteMetadata(
+  model: TfliteModelSource,
+  name: string,
+  payloadBytes: Uint8Array,
+  minCapacity: number,
+  isExactLength: boolean,
+): ArrayBuffer {
+  const original = toBytes(model);
   const { view, model: modelTable, buffers, metadata } = parseModel(original);
 
   const existing = metadata.find((m) => m.name == name);
   if (existing && existing.bufferIndex < buffers.length) {
     const data = bufferData(view, buffers[existing.bufferIndex]);
-    if (data && data.length >= payloadBytes.length) {
+    // binary entries are only updated in place when they keep their length, since there's no end marker
+    if (
+      data &&
+      (isExactLength
+        ? data.length == payloadBytes.length
+        : data.length >= payloadBytes.length)
+    ) {
       _console.log(`updating "${name}" in place`);
       const result = original.slice();
       result.set(payloadBytes, data.pos);
@@ -434,6 +486,8 @@ export interface TfliteTensorInfo {
 export interface TfliteModelInfo {
   inputs: TfliteTensorInfo[];
   outputs: TfliteTensorInfo[];
+  /** the builtin operator codes the model uses (tflite's BuiltinOperator; 32 is a custom op) */
+  operators: number[];
   metadata: { name: string; byteLength: number }[];
   numberOfBuffers: number;
 }
@@ -445,6 +499,20 @@ export function getTfliteModelInfo(model: TfliteModelSource): TfliteModelInfo {
   const info: TfliteModelInfo = {
     inputs: [],
     outputs: [],
+    operators: readTableVector(view, modelTable.fieldPos(MODEL_OPERATOR_CODES))
+      .map((operatorCodePos) => {
+        const operatorCode = readTable(view, operatorCodePos);
+        const deprecatedPos = operatorCode.fieldPos(
+          OPERATOR_CODE_DEPRECATED_BUILTIN_CODE,
+        );
+        const builtinPos = operatorCode.fieldPos(OPERATOR_CODE_BUILTIN_CODE);
+        // newer converters set builtin_code; older ones only deprecated_builtin_code (int8)
+        return Math.max(
+          deprecatedPos ? view.getInt8(deprecatedPos) : 0,
+          builtinPos ? view.getInt32(builtinPos, true) : 0,
+        );
+      })
+      .filter((code, index, codes) => codes.indexOf(code) == index),
     numberOfBuffers: buffers.length,
     metadata: metadata.map((m) => {
       const data =
@@ -504,41 +572,523 @@ export function getTfliteModelInfo(model: TfliteModelSource): TfliteModelInfo {
   return info;
 }
 
-// MARK: - MODEL CONFIG
+// MARK: - BW_TFLITE METADATA
 
-export const TflitePreprocessingTypes = [
-  "rawData",
+/** the metadata entry the firmware reads when a model loads */
+export const TfliteModelMetadataName = "bw_tflite";
+export const TfliteModelMetadataVersion = 1;
+/** the firmware's TFLITE_MODEL_METADATA_MAX_LENGTH (without the version byte) */
+export const TfliteModelMetadataMaxLength = 512;
+
+/** "bw_tflite" entries, in the firmware's TfliteModelMetadataType order */
+export const TfliteModelMetadataTypes = [
+  "name",
+  "task",
+  "classes",
+  "idleClass",
+  "sensorTypes",
+  "sampleInterval",
+  "sampleRate",
+  "windowDuration",
+  "sensorScales",
+  "preprocessing",
+  "preprocessingVersion",
+  "frameLength",
+  "frameStride",
+  "fftLength",
+  "numberOfFilters",
+  "numberOfCoefficients",
+  "lowFrequency",
+  "highFrequency",
+  "normalizationWindow",
+  "preEmphasis",
+  "preEmphasisShift",
+  "noiseFloor",
+  "colorDepth",
+  "resizeMode",
+  "threshold",
+  "inferenceInterval",
+  "captureDelay",
+] as const;
+export type TfliteModelMetadataType = (typeof TfliteModelMetadataTypes)[number];
+
+/**
+ * How the model's input is made. "raw" is the sensor data itself (motion, pressure, or audio samples), "image" is the
+ * camera's picture resized to the input, and "spectrogram" / "mfe" / "mfcc" are Edge Impulse's audio features.
+ */
+export const TflitePreprocessings = [
+  "raw",
   "image",
   "spectrogram",
   "mfe",
   "mfcc",
 ] as const;
-export type TflitePreprocessingType = (typeof TflitePreprocessingTypes)[number];
-const preprocessingTypeKeys: Record<TflitePreprocessingType, string> = {
-  rawData: "r",
-  image: "i",
-  spectrogram: "s",
-  mfe: "mf",
-  mfcc: "mc",
+export type TflitePreprocessing = (typeof TflitePreprocessings)[number];
+
+export const TfliteColorDepths = ["rgb", "grayscale"] as const;
+export type TfliteColorDepth = (typeof TfliteColorDepths)[number];
+
+/** how the camera's picture is fit to the model's input (Edge Impulse's resize modes) */
+export const TfliteResizeModes = [
+  /** stretched to the input's size */
+  "squash",
+  /** cropped to the input's aspect ratio */
+  "fitShortest",
+  /** fit inside the input, with black bars */
+  "fitLongest",
+] as const;
+export type TfliteResizeMode = (typeof TfliteResizeModes)[number];
+
+/** the device's model status: "ready", or why the model couldn't be used */
+export const TfliteStatuses = [
+  "noModel",
+  "ready",
+  /** not a .tflite model the device can read (schema, input or output types) */
+  "invalidModel",
+  /** the model has no "bw_tflite" metadata (create it with createTfliteModel) */
+  "noMetadata",
+  /** unknown version, malformed or out-of-range values, or missing required values */
+  "invalidMetadata",
+  /** a sensor type the device doesn't have, or a combination it can't run */
+  "unsupportedSensorType",
+  /** a sample interval or microphone sample rate the device can't use */
+  "unsupportedSampleRate",
+  /** a preprocessing type, version or setting (fft length, resize mode...) the device can't do */
+  "unsupportedPreprocessing",
+  /** an operator the device's firmware doesn't include */
+  "unsupportedOperator",
+  /** the model's tensors don't fit in the device's memory for models */
+  "arenaTooSmall",
+  /** the metadata doesn't add up to the model's input */
+  "inputMismatch",
+  /** the classes / task don't match the model's output */
+  "outputMismatch",
+] as const;
+export type TfliteStatus = (typeof TfliteStatuses)[number];
+
+/**
+ * Everything the device needs to run a model, stored in the model as its "bw_tflite" metadata.
+ * Values are in the units the SDK reports sensor data in (and Edge Impulse receives it in).
+ */
+export interface TfliteModelMetadata {
+  name?: string;
+  /** "classification" by default */
+  task?: TfliteTask;
+  /** names for the model's outputs, in order (one per output) */
+  classes?: string[];
+  /** index of an output whose inference isn't reported (classification), e.g. an "idle" or "noise" class */
+  idleClass?: number;
+  /** the camera or microphone alone, or motion sensor types, or pressure */
+  sensorTypes: TfliteSensorType[];
+  /** ms between motion / pressure samples (a multiple of 5) */
+  sampleInterval?: number;
+  /** microphone sample rate in Hz (8000 or 16000) */
+  sampleRate?: number;
+  /** ms of data the model looks at. Checked against the model's input, and for audio features it's Edge Impulse's window (which can be a bit longer than its frames) */
+  windowDuration?: number;
+  /** multiplies each sensor type's data before it goes to the model (1 by default) */
+  sensorScales?: Partial<Record<TfliteSensorType, number>>;
+  /** required for the microphone; "image" for the camera and "raw" otherwise by default */
+  preprocessing?: TflitePreprocessing;
+  /** Edge Impulse's implementation version of the audio features (the latest the device supports by default) */
+  preprocessingVersion?: number;
+  /** ms (spectrogram, mfe, mfcc) */
+  frameLength?: number;
+  /** ms, at most frameLength (spectrogram, mfe, mfcc) */
+  frameStride?: number;
+  /** a power of 2 (spectrogram, mfe, mfcc) */
+  fftLength?: number;
+  /** mel filters (mfe, mfcc) */
+  numberOfFilters?: number;
+  /** cepstral coefficients (mfcc) */
+  numberOfCoefficients?: number;
+  /** Hz (mfe, mfcc) */
+  lowFrequency?: number;
+  /** Hz, 0 for half the sample rate (mfe, mfcc; 0 by default) */
+  highFrequency?: number;
+  /** frames of mean and variance normalization, 0 for none (mfcc) */
+  normalizationWindow?: number;
+  /** 0-1 (mfcc) */
+  preEmphasis?: number;
+  /** only 1 is supported (mfcc) */
+  preEmphasisShift?: number;
+  /** dB, 0 or below (spectrogram, mfe) */
+  noiseFloor?: number;
+  /** checked against the model's input (camera) */
+  colorDepth?: TfliteColorDepth;
+  /** "fitShortest" by default (camera) */
+  resizeMode?: TfliteResizeMode;
+  /** default TfliteConfiguration.threshold (0 by default) */
+  threshold?: number;
+  /** default TfliteConfiguration.inferenceInterval in ms (0, automatic, by default) */
+  inferenceInterval?: number;
+  /** default TfliteConfiguration.captureDelay in ms (0 by default) */
+  captureDelay?: number;
+}
+
+/** what the device can run (its getTfliteInformation reply) */
+export interface TfliteInformation {
+  /** bytes; 0 when the device can't run models */
+  maxModelLength: number;
+  /** bytes of memory for the model's tensors */
+  arenaSize: number;
+  sensorTypes: TfliteSensorType[];
+  /** audio feature versions (raw and image list 0-255) */
+  preprocessings: {
+    preprocessing: TflitePreprocessing;
+    minVersion: number;
+    maxVersion: number;
+  }[];
+  fftLengths: number[];
+  maxClasses: number;
+  /** tflite BuiltinOperator codes */
+  operators: number[];
+  resizeModes: TfliteResizeMode[];
+  maxMetadataLength: number;
+}
+
+const metadataValueFormats: Partial<
+  Record<TfliteModelMetadataType, "u8" | "u16" | "i16" | "u32" | "f32">
+> = {
+  task: "u8",
+  idleClass: "u8",
+  preprocessing: "u8",
+  preprocessingVersion: "u8",
+  preEmphasisShift: "u8",
+  colorDepth: "u8",
+  resizeMode: "u8",
+  sampleInterval: "u16",
+  windowDuration: "u16",
+  frameLength: "u16",
+  frameStride: "u16",
+  fftLength: "u16",
+  numberOfFilters: "u16",
+  numberOfCoefficients: "u16",
+  lowFrequency: "u16",
+  highFrequency: "u16",
+  normalizationWindow: "u16",
+  inferenceInterval: "u16",
+  captureDelay: "u16",
+  noiseFloor: "i16",
+  sampleRate: "u32",
+  preEmphasis: "f32",
+  threshold: "f32",
+};
+const formatSizes = { u8: 1, u16: 2, i16: 2, u32: 4, f32: 4 };
+const formatRanges = {
+  u8: [0, 255],
+  u16: [0, 65535],
+  i16: [-32768, 32767],
+  u32: [0, 4294967295],
 };
 
-/** Sensor types the firmware's config parser knows (tflite.cpp parseSensorTypeTable) */
-export const TfliteModelConfigSensorTypeKeys = {
-  pressure: "p",
-  acceleration: "a",
-  linearAcceleration: "la",
-  gyroscope: "g",
-  magnetometer: "mg",
-  gravity: "gr",
-  tiltCompensatedGameRotatedGyroscope: "tg",
-  tiltCompensatedGameRotatedLinearAcceleration: "tla",
-  camera: "c",
-  microphone: "m",
-} as const satisfies Partial<Record<TfliteSensorType, string>>;
-export type TfliteModelConfigSensorType =
-  keyof typeof TfliteModelConfigSensorTypeKeys;
-/** each adds 3 values (x, y, z) per sample (tflite.cpp TFLITE_MOTION_SENSOR_TYPE_CASES) */
-const motionSensorTypes: TfliteModelConfigSensorType[] = [
+function sensorTypeToEnum(sensorType: TfliteSensorType) {
+  _console.assertEnumWithError(TfliteSensorTypes, sensorType);
+  return SensorTypes.indexOf(sensorType);
+}
+function sensorTypeFromEnum(sensorTypeEnum: number) {
+  const sensorType = SensorTypes[sensorTypeEnum] as TfliteSensorType;
+  _console.assertWithError(
+    TfliteSensorTypes.includes(sensorType),
+    `sensor type ${sensorTypeEnum} isn't a model sensor type`,
+  );
+  return sensorType;
+}
+
+/** Writes a type-length-value list ([type, length, value]...) */
+export function serializeTypeLengthValues(
+  entries: [type: number, value: Uint8Array][],
+) {
+  const length = entries.reduce((sum, [, value]) => sum + 2 + value.length, 0);
+  const bytes = new Uint8Array(length);
+  let offset = 0;
+  for (const [type, value] of entries) {
+    _console.assertWithError(
+      value.length <= 255,
+      `entry ${type} is too long (${value.length} bytes, max 255)`,
+    );
+    bytes[offset++] = type;
+    bytes[offset++] = value.length;
+    bytes.set(value, offset);
+    offset += value.length;
+  }
+  return bytes;
+}
+/** Reads a type-length-value list; throws if an entry overruns it */
+export function parseTypeLengthValues(bytes: Uint8Array) {
+  const entries: [type: number, value: Uint8Array][] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    _console.assertWithError(
+      offset + 2 <= bytes.length && offset + 2 + bytes[offset + 1] <= bytes.length,
+      `entry at ${offset} overruns the ${bytes.length} bytes`,
+    );
+    const length = bytes[offset + 1];
+    entries.push([bytes[offset], bytes.slice(offset + 2, offset + 2 + length)]);
+    offset += 2 + length;
+  }
+  return entries;
+}
+
+/**
+ * The "bw_tflite" bytes for the metadata ([version][type, length, value]...). Throws on values the format can't hold;
+ * validateTfliteModel checks whether a device can use them.
+ */
+export function serializeTfliteModelMetadata(
+  metadata: TfliteModelMetadata,
+): Uint8Array {
+  const entries: [number, Uint8Array][] = [];
+  const add = (type: TfliteModelMetadataType, value: Uint8Array) =>
+    entries.push([TfliteModelMetadataTypes.indexOf(type), value]);
+  const addNumber = (type: TfliteModelMetadataType, value: number) => {
+    const format = metadataValueFormats[type]!;
+    _console.assertWithError(
+      typeof value == "number" && Number.isFinite(value),
+      `${type} must be a number (got ${value})`,
+    );
+    if (format != "f32") {
+      const [min, max] = formatRanges[format];
+      _console.assertWithError(
+        Number.isInteger(value) && value >= min && value <= max,
+        `${type} must be a whole number from ${min} to ${max} (got ${value})`,
+      );
+    }
+    const view = new DataView(new ArrayBuffer(formatSizes[format]));
+    switch (format) {
+      case "u8":
+        view.setUint8(0, value);
+        break;
+      case "u16":
+        view.setUint16(0, value, true);
+        break;
+      case "i16":
+        view.setInt16(0, value, true);
+        break;
+      case "u32":
+        view.setUint32(0, value, true);
+        break;
+      case "f32":
+        view.setFloat32(0, value, true);
+        break;
+    }
+    add(type, new Uint8Array(view.buffer));
+  };
+  const enumIndex = <T extends string>(
+    type: TfliteModelMetadataType,
+    values: readonly T[],
+    value: T,
+  ) => {
+    _console.assertWithError(
+      values.includes(value),
+      `${type} must be one of ${values.join(", ")} (got ${value})`,
+    );
+    return values.indexOf(value);
+  };
+
+  for (const type of TfliteModelMetadataTypes) {
+    const value = metadata[type];
+    if (value == undefined) {
+      continue;
+    }
+    switch (type) {
+      case "name":
+        add(type, textEncoder.encode(value as string));
+        break;
+      case "task":
+        addNumber(type, enumIndex(type, TfliteTasks, value as TfliteTask));
+        break;
+      case "classes":
+        {
+          const classes = value as string[];
+          _console.assertWithError(
+            Array.isArray(classes) &&
+              classes.every((name) => typeof name == "string" && !name.includes("\0")),
+            "classes must be strings (without \\0)",
+          );
+          add(type, textEncoder.encode(classes.join("\0")));
+        }
+        break;
+      case "sensorTypes":
+        add(
+          type,
+          Uint8Array.from(
+            (value as TfliteSensorType[]).map((sensorType) =>
+              sensorTypeToEnum(sensorType),
+            ),
+          ),
+        );
+        break;
+      case "sensorScales":
+        {
+          const scales = Object.entries(
+            value as Partial<Record<TfliteSensorType, number>>,
+          ).filter(([, scale]) => scale != undefined);
+          const view = new DataView(new ArrayBuffer(5 * scales.length));
+          scales.forEach(([sensorType, scale], index) => {
+            _console.assertWithError(
+              Number.isFinite(scale),
+              `sensorScales.${sensorType} must be a number`,
+            );
+            view.setUint8(5 * index, sensorTypeToEnum(sensorType as TfliteSensorType));
+            view.setFloat32(5 * index + 1, scale!, true);
+          });
+          add(type, new Uint8Array(view.buffer));
+        }
+        break;
+      case "preprocessing":
+        addNumber(
+          type,
+          enumIndex(type, TflitePreprocessings, value as TflitePreprocessing),
+        );
+        break;
+      case "colorDepth":
+        addNumber(type, enumIndex(type, TfliteColorDepths, value as TfliteColorDepth));
+        break;
+      case "resizeMode":
+        addNumber(type, enumIndex(type, TfliteResizeModes, value as TfliteResizeMode));
+        break;
+      default:
+        addNumber(type, value as number);
+        break;
+    }
+  }
+  const values = serializeTypeLengthValues(entries);
+  _console.assertWithError(
+    values.length <= TfliteModelMetadataMaxLength,
+    `the metadata is ${values.length} bytes (max ${TfliteModelMetadataMaxLength}) - shorten the name or class names`,
+  );
+  const bytes = new Uint8Array(1 + values.length);
+  bytes[0] = TfliteModelMetadataVersion;
+  bytes.set(values, 1);
+  return bytes;
+}
+
+/**
+ * Parses "bw_tflite" bytes. With hasVersion false, the bytes are the entries alone (as the device reports them).
+ * Unknown entries are skipped.
+ */
+export function parseTfliteModelMetadata(
+  bytes: Uint8Array,
+  hasVersion = true,
+): TfliteModelMetadata {
+  if (hasVersion) {
+    _console.assertWithError(
+      bytes.length >= 1 && bytes[0] == TfliteModelMetadataVersion,
+      `unsupported ${TfliteModelMetadataName} version ${bytes[0]} (expected ${TfliteModelMetadataVersion})`,
+    );
+    bytes = bytes.subarray(1);
+  }
+  const metadata: TfliteModelMetadata = { sensorTypes: [] };
+  const record = metadata as unknown as Record<string, unknown>;
+  for (const [typeEnum, value] of parseTypeLengthValues(bytes)) {
+    const type = TfliteModelMetadataTypes[typeEnum];
+    if (!type) {
+      _console.log(`skipping unknown metadata type ${typeEnum}`);
+      continue;
+    }
+    const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
+    const format = metadataValueFormats[type];
+    if (format) {
+      _console.assertWithError(
+        value.length == formatSizes[format],
+        `${type} has ${value.length} bytes (expected ${formatSizes[format]})`,
+      );
+    }
+    switch (type) {
+      case "name":
+        metadata.name = textDecoder.decode(value);
+        break;
+      case "classes":
+        metadata.classes = textDecoder.decode(value).split("\0");
+        break;
+      case "sensorTypes":
+        metadata.sensorTypes = Array.from(value).map(sensorTypeFromEnum);
+        break;
+      case "sensorScales":
+        {
+          _console.assertWithError(
+            value.length % 5 == 0,
+            "sensorScales must be [sensorType, float32] pairs",
+          );
+          const sensorScales: Partial<Record<TfliteSensorType, number>> = {};
+          for (let offset = 0; offset < value.length; offset += 5) {
+            sensorScales[sensorTypeFromEnum(view.getUint8(offset))] = Number(
+              view.getFloat32(offset + 1, true).toPrecision(7),
+            );
+          }
+          metadata.sensorScales = sensorScales;
+        }
+        break;
+      case "task":
+        metadata.task = TfliteTasks[view.getUint8(0)];
+        break;
+      case "preprocessing":
+        metadata.preprocessing = TflitePreprocessings[view.getUint8(0)];
+        break;
+      case "colorDepth":
+        metadata.colorDepth = TfliteColorDepths[view.getUint8(0)];
+        break;
+      case "resizeMode":
+        metadata.resizeMode = TfliteResizeModes[view.getUint8(0)];
+        break;
+      default:
+        switch (format) {
+          case "u8":
+            record[type] = view.getUint8(0);
+            break;
+          case "u16":
+            record[type] = view.getUint16(0, true);
+            break;
+          case "i16":
+            record[type] = view.getInt16(0, true);
+            break;
+          case "u32":
+            record[type] = view.getUint32(0, true);
+            break;
+          case "f32":
+            // (float32 → the shortest decimal that rounds to it, e.g. 0.98 instead of 0.9800000190734863)
+            record[type] = Number(view.getFloat32(0, true).toPrecision(7));
+            break;
+        }
+        break;
+    }
+  }
+  return metadata;
+}
+
+/** The model's "bw_tflite" metadata, or undefined if it has none */
+export function readTfliteMetadata(
+  model: TfliteModelSource,
+): TfliteModelMetadata | undefined {
+  const bytes = getTfliteMetadataBytes(model, TfliteModelMetadataName);
+  return bytes == undefined ? undefined : parseTfliteModelMetadata(bytes);
+}
+
+// MARK: - VALIDATION
+
+export interface TfliteModelIssue {
+  /** what the device would report ("ready" for warnings) */
+  status: TfliteStatus;
+  level: "error" | "warning";
+  message: string;
+}
+export interface TfliteModelSummary {
+  /** e.g. 49 frames of MFCC, or 100 motion samples */
+  numberOfSamples?: number;
+  valuesPerSample?: number;
+  /** ms of data per inference */
+  windowDuration?: number;
+  /** ms between inferences with the default (automatic) interval, before the device stretches it for slow models */
+  inferenceInterval?: number;
+}
+export interface TfliteModelValidationOptions {
+  /** the device's information, to check what it supports (sensor types, fft lengths, operators...) */
+  information?: TfliteInformation;
+  /** the device's number of pressure sensors (for pressure models) */
+  numberOfPressureSensors?: number;
+}
+/** each adds 3 values (x, y, z) per sample */
+const motionSensorTypes: TfliteSensorType[] = [
   "acceleration",
   "linearAcceleration",
   "gravity",
@@ -547,593 +1097,379 @@ const motionSensorTypes: TfliteModelConfigSensorType[] = [
   "tiltCompensatedGameRotatedGyroscope",
   "tiltCompensatedGameRotatedLinearAcceleration",
 ];
-
-/** Microphone feature settings. Anything left out keeps the firmware's default (shown in brackets). */
-export interface TfliteModelMicrophoneConfig {
-  /** microphone rate while inferencing, as in MicrophoneManager ["16000"] */
-  sampleRate?: MicrophoneSampleRate;
-  /** power of 2; 32-4096 on nRF (CMSIS) builds [256] */
-  fftLength?: number;
-  /** ms [25] */
-  frameDuration?: number;
-  /** ms, at most frameDuration [10] */
-  frameStride?: number;
-  /** Hz [80] */
-  lowFrequency?: number;
-  /** Hz, 0 = half the sample rate [0] */
-  highFrequency?: number;
-  /** for MFCC a power of 2 [40] */
-  numberOfMelBins?: number;
-  /** 0-1, stored as whole hundredths [0.98] */
-  preEmphasis?: number;
-  /** at most numberOfMelBins [13] */
-  numberOfMfccCoefficients?: number;
-  /** frames, 0 turns normalization off [151] */
-  mfccNormalizationWindowSize?: number;
-  /** dB, 0 or below [-100] */
-  noiseFloor?: number;
-}
-export const TfliteModelMicrophoneConfigDefaults: Required<TfliteModelMicrophoneConfig> =
-  {
-    sampleRate: "16000",
-    fftLength: 256,
-    frameDuration: 25,
-    frameStride: 10,
-    lowFrequency: 80,
-    highFrequency: 0,
-    numberOfMelBins: 40,
-    preEmphasis: 0.98,
-    numberOfMfccCoefficients: 13,
-    mfccNormalizationWindowSize: 151,
-    noiseFloor: -100,
-  };
-
-export interface TfliteModelConfig {
-  sensorTypes?: TfliteModelConfigSensorType[];
-  /** defaults to spectrogram for the microphone, image for the camera, raw data otherwise */
-  preprocessing?: TflitePreprocessingType;
-  /** 0-1 like TfliteManager.threshold; stored as a whole percent */
-  threshold?: number;
-  /**
-   * ms from the start of one inference to the next once the window is full; 0 (the default) is automatic: the
-   * window's length / TfliteInferenceSlicesPerWindow, or as often as capture + inference allow for camera models.
-   * The device stretches it when inference takes longer than about 2/3 of it.
-   */
-  inferenceInterval?: number;
-  microphone?: TfliteModelMicrophoneConfig;
-  /** keys this SDK doesn't know, kept as is */
-  extra?: Record<string, string>;
-}
-
-/** stored as kHz in the "sr" key */
-const MICROPHONE_SAMPLE_RATE_KEY = "sr";
-const sampleRateToKHz = (sampleRate: MicrophoneSampleRate) =>
-  Number(sampleRate) / 1000;
-/** the MicrophoneSampleRate for an "sr" value in kHz, or undefined if the SDK doesn't support that rate */
-function sampleRateFromKHz(kHz: number): MicrophoneSampleRate | undefined {
-  return MicrophoneSampleRates.find(
-    (sampleRate) => sampleRateToKHz(sampleRate) == kHz,
-  );
-}
-
-type NumericMicrophoneKey = Exclude<
-  keyof TfliteModelMicrophoneConfig,
-  "sampleRate"
->;
-/** config key, how it's stored, and which audio preprocessing types use it */
-const microphoneKeys: {
-  property: NumericMicrophoneKey;
-  key: string;
-  toValue: (value: number) => number;
-  fromValue: (value: number) => number;
-  usedBy: TflitePreprocessingType[];
-}[] = [
-  {
-    property: "fftLength",
-    key: "fl",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["spectrogram", "mfe", "mfcc"],
-  },
-  {
-    property: "frameDuration",
-    key: "fd",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["spectrogram", "mfe", "mfcc"],
-  },
-  {
-    property: "frameStride",
-    key: "fsd",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["spectrogram", "mfe", "mfcc"],
-  },
-  {
-    property: "lowFrequency",
-    key: "lf",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["mfe", "mfcc"],
-  },
-  {
-    property: "highFrequency",
-    key: "hf",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["mfe", "mfcc"],
-  },
-  {
-    property: "numberOfMelBins",
-    key: "mb",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["mfe", "mfcc"],
-  },
-  {
-    property: "preEmphasis",
-    key: "pec",
-    toValue: (v) => v * 100,
-    fromValue: (v) => v / 100,
-    usedBy: ["mfe", "mfcc"],
-  },
-  {
-    property: "numberOfMfccCoefficients",
-    key: "mc",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["mfcc"],
-  },
-  {
-    property: "mfccNormalizationWindowSize",
-    key: "mcw",
-    toValue: (v) => v,
-    fromValue: (v) => v,
-    usedBy: ["mfcc"],
-  },
-  {
-    property: "noiseFloor",
-    key: "mn",
-    toValue: (v) => -v,
-    fromValue: (v) => -v,
-    usedBy: ["spectrogram", "mfe"],
-  },
-];
-
-/** Same rules as the firmware: text before the first "key=" (e.g. a file name) is skipped, pairs are split by '_' */
-export function parseTfliteModelConfigPairs(text: string): [string, string][] {
-  const pairs: [string, string][] = [];
-  const firstEquals = text.indexOf("=");
-  if (firstEquals == -1) {
-    return pairs;
-  }
-  let pos = firstEquals;
-  while (pos > 0 && text[pos - 1] != "_") pos--;
-  while (pos < text.length) {
-    const keyStart = pos;
-    while (pos < text.length && text[pos] != "=") pos++;
-    if (text[pos] != "=") break;
-    const key = text.slice(keyStart, pos++);
-    const valueStart = pos;
-    while (pos < text.length && text[pos] != "_") pos++;
-    pairs.push([key, text.slice(valueStart, pos)]);
-    if (text[pos] == "_") pos++;
-  }
-  return pairs;
-}
-/** the firmware's atou(): leading integer, negatives become 0 */
-const parseUnsigned = (value: string) => Math.max(0, parseInt(value, 10) || 0);
-
-/** Parse a bw_config string (or a model name with key=value pairs) into a TfliteModelConfig */
-export function parseTfliteModelConfig(text: string): TfliteModelConfig {
-  const config: TfliteModelConfig = {};
-  for (const [key, value] of parseTfliteModelConfigPairs(text)) {
-    if (key == "st") {
-      config.sensorTypes = value
-        .split(",")
-        .map((sensorTypeKey) =>
-          (
-            Object.keys(
-              TfliteModelConfigSensorTypeKeys,
-            ) as TfliteModelConfigSensorType[]
-          ).find(
-            (sensorType) =>
-              TfliteModelConfigSensorTypeKeys[sensorType] == sensorTypeKey,
-          ),
-        )
-        .filter(
-          (sensorType): sensorType is TfliteModelConfigSensorType =>
-            sensorType != undefined,
-        );
-      continue;
-    }
-    if (key == "pt") {
-      const preprocessing = TflitePreprocessingTypes.find(
-        (type) => preprocessingTypeKeys[type] == value,
-      );
-      if (preprocessing) {
-        config.preprocessing = preprocessing;
-      } else {
-        (config.extra ??= {})[key] = value;
-      }
-      continue;
-    }
-    if (key == "t") {
-      config.threshold = parseUnsigned(value) / 100;
-      continue;
-    }
-    if (key == "ii") {
-      config.inferenceInterval = parseUnsigned(value);
-      continue;
-    }
-    if (key == MICROPHONE_SAMPLE_RATE_KEY) {
-      const sampleRate = sampleRateFromKHz(parseUnsigned(value));
-      if (sampleRate) {
-        (config.microphone ??= {}).sampleRate = sampleRate;
-      } else {
-        // a rate this SDK doesn't support: keep it as is rather than dropping it
-        _console.log(`unsupported microphone sample rate "${value}" kHz`);
-        (config.extra ??= {})[key] = value;
-      }
-      continue;
-    }
-    const microphoneKey = microphoneKeys.find((m) => m.key == key);
-    if (microphoneKey) {
-      (config.microphone ??= {})[microphoneKey.property] =
-        microphoneKey.fromValue(parseUnsigned(value));
-      continue;
-    }
-    (config.extra ??= {})[key] = value;
-  }
-  return config;
-}
-
-function assertWholeNumber(
-  value: number,
-  label: string,
-  { min = 0, max = 65535 } = {},
-) {
-  _console.assertWithError(
-    Number.isFinite(value) &&
-      Math.abs(value - Math.round(value)) < 1e-6 &&
-      value >= min &&
-      value <= max,
-    `${label} must be a whole number from ${min} to ${max} (got ${value})`,
-  );
-  return Math.round(value);
-}
-
-/** Serialize a TfliteModelConfig into the bw_config string the firmware parses. Throws on values it can't store. */
-export function serializeTfliteModelConfig(config: TfliteModelConfig): string {
-  const parts: string[] = [];
-  if (config.sensorTypes?.length) {
-    const sensorTypeKeys = config.sensorTypes.map((sensorType) => {
-      const sensorTypeKey = TfliteModelConfigSensorTypeKeys[sensorType];
-      _console.assertWithError(
-        sensorTypeKey != undefined,
-        `sensorType "${sensorType}" can't be set in a model config`,
-      );
-      return sensorTypeKey;
-    });
-    parts.push(`st=${[...new Set(sensorTypeKeys)].join(",")}`);
-  }
-  if (config.preprocessing != undefined) {
-    _console.assertEnumWithError(
-      TflitePreprocessingTypes,
-      config.preprocessing,
-    );
-    parts.push(`pt=${preprocessingTypeKeys[config.preprocessing]}`);
-  }
-  if (config.threshold != undefined) {
-    parts.push(
-      `t=${assertWholeNumber(config.threshold * 100, "threshold * 100 (whole percent)", { max: 100 })}`,
-    );
-  }
-  if (config.inferenceInterval != undefined) {
-    parts.push(
-      `ii=${assertWholeNumber(config.inferenceInterval, "inferenceInterval (ms)")}`,
-    );
-  }
-  const sampleRate = config.microphone?.sampleRate;
-  if (sampleRate != undefined) {
-    _console.assertEnumWithError(MicrophoneSampleRates, sampleRate);
-    parts.push(`${MICROPHONE_SAMPLE_RATE_KEY}=${sampleRateToKHz(sampleRate)}`);
-  }
-  for (const microphoneKey of microphoneKeys) {
-    const value = config.microphone?.[microphoneKey.property];
-    if (value != undefined) {
-      parts.push(
-        `${microphoneKey.key}=${assertWholeNumber(microphoneKey.toValue(value), `microphone.${microphoneKey.property} (stored as ${microphoneKey.key})`)}`,
-      );
-    }
-  }
-  for (const [key, value] of Object.entries(config.extra ?? {})) {
-    if (key == MICROPHONE_SAMPLE_RATE_KEY && sampleRate != undefined) {
-      continue; // an unsupported rate kept from parsing is replaced by the sampleRate set above
-    }
-    _console.assertWithError(
-      /^[^=_\0]+$/.test(key) && !/[_\0]/.test(value),
-      `invalid extra config entry "${key}=${value}"`,
-    );
-    parts.push(`${key}=${value}`);
-  }
-  const string = parts.join("_");
-  const length = textEncoder.encode(string).byteLength;
-  _console.assertWithError(
-    length <= TfliteModelConfigMaxLength,
-    `model config is ${length} bytes; the firmware ignores configs over ${TfliteModelConfigMaxLength}`,
-  );
-  return string;
-}
-
-// MARK: - VALIDATION
-
-export interface TfliteModelConfigIssue {
-  level: "error" | "warning";
-  message: string;
-}
-export interface TfliteModelConfigSummary {
-  /** e.g. 49 frames of MFCC, or 100 motion samples */
-  numberOfSamples?: number;
-  valuesPerSample?: number;
-  /** window length in ms (audio, or motion/pressure when options.sampleRate is given) */
-  duration?: number;
-  /** ms between inferences the device will use (before any stretching for slow inference); 0 = as often as possible */
-  inferenceInterval?: number;
-}
-export interface TfliteModelConfigValidationOptions {
-  /** TfliteManager.sampleRate (ms between motion/pressure samples), for motion/pressure window lengths */
-  sampleRate?: number;
-}
 const isPowerOfTwo = (n: number) => n > 0 && (n & (n - 1)) == 0;
+/** the audio feature versions the latest firmware supports (tflite.cpp supportedAudioPreprocessingVersions) */
+const defaultAudioPreprocessingVersions: Partial<
+  Record<TflitePreprocessing, [number, number]>
+> = { spectrogram: [3, 4], mfe: [3, 4], mfcc: [4, 4] };
 
 /**
- * The checks the firmware applies when the model loads / inferencing is enabled, against the model's input size.
- * "error" issues would stop the firmware from enabling inferencing.
+ * The checks the device makes when the model loads (in the same order, so the first error is the status it would
+ * report), plus what the device's information says it supports. Doesn't check the memory the model needs.
  */
-export function validateTfliteModelConfig(
-  config: TfliteModelConfig,
-  modelInfo?: TfliteModelInfo,
-  options: TfliteModelConfigValidationOptions = {},
-): { issues: TfliteModelConfigIssue[]; summary: TfliteModelConfigSummary } {
-  const issues: TfliteModelConfigIssue[] = [];
-  const summary: TfliteModelConfigSummary = {};
-  const error = (message: string) => issues.push({ level: "error", message });
+export function validateTfliteModel(
+  model: TfliteModelSource,
+  metadata: TfliteModelMetadata | undefined = readTfliteMetadata(model),
+  { information, numberOfPressureSensors }: TfliteModelValidationOptions = {},
+): {
+  status: TfliteStatus;
+  issues: TfliteModelIssue[];
+  summary: TfliteModelSummary;
+} {
+  const issues: TfliteModelIssue[] = [];
+  const summary: TfliteModelSummary = {};
+  const error = (status: TfliteStatus, message: string) =>
+    issues.push({ status, level: "error", message });
   const warning = (message: string) =>
-    issues.push({ level: "warning", message });
+    issues.push({ status: "ready", level: "warning", message });
+  const result = () => ({
+    status: issues.find((issue) => issue.level == "error")?.status ?? "ready",
+    issues,
+    summary,
+  });
 
-  let string = "";
+  let modelInfo: TfliteModelInfo;
   try {
-    string = serializeTfliteModelConfig(config);
+    modelInfo = getTfliteModelInfo(model);
   } catch (e) {
-    error(e instanceof Error ? e.message : String(e));
+    error("invalidModel", e instanceof Error ? e.message : String(e));
+    return result();
   }
-  if (string.length == 0 && issues.length == 0) {
-    warning("empty model config");
+  if (information && information.maxModelLength == 0) {
+    error("invalidModel", "the device can't run models");
+    return result();
   }
-
-  const sensorTypes = config.sensorTypes ?? [];
-  const isMicrophone = sensorTypes.includes("microphone");
-  const isCamera = sensorTypes.includes("camera");
-  const motionCount = sensorTypes.filter((sensorType) =>
-    motionSensorTypes.includes(sensorType),
-  ).length;
-  const isPressure = sensorTypes.includes("pressure");
-  if ((isMicrophone || isCamera) && sensorTypes.length > 1)
+  const modelLength = toBytes(model).byteLength;
+  if (information && modelLength > information.maxModelLength) {
     error(
-      "the camera and microphone can't be combined with other sensor types",
-    );
-  if (motionCount > 0 && isPressure)
-    error("motion and pressure sensor types can't be combined");
-
-  const input = modelInfo?.inputs[0];
-  const output = modelInfo?.outputs[0];
-  if (modelInfo && !input) error("the model has no input tensor");
-  if (input && input.type != "float32" && input.type != "int8")
-    error(`input type ${input.type} isn't supported (float32 or int8)`);
-  if (output && (output.count < 1 || output.count > TfliteMaxNumberOfOutputs)) {
-    error(
-      `the model has ${output.count} outputs (the firmware supports 1-${TfliteMaxNumberOfOutputs})`,
+      "invalidModel",
+      `the model is ${modelLength} bytes (the device takes up to ${information.maxModelLength})`,
     );
   }
-  if (output?.count == 1)
-    warning("a model with 1 output needs the task set to regression");
-
-  const numberOfInputs = input?.count ?? 0;
-  const preprocessing =
-    config.preprocessing ??
-    (isMicrophone ? "spectrogram" : isCamera ? "image" : "rawData");
-  if (isMicrophone) {
-    const microphone = {
-      ...TfliteModelMicrophoneConfigDefaults,
-      ...config.microphone,
-    };
-    if (!MicrophoneSampleRates.includes(microphone.sampleRate)) {
+  if (!metadata) {
+    error("noMetadata", `the model has no "${TfliteModelMetadataName}" metadata`);
+    return result();
+  }
+  let metadataLength = 0;
+  try {
+    metadataLength = serializeTfliteModelMetadata(metadata).length - 1;
+  } catch (e) {
+    error("invalidMetadata", e instanceof Error ? e.message : String(e));
+    return result();
+  }
+  if (information && metadataLength > information.maxMetadataLength) {
+    error(
+      "invalidMetadata",
+      `the metadata is ${metadataLength} bytes (the device takes up to ${information.maxMetadataLength})`,
+    );
+  }
+  if (information) {
+    const unsupportedOperators = modelInfo.operators.filter(
+      (operator) => !information.operators.includes(operator),
+    );
+    if (unsupportedOperators.length > 0) {
       error(
-        `microphone.sampleRate must be one of ${MicrophoneSampleRates.join(", ")} (got ${microphone.sampleRate})`,
+        "unsupportedOperator",
+        `the device doesn't include operator${unsupportedOperators.length > 1 ? "s" : ""} ${unsupportedOperators.join(", ")} (tflite BuiltinOperator codes)`,
       );
     }
-    const sampleRateKHz = sampleRateToKHz(microphone.sampleRate);
-    for (const microphoneKey of microphoneKeys) {
-      if (
-        config.microphone?.[microphoneKey.property] != undefined &&
-        !microphoneKey.usedBy.includes(preprocessing)
-      ) {
-        warning(
-          `microphone.${microphoneKey.property} isn't used by ${preprocessing} preprocessing`,
-        );
+  }
+
+  const input = modelInfo.inputs[0];
+  const output = modelInfo.outputs[0];
+  if (!input || !output) {
+    error("invalidModel", "the model has no input or output tensor");
+    return result();
+  }
+  if (input.type != "float32" && input.type != "int8") {
+    error("invalidModel", `input type ${input.type} isn't supported (float32 or int8)`);
+  }
+  if (output.type != "float32" && output.type != "int8") {
+    error("invalidModel", `output type ${output.type} isn't supported (float32 or int8)`);
+  }
+  const maxClasses = information?.maxClasses ?? TfliteMaxNumberOfOutputs;
+  if (output.count < 1 || output.count > maxClasses) {
+    error("outputMismatch", `the model has ${output.count} outputs (1-${maxClasses} are supported)`);
+  }
+
+  // same order as tflite.cpp applyModelMetadata
+  const task = metadata.task ?? "classification";
+  if (task == "classification" && output.count < 2) {
+    error("outputMismatch", `classification needs at least 2 outputs (the model has ${output.count}) - use the "regression" task`);
+  }
+  if (metadata.classes && metadata.classes.length != output.count) {
+    error("outputMismatch", `there are ${metadata.classes.length} classes, but the model has ${output.count} outputs`);
+  }
+  if (metadata.idleClass != undefined) {
+    if (task != "classification") {
+      error("invalidMetadata", "an idle class needs the classification task");
+    } else if (metadata.idleClass >= output.count) {
+      error("outputMismatch", `idle class ${metadata.idleClass} isn't one of the model's ${output.count} outputs`);
+    }
+  }
+
+  const sensorTypes = metadata.sensorTypes ?? [];
+  if (sensorTypes.length == 0) {
+    error("invalidMetadata", "the metadata has no sensor types");
+    return result();
+  }
+  for (const sensorType of sensorTypes) {
+    if (!TfliteSensorTypes.includes(sensorType)) {
+      error("invalidMetadata", `${sensorType} isn't a model sensor type`);
+    } else if (information && !information.sensorTypes.includes(sensorType)) {
+      error("unsupportedSensorType", `the device can't use ${sensorType} for models`);
+    }
+  }
+  if (new Set(sensorTypes).size != sensorTypes.length) {
+    error("invalidMetadata", "a sensor type is listed twice");
+  }
+  const isMicrophone = sensorTypes.includes("microphone");
+  const isCamera = sensorTypes.includes("camera");
+  const isPressure = sensorTypes.includes("pressure");
+  const numberOfMotionSensorTypes = sensorTypes.filter((sensorType) =>
+    motionSensorTypes.includes(sensorType),
+  ).length;
+  if ((isMicrophone || isCamera) && sensorTypes.length > 1) {
+    error("unsupportedSensorType", "camera and microphone models use only that sensor");
+  }
+  if (numberOfMotionSensorTypes > 0 && isPressure) {
+    error("unsupportedSensorType", "motion and pressure sensor types can't be combined");
+  }
+  for (const sensorType of Object.keys(metadata.sensorScales ?? {})) {
+    if (!sensorTypes.includes(sensorType as TfliteSensorType)) {
+      error("invalidMetadata", `sensorScales.${sensorType} is for a sensor type the model doesn't use`);
+    }
+  }
+
+  const preprocessing: TflitePreprocessing | undefined =
+    metadata.preprocessing ?? (isCamera ? "image" : isMicrophone ? undefined : "raw");
+  if (!preprocessing) {
+    error("invalidMetadata", "microphone models need a preprocessing type");
+    return result();
+  }
+  const isAudioFeatures = ["spectrogram", "mfe", "mfcc"].includes(preprocessing);
+  if (
+    (isCamera && preprocessing != "image") ||
+    (isMicrophone && preprocessing != "raw" && !isAudioFeatures) ||
+    (!isCamera && !isMicrophone && preprocessing != "raw")
+  ) {
+    error("unsupportedPreprocessing", `${preprocessing} preprocessing isn't available for ${sensorTypes.join(", ")}`);
+  }
+
+  const numberOfInputs = input.count;
+  if (!isCamera && !isMicrophone) {
+    if (metadata.sampleInterval == undefined) {
+      error("invalidMetadata", "motion and pressure models need a sampleInterval");
+    } else if (metadata.sampleInterval < 5 || metadata.sampleInterval % 5 != 0) {
+      error("unsupportedSampleRate", `sampleInterval ${metadata.sampleInterval}ms must be a multiple of 5ms`);
+    }
+    const valuesPerSample =
+      3 * numberOfMotionSensorTypes + (isPressure ? (numberOfPressureSensors ?? 0) : 0);
+    if (isPressure && numberOfPressureSensors == undefined) {
+      warning("the number of pressure sensors isn't known, so the input size wasn't checked");
+    } else if (numberOfInputs % valuesPerSample != 0) {
+      error("inputMismatch", `the model takes ${numberOfInputs} inputs, which isn't a multiple of ${valuesPerSample} values per sample`);
+    } else {
+      summary.numberOfSamples = numberOfInputs / valuesPerSample;
+      summary.valuesPerSample = valuesPerSample;
+      if (metadata.sampleInterval) {
+        summary.windowDuration = summary.numberOfSamples * metadata.sampleInterval;
+        if (
+          metadata.windowDuration != undefined &&
+          Math.floor(metadata.windowDuration / metadata.sampleInterval) != summary.numberOfSamples
+        ) {
+          error("inputMismatch", `a ${metadata.windowDuration}ms window at ${metadata.sampleInterval}ms is ${Math.floor(metadata.windowDuration / metadata.sampleInterval)} samples, but the input holds ${summary.numberOfSamples}`);
+        }
       }
     }
-    if (preprocessing == "rawData") {
+  }
+
+  if (isMicrophone) {
+    const { sampleRate } = metadata;
+    if (sampleRate == undefined) {
+      error("invalidMetadata", "microphone models need a sampleRate");
+      return result();
+    }
+    if (sampleRate != 8000 && sampleRate != 16000) {
+      error("unsupportedSampleRate", `microphone sampleRate ${sampleRate}Hz isn't supported (8000 or 16000)`);
+      return result();
+    }
+    const sampleRateKHz = sampleRate / 1000;
+    if (preprocessing == "raw") {
       summary.numberOfSamples = numberOfInputs;
       summary.valuesPerSample = 1;
-      summary.duration = numberOfInputs / sampleRateKHz;
-    } else if (
-      preprocessing == "spectrogram" ||
-      preprocessing == "mfe" ||
-      preprocessing == "mfcc"
-    ) {
-      const {
-        fftLength,
-        frameDuration,
-        frameStride,
-        numberOfMelBins,
-        numberOfMfccCoefficients,
-      } = microphone;
-      if (!isPowerOfTwo(fftLength))
-        error(`fftLength ${fftLength} isn't a power of 2`);
-      else if (fftLength < 32 || fftLength > 4096)
-        warning(
-          `fftLength ${fftLength} is outside 32-4096, which nRF (CMSIS) builds reject`,
-        );
-      if (frameDuration <= 0 || frameStride <= 0)
-        error("frameDuration and frameStride must be above 0");
-      else if (frameStride > frameDuration)
-        error(
-          `frameStride ${frameStride}ms is longer than frameDuration ${frameDuration}ms`,
-        );
-      const frameSamples = frameDuration * sampleRateKHz;
-      if (frameSamples > fftLength)
-        warning(
-          `frames are ${frameSamples} samples but fftLength is ${fftLength}: only the first ${fftLength} samples of each frame are used`,
-        );
-      if (preprocessing == "mfcc") {
-        if (!isPowerOfTwo(numberOfMelBins))
-          error(
-            `mfcc needs a power-of-2 numberOfMelBins (got ${numberOfMelBins})`,
-          );
-        else if (numberOfMelBins < 32 || numberOfMelBins > 4096)
-          warning(
-            `numberOfMelBins ${numberOfMelBins} is outside 32-4096, which nRF (CMSIS) builds reject for mfcc`,
-          );
-        if (
-          numberOfMfccCoefficients < 1 ||
-          numberOfMfccCoefficients > numberOfMelBins
-        ) {
-          error(
-            `numberOfMfccCoefficients must be 1-${numberOfMelBins} (numberOfMelBins)`,
-          );
+      summary.windowDuration = numberOfInputs / sampleRateKHz;
+      if (metadata.windowDuration != undefined && metadata.windowDuration * sampleRateKHz != numberOfInputs) {
+        error("inputMismatch", `a ${metadata.windowDuration}ms window is ${metadata.windowDuration * sampleRateKHz} samples, but the input holds ${numberOfInputs}`);
+      }
+    } else if (isAudioFeatures) {
+      const versions =
+        information?.preprocessings.find((entry) => entry.preprocessing == preprocessing) ??
+        (defaultAudioPreprocessingVersions[preprocessing]
+          ? {
+              minVersion: defaultAudioPreprocessingVersions[preprocessing]![0],
+              maxVersion: defaultAudioPreprocessingVersions[preprocessing]![1],
+            }
+          : undefined);
+      const version = metadata.preprocessingVersion ?? versions?.maxVersion;
+      if (!versions || version == undefined || version < versions.minVersion || version > versions.maxVersion) {
+        error("unsupportedPreprocessing", `${preprocessing} version ${version} isn't supported${versions ? ` (${versions.minVersion}-${versions.maxVersion})` : ""}`);
+      }
+      const isMel = preprocessing != "spectrogram";
+      const isMfcc = preprocessing == "mfcc";
+      const required: (keyof TfliteModelMetadata)[] = ["frameLength", "frameStride", "fftLength"];
+      if (isMel) required.push("numberOfFilters", "lowFrequency");
+      if (isMfcc) required.push("numberOfCoefficients", "normalizationWindow", "preEmphasis");
+      else required.push("noiseFloor");
+      const missing = required.filter((key) => metadata[key] == undefined);
+      if (missing.length > 0) {
+        error("invalidMetadata", `${preprocessing} needs ${missing.join(", ")}`);
+        return result();
+      }
+      const { frameLength, frameStride, fftLength } = metadata as Required<TfliteModelMetadata>;
+      if (frameLength <= 0 || frameStride <= 0) {
+        error("invalidMetadata", "frameLength and frameStride must be above 0");
+        return result();
+      }
+      if (frameStride > frameLength) {
+        error("unsupportedPreprocessing", `frameStride ${frameStride}ms is longer than frameLength ${frameLength}ms`);
+      }
+      const isSupportedFftLength = (length: number) =>
+        information ? information.fftLengths.includes(length) : isPowerOfTwo(length) && length >= 32 && length <= 4096;
+      if (!isSupportedFftLength(fftLength)) {
+        error("unsupportedPreprocessing", `fftLength ${fftLength} isn't supported${information ? ` (${information.fftLengths.join(", ")})` : " (a power of 2, 32-4096)"}`);
+      }
+      const frameSamples = frameLength * sampleRateKHz;
+      if (frameSamples > fftLength) {
+        warning(`frames are ${frameSamples} samples but fftLength is ${fftLength}, so only the first ${fftLength} samples of each frame are used`);
+      }
+      const nyquist = sampleRate / 2;
+      if (isMel) {
+        const { numberOfFilters, lowFrequency } = metadata as Required<TfliteModelMetadata>;
+        const highFrequency = metadata.highFrequency ?? 0;
+        if (numberOfFilters < 1 || numberOfFilters > fftLength / 2 + 1) {
+          error("invalidMetadata", `numberOfFilters ${numberOfFilters} must be 1-${fftLength / 2 + 1}`);
         }
+        if (isMfcc && (!isSupportedFftLength(numberOfFilters) || numberOfFilters > fftLength)) {
+          error("unsupportedPreprocessing", `mfcc's numberOfFilters ${numberOfFilters} must be a supported fft length up to fftLength (its dct is an fft)`);
+        }
+        if (highFrequency > nyquist || lowFrequency >= (highFrequency || nyquist)) {
+          error("invalidMetadata", `frequencies ${lowFrequency}-${highFrequency || nyquist}Hz must be within 0-${nyquist}Hz`);
+        }
+      }
+      if (isMfcc) {
+        const { numberOfCoefficients, numberOfFilters, preEmphasis } = metadata as Required<TfliteModelMetadata>;
+        if (numberOfCoefficients < 1 || numberOfCoefficients > numberOfFilters) {
+          error("invalidMetadata", `numberOfCoefficients ${numberOfCoefficients} must be 1-${numberOfFilters} (numberOfFilters)`);
+        }
+        if (!(preEmphasis >= 0 && preEmphasis <= 1)) {
+          error("invalidMetadata", `preEmphasis must be 0-1 (got ${preEmphasis})`);
+        }
+        if (metadata.preEmphasisShift != undefined && metadata.preEmphasisShift != 1) {
+          error("unsupportedPreprocessing", "only a preEmphasisShift of 1 is supported");
+        }
+      } else if ((metadata.noiseFloor as number) > 0) {
+        error("invalidMetadata", "noiseFloor must be 0dB or below");
       }
       const valuesPerFrame =
         preprocessing == "spectrogram"
           ? fftLength / 2 + 1
           : preprocessing == "mfe"
-            ? numberOfMelBins
-            : numberOfMfccCoefficients;
-      if (input) {
-        if (valuesPerFrame <= 0 || numberOfInputs % valuesPerFrame != 0) {
-          error(
-            `the model takes ${numberOfInputs} inputs, which isn't a multiple of ${valuesPerFrame} values per frame`,
-          );
-        } else {
-          summary.numberOfSamples = numberOfInputs / valuesPerFrame;
-          summary.valuesPerSample = valuesPerFrame;
-          summary.duration =
-            frameDuration + (summary.numberOfSamples - 1) * frameStride;
+            ? (metadata.numberOfFilters as number)
+            : (metadata.numberOfCoefficients as number);
+      if (!(valuesPerFrame > 0) || numberOfInputs % valuesPerFrame != 0) {
+        error("inputMismatch", `the model takes ${numberOfInputs} inputs, which isn't a multiple of ${valuesPerFrame} values per frame`);
+      } else {
+        const numberOfFrames = numberOfInputs / valuesPerFrame;
+        summary.numberOfSamples = numberOfFrames;
+        summary.valuesPerSample = valuesPerFrame;
+        summary.windowDuration = metadata.windowDuration ?? frameLength + (numberOfFrames - 1) * frameStride;
+        if (metadata.windowDuration != undefined) {
+          const windowSamples = metadata.windowDuration * sampleRateKHz;
+          const expectedNumberOfFrames =
+            windowSamples < frameSamples ? 0 : 1 + Math.floor((windowSamples - frameSamples) / (frameStride * sampleRateKHz));
+          if (expectedNumberOfFrames != numberOfFrames) {
+            error("inputMismatch", `a ${metadata.windowDuration}ms window is ${expectedNumberOfFrames} frames, but the input holds ${numberOfFrames}`);
+          }
         }
       }
-    } else {
-      error(
-        `${preprocessing} preprocessing isn't supported for the microphone`,
-      );
     }
-  } else if (isCamera && input) {
+  }
+
+  if (isCamera) {
     const [, height, width, channels] = input.shape;
-    if (input.shape.length < 4 || (channels != 1 && channels != 3)) {
-      error(
-        `camera models need a [1, height, width, 1 or 3] input (got [${input.shape.join(", ")}])`,
-      );
+    if (input.shape.length != 4 || (channels != 1 && channels != 3)) {
+      error("inputMismatch", `camera models need a [1, height, width, 1 or 3] input (got [${input.shape.join(", ")}])`);
     } else {
       summary.numberOfSamples = width * height;
       summary.valuesPerSample = channels;
-    }
-  } else if ((motionCount > 0 || isPressure) && input) {
-    const valuesPerSample = 3 * motionCount + (isPressure ? 16 : 0);
-    if (numberOfInputs % valuesPerSample != 0) {
-      error(
-        `the model takes ${numberOfInputs} inputs, which isn't a multiple of ${valuesPerSample} values per sample`,
-      );
-    } else {
-      summary.numberOfSamples = numberOfInputs / valuesPerSample;
-      summary.valuesPerSample = valuesPerSample;
-      if (options.sampleRate) {
-        summary.duration = summary.numberOfSamples * options.sampleRate;
+      if (metadata.colorDepth && (metadata.colorDepth == "grayscale" ? 1 : 3) != channels) {
+        error("inputMismatch", `colorDepth ${metadata.colorDepth} doesn't match the input's ${channels} channels`);
       }
+    }
+    if (metadata.resizeMode && information && !information.resizeModes.includes(metadata.resizeMode)) {
+      error("unsupportedPreprocessing", `the device can't use resizeMode ${metadata.resizeMode}`);
     }
   }
 
-  // inference interval (same rule as tflite.cpp updateTimeBetweenInvocations)
-  const inferenceInterval = config.inferenceInterval ?? 0;
+  if (metadata.threshold != undefined && !(metadata.threshold >= 0)) {
+    error("invalidMetadata", "threshold must be 0 or more");
+  }
+  const inferenceInterval = metadata.inferenceInterval ?? 0;
   if (inferenceInterval > 0) {
     summary.inferenceInterval = inferenceInterval;
-    if (summary.duration != undefined && inferenceInterval > summary.duration) {
-      warning(
-        `inferenceInterval ${inferenceInterval}ms is longer than the ${summary.duration}ms window, so some input is never classified`,
-      );
+    if (summary.windowDuration != undefined && inferenceInterval > summary.windowDuration) {
+      warning(`inferenceInterval ${inferenceInterval}ms is longer than the ${summary.windowDuration}ms window, so some data is never classified`);
     }
-  } else if (summary.duration != undefined) {
-    summary.inferenceInterval = Math.floor(
-      summary.duration / TfliteInferenceSlicesPerWindow,
-    );
+  } else if (summary.windowDuration != undefined && !isCamera) {
+    summary.inferenceInterval = Math.floor(summary.windowDuration / TfliteInferenceSlicesPerWindow);
   } else if (isCamera) {
     summary.inferenceInterval = 0;
   }
-  return { issues, summary };
+  return result();
 }
 
-// MARK: - HIGH LEVEL
-
-/** The model's bw_config as a string, or undefined if it has none */
-export function getTfliteModelConfigString(
-  model: TfliteModelSource,
-): string | undefined {
-  return getTfliteMetadataString(model, TfliteModelConfigMetadataName);
-}
-/** The model's bw_config, parsed, or undefined if it has none */
-export function getTfliteModelConfig(
-  model: TfliteModelSource,
-): TfliteModelConfig | undefined {
-  const string = getTfliteModelConfigString(model);
-  return string == undefined ? undefined : parseTfliteModelConfig(string);
+/** thrown by createTfliteModel and uploadTfliteModel for a model the device wouldn't run */
+export class TfliteModelError extends Error {
+  status: TfliteStatus;
+  issues: TfliteModelIssue[];
+  constructor(status: TfliteStatus, issues: TfliteModelIssue[]) {
+    super(
+      issues
+        .filter((issue) => issue.level == "error")
+        .map((issue) => issue.message)
+        .join("; ") || status,
+    );
+    this.name = "TfliteModelError";
+    this.status = status;
+    this.issues = issues;
+  }
 }
 
 /**
- * Returns a copy of the model with its bw_config set. Validates against the model's input size first and throws if
- * the firmware would reject the config (pass { validate: false } to skip).
+ * Returns a copy of the model with the metadata embedded as its "bw_tflite" entry (replacing any it had).
+ * Validates the model first (against the device's information when given) and throws a TfliteModelError if a device
+ * wouldn't run it; warnings are logged. Pass { validate: false } to skip.
  */
-export function setTfliteModelConfig(
+export function createTfliteModel(
   model: TfliteModelSource,
-  config: TfliteModelConfig | string,
-  {
-    validate = true,
-    sampleRate,
-  }: { validate?: boolean } & TfliteModelConfigValidationOptions = {},
+  metadata: TfliteModelMetadata,
+  { validate = true, ...options }: { validate?: boolean } & TfliteModelValidationOptions = {},
 ): ArrayBuffer {
-  const parsedConfig =
-    typeof config == "string" ? parseTfliteModelConfig(config) : config;
-  const string =
-    typeof config == "string" ? config : serializeTfliteModelConfig(config);
-  _console.assertWithError(
-    textEncoder.encode(string).byteLength <= TfliteModelConfigMaxLength,
-    `model config is over ${TfliteModelConfigMaxLength} bytes`,
-  );
   if (validate) {
-    const { issues } = validateTfliteModelConfig(
-      parsedConfig,
-      getTfliteModelInfo(model),
-      { sampleRate },
-    );
+    const { status, issues } = validateTfliteModel(model, metadata, options);
     issues
       .filter((issue) => issue.level == "warning")
       .forEach((issue) => console.warn(`[TfliteMetadata] ${issue.message}`));
-    const errors = issues.filter((issue) => issue.level == "error");
-    _console.assertWithError(
-      errors.length == 0,
-      `invalid model config: ${errors.map((issue) => issue.message).join("; ")}`,
-    );
+    if (status != "ready") {
+      throw new TfliteModelError(status, issues);
+    }
   }
-  return setTfliteMetadata(model, TfliteModelConfigMetadataName, string);
+  return setTfliteMetadataBytes(
+    model,
+    TfliteModelMetadataName,
+    serializeTfliteModelMetadata(metadata),
+  );
 }
 
 /** For callers that need a copy of the model bytes as an ArrayBuffer (e.g. from a Uint8Array view) */

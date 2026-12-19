@@ -23,10 +23,8 @@ import {
 
 const _console = createConsole("WebSocketServer", { log: false });
 
-/** NODE_START */
 import type * as ws from "ws";
 import { parseMessage } from "../../utils/ParseUtils.ts";
-/** NODE_END */
 
 export interface WebSocketServerClient extends ws.WebSocket, BaseServerClient {
   isAlive: boolean;

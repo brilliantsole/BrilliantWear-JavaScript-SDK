@@ -2,7 +2,15 @@
   <head>
     <title>Edge Impulse | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
   </head>
 
@@ -260,6 +268,31 @@
           <audio id="microphoneRecording" controls></audio>
         </div>
       </div>
+    </div>
+
+    <div>
+      <h3>Model</h3>
+      <p>
+        In Edge Impulse, deploy the impulse as a "Custom block" and select its
+        deployment-metadata.json and trained.tflite (int8 or float32) - the
+        model is sent with the impulse's settings.
+      </p>
+      <label>
+        files
+        <input id="edgeImpulseModelFiles" type="file" accept=".json,.tflite" multiple />
+      </label>
+      <label>
+        idle class (not reported)
+        <select id="idleClass"></select>
+      </label>
+      <button id="uploadEdgeImpulseModel" disabled>upload model</button>
+      <span id="edgeImpulseModelStatus"></span>
+      <details>
+        <summary>metadata</summary>
+        <pre id="edgeImpulseModel"></pre>
+      </details>
+      <button id="toggleInferencing" disabled>enable inferencing</button>
+      <b><span id="inference"></span></b>
     </div>
   </body>
 </html>

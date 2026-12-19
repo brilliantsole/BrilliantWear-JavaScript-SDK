@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 const device = new BW.Device();
@@ -45,8 +45,8 @@ const deviceImage = document.getElementById("deviceImage");
 device.addEventListener("connected", (event) => {
   if (device.hasCamera) {
     device.setCameraConfiguration({
-      resolution: 200,
-      qualityFactor: 70,
+      width: 200,
+      quality: 70,
     });
   }
 });

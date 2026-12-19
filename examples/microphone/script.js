@@ -1,4 +1,8 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  parseMicrophoneConfigurationValue,
+  setMicrophoneConfigurationOptions,
+} from "../utils/microphone-configuration.js";
 window.BW = BW;
 console.log(BW);
 
@@ -90,7 +94,8 @@ onCurrentDevice((device) => {
 onCurrentDevice((device) => {
   if (device.hasMicrophone) {
     device.setSensorConfiguration({ microphone: 5 });
-    device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "16" });
+    // (the compression is left as is: the device's default is adpcm)
+    device.setMicrophoneConfiguration({ sampleRate: 16000 });
   } else {
     console.error("device doesn't have microphone");
     device.disconnect();
@@ -153,11 +158,6 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
   const optgroup = select.querySelector("optgroup");
   optgroup.label = microphoneConfigurationType;
 
-  BW.MicrophoneConfigurationValues[microphoneConfigurationType].forEach(
-    (value) => {
-      optgroup.appendChild(new Option(value));
-    },
-  );
 
   /** @type {HTMLSpanElement} */
   const span = microphoneConfigurationTypeContainer.querySelector("span");
@@ -183,12 +183,19 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     select.disabled =
       !currentDevice.isConnected ||
       !currentDevice.hasMicrophone ||
-      currentDevice.microphoneStatus != "idle";
+      ({ vadSensitivity: 1, vadHangover: 1 }[microphoneConfigurationType]
+        ? currentDevice.microphoneStatus == "inferencing"
+        : currentDevice.microphoneStatus != "idle");
   };
 
   const updateSelect = () => {
     const value =
       currentDevice.microphoneConfiguration[microphoneConfigurationType];
+    setMicrophoneConfigurationOptions(
+      optgroup,
+      currentDevice,
+      microphoneConfigurationType,
+    );
     span.innerText = value;
     select.value = value;
   };
@@ -217,7 +224,10 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     const value = select.value;
     // console.log(`updating ${microphoneConfigurationType} to ${value}`);
     currentDevice.setMicrophoneConfiguration({
-      [microphoneConfigurationType]: value,
+      [microphoneConfigurationType]: parseMicrophoneConfigurationValue(
+        microphoneConfigurationType,
+        value,
+      ),
     });
   });
 });
@@ -520,3 +530,26 @@ function draw() {
 }
 
 draw();
+
+// RESET MICROPHONE CONFIGURATION
+/** @type {HTMLButtonElement} */
+const resetMicrophoneConfigurationButton = document.getElementById(
+  "resetMicrophoneConfiguration",
+);
+resetMicrophoneConfigurationButton.addEventListener("click", () => {
+  currentDevice.resetMicrophoneConfiguration();
+});
+const updateResetMicrophoneConfigurationButton = () => {
+  resetMicrophoneConfigurationButton.disabled =
+    !currentDevice?.isConnected ||
+    !currentDevice.microphoneInformation?.resetConfiguration ||
+    currentDevice.microphoneStatus == "inferencing";
+};
+onCurrentDevice((device = currentDevice) => {
+  ["isConnected", "getMicrophoneInformation", "microphoneStatus"].forEach(
+    (type) =>
+      device.addEventListener(type, updateResetMicrophoneConfigurationButton, {
+        immediate: true,
+      }),
+  );
+});

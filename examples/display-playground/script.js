@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import { createSequenceEditor } from "../utils/display-editor/editor.js";
 import { examples } from "./examples.js";
 window.BW = BW;
@@ -24,9 +24,9 @@ device.addEventListener("connectionStatus", () => {
 });
 
 // DISPLAY
-// The canvas helper previews the display on a <canvas> and forwards every command to the device once connected.
+// The display canvas previews the display on a <canvas> and forwards every command to the device once connected.
 
-const display = new BW.DisplayCanvasHelper();
+const display = new BW.DisplayCanvas();
 window.display = display;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
@@ -87,12 +87,12 @@ const copyText = async (text, what) => {
 };
 document.getElementById("exportCode").addEventListener("click", () => copyText(editor.toCode(), "code"));
 document.getElementById("exportCommands").addEventListener("click", async () => {
-  const { code, leftOut } = editor.toCommands();
+  const { code, leftOut, leftOutSaves } = editor.toCommands();
   await copyText(code, "commands");
   const notes = [];
   if (leftOut) notes.push(`${leftOut} text block${leftOut > 1 ? "s" : ""} left out (text needs its sprite sheet)`);
-  if (editor.doc.blocks.some((block) => block.enabled && ["saveContext", "restoreContext"].includes(block.type))) {
-    notes.push("runContextCommands skips save/restore style");
+  if (leftOutSaves) {
+    notes.push(`save/restore style left out (not context commands: use the display's saveContext and restoreContext)`);
   }
   if (notes.length) setStatus(`commands copied: ${notes.join("; ")}`);
 });

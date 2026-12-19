@@ -2,8 +2,8 @@ import { waitForGlobals } from "../../src/utils/cross-origin-storage-utils.js";
 
 const { BW } = await waitForGlobals(true);
 
-/** @typedef {import("../../../../build/brilliantwear.module.js").Device} Device */
-/** @typedef {import("../../../../build/brilliantwear.module.js").DisplayManagerInterface} DisplayManagerInterface */
+/** @typedef {import("brilliantwear").Device} Device */
+/** @typedef {import("brilliantwear").DisplayManagerInterface} DisplayManagerInterface */
 
 const isBluetoothAvailable = Boolean(
   await navigator.bluetooth?.getAvailability(),
@@ -62,8 +62,8 @@ BW.DeviceManager.addEventListener("deviceGetSensorConfiguration", (event) => {
 });
 const quaternionSpan = document.getElementById("quaternion");
 BW.DeviceManager.addEventListener("deviceGameRotation", (event) => {
-  if (!displayCanvasHelper.device) {
-    displayCanvasHelper.drawDisplay();
+  if (!displayCanvas.device) {
+    displayCanvas.drawDisplay();
   }
 
   quaternionSpan.innerText = JSON.stringify(
@@ -82,7 +82,7 @@ if (testBackground) {
     }
     if (device.isDisplayAvailable) {
       device.setDrawDisplayCallback(drawCallback);
-      displayCanvasHelper.device = device;
+      displayCanvas.device = device;
       device.setSensorConfiguration({ orientation: 0 });
     }
   });
@@ -97,7 +97,7 @@ if (testBackground) {
 
   BW.DeviceManager.addEventListener("deviceOrientation", (event) => {
     const { device } = event.message;
-    if (device.displayCanvasHelper) {
+    if (device.displayCanvas) {
       device.drawDisplay();
     }
   });
@@ -109,8 +109,8 @@ function getTimeOscillator(frequency = 0.5) {
   return Math.sin(angle);
 }
 
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-displayCanvasHelper.canvas = document.getElementById("displayCanvas");
+const displayCanvas = new BW.DisplayCanvas();
+displayCanvas.canvas = document.getElementById("displayCanvas");
 /** @param {DisplayManagerInterface} displayManager */
 const drawCallback = (displayManager) => {
   let x = 0;
@@ -126,12 +126,12 @@ const drawCallback = (displayManager) => {
   displayManager.selectFillColor(1);
   displayManager.drawCircle(100 + x, 100, 20);
 };
-displayCanvasHelper.addEventListener("device", () =>
-  displayCanvasHelper.draw(),
+displayCanvas.addEventListener("device", () =>
+  displayCanvas.draw(),
 );
-displayCanvasHelper.setDrawCallback(drawCallback);
-window.displayCanvasHelper = displayCanvasHelper;
-console.log("displayCanvasHelper", displayCanvasHelper);
-// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+displayCanvas.setDrawCallback(drawCallback);
+window.displayCanvas = displayCanvas;
+console.log("displayCanvas", displayCanvas);
+// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-displayCanvasHelper.draw();
+displayCanvas.draw();

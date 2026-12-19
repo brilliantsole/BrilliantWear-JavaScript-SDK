@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -6,7 +6,7 @@ window.device = device;
 window.BW = BW;
 
 BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 BW.setConsoleLevelFlagsForType("BaseServer", { log: false });
 // BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
 
@@ -33,40 +33,23 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
-displayCanvasHelper.addEventListener("deviceConnected", async () => {
+displayCanvas.addEventListener("deviceConnected", async () => {
   await draw();
 });
-
-// BRIGHTNESS
-/** @type {HTMLSelectElement} */
-const setDisplayBrightnessSelect = document.getElementById(
-  "setDisplayBrightnessSelect",
-);
-/** @type {HTMLOptGroupElement} */
-const setDisplayBrightnessSelectOptgroup =
-  setDisplayBrightnessSelect.querySelector("optgroup");
-BW.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
-setDisplayBrightnessSelect.addEventListener("input", () => {
-  displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
-});
-
-setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 
 // COLORS
 
@@ -76,7 +59,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -87,7 +70,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -103,8 +86,8 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -115,10 +98,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -144,7 +127,7 @@ const draw = async () => {
     isWaitingToRedraw = true;
     return;
   }
-  if (!displayCanvasHelper.isReady) {
+  if (!displayCanvas.isReady) {
     console.log("not ready");
     isWaitingToRedraw = true;
     return;
@@ -154,12 +137,12 @@ const draw = async () => {
     isWaitingToRedraw = true;
     return;
   }
-  if (!displayCanvasHelper.spriteSheets["map"]) {
+  if (!displayCanvas.spriteSheets["map"]) {
     console.log("no map yet");
     isWaitingToRedraw = true;
     return;
   }
-  if (!displayCanvasHelper.spriteSheets["english"]) {
+  if (!displayCanvas.spriteSheets["english"]) {
     console.log("no english yet");
     isWaitingToRedraw = true;
     return;
@@ -174,49 +157,49 @@ const draw = async () => {
 
   console.log("drawing...");
 
-  displayCanvasHelper.setColor(1, "white");
-  displayCanvasHelper.setColor(2, "turquoise");
-  displayCanvasHelper.setColor(3, "red");
-  displayCanvasHelper.setFillBackground(false);
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.selectSpriteSheet(fontSpriteSheet.name);
-  displayCanvasHelper.setVerticalAlignment("center");
-  displayCanvasHelper.setHorizontalAlignment("center");
-  displayCanvasHelper.selectFillColor(1);
-  displayCanvasHelper.resetSpriteScale();
-  displayCanvasHelper.clearRotation();
+  displayCanvas.setColor(1, "white");
+  displayCanvas.setColor(2, "turquoise");
+  displayCanvas.setColor(3, "red");
+  displayCanvas.setFillBackground(false);
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.selectSpriteSheet(fontSpriteSheet.name);
+  displayCanvas.setVerticalAlignment("center");
+  displayCanvas.setHorizontalAlignment("center");
+  displayCanvas.selectFillColor(1);
+  displayCanvas.resetSpriteScale();
+  displayCanvas.clearRotation();
 
   if (mapData) {
     // console.log("drawing map...");
     const x = mapLocation.isRelative
-      ? displayCanvasHelper.width * mapLocation.x
+      ? displayCanvas.width * mapLocation.x
       : mapLocation.x;
     const y = mapLocation.isRelative
-      ? displayCanvasHelper.height * mapLocation.y
+      ? displayCanvas.height * mapLocation.y
       : mapLocation.y;
     const width = mapSize.isRelative
-      ? displayCanvasHelper.width * mapSize.width
+      ? displayCanvas.width * mapSize.width
       : mapSize.width;
     const height = mapSize.isRelative
-      ? displayCanvasHelper.height * mapSize.height
+      ? displayCanvas.height * mapSize.height
       : mapSize.height;
     //console.log({ x, y, width, height });
 
-    displayCanvasHelper.saveContext();
-    displayCanvasHelper.setIgnoreFill(false);
-    displayCanvasHelper.setLineWidth(3);
-    displayCanvasHelper.drawRoundRect(x, y, width + 10, height + 10, 10, false);
-    displayCanvasHelper.restoreContext();
+    displayCanvas.saveContext();
+    displayCanvas.setIgnoreFill(false);
+    displayCanvas.setLineWidth(3);
+    displayCanvas.drawRoundRect(x, y, width + 10, height + 10, 10, false);
+    displayCanvas.restoreContext();
 
     if (!drawSpriteAsIs) {
-      displayCanvasHelper.selectSpriteColor(1, 1);
-      displayCanvasHelper.selectSpriteColor(2, 2);
-      displayCanvasHelper.selectSpriteColor(3, 3);
-      displayCanvasHelper.startSprite(x, y, width, height);
+      displayCanvas.selectSpriteColor(1, 1);
+      displayCanvas.selectSpriteColor(2, 2);
+      displayCanvas.selectSpriteColor(3, 3);
+      displayCanvas.startSprite(x, y, width, height);
     }
-    displayCanvasHelper.selectSpriteSheet("map");
-    displayCanvasHelper.setSpriteScale(scale);
-    displayCanvasHelper.setRotation(heading, false);
+    displayCanvas.selectSpriteSheet("map");
+    displayCanvas.setSpriteScale(scale);
+    displayCanvas.setRotation(heading, false);
     if (!drawSpriteAsIs) {
       const [x, y] = project(latitude, longitude);
       const [cx, cy] = project(latestMapDataLatitude, latestMapDataLongitude);
@@ -226,34 +209,34 @@ const draw = async () => {
       const offsetX = dx * Math.cos(headingRad) - dy * Math.sin(headingRad);
       const offsetY = dx * Math.sin(headingRad) + dy * Math.cos(headingRad);
       // console.log({ dx, dy });
-      displayCanvasHelper.drawSprite(
+      displayCanvas.drawSprite(
         -offsetX + cursorOffset.x,
         -offsetY + cursorOffset.y,
         "map",
       );
-      displayCanvasHelper.saveContext();
-      displayCanvasHelper.setLineWidth(0);
-      displayCanvasHelper.selectFillColor(3);
-      displayCanvasHelper.drawCircle(cursorOffset.x, cursorOffset.y, 10);
-      displayCanvasHelper.restoreContext();
+      displayCanvas.saveContext();
+      displayCanvas.setLineWidth(0);
+      displayCanvas.selectFillColor(3);
+      displayCanvas.drawCircle(cursorOffset.x, cursorOffset.y, 10);
+      displayCanvas.restoreContext();
     } else {
-      displayCanvasHelper.selectSpriteColor(1, 1);
-      displayCanvasHelper.selectSpriteColor(2, 2);
-      displayCanvasHelper.selectSpriteColor(3, 3);
-      displayCanvasHelper.drawSprite(x, y, "map");
+      displayCanvas.selectSpriteColor(1, 1);
+      displayCanvas.selectSpriteColor(2, 2);
+      displayCanvas.selectSpriteColor(3, 3);
+      displayCanvas.drawSprite(x, y, "map");
     }
     if (!drawSpriteAsIs) {
-      displayCanvasHelper.endSprite();
+      displayCanvas.endSprite();
     }
-    displayCanvasHelper.resetSpriteColors();
+    displayCanvas.resetSpriteColors();
   }
 
   {
-    displayCanvasHelper.saveContext();
-    displayCanvasHelper.selectSpriteColor(1, 1);
-    displayCanvasHelper.selectSpriteSheet("english");
-    displayCanvasHelper.setVerticalAlignment("center");
-    displayCanvasHelper.setHorizontalAlignment("center");
+    displayCanvas.saveContext();
+    displayCanvas.selectSpriteColor(1, 1);
+    displayCanvas.selectSpriteSheet("english");
+    displayCanvas.setVerticalAlignment("center");
+    displayCanvas.setHorizontalAlignment("center");
     const _heading = (heading + 45) % 360;
     const sign =
       headingSigns.find((headingSign) => {
@@ -265,19 +248,19 @@ const draw = async () => {
     const interpolation = (_heading - min) / (max - min);
     // console.log({ sign, interpolation, _heading, min, max });
     const x =
-      interpolation * (displayCanvasHelper.width - compassPadding.x * 2) +
+      interpolation * (displayCanvas.width - compassPadding.x * 2) +
       compassPadding.x;
     const sinInterpolation = Math.sin(interpolation * Math.PI);
     // console.log({ sinInterpolation });
     const y = sinInterpolation * -30;
-    displayCanvasHelper.setRotation(
+    displayCanvas.setRotation(
       Math.sign(interpolation - 0.5) * (1 - sinInterpolation) * 20,
       false,
     );
-    displayCanvasHelper.setSpriteScale(0.5 + 0.5 * sinInterpolation);
-    displayCanvasHelper.drawSprite(x, y + 80, sign);
+    displayCanvas.setSpriteScale(0.5 + 0.5 * sinInterpolation);
+    displayCanvas.drawSprite(x, y + 80, sign);
 
-    displayCanvasHelper.restoreContext();
+    displayCanvas.restoreContext();
   }
 
   if (selectedPlace || (previouslySelectedPlace && isAnimatingPlace)) {
@@ -286,13 +269,13 @@ const draw = async () => {
     const { tags } = place;
     const { name, opening_hours: openingHours } = tags;
     // console.log("place", tags.name);
-    displayCanvasHelper.saveContext();
-    displayCanvasHelper.selectSpriteSheet("english");
-    displayCanvasHelper.selectSpriteColor(1, 1);
-    displayCanvasHelper.setVerticalAlignment("end");
-    displayCanvasHelper.setHorizontalAlignment("center");
-    displayCanvasHelper.setSpriteScale(1);
-    displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+    displayCanvas.saveContext();
+    displayCanvas.selectSpriteSheet("english");
+    displayCanvas.selectSpriteColor(1, 1);
+    displayCanvas.setVerticalAlignment("end");
+    displayCanvas.setHorizontalAlignment("center");
+    displayCanvas.setSpriteScale(1);
+    displayCanvas.setSpritesLineHeight(spritesLineHeight);
     let text = name;
     if (openingHours) {
       const oh = new opening_hours(
@@ -308,7 +291,7 @@ const draw = async () => {
       text += ` (${oh.getState() ? "open" : "closed"})`;
     }
 
-    let y = displayCanvasHelper.height - 20;
+    let y = displayCanvas.height - 20;
     if (isAnimatingPlace) {
       const now = Date.now();
       const time = now - lastTimePlaceWasUpdated;
@@ -326,22 +309,22 @@ const draw = async () => {
     }
 
     if (selectedPlace || isAnimatingPlace) {
-      displayCanvasHelper.clearRotation();
-      displayCanvasHelper.drawSpriteText(
-        displayCanvasHelper.width / 2,
+      displayCanvas.clearRotation();
+      displayCanvas.drawSpriteText(
+        displayCanvas.width / 2,
         y,
         text,
       );
     }
 
-    displayCanvasHelper.restoreContext();
+    displayCanvas.restoreContext();
   }
 
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   console.log("ready", { isWaitingToRedraw, isAnimatingPlace });
   if (isWaitingToRedraw || isAnimatingPlace) {
@@ -355,14 +338,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -1044,7 +1027,7 @@ const createMapDataSprites = async () => {
       ...drawBuildingCommands,
     ],
   };
-  await displayCanvasHelper.uploadSpriteSheet(mapSpriteSheet);
+  await displayCanvas.uploadSpriteSheet(mapSpriteSheet);
 };
 
 let cachedMapDataString = localStorage.getItem("mapData");
@@ -1070,13 +1053,13 @@ const checkSpriteSheetSizeButton = document.getElementById(
   "checkSpriteSheetSize",
 );
 const checkSpriteSheetSize = () => {
-  const arrayBuffer = displayCanvasHelper.serializeSpriteSheet(mapSpriteSheet);
+  const arrayBuffer = displayCanvas.serializeSpriteSheet(mapSpriteSheet);
   checkSpriteSheetSizeButton.innerText = `size: ${(
     arrayBuffer.byteLength / 1024
   ).toFixed(2)}kb`;
-  if (displayCanvasHelper.device?.isConnected) {
+  if (displayCanvas.device?.isConnected) {
     checkSpriteSheetSizeButton.innerText += ` (max ${(
-      displayCanvasHelper.device.maxFileLength / 1024
+      displayCanvas.device.maxFileLength / 1024
     ).toFixed(2)}kb)`;
   }
 };
@@ -1176,7 +1159,7 @@ window.addEventListener("keydown", onKey);
 window.addEventListener("keyup", onKey);
 
 const wheelScaleScalar = -0.01;
-displayCanvasHelper.canvas.addEventListener(
+displayCanvas.canvas.addEventListener(
   "wheel",
   (event) => {
     const { deltaX, deltaY, offsetX, offsetY, ctrlKey: isZoom } = event;
@@ -1382,8 +1365,8 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   fontSpriteSheet = spriteSheet;
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   //console.log({ spritesLineHeight }, selectedFont, fontSize);

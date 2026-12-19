@@ -2,8 +2,16 @@
   <head>
     <title>Server | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
     <script src="https://unpkg.com/peaks.js/dist/peaks.js"></script>
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
   </head>
 
@@ -158,128 +166,42 @@
               <h3>Tflite</h3>
 
               <div>
-                <label><b>name:</b> <span class="tfliteName"></span></label>
-                <br />
                 <label>
-                  <b>new name: </b>
-                  <input
-                    class="setTfliteNameInput"
-                    type="text"
-                    placeholder="type in a name"
-                    disabled
-                  />
+                  <b>model (with "bw_tflite" metadata):</b>
+                  <input class="tfliteModelFile" type="file" accept=".tflite" />
                 </label>
-                <button class="setTfliteNameButton" disabled>set name</button>
+                <button class="uploadTfliteModel" disabled>upload model</button>
+                <span class="tfliteModelIssues"></span>
               </div>
 
               <div>
-                <label><b>task:</b> <span class="tfliteTask"></span></label>
-                <br />
-                <label>
-                  <b>new task: </b>
-                  <select class="setTfliteTaskSelect" disabled>
-                    <optgroup label="select task"></optgroup>
-                  </select>
-                  <button class="setTfliteTaskButton" disabled>set task</button>
-                </label>
+                <label><b>status:</b> <span class="tfliteStatus"></span></label>
               </div>
+
+              <details>
+                <summary><b>model</b></summary>
+                <pre class="tfliteModel"></pre>
+              </details>
 
               <div>
                 <label>
-                  <b>sample rate:</b> <span class="tfliteSampleRate"></span>
+                  <b>threshold: </b>
+                  <input class="tfliteThreshold" type="number" min="0" max="1" step="0.05" disabled />
                 </label>
-                <br />
                 <label>
-                  <b>new sample rate: </b>
-                  <input
-                    class="setTfliteSampleRateInput"
-                    type="number"
-                    min="5"
-                    value="20"
-                    max="1000"
-                    step="5"
-                    disabled
-                  />
+                  <b>inference interval (ms, 0 is automatic): </b>
+                  <input class="tfliteInferenceInterval" type="number" min="0" max="65535" step="1" disabled />
                 </label>
-                <button class="setTfliteSampleRateButton" disabled>
-                  set sample rate
-                </button>
-              </div>
-
-              <div>
-                <div class="tfliteSensorTypes">
-                  <template class="tfliteSensorTypeTemplate">
-                    <label class="sensorType">
-                      <b class="name"></b>
-                      <input class="enabled" type="checkbox" />
-                    </label>
-                  </template>
-                </div>
-
-                <button disabled class="setTfliteSensorTypes">
-                  set sensor types
-                </button>
-              </div>
-
-              <div>
-                <label
-                  ><b>is ready?</b>
-                  <input type="checkbox" class="tfliteIsReady" disabled
-                /></label>
-              </div>
-
-              <div>
-                <label
-                  ><b>threshold:</b> <span class="tfliteThreshold"></span
-                ></label>
-                <br />
                 <label>
-                  <b>new threshold: </b>
-                  <input
-                    class="setTfliteThresholdInput"
-                    type="number"
-                    min="0"
-                    value="0"
-                    max="1"
-                    step="0.1"
-                    disabled
-                  />
+                  <b>capture delay (ms): </b>
+                  <input class="tfliteCaptureDelay" type="number" min="0" max="65535" step="1" disabled />
                 </label>
-                <button class="setTfliteThresholdButton" disabled>
-                  set threshold
-                </button>
-              </div>
-
-              <div>
-                <label
-                  ><b>capture delay:</b> <span class="tfliteCaptureDelay"></span
-                ></label>
-                <br />
-                <label>
-                  <b>new capture delay: </b>
-                  <input
-                    class="setTfliteCaptureDelayInput"
-                    type="number"
-                    min="0"
-                    value="0"
-                    max="2000"
-                    step="1"
-                    disabled
-                  />
-                </label>
-                <button class="setTfliteCaptureDelayButton" disabled>
-                  set capture delay
-                </button>
               </div>
 
               <div>
                 <label>
                   <b>inferencing enabled? </b>
-                  <input
-                    class="tfliteInferencingEnabled"
-                    type="checkbox"
-                    disabled
-                  />
+                  <input type="checkbox" class="tfliteInferencingEnabled" disabled />
                 </label>
                 <button class="toggleTfliteInferencingEnabled" disabled>
                   enable inferencing

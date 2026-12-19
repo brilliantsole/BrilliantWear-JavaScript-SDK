@@ -1,4 +1,13 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
+import {
+  parseMicrophoneConfigurationValue,
+  setMicrophoneConfigurationOptions,
+} from "../utils/microphone-configuration.js";
 //import BW.Device from "../../src/BW.Device.js";
 window.BW = BW;
 console.log(BW);
@@ -726,7 +735,6 @@ async function connectToRemoteManagement() {
       } else if (isMicrophone) {
         microphoneSamplingDetails = samplingDetails;
         setSamplingInterval(20);
-        /** @type {BW.MicrophoneSampleRate} */
         const sampleRate = 1000 / samplingDetails.interval;
         console.log({ sampleRate });
         await device.setMicrophoneConfiguration({ sampleRate });
@@ -957,7 +965,7 @@ function remoteManagementHelloMessage() {
           case "microphone":
             return {
               name: "Microphone",
-              frequencies: BW.MicrophoneSampleRates,
+              frequencies: device.microphoneInformation.sampleRates ?? [],
               maxSampleLengthS: 1 * 60,
               units: "wav",
             };
@@ -1046,13 +1054,8 @@ function setReconnectRemoteManagementOnDisconnection(
 
 // DATA COLLECTION
 
-const scalars = {
-  pressure: 1 / (2 ** 16 - 1),
-  acceleration: 1 / 4,
-  linearAcceleration: 1 / 4,
-  gyroscope: 1 / 720,
-  magnetometer: 1 / 2500,
-};
+// data is uploaded in the SDK's units (as the device gives a model its data); scale it in the impulse's "Raw data"
+// block ("scale axes") if the model needs it, which the device also applies when it imports the model
 
 /** @typedef {Object.<string, number>} SensorData */
 /** @typedef {Object.<string, SensorData[]>} DeviceData */
@@ -1161,7 +1164,6 @@ async function uploadMotionData(sensorTypes, deviceData) {
     const value = [];
 
     sensorTypes.forEach((sensorType) => {
-      const scalar = scalars[sensorType];
       const sensorSamples = deviceData[sensorType];
 
       switch (sensorType) {
@@ -1170,7 +1172,7 @@ async function uploadMotionData(sensorTypes, deviceData) {
         case "gyroscope":
         case "magnetometer":
           ["x", "y", "z"].forEach((component) => {
-            value.push(sensorSamples[sampleIndex][component] * scalar);
+            value.push(sensorSamples[sampleIndex][component]);
           });
           break;
         case "pressure":
@@ -1179,10 +1181,7 @@ async function uploadMotionData(sensorTypes, deviceData) {
             pressureIndex < device.numberOfPressureSensors;
             pressureIndex++
           ) {
-            value.push(
-              sensorSamples[sampleIndex].sensors[pressureIndex].rawValue *
-                scalar,
-            );
+            value.push(sensorSamples[sampleIndex].sensors[pressureIndex].value);
           }
           break;
         default:
@@ -1539,16 +1538,23 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = device.cameraConfiguration[cameraConfigurationType];
     span.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      device,
+      cameraConfigurationType,
+    );
   };
 
   device.addEventListener("connected", () => {
     if (!device.hasCamera) {
       return;
     }
-    const range = device.cameraConfigurationRanges[cameraConfigurationType];
+    const range = getCameraConfigurationRange(
+      device,
+      cameraConfigurationType,
+    );
     input.min = range.min;
     input.max = range.max;
+    input.step = range.step;
 
     updateInput();
   });
@@ -1558,9 +1564,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      device,
+      cameraConfigurationType,
+      input.value,
+    );
     // console.log(`updating ${cameraConfigurationType} to ${value}`);
-    device.setCameraConfiguration({
+    device.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (takePictureAfterUpdate) {
@@ -1593,7 +1603,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
       return;
     }
 
-    device.setCameraConfiguration(config);
+    device.setNormalizedCameraConfiguration(config);
 
     if (takePictureAfterUpdate) {
       device.addEventListener(
@@ -1613,9 +1623,7 @@ cameraWhiteBalanceInput.addEventListener("input", () => {
     .replace("#", "")
     .match(/.{1,2}/g)
     .map((value) => Number(`0x${value}`))
-    .map((value) => value / 255)
-    .map((value) => value * device.cameraConfigurationRanges.blueGain.max)
-    .map((value) => Math.round(value));
+    .map((value) => value / 255);
 
   updateWhiteBalance({ redGain, greenGain, blueGain });
 });
@@ -1626,9 +1634,8 @@ const updateCameraWhiteBalanceInput = () => {
   cameraWhiteBalanceInput.disabled =
     !device.isConnected || !device.hasCamera || device.cameraStatus != "idle";
 
-  const { redGain, blueGain, greenGain } = device.cameraConfiguration;
-  const cameraWhiteBalanceHex = `#${[redGain, blueGain, greenGain]
-    .map((value) => value / device.cameraConfigurationRanges.redGain.max)
+  const { redGain, blueGain, greenGain } = device.normalizedCameraConfiguration;
+  const cameraWhiteBalanceHex = `#${[redGain, greenGain, blueGain]
     .map((value) => value * 255)
     .map((value) => Math.round(value))
     .map((value) => value.toString(16).padStart(2, "0"))
@@ -1705,11 +1712,6 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
   const optgroup = select.querySelector("optgroup");
   optgroup.label = microphoneConfigurationType;
 
-  BW.MicrophoneConfigurationValues[microphoneConfigurationType].forEach(
-    (value) => {
-      optgroup.appendChild(new Option(value));
-    },
-  );
 
   /** @type {HTMLSpanElement} */
   const span = microphoneConfigurationTypeContainer.querySelector("span");
@@ -1724,11 +1726,18 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     select.disabled =
       !device.isConnected ||
       !device.hasMicrophone ||
-      device.microphoneStatus != "idle";
+      ({ vadSensitivity: 1, vadHangover: 1 }[microphoneConfigurationType]
+        ? device.microphoneStatus == "inferencing"
+        : device.microphoneStatus != "idle");
   };
 
   const updateSelect = () => {
     const value = device.microphoneConfiguration[microphoneConfigurationType];
+    setMicrophoneConfigurationOptions(
+      optgroup,
+      device,
+      microphoneConfigurationType,
+    );
     span.innerText = value;
     select.value = value;
   };
@@ -1748,7 +1757,10 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     const value = select.value;
     // console.log(`updating ${microphoneConfigurationType} to ${value}`);
     device.setMicrophoneConfiguration({
-      [microphoneConfigurationType]: value,
+      [microphoneConfigurationType]: parseMicrophoneConfigurationValue(
+        microphoneConfigurationType,
+        value,
+      ),
     });
   });
 });
@@ -1899,4 +1911,130 @@ device.addEventListener("isRecordingMicrophone", () => {
 });
 device.addEventListener("microphoneStatus", () => {
   updateToggleMicrophoneRecordingButton();
+});
+
+// MODEL
+
+/** Edge Impulse's "Custom block" export: its deployment-metadata.json and trained.tflite */
+/** @type {HTMLInputElement} */
+const edgeImpulseModelFilesInput = document.getElementById("edgeImpulseModelFiles");
+/** @type {HTMLSelectElement} */
+const idleClassSelect = document.getElementById("idleClass");
+/** @type {HTMLButtonElement} */
+const uploadEdgeImpulseModelButton = document.getElementById("uploadEdgeImpulseModel");
+/** @type {HTMLPreElement} */
+const edgeImpulseModelPre = document.getElementById("edgeImpulseModel");
+/** @type {HTMLSpanElement} */
+const edgeImpulseModelStatusSpan = document.getElementById("edgeImpulseModelStatus");
+
+let edgeImpulseDeploymentMetadata;
+/** @type {ArrayBuffer | undefined} */
+let edgeImpulseTrainedModel;
+
+const updateEdgeImpulseModel = () => {
+  edgeImpulseModelPre.textContent = "";
+  uploadEdgeImpulseModelButton.disabled = true;
+  if (!edgeImpulseDeploymentMetadata || !edgeImpulseTrainedModel) {
+    return;
+  }
+  try {
+    const idleClass = idleClassSelect.value || undefined;
+    const metadata = BW.getEdgeImpulseTfliteMetadata(edgeImpulseDeploymentMetadata, {
+      idleClass,
+    });
+    edgeImpulseModelPre.textContent = JSON.stringify(metadata, null, 2);
+    const { status, issues } = device.validateTfliteModel(
+      edgeImpulseTrainedModel,
+      metadata,
+    );
+    edgeImpulseModelStatusSpan.innerText =
+      status == "ready"
+        ? issues.map((issue) => `⚠️ ${issue.message}`).join("\n")
+        : `❌ ${status}: ${issues
+            .filter((issue) => issue.level == "error")
+            .map((issue) => issue.message)
+            .join("; ")}`;
+    uploadEdgeImpulseModelButton.disabled =
+      status != "ready" || !device.isConnected || !device.isTfliteAvailable;
+  } catch (error) {
+    edgeImpulseModelStatusSpan.innerText = `❌ ${error.message}`;
+  }
+};
+
+edgeImpulseModelFilesInput.addEventListener("input", async () => {
+  edgeImpulseDeploymentMetadata = undefined;
+  edgeImpulseTrainedModel = undefined;
+  edgeImpulseModelStatusSpan.innerText = "";
+  for (const file of edgeImpulseModelFilesInput.files) {
+    if (file.name.endsWith(".json")) {
+      edgeImpulseDeploymentMetadata = JSON.parse(await file.text());
+    } else if (file.name.endsWith(".tflite")) {
+      edgeImpulseTrainedModel = await file.arrayBuffer();
+    }
+  }
+  if (!edgeImpulseDeploymentMetadata || !edgeImpulseTrainedModel) {
+    edgeImpulseModelStatusSpan.innerText =
+      "select deployment-metadata.json and trained.tflite";
+  }
+  idleClassSelect.innerHTML = "";
+  idleClassSelect.appendChild(new Option("none", ""));
+  (edgeImpulseDeploymentMetadata?.classes ?? []).forEach((_class) => {
+    idleClassSelect.appendChild(new Option(_class));
+  });
+  // (a class named like "idle" or "noise" is usually the one not to report)
+  const likelyIdleClass = edgeImpulseDeploymentMetadata?.classes?.find((_class) =>
+    /idle|noise|background|unknown/i.test(_class),
+  );
+  idleClassSelect.value = likelyIdleClass ?? "";
+  updateEdgeImpulseModel();
+});
+idleClassSelect.addEventListener("input", updateEdgeImpulseModel);
+device.addEventListener("isConnected", updateEdgeImpulseModel);
+device.addEventListener("getTfliteInformation", updateEdgeImpulseModel);
+
+uploadEdgeImpulseModelButton.addEventListener("click", async () => {
+  uploadEdgeImpulseModelButton.disabled = true;
+  try {
+    const model = BW.importEdgeImpulseModel(
+      edgeImpulseDeploymentMetadata,
+      edgeImpulseTrainedModel,
+      { idleClass: idleClassSelect.value || undefined, information: device.tfliteInformation },
+    );
+    edgeImpulseModelStatusSpan.innerText = "uploading...";
+    await device.uploadTfliteModel(model);
+    edgeImpulseModelStatusSpan.innerText = "ready";
+  } catch (error) {
+    console.error(error);
+    edgeImpulseModelStatusSpan.innerText = `❌ ${error.message}`;
+  }
+  updateEdgeImpulseModel();
+});
+
+/** @type {HTMLButtonElement} */
+const toggleInferencingButton = document.getElementById("toggleInferencing");
+/** @type {HTMLSpanElement} */
+const inferenceSpan = document.getElementById("inference");
+const updateToggleInferencingButton = () => {
+  toggleInferencingButton.disabled = !device.tfliteIsReady;
+  toggleInferencingButton.innerText = device.tfliteInferencingEnabled
+    ? "disable inferencing"
+    : "enable inferencing";
+};
+["tfliteStatus", "getTfliteConfiguration", "isConnected"].forEach((eventType) => {
+  device.addEventListener(eventType, updateToggleInferencingButton);
+});
+toggleInferencingButton.addEventListener("click", () => {
+  device.toggleTfliteInferencing();
+});
+let inferenceTimeout;
+device.addEventListener("tfliteInference", (event) => {
+  const { maxClass, maxValue, values } = event.message.tfliteInference;
+  inferenceSpan.innerText =
+    maxClass != undefined
+      ? `${maxClass} (${maxValue.toFixed(2)})`
+      : values.map((value) => value.toFixed(3)).join(", ");
+  clearTimeout(inferenceTimeout);
+  inferenceTimeout = setTimeout(() => {
+    inferenceSpan.innerText = "";
+  }, Math.max(device.tfliteCaptureDelay, 1000));
 });

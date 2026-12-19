@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Firmware (standalone) | BrilliantWear</title>
+    <link rel="icon" href="../../favicon.ico" />
+    <style>
+      body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; line-height: 1.4; }
+      .hint { color: #666; font-size: 0.9em; }
+      dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+      dt { color: #666; }
+      dd { margin: 0; }
+      fieldset { margin: 1rem 0; border: 1px solid #ccc; border-radius: 6px; }
+      progress { width: 100%; }
+      #log { font-family: ui-monospace, monospace; font-size: 0.85em; white-space: pre-wrap; background: #f6f6f6; padding: 0.5rem; max-height: 300px; overflow: auto; }
+      .error { color: #c00; }
+    </style>
+  </head>
+  <body>
+    <h1>Firmware (standalone)</h1>
+    <p class="hint">
+      Updates an ESP32 BrilliantWear device using only its OTA channel - no SDK, and none of the device's other
+      messages, so it works whatever protocol version the device uses. See
+      <code>firmware-update-protocol.md</code>. Upload the app (<code>.pio/build/&lt;env&gt;/firmware.bin</code>), not
+      a merged image.
+    </p>
+
+    <fieldset>
+      <legend>1. connect</legend>
+      <button id="connectBluetooth">connect over Bluetooth</button>
+      or
+      <input id="ipAddress" placeholder="IP address" size="14" />
+      <button id="connectWebSocket">connect over Wi-Fi</button>
+      <button id="disconnect" disabled>disconnect</button>
+      <dl id="info">
+        <dt>connection</dt><dd id="connection">not connected</dd>
+      </dl>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. upload</legend>
+      <input id="file" type="file" accept=".bin" />
+      <button id="upload" disabled>upload</button>
+      <button id="cancel" disabled>cancel</button>
+      <p><progress id="progress" max="1" value="0"></progress></p>
+      <p id="progressText" class="hint"></p>
+    </fieldset>
+
+    <div id="log"></div>
+
+    <script src="./script.js"></script>
+  </body>
+</html>

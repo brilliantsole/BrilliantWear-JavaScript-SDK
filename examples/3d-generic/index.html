@@ -2,7 +2,7 @@
   <head>
     <title>3D | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
     <!-- <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script> -->
     <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
     <!-- required to get aframe-orbit-controls-component to work -->
@@ -12,6 +12,14 @@
     </script>
     <!-- https://github.com/tizzle/aframe-orbit-controls-component -->
     <script src="https://cdn.rawgit.com/tizzle/aframe-orbit-controls-component/v0.1.14/dist/aframe-orbit-controls-component.min.js"></script>
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
   </head>
 

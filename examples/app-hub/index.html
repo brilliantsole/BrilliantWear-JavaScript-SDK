@@ -7,13 +7,24 @@
     />
 
     <meta name="theme-color" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
 
     <!-- Required: default theme + autoloader -->
     <link
       rel="stylesheet"
       href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/themes/default.css"
     />
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js",
+          "@capacitor/core": "./src/utils/capacitor/core/index.js",
+          "@capgo/capacitor-bluetooth-low-energy": "./src/utils/capacitor/capacitor-bluetooth-low-energy/esm/index.js",
+          "@capacitor-community/bluetooth-le": "./src/utils/capacitor/bluetooth-le/esm/index.js"
+        }
+      }
+    </script>
+
     <script
       type="module"
       src="https://ka-f.webawesome.com/webawesome@3.12.0/webawesome.loader.js"
@@ -148,7 +159,7 @@
 
     <script type="module">
       // import * as BW from "./src/brilliantwear/brilliantwear.module.min.js";
-      import * as BW from "../../build/brilliantwear.module.js";
+      import * as BW from "brilliantwear";
       // with {
       //   integrity: "sha256-MhagQu/CuXLB/Mo0G08XBTgcGCsSjKwSPWV9Pxv7NSk=",
       //   crossOriginStorage: "*",
@@ -163,15 +174,6 @@
     <script type="module" src="./src/lit/components/AppHub.js"></script>
     <link rel="stylesheet" href="./src/lit/components/AppHub.css" />
 
-    <script type="importmap">
-      {
-        "imports": {
-          "@capacitor/core": "./src/utils/capacitor/core/index.js",
-          "@capgo/capacitor-bluetooth-low-energy": "./src/utils/capacitor/capacitor-bluetooth-low-energy/esm/index.js",
-          "@capacitor-community/bluetooth-le": "./src/utils/capacitor/bluetooth-le/esm/index.js"
-        }
-      }
-    </script>
     <script type="module" src="./src/utils/capacitor/scanner.js"></script>
   </head>
 

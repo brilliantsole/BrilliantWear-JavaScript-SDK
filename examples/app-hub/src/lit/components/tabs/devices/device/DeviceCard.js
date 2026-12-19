@@ -7,11 +7,11 @@ const { classMap } = litClassMap;
 
 const { LitElement, html, nothing } = lit;
 
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").ConnectionStatus} ConnectionStatus */
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").EventDispatcherOptions} EventDispatcherOptions */
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").DeviceType} DeviceType */
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").Device} Device */
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").DiscoveredDevice} DiscoveredDevice */
+/** @typedef {import("brilliantwear").ConnectionStatus} ConnectionStatus */
+/** @typedef {import("brilliantwear").EventDispatcherOptions} EventDispatcherOptions */
+/** @typedef {import("brilliantwear").DeviceType} DeviceType */
+/** @typedef {import("brilliantwear").Device} Device */
+/** @typedef {import("brilliantwear").DiscoveredDevice} DiscoveredDevice */
 
 import "https://ka-f.webawesome.com/webawesome@3.12.0/components/card/card.js";
 import "https://ka-f.webawesome.com/webawesome@3.12.0/components/spinner/spinner.js";
@@ -41,7 +41,6 @@ class DeviceCard extends LitElement {
     ipAddress: {},
     name: {},
     source: {},
-    isWifiSecure: { type: Boolean },
     isScanning: { type: Boolean },
     isLeftHanded: { type: Boolean },
     touchEnabled: { type: Boolean },
@@ -226,13 +225,6 @@ class DeviceCard extends LitElement {
       },
       options,
     );
-    this._discoveredDevice.addEventListener(
-      "isWifiSecure",
-      () => {
-        this.isWifiSecure = this._discoveredDevice.isWifiSecure;
-      },
-      options,
-    );
     this._lastRssiTimestamp = undefined;
     this._discoveredDevice.addEventListener(
       "rssi",
@@ -391,11 +383,7 @@ class DeviceCard extends LitElement {
       "bw-wa-color": true,
     };
     if (this.isDeviceConnected && this._device.connectionType == "webSocket") {
-      if (this._device.isWifiSecure) {
-        classes["wa-success"] = true;
-      } else {
-        classes["wa-brand"] = true;
-      }
+      classes["wa-brand"] = true;
     }
 
     return this._renderLabelWrapper(

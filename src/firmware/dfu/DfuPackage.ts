@@ -1,5 +1,6 @@
 import { unzipSync } from "fflate";
 import { createConsole } from "../../utils/Console.ts";
+import { textDecoder } from "../../utils/Text.ts";
 import {
   DfuImageTypes,
 } from "./DfuTypes.ts";
@@ -49,7 +50,7 @@ export function parseDfuPackage(data: ArrayBuffer | Uint8Array): DfuPackage {
   };
 
   const manifestJson = JSON.parse(
-    new TextDecoder().decode(getFile("manifest.json")),
+    textDecoder.decode(getFile("manifest.json")),
   );
   const manifest = manifestJson.manifest ?? manifestJson;
   _console.log("manifest", manifest);

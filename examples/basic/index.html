@@ -2,7 +2,15 @@
   <head>
     <title>Basic | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
   </head>
   <style>
@@ -129,8 +137,6 @@
     <div>
       <label><b>battery level:</b> <span id="batteryLevel"></span></label>
       <label><b>is charging?</b> <span id="isCharging"></span></label>
-      <label><b>battery current:</b> <span id="batteryCurrent"></span></label>
-      <button id="updateBatteryCurrent" disabled>update batteryCurrent</button>
     </div>
 
     <div>
@@ -149,6 +155,7 @@
 
     <div>
       <label><b>id:</b> <span id="deviceId"></span></label>
+      <label><b>authenticated:</b> <span id="isAuthenticated"></span></label>
     </div>
     <div>
       <label><b>mtu:</b> <span id="mtu"></span></label>
@@ -652,104 +659,41 @@
       <h2>tflite</h2>
 
       <div>
-        <label><b>name:</b> <span id="tfliteName"></span></label>
         <label>
-          <b>new name: </b>
-          <input
-            id="setTfliteNameInput"
-            type="text"
-            placeholder="type in a name"
-            disabled
-          />
+          <b>model (with "bw_tflite" metadata):</b>
+          <input id="tfliteModelFile" type="file" accept=".tflite" />
         </label>
-        <button id="setTfliteNameButton" disabled>set name</button>
+        <button id="uploadTfliteModel" disabled>upload model</button>
+        <span id="tfliteModelIssues"></span>
       </div>
 
       <div>
-        <label><b>task:</b> <span id="tfliteTask"></span></label>
+        <label><b>status:</b> <span id="tfliteStatus"></span></label>
+      </div>
+
+      <details>
+        <summary><b>model</b></summary>
+        <pre id="tfliteModel"></pre>
+      </details>
+
+      <details>
+        <summary><b>information</b></summary>
+        <pre id="tfliteInformation"></pre>
+      </details>
+
+      <div>
         <label>
-          <b>new task: </b>
-          <select id="setTfliteTaskSelect" disabled>
-            <optgroup label="select task"></optgroup>
-          </select>
-          <button id="setTfliteTaskButton" disabled>set task</button>
+          <b>threshold: </b>
+          <input id="tfliteThreshold" type="number" min="0" max="1" step="0.05" disabled />
         </label>
-      </div>
-
-      <div>
-        <label><b>sample rate:</b> <span id="tfliteSampleRate"></span></label>
         <label>
-          <b>new sample rate: </b>
-          <input
-            id="setTfliteSampleRateInput"
-            type="number"
-            min="5"
-            value="20"
-            max="1000"
-            step="5"
-            disabled
-          />
+          <b>inference interval (ms, 0 is automatic): </b>
+          <input id="tfliteInferenceInterval" type="number" min="0" max="65535" step="1" disabled />
         </label>
-        <button id="setTfliteSampleRateButton" disabled>set sample rate</button>
-      </div>
-
-      <div>
-        <b>sensor types</b>
-
-        <div id="tfliteSensorTypes">
-          <template id="tfliteSensorTypeTemplate">
-            <label class="sensorType">
-              <b class="name"></b>
-              <input class="enabled" type="checkbox" />
-            </label>
-          </template>
-        </div>
-
-        <button disabled id="setTfliteSensorTypes">set sensor types</button>
-      </div>
-
-      <div>
-        <label
-          ><b>is ready?</b> <input type="checkbox" id="tfliteIsReady" disabled
-        /></label>
-      </div>
-
-      <div>
-        <label><b>threshold:</b> <span id="tfliteThreshold"></span></label>
         <label>
-          <b>new threshold: </b>
-          <input
-            id="setTfliteThresholdInput"
-            type="number"
-            min="0"
-            value="0"
-            max="1"
-            step="0.1"
-            disabled
-          />
+          <b>capture delay (ms): </b>
+          <input id="tfliteCaptureDelay" type="number" min="0" max="65535" step="1" disabled />
         </label>
-        <button id="setTfliteThresholdButton" disabled>set threshold</button>
-      </div>
-
-      <div>
-        <label
-          ><b>capture delay:</b> <span id="tfliteCaptureDelay"></span
-        ></label>
-        <label>
-          <b>new capture delay: </b>
-          <input
-            id="setTfliteCaptureDelayInput"
-            type="number"
-            min="0"
-            value="0"
-            max="2000"
-            step="1"
-            disabled
-          />
-        </label>
-        <button id="setTfliteCaptureDelayButton" disabled>
-          set capture delay
-        </button>
       </div>
 
       <div>
@@ -761,18 +705,6 @@
           enable inferencing
         </button>
       </div>
-
-      <div>
-        <label>
-          <b>inference classes (newline separated)</b>
-          <br />
-          <textarea id="inferenceClasses" rows="3"></textarea>
-        </label>
-      </div>
-
-      <!-- <div>
-        <img id="cameraImage" />
-      </div> -->
 
       <div>
         <span id="topInferenceClass"></span>
@@ -828,6 +760,19 @@
       </label>
 
       <label>
+        <b>wifi mode:</b>
+        <select id="wifiMode" disabled>
+          <option value="station">station (join the ssid)</option>
+          <option value="accessPoint">access point (its own network)</option>
+        </select>
+      </label>
+
+      <label>
+        <b>wifi status:</b>
+        <span id="wifiStatus"></span>
+      </label>
+
+      <label>
         <b>is wifi connected?</b>
         <span id="isWifiConnected"></span>
       </label>
@@ -866,6 +811,7 @@
             <b>camera configuration: </b>
             <pre id="cameraConfigurationPre"></pre>
           </label>
+          <button disabled id="resetCameraConfiguration" title="every camera setting back to how it starts">reset camera settings</button>
           <br />
 
           <label>
@@ -935,6 +881,7 @@
           <b>microphone configuration: </b>
           <pre id="microphoneConfigurationPre"></pre>
         </label>
+        <button disabled id="resetMicrophoneConfiguration" title="every microphone setting back to how it starts">reset microphone settings</button>
         <br />
 
         <div id="microphoneConfiguration">

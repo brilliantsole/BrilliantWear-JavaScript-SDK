@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 window.BW = BW;
 
@@ -1269,7 +1269,7 @@ const drawTrackpad = () => {
 };
 
 const setTrackpadAspect = (source) => {
-  const size = source?.trackpadsInformation?.[0]?.actualSize;
+  const size = source?.sensorSizes?.get("trackpadTouches")?.[0];
   trackpad.aspect = size ? size.width / size.height : 2;
   $("trackpadCell").style.setProperty("--aspect", String(trackpad.aspect));
   trackpad.dirty = true;
@@ -1642,7 +1642,7 @@ micButton.addEventListener("click", () => getRingDevice()?.toggleMicrophone());
 function setupMicrophone(device) {
   const signal = device.connectionAbortSignalObject;
   micButton.disabled = false;
-  device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "4" });
+  device.setMicrophoneConfiguration({ sampleRate: 16000, compression: "adpcm" });
 
   device.addEventListener(
     "microphoneRecording",
@@ -1730,7 +1730,7 @@ class Sim {
     this.numberOfGreenPPGSensors = 2;
     this.numberOfRedPPGSensors = 1;
     this.numberOfIrPPGSensors = 1;
-    this.trackpadsInformation = [{ actualSize: { width: 2, height: 1 } }];
+    this.sensorSizes = new Map([["trackpadTouches", [{ width: 2, height: 1 }]]]);
     this.leds = [
       {
         type: "analogSingle",

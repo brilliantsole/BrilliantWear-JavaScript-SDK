@@ -562,7 +562,7 @@ async function _canvasToBitmaps(
     mtu,
   });
 
-  const maxPixelDataLength = mtu - (drawSpriteBitmapCommandHeaderLength + 5);
+  const maxPixelDataLength = mtu - (drawSpriteBitmapCommandHeaderLength + 6);
   const maxPixels = Math.floor(maxPixelDataLength / pixelsPerByte);
   const maxBitmapWidth = Math.min(maxPixels, width);
   let maxBitmapHeight = 1;

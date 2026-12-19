@@ -1,3 +1,25 @@
+import {
+  callDisplayInternal,
+  runWithDisplayInternalCall,
+  takeDisplayInternalCall,
+} from "./DisplayInternalCall.ts";
+import { parseTypeLengthValues } from "../../utils/ParseUtils.ts";
+import {
+  DisplayLinePiece,
+  doesLineBoxFit,
+  getCurvesLength,
+  getCurvesPoints,
+  getLineBox,
+  getLineSpriteCommands,
+  getPathLength,
+  getPathPoints,
+  getSplitLineCommands,
+  halveCurvesControlPoints,
+  halvePath,
+  halveSegmentsPoints,
+  splitUntilFits,
+} from "./DisplaySplitting.ts";
+import { getPolylineLength } from "./DisplayDrawWeight.ts";
 import Device, { SendMessagesCallback } from "../../Device.ts";
 import {
   concatenateArrayBuffers,
@@ -43,6 +65,7 @@ import {
   DisplayColorRGBOrString,
   assertValidPolygonNumberOfPoints,
   maxNumberOfDisplaySegmentsPoints,
+  maxNumberOfDisplayCurvePoints,
 } from "./DisplayUtils.ts";
 import {
   assertValidBitmapPixels,
@@ -122,7 +145,7 @@ import {
   verifySpriteSheet,
 } from "./DisplaySpriteSheetUtils.ts";
 import { wait } from "../../utils/Timer.ts";
-import { default as DisplayCanvasHelper } from "./DisplayCanvasHelper.ts";
+import { default as DisplayCanvas } from "./DisplayCanvas.ts";
 import { ConnectionType } from "../../connection/BaseConnectionManager.ts";
 
 const _console = createConsole("DisplayManager", { log: false });
@@ -135,11 +158,14 @@ export type DisplayCommand = (typeof DisplayCommands)[number];
 export const DisplayStatuses = ["awake", "asleep"] as const;
 export type DisplayStatus = (typeof DisplayStatuses)[number];
 
+// (on the wire, information and configuration are [type u8][length u8][value]..., and unknown types are skipped)
 export const DisplayInformationTypes = [
   "type",
   "width",
   "height",
   "pixelDepth",
+  /** [min u8][max u8]: the brightness it takes (only on displays whose brightness can be set) */
+  "brightnessRange",
 ] as const;
 export type DisplayInformationType = (typeof DisplayInformationTypes)[number];
 
@@ -158,10 +184,10 @@ export type DisplayPixelDepth = (typeof DisplayPixelDepths)[number];
 export const DisplayMessageTypes = [
   "isDisplayAvailable",
   "displayStatus",
-  "displayInformation",
+  "getDisplayInformation",
   "displayCommand",
-  "getDisplayBrightness",
-  "setDisplayBrightness",
+  "getDisplayConfiguration",
+  "setDisplayConfiguration",
   "displayContextCommands",
   "displayReady",
   "getDisplaySpriteSheetName",
@@ -179,6 +205,16 @@ export type DisplayInformation = {
   width: number;
   height: number;
   pixelDepth: DisplayPixelDepth;
+  /** the brightness it takes (left out on displays whose brightness can't be set, e.g. e-paper) */
+  brightnessRange?: { min: number; max: number };
+};
+
+export const DisplayConfigurationTypes = ["brightness"] as const;
+export type DisplayConfigurationType =
+  (typeof DisplayConfigurationTypes)[number];
+export type DisplayConfiguration = {
+  /** within displayInformation.brightnessRange (only on displays whose brightness can be set) */
+  brightness?: number;
 };
 
 export type DisplayBitmapColorPair = {
@@ -240,12 +276,6 @@ export const DisplayInformationValues = {
   pixelDepth: DisplayPixelDepths,
 };
 
-export const RequiredDisplayMessageTypes: DisplayMessageType[] = [
-  "displayInformation",
-  "displayStatus",
-  "getDisplayBrightness",
-] as const;
-
 export const DisplayEventTypes = [
   ...DisplayMessageTypes,
   "displayContextState",
@@ -268,11 +298,11 @@ export interface DisplayEventMessages {
     displayStatus: DisplayStatus;
     previousDisplayStatus: DisplayStatus;
   };
-  displayInformation: {
+  getDisplayInformation: {
     displayInformation: DisplayInformation;
   };
-  getDisplayBrightness: {
-    displayBrightness: number;
+  getDisplayConfiguration: {
+    displayConfiguration: DisplayConfiguration;
   };
   displayContextState: {
     displayContextState: DisplayContextState;
@@ -351,18 +381,29 @@ export type DisplaySpriteSheetFileConfiguration = BaseFileConfiguration &
 export type ExtendedDisplaySpriteSheetFileConfiguration =
   BaseExtendedFileConfiguration & BaseDisplaySpriteSheetFileConfiguration;
 
+/**
+ * with a display canvas (displayManager.displayCanvas), it draws first and then sends it here: forwards the call to
+ * it, unless it's that display canvas calling (see DisplayInternalCall.ts)
+ */
 function ForwardToHelper(
-  originalMethod: Function,
-  context: ClassMethodDecoratorContext,
+  target: any,
+  methodName: string,
+  descriptor: PropertyDescriptor,
 ) {
-  return function (this: any, ...args: any[]) {
-    const helper = this.displayCanvasHelper;
+  const originalMethod: Function = descriptor.value;
+  descriptor.value = function (this: any, ...args: any[]) {
+    const call = takeDisplayInternalCall();
+    const helper = this.displayCanvas;
 
-    if (helper && helper !== args[args.length - 1]) {
-      return helper[context.name as string](...args);
+    if (helper && helper !== call.displayCanvas) {
+      return runWithDisplayInternalCall(call, methodName, () =>
+        helper[methodName](...args),
+      );
     }
 
-    return originalMethod.apply(this, args);
+    return runWithDisplayInternalCall(call, methodName, () =>
+      originalMethod.apply(this, args),
+    );
   };
 }
 
@@ -385,14 +426,6 @@ class DisplayManager implements DisplayManagerInterface {
   }
   get waitForEvent() {
     return this.eventDispatcher.waitForEvent;
-  }
-
-  requestRequiredInformation() {
-    _console.log("requesting required display information");
-    const messages = RequiredDisplayMessageTypes.map((messageType) => ({
-      type: messageType,
-    }));
-    this.sendMessages(messages, false);
   }
 
   // IS DISPLAY AVAILABLE
@@ -469,9 +502,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setContextState(
     newState: PartialDisplayContextState,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const contextState = this.#getContextState(isSending);
     const contextCommands = serializeContextState(
       this,
@@ -483,7 +515,7 @@ class DisplayManager implements DisplayManagerInterface {
       sendImmediately,
       isSending,
     });
-    await this.runContextCommands(contextCommands, sendImmediately, isSending);
+    await callDisplayInternal({ isSending }, this.runContextCommands, contextCommands, sendImmediately);
   }
 
   // DISPLAY STATUS
@@ -603,43 +635,41 @@ class DisplayManager implements DisplayManagerInterface {
     // @ts-expect-error
     const parsedDisplayInformation: DisplayInformation = {};
 
-    let byteOffset = 0;
-    while (byteOffset < dataView.byteLength) {
-      const displayInformationTypeIndex = dataView.getUint8(byteOffset++);
-      const displayInformationType =
-        DisplayInformationTypes[displayInformationTypeIndex];
-      _console.assertWithError(
-        displayInformationType,
-        `invalid displayInformationTypeIndex ${displayInformationType}`,
-      );
-      _console.log({ displayInformationType });
-
-      switch (displayInformationType) {
+    parseTypeLengthValues(dataView, DisplayInformationTypes, (type, value) => {
+      switch (type) {
         case "width":
         case "height":
-          {
-            const value = dataView.getUint16(byteOffset, true);
-            parsedDisplayInformation[displayInformationType] = value;
-            byteOffset += 2;
+          if (value.byteLength == 2) {
+            parsedDisplayInformation[type] = value.getUint16(0, true);
           }
           break;
         case "pixelDepth":
         case "type":
-          {
-            const values = DisplayInformationValues[displayInformationType];
-            let rawValue = dataView.getUint8(byteOffset++);
-            const value = values[rawValue];
-            _console.assertEnumWithError(values, value);
-            // @ts-expect-error
-            parsedDisplayInformation[displayInformationType] = value;
+          if (value.byteLength == 1) {
+            const values = DisplayInformationValues[type];
+            const parsedValue = values[value.getUint8(0)];
+            // (a value this SDK doesn't know is left out)
+            if (parsedValue != undefined) {
+              // @ts-expect-error
+              parsedDisplayInformation[type] = parsedValue;
+            }
+          }
+          break;
+        case "brightnessRange":
+          if (value.byteLength == 2) {
+            parsedDisplayInformation.brightnessRange = {
+              min: value.getUint8(0),
+              max: value.getUint8(1),
+            };
           }
           break;
       }
-    }
+    });
 
     _console.log({ parsedDisplayInformation });
+    // (brightnessRange is only on displays whose brightness can be set)
     const missingDisplayInformationType = DisplayInformationTypes.find(
-      (type) => !(type in parsedDisplayInformation),
+      (type) => type != "brightnessRange" && !(type in parsedDisplayInformation),
     );
     _console.assertWithError(
       !missingDisplayInformationType,
@@ -652,55 +682,126 @@ class DisplayManager implements DisplayManagerInterface {
     this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
     this.#pendingContextStateHelper.update(this.contextState);
 
-    this.#dispatchEvent("displayInformation", {
+    this.#dispatchEvent("getDisplayInformation", {
       displayInformation: this.#displayInformation,
     });
   }
 
-  // DISPLAY BRIGHTNESS
-  #brightness!: number;
+  // DISPLAY CONFIGURATION
+  #displayConfiguration: DisplayConfiguration = {};
+  /** the display's settings (brightness, on displays whose brightness can be set) */
+  get displayConfiguration() {
+    return this.#displayConfiguration;
+  }
   get brightness() {
-    return this.#brightness;
+    return this.#displayConfiguration.brightness!;
   }
 
-  #parseDisplayBrightness(dataView: DataView<ArrayBuffer>) {
-    const newDisplayBrightness = dataView.getUint8(0);
-
-    this.#brightness = newDisplayBrightness;
-    _console.log({ displayBrightness: this.#brightness });
-    this.#dispatchEvent("getDisplayBrightness", {
-      displayBrightness: this.#brightness,
+  #parseDisplayConfiguration(dataView: DataView<ArrayBuffer>) {
+    const parsedDisplayConfiguration: DisplayConfiguration = {};
+    parseTypeLengthValues(dataView, DisplayConfigurationTypes, (type, value) => {
+      switch (type) {
+        case "brightness":
+          if (value.byteLength == 1) {
+            parsedDisplayConfiguration.brightness = value.getUint8(0);
+          }
+          break;
+      }
+    });
+    // (merged: a reply to a "set" only has what was set)
+    Object.assign(this.#displayConfiguration, parsedDisplayConfiguration);
+    _console.log({ displayConfiguration: this.#displayConfiguration });
+    this.#dispatchEvent("getDisplayConfiguration", {
+      displayConfiguration: this.#displayConfiguration,
     });
   }
+  /**
+   * Changes some of the display's settings, and resolves with its configuration once the device has applied them.
+   * brightness is rounded and kept within displayInformation.brightnessRange; throws for a setting the display doesn't
+   * have (e.g. brightness on e-paper)
+   */
+  async setDisplayConfiguration(
+    newDisplayConfiguration: DisplayConfiguration,
+    sendImmediately?: boolean,
+  ) {
+    this.#assertDisplayIsAvailable();
+    const bytes: number[] = [];
+    (
+      Object.keys(newDisplayConfiguration) as DisplayConfigurationType[]
+    ).forEach((type) => {
+      _console.assertEnumWithError(DisplayConfigurationTypes, type);
+      _console.assertWithError(
+        type in this.#displayConfiguration,
+        `this display has no "${type}" setting`,
+      );
+      switch (type) {
+        case "brightness": {
+          const value = newDisplayConfiguration.brightness;
+          _console.assertWithError(
+            typeof value == "number" && Number.isFinite(value),
+            `display brightness must be a number (got ${value})`,
+          );
+          const range = this.#displayInformation?.brightnessRange ?? {
+            min: 0,
+            max: 255,
+          };
+          const brightness = Math.min(
+            Math.max(Math.round(value!), range.min),
+            range.max,
+          );
+          if (brightness != this.#displayConfiguration.brightness) {
+            bytes.push(DisplayConfigurationTypes.indexOf(type), 1, brightness);
+          }
+          break;
+        }
+      }
+    });
+    if (bytes.length == 0) {
+      _console.log("redundant display configuration");
+      return this.#displayConfiguration;
+    }
+    const promise = this.waitForEvent("getDisplayConfiguration");
+    this.sendMessages(
+      [
+        {
+          type: "setDisplayConfiguration",
+          data: Uint8Array.from(bytes).buffer,
+        },
+      ],
+      sendImmediately,
+    );
+    await promise;
+    return this.#displayConfiguration;
+  }
+  /** whether its brightness can be set (it's in displayConfiguration) - e-paper displays have none */
+  get hasBrightness() {
+    return "brightness" in this.#displayConfiguration;
+  }
+  /** sets displayConfiguration.brightness (on a display without brightness, e.g. e-paper, this does nothing) */
   @ForwardToHelper
   async setBrightness(
     newDisplayBrightness: number,
     sendImmediately?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    this.#assertDisplayIsAvailable();
-    if (this.brightness == newDisplayBrightness) {
-      _console.log(`redundant displayBrightness ${newDisplayBrightness}`);
+    const { displayCanvas } = takeDisplayInternalCall();
+    if (!this.hasBrightness) {
+      _console.log("this display has no brightness");
       return;
     }
-    const newDisplayBrightnessData =
-      valueToUInt8ArrayBuffer(newDisplayBrightness);
-
-    const promise = this.waitForEvent("getDisplayBrightness");
-    this.sendMessages(
-      [{ type: "setDisplayBrightness", data: newDisplayBrightnessData }],
+    await this.setDisplayConfiguration(
+      { brightness: newDisplayBrightness },
       sendImmediately,
     );
-    await promise;
   }
 
   // DISPLAY CONTEXT
   getMaxCommandDataLength(single?: boolean) {
     if (this.isClientConnectionType && !single) {
       _console.assertTypeWithError(this.clientMtu, "number");
-      return this.clientMtu! - 4; // FIX - "single" implies main header?
+      return this.clientMtu! - 5; // FIX - "single" implies main header?
     }
-    return this.mtu - 7;
+    // (the ATT header, the message's, and the command's type)
+    return this.mtu - 8;
   }
   /**
    * throws if a context command this long (in bytes, its type included) can't be sent in one message. Commands that
@@ -711,6 +812,59 @@ class DisplayManager implements DisplayManagerInterface {
     _console.assertWithError(
       byteLength <= maxLength,
       `${commandType} is too large to send (${byteLength} bytes, max ${maxLength}): use fewer points, or draw it from a sprite sheet`,
+    );
+  }
+  /** whether a context command (its type included) fits in one message */
+  #fitsInOneMessage(command: DisplayContextCommand) {
+    const dataView = serializeDisplayContextCommandData(this, command);
+    return !dataView || dataView.byteLength + 1 <= this.getMaxCommandDataLength(true);
+  }
+  /**
+   * Sends a line that's too long for one message in pieces, drawn as one line like the preview draws it (see
+   * DisplaySplitting): each piece gets the radius the whole line has there, in a blank sprite over the line's box so
+   * the pieces don't erase each other, and the settings are put back after. (displayCanvas isn't involved: the
+   * preview already drew the whole line)
+   * @param points the whole line's points (for its box)
+   */
+  async #sendSplitLine(
+    pieces: DisplayLinePiece[],
+    points: Vector2[],
+    sendImmediately?: boolean,
+    isSending?: boolean,
+  ) {
+    const contextState = this.#getContextState(isSending);
+    let commands: DisplayContextCommand[];
+    const box = getLineBox(points, contextState);
+    if (this.#isDrawingBlankSprite) {
+      // (already in a sprite, which is written once: the pieces don't erase each other)
+      commands = getSplitLineCommands(pieces, contextState);
+    } else if (
+      doesLineBoxFit(box, contextState, this.width, this.height)
+    ) {
+      commands = getLineSpriteCommands(
+        this,
+        pieces,
+        box,
+        contextState,
+        this.numberOfColors,
+      );
+    } else {
+      _console.warn(
+        `a line this big (${box.width}x${box.height}) is drawn in pieces, which can erase a little of each other where they meet: draw it as shorter lines to avoid it`,
+      );
+      commands = getSplitLineCommands(pieces, contextState);
+    }
+    _console.log("sending a line in pieces", { pieces, commands });
+    // all queued before awaiting any, so calls made right after this one (without await, eg in a draw callback) are
+    // queued after them
+    await Promise.all(
+      commands.map((command, index) =>
+        this.#sendContextCommand(
+          command,
+          index == commands.length - 1 ? sendImmediately : false,
+          isSending,
+        ),
+      ),
     );
   }
   #contextCommandBuffers: ArrayBuffer[] = [];
@@ -973,7 +1127,8 @@ class DisplayManager implements DisplayManagerInterface {
       }
     }
   }
-  async flushContextCommands(isSending?: boolean) {
+  async flushContextCommands() {
+    const { isSending } = takeDisplayInternalCall();
     _console.log("flushContextCommands", { isSending });
     await this.#sendContextCommands(isSending);
   }
@@ -988,9 +1143,8 @@ class DisplayManager implements DisplayManagerInterface {
   async show(
     sendImmediately = true,
     waitUntilReady = false,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("showDisplay", { sendImmediately, waitUntilReady, isSending });
 
     let promise: Promise<unknown> | undefined;
@@ -1028,9 +1182,8 @@ class DisplayManager implements DisplayManagerInterface {
   async clear(
     sendImmediately = true,
     waitUntilReady = false,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("clearDisplay", {
       sendImmediately,
       waitUntilReady,
@@ -1091,9 +1244,8 @@ class DisplayManager implements DisplayManagerInterface {
     colorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("setColor", { color, colorIndex, sendImmediately, isSending });
     if (typeof color == "string") {
       color = stringToRGB(color);
@@ -1148,9 +1300,8 @@ class DisplayManager implements DisplayManagerInterface {
     colorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     if (this.#shouldWait(isSending)) {
       await this.#setColorOpacity(
         colorIndex,
@@ -1193,9 +1344,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setOpacity(
     opacity: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     if (this.#shouldWait(isSending)) {
       await this.#setOpacity(opacity, sendImmediately, isSending);
       return;
@@ -1230,23 +1380,12 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async saveContext(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("saveContext", { sendImmediately, isSending });
     await this.#saveContext(sendImmediately, isSending);
 
-    if (this.#shouldWait(isSending)) {
-      if (false) {
-        await this.#sendContextCommand(
-          { type: "saveContext" },
-          sendImmediately,
-          isSending,
-        );
-      }
-    } else {
-      //
-    }
+    // (nothing is sent: the state is kept here, and restoreContext sets what changed since)
   }
   async #restoreContext(sendImmediately?: boolean, isSending?: boolean) {
     _console.log("#restoreContext", { sendImmediately, isSending });
@@ -1265,7 +1404,7 @@ class DisplayManager implements DisplayManagerInterface {
     });
 
     if (this.#shouldWait(isSending)) {
-      await this.setContextState(restoredContext, sendImmediately, isSending);
+      await callDisplayInternal({ isSending }, this.setContextState, restoredContext, sendImmediately);
     } else {
       const differences = contextStateHelper.update(restoredContext);
       _console.log(
@@ -1282,23 +1421,11 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async restoreContext(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("restoreContext", { sendImmediately, isSending });
+    // (sends what changed since the saved state: there's no restore command)
     await this.#restoreContext(sendImmediately, isSending);
-
-    if (this.#shouldWait(isSending)) {
-      if (false) {
-        await this.#sendContextCommand(
-          { type: "restoreContext" },
-          sendImmediately,
-          isSending,
-        );
-      }
-    } else {
-      //
-    }
   }
   #clearContext(isSending?: boolean) {
     _console.log("#clearContext", { isSending });
@@ -1312,9 +1439,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async clearContext(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("clearContext", { sendImmediately, isSending });
     this.#clearContext(isSending);
 
@@ -1340,9 +1466,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectFillColor(
     fillColorIndex: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidColorIndex(fillColorIndex);
     const partialState: PartialDisplayContextState = { fillColorIndex };
 
@@ -1374,9 +1499,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectBackgroundColor(
     backgroundColorIndex: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidColorIndex(backgroundColorIndex);
     const partialState: PartialDisplayContextState = {
       backgroundColorIndex,
@@ -1417,9 +1541,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectLineColor(
     lineColorIndex: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidColorIndex(lineColorIndex);
     const partialState: PartialDisplayContextState = {
       lineColorIndex,
@@ -1456,9 +1579,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setIgnoreFill(
     ignoreFill: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { ignoreFill };
 
     if (this.#shouldWait(isSending)) {
@@ -1488,9 +1610,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setIgnoreLine(
     ignoreLine: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { ignoreLine };
     if (this.#shouldWait(isSending)) {
       this.#pendingContextStateHelper.update(partialState);
@@ -1519,9 +1640,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setFillBackground(
     fillBackground: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { fillBackground };
 
     if (this.#shouldWait(isSending)) {
@@ -1553,9 +1673,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setFillRule(
     fillRule: DisplayFillRule,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidFillRule(fillRule);
     const partialState: PartialDisplayContextState = { fillRule };
 
@@ -1596,9 +1715,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setLineWidth(
     lineWidth: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidLineWidth(lineWidth);
     const partialState: PartialDisplayContextState = { lineWidth };
 
@@ -1641,9 +1759,8 @@ class DisplayManager implements DisplayManagerInterface {
     alignmentDirection: DisplayAlignmentDirection,
     alignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidAlignmentDirection(alignmentDirection);
 
     const alignmentKey =
@@ -1682,25 +1799,27 @@ class DisplayManager implements DisplayManagerInterface {
   async setHorizontalAlignment(
     horizontalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setAlignment(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setAlignment,
       "horizontal",
       horizontalAlignment,
       sendImmediately,
-      isSending,
     );
   }
   async setVerticalAlignment(
     verticalAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setAlignment(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setAlignment,
       "vertical",
       verticalAlignment,
       sendImmediately,
-      isSending,
     );
   }
   async #resetAlignment(sendImmediately?: boolean, isSending?: boolean) {
@@ -1714,9 +1833,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async resetAlignment(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       verticalAlignment: DefaultDisplayContextState.verticalAlignment,
       horizontalAlignment: DefaultDisplayContextState.horizontalAlignment,
@@ -1754,9 +1872,8 @@ class DisplayManager implements DisplayManagerInterface {
     rotation: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     rotation = isRadians ? rotation : degToRad(rotation);
     rotation = normalizeRadians(rotation);
     isRadians = true;
@@ -1787,9 +1904,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async clearRotation(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { rotation: 0 };
 
     if (this.#shouldWait(isSending)) {
@@ -1821,9 +1937,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentStartCap(
     segmentStartCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidSegmentCap(segmentStartCap);
     const partialState: PartialDisplayContextState = { segmentStartCap };
 
@@ -1862,9 +1977,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentEndCap(
     segmentEndCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidSegmentCap(segmentEndCap);
     const partialState: PartialDisplayContextState = { segmentEndCap };
 
@@ -1897,9 +2011,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentCap(
     segmentCap: DisplaySegmentCap,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidSegmentCap(segmentCap);
 
     const partialState: PartialDisplayContextState = {
@@ -1936,9 +2049,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentStartRadius(
     segmentStartRadius: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { segmentStartRadius };
 
     if (this.#shouldWait(isSending)) {
@@ -1980,9 +2092,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentEndRadius(
     segmentEndRadius: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = { segmentEndRadius };
 
     if (this.#shouldWait(isSending)) {
@@ -2024,9 +2135,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSegmentRadius(
     segmentRadius: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       segmentStartRadius: segmentRadius,
       segmentEndRadius: segmentRadius,
@@ -2068,9 +2178,8 @@ class DisplayManager implements DisplayManagerInterface {
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertEnumWithError(DisplayCropDirections, cropDirection);
     crop = Math.max(0, crop);
 
@@ -2096,30 +2205,30 @@ class DisplayManager implements DisplayManagerInterface {
   async setCropTop(
     cropTop: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setCrop("top", cropTop, sendImmediately, isSending);
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.setCrop, "top", cropTop, sendImmediately);
   }
   async setCropRight(
     cropRight: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setCrop("right", cropRight, sendImmediately, isSending);
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.setCrop, "right", cropRight, sendImmediately);
   }
   async setCropBottom(
     cropBottom: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setCrop("bottom", cropBottom, sendImmediately, isSending);
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.setCrop, "bottom", cropBottom, sendImmediately);
   }
   async setCropLeft(
     cropLeft: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setCrop("left", cropLeft, sendImmediately, isSending);
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.setCrop, "left", cropLeft, sendImmediately);
   }
 
   async #clearCrop(sendImmediately?: boolean, isSending?: boolean) {
@@ -2132,9 +2241,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async clearCrop(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       cropTop: 0,
       cropRight: 0,
@@ -2179,9 +2287,8 @@ class DisplayManager implements DisplayManagerInterface {
     cropDirection: DisplayCropDirection,
     crop: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertEnumWithError(DisplayCropDirections, cropDirection);
 
     const cropKey = DisplayRotationCropDirectionToStateKey[cropDirection];
@@ -2216,50 +2323,53 @@ class DisplayManager implements DisplayManagerInterface {
   async setRotationCropTop(
     rotationCropTop: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.setRotationCrop(
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setRotationCrop,
       "top",
       rotationCropTop,
       sendImmediately,
-      isSending,
     );
   }
   async setRotationCropRight(
     rotationCropRight: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setRotationCrop(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setRotationCrop,
       "right",
       rotationCropRight,
       sendImmediately,
-      isSending,
     );
   }
   async setRotationCropBottom(
     rotationCropBottom: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setRotationCrop(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setRotationCrop,
       "bottom",
       rotationCropBottom,
       sendImmediately,
-      isSending,
     );
   }
   async setRotationCropLeft(
     rotationCropLeft: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setRotationCrop(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setRotationCrop,
       "left",
       rotationCropLeft,
       sendImmediately,
-      isSending,
     );
   }
   async #clearRotationCrop(sendImmediately?: boolean, isSending?: boolean) {
@@ -2273,9 +2383,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async clearRotationCrop(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       rotationCropTop: 0,
       rotationCropRight: 0,
@@ -2314,9 +2423,8 @@ class DisplayManager implements DisplayManagerInterface {
     bitmapColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidColorIndex(bitmapColorIndex);
     this.assertValidColorIndex(colorIndex);
 
@@ -2375,9 +2483,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectBitmapColors(
     bitmapColorPairs: DisplayBitmapColorPair[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertRangeWithError(
       "bitmapColors",
       bitmapColorPairs.length,
@@ -2424,26 +2531,28 @@ class DisplayManager implements DisplayManagerInterface {
     bitmapColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setColor(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setColor,
       this.bitmapColorIndices[bitmapColorIndex],
       color,
       sendImmediately,
-      isSending,
     );
   }
   async setBitmapColorOpacity(
     bitmapColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setColorOpacity(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setColorOpacity,
       this.bitmapColorIndices[bitmapColorIndex],
       opacity,
       sendImmediately,
-      isSending,
     );
   }
 
@@ -2452,9 +2561,8 @@ class DisplayManager implements DisplayManagerInterface {
     direction: DisplayScaleDirection,
     bitmapScale: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     bitmapScale = clamp(bitmapScale, minDisplayScale, maxDisplayScale);
     bitmapScale = roundScale(bitmapScale);
     const commandType = DisplayBitmapScaleDirectionToCommandType[direction];
@@ -2498,37 +2606,40 @@ class DisplayManager implements DisplayManagerInterface {
   async setBitmapScaleX(
     bitmapScaleX: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setBitmapScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setBitmapScaleDirection,
       "x",
       bitmapScaleX,
       sendImmediately,
-      isSending,
     );
   }
   async setBitmapScaleY(
     bitmapScaleY: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setBitmapScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setBitmapScaleDirection,
       "y",
       bitmapScaleY,
       sendImmediately,
-      isSending,
     );
   }
   async setBitmapScale(
     bitmapScale: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setBitmapScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setBitmapScaleDirection,
       "all",
       bitmapScale,
       sendImmediately,
-      isSending,
     );
   }
 
@@ -2542,9 +2653,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async resetBitmapScale(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       bitmapScaleX: 1,
       bitmapScaleY: 1,
@@ -2582,9 +2692,8 @@ class DisplayManager implements DisplayManagerInterface {
     spriteColorIndex: number,
     colorIndex: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidColorIndex(spriteColorIndex);
     this.assertValidColorIndex(colorIndex);
 
@@ -2641,9 +2750,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectSpriteColors(
     spriteColorPairs: DisplaySpriteColorPair[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertRangeWithError(
       "spriteColors",
       spriteColorPairs.length,
@@ -2690,26 +2798,28 @@ class DisplayManager implements DisplayManagerInterface {
     spriteColorIndex: number,
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setColor(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setColor,
       this.spriteColorIndices[spriteColorIndex],
       color,
       sendImmediately,
-      isSending,
     );
   }
   async setSpriteColorOpacity(
     spriteColorIndex: number,
     opacity: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setColorOpacity(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setColorOpacity,
       this.spriteColorIndices[spriteColorIndex],
       opacity,
       sendImmediately,
-      isSending,
     );
   }
   async #resetSpriteColors(sendImmediately?: boolean, isSending?: boolean) {
@@ -2722,9 +2832,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async resetSpriteColors(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
 
     const partialState: PartialDisplayContextState = { spriteColorIndices };
@@ -2750,9 +2859,8 @@ class DisplayManager implements DisplayManagerInterface {
     direction: DisplayScaleDirection,
     spriteScale: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     spriteScale = clamp(spriteScale, minDisplayScale, maxDisplayScale);
     spriteScale = roundScale(spriteScale);
     _console.log({ direction, spriteScale });
@@ -2795,37 +2903,40 @@ class DisplayManager implements DisplayManagerInterface {
   async setSpriteScaleX(
     spriteScaleX: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setSpriteScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setSpriteScaleDirection,
       "x",
       spriteScaleX,
       sendImmediately,
-      isSending,
     );
   }
   async setSpriteScaleY(
     spriteScaleY: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setSpriteScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setSpriteScaleDirection,
       "y",
       spriteScaleY,
       sendImmediately,
-      isSending,
     );
   }
   async setSpriteScale(
     spriteScale: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    return this.setSpriteScaleDirection(
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal(
+      { isSending },
+      this.setSpriteScaleDirection,
       "all",
       spriteScale,
       sendImmediately,
-      isSending,
     );
   }
 
@@ -2839,9 +2950,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async resetSpriteScale(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const partialState: PartialDisplayContextState = {
       spriteScaleX: 1,
       spriteScaleY: 1,
@@ -2878,9 +2988,8 @@ class DisplayManager implements DisplayManagerInterface {
   async setSpritesLineHeight(
     spritesLineHeight: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     spritesLineHeight = Math.round(spritesLineHeight);
     this.assertValidLineWidth(spritesLineHeight);
 
@@ -2923,9 +3032,8 @@ class DisplayManager implements DisplayManagerInterface {
     direction: DisplayDirection,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidDirection(direction);
     const stateKey: DisplayContextStateKey = isOrthogonal
       ? "spritesLineDirection"
@@ -2964,25 +3072,27 @@ class DisplayManager implements DisplayManagerInterface {
   async setSpritesDirection(
     spritesDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesDirectionGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesDirectionGeneric,
       spritesDirection,
       false,
       sendImmediately,
-      isSending,
     );
   }
   async setSpritesLineDirection(
     spritesLineDirection: DisplayDirection,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesDirectionGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesDirectionGeneric,
       spritesLineDirection,
       true,
       sendImmediately,
-      isSending,
     );
   }
   @ForwardToHelper
@@ -2990,9 +3100,8 @@ class DisplayManager implements DisplayManagerInterface {
     spacing: number,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const stateKey: DisplayContextStateKey = isOrthogonal
       ? "spritesLineSpacing"
       : "spritesSpacing";
@@ -3029,25 +3138,27 @@ class DisplayManager implements DisplayManagerInterface {
   async setSpritesSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesSpacingGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesSpacingGeneric,
       spritesSpacing,
       false,
       sendImmediately,
-      isSending,
     );
   }
   async setSpritesLineSpacing(
     spritesSpacing: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesSpacingGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesSpacingGeneric,
       spritesSpacing,
       true,
       sendImmediately,
-      isSending,
     );
   }
   @ForwardToHelper
@@ -3055,9 +3166,8 @@ class DisplayManager implements DisplayManagerInterface {
     alignment: DisplayAlignment,
     isOrthogonal: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidAlignment(alignment);
     const stateKey: DisplayContextStateKey = isOrthogonal
       ? "spritesLineAlignment"
@@ -3100,25 +3210,27 @@ class DisplayManager implements DisplayManagerInterface {
   async setSpritesAlignment(
     spritesAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesAlignmentGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesAlignmentGeneric,
       spritesAlignment,
       false,
       sendImmediately,
-      isSending,
     );
   }
   async setSpritesLineAlignment(
     spritesLineAlignment: DisplayAlignment,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
-    await this.setSpritesAlignmentGeneric(
+    const { isSending } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.setSpritesAlignmentGeneric,
       spritesLineAlignment,
       true,
       sendImmediately,
-      isSending,
     );
   }
   @ForwardToHelper
@@ -3128,9 +3240,8 @@ class DisplayManager implements DisplayManagerInterface {
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "clearRect",
@@ -3150,9 +3261,8 @@ class DisplayManager implements DisplayManagerInterface {
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawRect",
@@ -3173,9 +3283,8 @@ class DisplayManager implements DisplayManagerInterface {
     height: number,
     borderRadius: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawRoundRect",
@@ -3195,9 +3304,8 @@ class DisplayManager implements DisplayManagerInterface {
     offsetY: number,
     radius: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawCircle",
@@ -3216,9 +3324,8 @@ class DisplayManager implements DisplayManagerInterface {
     radiusX: number,
     radiusY: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawEllipse",
@@ -3238,9 +3345,8 @@ class DisplayManager implements DisplayManagerInterface {
     radius: number,
     numberOfSides: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawRegularPolygon",
@@ -3257,9 +3363,8 @@ class DisplayManager implements DisplayManagerInterface {
   async drawPolygon(
     points: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPolygonNumberOfPoints(points.length);
     await this.#sendContextCommand(
       { type: "drawPolygon", points },
@@ -3271,9 +3376,8 @@ class DisplayManager implements DisplayManagerInterface {
   async drawWireframe(
     wireframe: DisplayWireframe,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     wireframe = trimWireframe(wireframe);
     if (wireframe.points.length == 0) {
       return;
@@ -3311,9 +3415,8 @@ class DisplayManager implements DisplayManagerInterface {
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidNumberOfControlPoints(curveType, controlPoints);
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
@@ -3333,9 +3436,8 @@ class DisplayManager implements DisplayManagerInterface {
     curveType: DisplayBezierCurveType,
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
@@ -3348,13 +3450,33 @@ class DisplayManager implements DisplayManagerInterface {
     if (!dataView) {
       return;
     }
-    // TODO: - split into sub-curves
-    this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
-    await this.#sendContextCommand(
-      {
-        type: commandType,
-        controlPoints,
-      },
+    // (one drawing can be at most maxNumberOfDisplayCurvePoints points once its curves are flattened: the device
+    // drops the rest)
+    const fits = (piece: Vector2[]) =>
+      this.#fitsInOneMessage({ type: commandType, controlPoints: piece }) &&
+      getCurvesPoints(curveType, piece).length <= maxNumberOfDisplayCurvePoints;
+    if (fits(controlPoints)) {
+      await this.#sendContextCommand(
+        { type: commandType, controlPoints },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    // too many curves for one drawing: sent in pieces (split between curves), drawn as one line
+    const pieces = splitUntilFits(
+      controlPoints,
+      fits,
+      (piece) => halveCurvesControlPoints(curveType, piece),
+    ).map(
+      (piece): DisplayLinePiece => ({
+        command: { type: commandType, controlPoints: piece },
+        length: getCurvesLength(curveType, piece),
+      }),
+    );
+    await this.#sendSplitLine(
+      pieces,
+      getCurvesPoints(curveType, controlPoints),
       sendImmediately,
       isSending,
     );
@@ -3363,47 +3485,45 @@ class DisplayManager implements DisplayManagerInterface {
   async drawQuadraticBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurve(
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.drawCurve,
       "quadratic",
       controlPoints,
       sendImmediately,
-      isSending,
     );
   }
   @ForwardToHelper
   async drawQuadraticBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurves(
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal(
+      { isSending },
+      this.drawCurves,
       "quadratic",
       controlPoints,
       sendImmediately,
-      isSending,
     );
   }
   @ForwardToHelper
   async drawCubicBezierCurve(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurve("cubic", controlPoints, sendImmediately, isSending);
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.drawCurve, "cubic", controlPoints, sendImmediately);
   }
   @ForwardToHelper
   async drawCubicBezierCurves(
     controlPoints: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this.drawCurves("cubic", controlPoints, sendImmediately, isSending);
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this.drawCurves, "cubic", controlPoints, sendImmediately);
   }
 
   @ForwardToHelper
@@ -3411,9 +3531,8 @@ class DisplayManager implements DisplayManagerInterface {
     isClosed: boolean,
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPath(curves);
 
     const commandType: DisplayContextCommandType = isClosed
@@ -3426,13 +3545,37 @@ class DisplayManager implements DisplayManagerInterface {
     if (!dataView) {
       return;
     }
-    // TODO: - split into sub-curves if not closed
-    this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
-    await this.#sendContextCommand(
-      {
-        type: commandType,
-        curves,
-      },
+    // (one drawing can be at most maxNumberOfDisplayCurvePoints points once its curves are flattened: the device
+    // drops the rest)
+    const fits = (piece: DisplayBezierCurve[]) =>
+      this.#fitsInOneMessage({ type: commandType, curves: piece }) &&
+      (isClosed || getPathPoints(piece).length <= maxNumberOfDisplayCurvePoints);
+    if (fits(curves)) {
+      await this.#sendContextCommand(
+        { type: commandType, curves },
+        sendImmediately,
+        isSending,
+      );
+      return;
+    }
+    if (isClosed) {
+      // (a closed path is one filled shape, so it can't be split)
+      this.assertFitsInOneMessage(dataView.byteLength + 1, commandType);
+    }
+    // too many curves for one drawing: sent in pieces (split between curves), drawn as one line
+    const pieces = splitUntilFits(
+      curves,
+      fits,
+      halvePath,
+    ).map(
+      (piece): DisplayLinePiece => ({
+        command: { type: commandType, curves: piece },
+        length: getPathLength(piece),
+      }),
+    );
+    await this.#sendSplitLine(
+      pieces,
+      getPathPoints(curves),
       sendImmediately,
       isSending,
     );
@@ -3440,18 +3583,16 @@ class DisplayManager implements DisplayManagerInterface {
   async drawPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this._drawPath(false, curves, sendImmediately, isSending);
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this._drawPath, false, curves, sendImmediately);
   }
   async drawClosedPath(
     curves: DisplayBezierCurve[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    await this._drawPath(true, curves, sendImmediately, isSending);
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    await callDisplayInternal({ isSending }, this._drawPath, true, curves, sendImmediately);
   }
   @ForwardToHelper
   async drawSegment(
@@ -3460,9 +3601,8 @@ class DisplayManager implements DisplayManagerInterface {
     endX: number,
     endY: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawSegment",
@@ -3479,9 +3619,8 @@ class DisplayManager implements DisplayManagerInterface {
   async drawSegments(
     points: Vector2[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
     const commandType: DisplayContextCommandType = "drawSegments";
     const dataView = serializeDisplayContextCommandData(this, {
@@ -3491,33 +3630,23 @@ class DisplayManager implements DisplayManagerInterface {
     if (!dataView) {
       return;
     }
-    if (dataView.byteLength > this.getMaxCommandDataLength(true)) {
-      const mid = Math.floor(points.length / 2);
-      const firstHalf = points.slice(0, mid + 1);
-      const secondHalf = points.slice(mid);
-      _console.log({ firstHalf, secondHalf });
-      // both halves are queued before awaiting either, so calls made right after this one (without await, eg in a draw
-      // callback) are queued after both. (displayCanvasHelper passed on, so the halves go to the device only: the
-      // preview already drew the whole thing)
-      await Promise.all([
-        this.drawSegments(firstHalf, false, isSending, displayCanvasHelper),
-        this.drawSegments(
-          secondHalf,
-          sendImmediately,
-          isSending,
-          displayCanvasHelper,
-        ),
-      ]);
-    } else {
-      await this.#sendContextCommand(
-        {
-          type: "drawSegments",
-          points,
-        },
-        sendImmediately,
-        isSending,
-      );
+    const command: DisplayContextCommand = { type: "drawSegments", points };
+    if (this.#fitsInOneMessage(command)) {
+      await this.#sendContextCommand(command, sendImmediately, isSending);
+      return;
     }
+    // too long for one message: sent in pieces (sharing their end points), drawn as one line
+    const pieces = splitUntilFits(
+      points,
+      (piece) => this.#fitsInOneMessage({ type: "drawSegments", points: piece }),
+      halveSegmentsPoints,
+    ).map(
+      (piece): DisplayLinePiece => ({
+        command: { type: "drawSegments", points: piece },
+        length: getPolylineLength(piece),
+      }),
+    );
+    await this.#sendSplitLine(pieces, points, sendImmediately, isSending);
   }
   @ForwardToHelper
   async drawArc(
@@ -3528,9 +3657,8 @@ class DisplayManager implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawArc",
@@ -3555,9 +3683,8 @@ class DisplayManager implements DisplayManagerInterface {
     angleOffset: number,
     isRadians?: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await this.#sendContextCommand(
       {
         type: "drawArcEllipse",
@@ -3605,9 +3732,8 @@ class DisplayManager implements DisplayManagerInterface {
     offsetY: number,
     bitmap: DisplayBitmap,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     this.assertValidBitmap(bitmap, true);
     await this.#sendContextCommand(
       { type: "drawBitmap", offsetX, offsetY, bitmap },
@@ -3663,18 +3789,19 @@ class DisplayManager implements DisplayManagerInterface {
   async runContextCommand(
     command: DisplayContextCommand,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
+    const { isSending } = takeDisplayInternalCall();
     _console.log("runContextCommand", command, {
       sendImmediately,
       isSending,
     });
 
-    if (this.displayCanvasHelper) {
-      await this.displayCanvasHelper.runContextCommand(
+    if (this.displayCanvas) {
+      await callDisplayInternal(
+        { isSending },
+        this.displayCanvas.runContextCommand,
         command,
         sendImmediately,
-        isSending,
       );
     } else {
       await runDisplayContextCommand(this, command, sendImmediately, isSending);
@@ -3683,18 +3810,19 @@ class DisplayManager implements DisplayManagerInterface {
   async runContextCommands(
     commands: DisplayContextCommand[],
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
+    const { isSending } = takeDisplayInternalCall();
     _console.log("runContextCommands", commands, {
       sendImmediately,
       isSending,
     });
 
-    if (this.displayCanvasHelper && !this.#shouldWait(isSending)) {
-      await this.displayCanvasHelper.runContextCommands(
+    if (this.displayCanvas && !this.#shouldWait(isSending)) {
+      await callDisplayInternal(
+        { isSending },
+        this.displayCanvas.runContextCommands,
         commands,
         sendImmediately,
-        isSending,
       );
     } else {
       await runDisplayContextCommands(
@@ -3708,26 +3836,28 @@ class DisplayManager implements DisplayManagerInterface {
   async parseContextCommands(
     dataView: DataView,
     sendImmediately?: boolean,
-    isSending?: boolean,
   ) {
+    const { isSending } = takeDisplayInternalCall();
     _console.log("parseContextCommands", dataView, {
       sendImmediately,
       isSending,
     });
 
-    if (this.displayCanvasHelper) {
-      await this.displayCanvasHelper.parseContextCommands(
+    if (this.displayCanvas) {
+      await callDisplayInternal(
+        { isSending },
+        this.displayCanvas.parseContextCommands,
         dataView,
         sendImmediately,
-        isSending,
       );
     } else {
       const parsedContextCommands = parseDisplayContextCommands(this, dataView);
       _console.log("parsedContextCommands", parsedContextCommands);
-      await this.runContextCommands(
+      await callDisplayInternal(
+        { isSending },
+        this.runContextCommands,
         parsedContextCommands,
         sendImmediately,
-        isSending,
       );
     }
   }
@@ -3861,24 +3991,24 @@ class DisplayManager implements DisplayManagerInterface {
   serializeSpriteSheet(
     spriteSheet: DisplaySpriteSheet,
     includeHeader?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ): ArrayBuffer {
+    const { displayCanvas } = takeDisplayInternalCall();
     return serializeSpriteSheet(this, spriteSheet, includeHeader);
   }
   parseSpriteSheet(
     dataView: DataView<ArrayBuffer>,
     name?: string,
     includesHeader?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { displayCanvas } = takeDisplayInternalCall();
     return parseSpriteSheet(this, dataView, name, includesHeader);
   }
 
   @ForwardToHelper
   async uploadSpriteSheet(
     spriteSheet: DisplaySpriteSheet,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { displayCanvas } = takeDisplayInternalCall();
     _console.log("uploadSpriteSheet", spriteSheet);
     verifySpriteSheet(spriteSheet);
     if (spriteSheet.sprites.length == 0) {
@@ -3901,7 +4031,7 @@ class DisplayManager implements DisplayManagerInterface {
       }
       return;
     }
-    spriteSheet = this.#displayCanvasHelper
+    spriteSheet = this.#displayCanvas
       ? spriteSheet
       : structuredClone(spriteSheet);
     // if (
@@ -3934,7 +4064,7 @@ class DisplayManager implements DisplayManagerInterface {
         "finished waiting for pendingSpriteSheet",
         this.#pendingSpriteSheet,
       );
-      await this.uploadSpriteSheet(spriteSheet, displayCanvasHelper);
+      await callDisplayInternal({ displayCanvas }, this.uploadSpriteSheet, spriteSheet);
       return;
     }
     this.#pendingSpriteSheet = spriteSheet;
@@ -3999,29 +4129,33 @@ class DisplayManager implements DisplayManagerInterface {
   assertLoadedSpriteSheet(spriteSheetName: string) {
     assertLoadedSpriteSheet(this, spriteSheetName);
   }
-  assertSelectedSpriteSheet(spriteSheetName: string, isSending?: boolean) {
+  assertSelectedSpriteSheet(spriteSheetName: string) {
+    const { isSending } = takeDisplayInternalCall();
     assertSelectedSpriteSheet(this, spriteSheetName, isSending);
   }
-  assertAnySelectedSpriteSheet(isSending?: boolean) {
+  assertAnySelectedSpriteSheet() {
+    const { isSending } = takeDisplayInternalCall();
     assertAnySelectedSpriteSheet(this, isSending);
   }
-  assertSprite(spriteName: string, isSending?: boolean) {
+  assertSprite(spriteName: string) {
+    const { isSending } = takeDisplayInternalCall();
     return assertSprite(this, spriteName, isSending);
   }
   getSprite(
     spriteName: string,
-    isSending?: boolean,
   ): DisplaySprite | undefined {
+    const { isSending } = takeDisplayInternalCall();
     return getSprite(this, spriteName, isSending);
   }
   getSpriteSheetPalette(
     paletteName: string,
-    isSending?: boolean,
   ): DisplaySpriteSheetPalette | undefined {
+    const { isSending } = takeDisplayInternalCall();
     return getSpriteSheetPalette(this, paletteName, isSending);
   }
 
-  getSelectedSpriteSheet(isSending?: boolean) {
+  getSelectedSpriteSheet() {
+    const { isSending } = takeDisplayInternalCall();
     const pending = this.#shouldWait(isSending);
     if (pending) {
       return this.pendingSelectedSpriteSheet;
@@ -4030,13 +4164,15 @@ class DisplayManager implements DisplayManagerInterface {
       return this.#spriteSheets[this.contextState.spriteSheetName];
     }
   }
-  getSelectedSpriteSheetIndex(isSending?: boolean) {
+  getSelectedSpriteSheetIndex() {
+    const { isSending } = takeDisplayInternalCall();
     return this.#spriteSheetIndices[
-      this.getSelectedSpriteSheetName(isSending)!
+      callDisplayInternal({ isSending }, this.getSelectedSpriteSheetName)!
     ];
   }
-  getSelectedSpriteSheetName(isSending?: boolean) {
-    return this.getSelectedSpriteSheet(isSending)?.name;
+  getSelectedSpriteSheetName() {
+    const { isSending } = takeDisplayInternalCall();
+    return callDisplayInternal({ isSending }, this.getSelectedSpriteSheet)?.name;
   }
 
   get pendingSelectedSpriteSheet() {
@@ -4049,9 +4185,8 @@ class DisplayManager implements DisplayManagerInterface {
   async selectSpriteSheet(
     spriteSheetName: string,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("selectSpriteSheet", {
       spriteSheetName,
       sendImmediately,
@@ -4098,10 +4233,9 @@ class DisplayManager implements DisplayManagerInterface {
     offsetY: number,
     spriteName: string,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
-    const selectedSpriteSheet = this.getSelectedSpriteSheet(isSending);
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
+    const selectedSpriteSheet = callDisplayInternal({ isSending }, this.getSelectedSpriteSheet);
 
     _console.assertWithError(selectedSpriteSheet, "no spriteSheet selected");
     _console.log(
@@ -4133,9 +4267,8 @@ class DisplayManager implements DisplayManagerInterface {
     offsetY: number,
     spriteLines: DisplaySpriteLines,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     const contextState = this.#getContextState(isSending);
     _console.log("drawSprites", {
       isSending,
@@ -4150,9 +4283,21 @@ class DisplayManager implements DisplayManagerInterface {
       );
       // (queued together, before awaiting any: calls made right after this one go after all of it)
       await Promise.all([
-        this.setSpritesLineHeight(spritesLineHeight, false, isSending, displayCanvasHelper),
-        this.drawSprites(offsetX, offsetY, spriteLines, false, isSending, displayCanvasHelper),
-        this.setSpritesLineHeight(0, sendImmediately, isSending, displayCanvasHelper),
+        callDisplayInternal(
+          { isSending, displayCanvas },
+          this.setSpritesLineHeight,
+          spritesLineHeight,
+          false,
+        ),
+        callDisplayInternal(
+          { isSending, displayCanvas },
+          this.drawSprites,
+          offsetX,
+          offsetY,
+          spriteLines,
+          false,
+        ),
+        callDisplayInternal({ isSending, displayCanvas }, this.setSpritesLineHeight, 0, sendImmediately),
       ]);
       return;
     }
@@ -4181,7 +4326,7 @@ class DisplayManager implements DisplayManagerInterface {
         )}): break it into more lines (eg maxLineBreadth)`,
       );
       // Every part is queued before awaiting any, so calls made right after this one (without await, eg in a draw
-      // callback) are queued after all of it, not inside the sprite. Each part is called with displayCanvasHelper (and
+      // callback) are queued after all of it, not inside the sprite. Each part is called with displayCanvas (and
       // the generic setters, which take it) so it goes to the device only: the preview already drew the whole thing,
       // and forwarding a setter to the preview could skip it there as unchanged)
       const promises: Promise<unknown>[] = [];
@@ -4228,76 +4373,76 @@ class DisplayManager implements DisplayManagerInterface {
           verticalAlignment,
         });
         promises.push(
-          this.startSprite(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.startSprite,
             offsetX,
             offsetY,
             localSize.width,
             localSize.height,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesLineHeight(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesLineHeight,
             spritesLineHeight,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesDirectionGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesDirectionGeneric,
             spritesDirection,
             false,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesDirectionGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesDirectionGeneric,
             spritesLineDirection,
             true,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesAlignmentGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesAlignmentGeneric,
             spritesAlignment,
             false,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesAlignmentGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesAlignmentGeneric,
             spritesLineAlignment,
             true,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesSpacingGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesSpacingGeneric,
             spritesSpacing,
             false,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setSpritesSpacingGeneric(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setSpritesSpacingGeneric,
             spritesLineSpacing,
             true,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setAlignment(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setAlignment,
             "horizontal",
             horizontalAlignment,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
-          this.setAlignment(
+          callDisplayInternal(
+            { isSending, displayCanvas },
+            this.setAlignment,
             "vertical",
             verticalAlignment,
             false,
-            isSending,
-            displayCanvasHelper,
           ),
         );
 
@@ -4331,13 +4476,13 @@ class DisplayManager implements DisplayManagerInterface {
 
       _console.log("sending first half sprites", firstHalf);
       promises.push(
-        this.drawSprites(
+        callDisplayInternal(
+          { isSending, displayCanvas },
+          this.drawSprites,
           firstHalfOffsetX,
           firstHalfOffsetY,
           firstHalf,
           false,
-          isSending,
-          displayCanvasHelper,
         ),
       );
 
@@ -4364,19 +4509,19 @@ class DisplayManager implements DisplayManagerInterface {
 
       _console.log("sending second half sprites", secondHalf);
       promises.push(
-        this.drawSprites(
+        callDisplayInternal(
+          { isSending, displayCanvas },
+          this.drawSprites,
           secondHalfOffsetX,
           secondHalfOffsetY,
           secondHalf,
           false,
-          isSending,
-          displayCanvasHelper,
         ),
       );
       if (didStartSprite) {
         _console.log("ending sprites sprite...");
         promises.push(
-          this.endSprite(sendImmediately, isSending, displayCanvasHelper),
+          callDisplayInternal({ isSending, displayCanvas }, this.endSprite, sendImmediately),
         );
       }
       await Promise.all(promises);
@@ -4389,7 +4534,7 @@ class DisplayManager implements DisplayManagerInterface {
     }
   }
 
-  /** see DisplayCanvasHelper.drawSpriteText */
+  /** see DisplayCanvas.drawSpriteText */
   @ForwardToHelper
   async drawSpriteText(
     offsetX: number,
@@ -4399,9 +4544,8 @@ class DisplayManager implements DisplayManagerInterface {
     maxLineBreadth?: number,
     separators?: string[],
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("drawSpriteText", { offsetX, offsetY, string, isSending });
     const options = getDrawSpriteTextOptions(this, requireAllOrOptions, maxLineBreadth, separators);
     if (options.highlights?.length) {
@@ -4417,17 +4561,18 @@ class DisplayManager implements DisplayManagerInterface {
       );
       return;
     }
-    const spriteLines = this.textToSpriteLines(
+    const spriteLines = callDisplayInternal(
+      { isSending },
+      this.textToSpriteLines,
       string,
       options.requireAll,
       options.maxLineBreadth,
       options.separators,
-      isSending,
     );
     const { colorIndex } = options;
     const previousColorIndex = this.#getContextState(isSending).spriteColorIndices[1];
     if (colorIndex == undefined || colorIndex == previousColorIndex) {
-      await this.drawSprites(offsetX, offsetY, spriteLines, sendImmediately, isSending);
+      await callDisplayInternal({ isSending }, this.drawSprites, offsetX, offsetY, spriteLines, sendImmediately);
       return;
     }
     _console.assertWithError(
@@ -4436,9 +4581,9 @@ class DisplayManager implements DisplayManagerInterface {
     );
     // glyph color 1 -> colorIndex for this text only (queued together, before awaiting any)
     await Promise.all([
-      this.selectSpriteColor(1, colorIndex, false, isSending),
-      this.drawSprites(offsetX, offsetY, spriteLines, false, isSending),
-      this.selectSpriteColor(1, previousColorIndex, sendImmediately, isSending),
+      callDisplayInternal({ isSending }, this.selectSpriteColor, 1, colorIndex, false),
+      callDisplayInternal({ isSending }, this.drawSprites, offsetX, offsetY, spriteLines, false),
+      callDisplayInternal({ isSending }, this.selectSpriteColor, 1, previousColorIndex, sendImmediately),
     ]);
   }
   textToSpriteLines(
@@ -4446,8 +4591,8 @@ class DisplayManager implements DisplayManagerInterface {
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
-    isSending?: boolean,
   ): DisplaySpriteLines {
+    const { isSending } = takeDisplayInternalCall();
     return textToSpriteLines(
       string,
       this.spriteSheets,
@@ -4462,8 +4607,8 @@ class DisplayManager implements DisplayManagerInterface {
     requireAll?: boolean,
     maxLineBreadth?: number,
     separators?: string[],
-    isSending?: boolean,
   ) {
+    const { isSending } = takeDisplayInternalCall();
     return textToSpriteLinesMetrics(
       string,
       this.spriteSheets,
@@ -4494,9 +4639,8 @@ class DisplayManager implements DisplayManagerInterface {
     spriteSheet: DisplaySpriteSheet,
     paletteName?: string,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     return drawSpriteFromSpriteSheet(
       this,
       offsetX,
@@ -4591,10 +4735,10 @@ class DisplayManager implements DisplayManagerInterface {
     });
     this.#pendingSpriteSheet = undefined;
 
-    if (!this.displayCanvasHelper) {
+    if (!this.displayCanvas) {
       const spriteSheetIndex = this.spriteSheetIndices[spriteSheet.name];
       if (spriteSheetIndex == this._pendingSelectedSpriteSheetIndex) {
-        this.selectSpriteSheet(spriteSheet.name, true, true);
+        callDisplayInternal({ isSending: true }, this.selectSpriteSheet, spriteSheet.name, true);
       }
     }
   }
@@ -4614,12 +4758,12 @@ class DisplayManager implements DisplayManagerInterface {
       case "displayStatus":
         this.#parseDisplayStatus(dataView);
         break;
-      case "displayInformation":
+      case "getDisplayInformation":
         this.#parseDisplayInformation(dataView);
         break;
-      case "getDisplayBrightness":
-      case "setDisplayBrightness":
-        this.#parseDisplayBrightness(dataView);
+      case "getDisplayConfiguration":
+      case "setDisplayConfiguration":
+        this.#parseDisplayConfiguration(dataView);
         break;
       case "displayReady":
         this.#parseDisplayReady(dataView);
@@ -4638,7 +4782,7 @@ class DisplayManager implements DisplayManagerInterface {
       case "displayCommand":
         break;
       case "displayContextCommands":
-        this.parseContextCommands(dataView, true, true);
+        callDisplayInternal({ isSending: true }, this.parseContextCommands, dataView, true);
         break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
@@ -4647,7 +4791,8 @@ class DisplayManager implements DisplayManagerInterface {
 
   // SPRITE SHEET PALETTES
 
-  assertSpriteSheetPalette(paletteName: string, isSending?: boolean) {
+  assertSpriteSheetPalette(paletteName: string) {
+    const { isSending } = takeDisplayInternalCall();
     assertSpriteSheetPalette(this, paletteName, isSending);
   }
   @ForwardToHelper
@@ -4656,9 +4801,8 @@ class DisplayManager implements DisplayManagerInterface {
     offset?: number,
     indicesOnly?: boolean,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     await selectSpriteSheetPalette(
       this,
       paletteName,
@@ -4677,9 +4821,8 @@ class DisplayManager implements DisplayManagerInterface {
     width: number,
     height: number,
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("startSprite");
 
     _console.assertWithError(
@@ -4699,9 +4842,8 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async endSprite(
     sendImmediately?: boolean,
-    isSending?: boolean,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.log("endSprite");
 
     this.#restoreContext(sendImmediately, isSending);
@@ -4719,14 +4861,14 @@ class DisplayManager implements DisplayManagerInterface {
     );
   }
 
-  #displayCanvasHelper?: DisplayCanvasHelper;
-  get displayCanvasHelper(): DisplayCanvasHelper | undefined {
-    return this.#displayCanvasHelper;
+  #displayCanvas?: DisplayCanvas;
+  get displayCanvas(): DisplayCanvas | undefined {
+    return this.#displayCanvas;
   }
-  set displayCanvasHelper(
-    displayCanvasHelper: DisplayCanvasHelper | undefined,
+  set displayCanvas(
+    displayCanvas: DisplayCanvas | undefined,
   ) {
-    this.#displayCanvasHelper = displayCanvasHelper;
+    this.#displayCanvas = displayCanvas;
   }
 
   reset() {
@@ -4735,8 +4877,7 @@ class DisplayManager implements DisplayManagerInterface {
     this.#displayStatus = undefined;
     this.#isAvailable = false;
     this.#displayInformation = undefined;
-    // @ts-ignore
-    this.#brightness = undefined;
+    this.#displayConfiguration = {};
     this.#contextCommandBuffers = [];
 
     this.#resetContextState();
@@ -4789,14 +4930,15 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   setDrawCallback(
     drawCallback?: DisplayDrawCallback,
-    displayCanvasHelper?: DisplayCanvasHelper,
   ) {
+    const { displayCanvas } = takeDisplayInternalCall();
     _console.log("setDrawCallback", drawCallback);
     this.#drawCallback = drawCallback;
   }
 
   @ForwardToHelper
-  async draw(displayCanvasHelper?: DisplayCanvasHelper) {
+  async draw() {
+    const { displayCanvas } = takeDisplayInternalCall();
     if (this.#isDrawing) {
       _console.log("already drawing - flagging isWaitingToDraw");
       this.#isWaitingToDraw = true;
@@ -4826,7 +4968,7 @@ class DisplayManager implements DisplayManagerInterface {
       this.#isDrawing = false;
       if (this.#isWaitingToDraw) {
         _console.log("drawing again due to flagged isWaitingToDraw");
-        this.draw(displayCanvasHelper);
+        callDisplayInternal({ displayCanvas }, this.draw);
       }
     }
     if (callbackError) {

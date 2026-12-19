@@ -28,22 +28,15 @@ const _console = createConsole("WebBluetoothConnectionManager", { log: false });
 type WebBluetoothInterface = webbluetooth.Bluetooth | Bluetooth;
 var bluetooth: WebBluetoothInterface | undefined;
 
-/** NODE_START */
-import * as webbluetooth from "webbluetooth";
-import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
-/** NODE_END */
 
-/** NODE_START */
-if (isInNode) {
-  bluetooth = webbluetooth.bluetooth;
-}
-/** NODE_END */
-
-/** BROWSER_START */
-if (isInBrowser) {
-  bluetooth = window.navigator.bluetooth;
-}
-/** BROWSER_END */
+import type * as webbluetooth from "webbluetooth";
+import type { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
+// (navigator.bluetooth in the browser, the optional webbluetooth package in Node)
+import {
+  bluetooth as platformBluetooth,
+  bluetoothUnavailableError,
+} from "#platform/bluetooth";
+bluetooth = platformBluetooth;
 
 class weirdRollupFix {}
 
@@ -83,6 +76,9 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     };
 
   #device?: BluetoothDevice;
+  get advertisedName() {
+    return this.device?.name ?? undefined;
+  }
   get device() {
     return this.#device;
   }
@@ -132,6 +128,9 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
   }
 
   async connect(options?: ConnectionManagerConnectOptions) {
+    if (!this.device && !bluetooth) {
+      throw bluetoothUnavailableError();
+    }
     const canContinue = super.connect(options);
     if (!canContinue) {
       return false;

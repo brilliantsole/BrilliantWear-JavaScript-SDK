@@ -10,7 +10,8 @@ export const FirmwareUpdateTypes = [
   "smp",
   "dfu",
   "legacyDfu",
-  "fileTransfer",
+  /** the OTA channel (ESP32): see firmware-update-protocol.md */
+  "ota",
 ] as const;
 export type FirmwareUpdateType = (typeof FirmwareUpdateTypes)[number];
 

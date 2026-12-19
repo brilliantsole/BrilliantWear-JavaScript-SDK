@@ -17,7 +17,11 @@ import { CameraMessageTypes } from "../sensor/camera/CameraManager.ts";
 import { MicrophoneMessageTypes } from "../sensor/microphone/MicrophoneManager.ts";
 import { DisplayMessageTypes } from "../actuator/display/DisplayManager.ts";
 import { LedMessageTypes } from "../actuator/led/LEDManager.ts";
-import { createMessage } from "../server/ServerUtils.ts";
+import {
+  MessageIds,
+  createIdMessage,
+  parseIdMessages,
+} from "../utils/MessageIds.ts";
 import { TrackpadMessageTypes } from "../sensor/trackpad/TrackpadSensorDataManager.ts";
 import {
   DfuMessageType,
@@ -26,6 +30,7 @@ import {
   DfuType,
   FirmwareUpdateType,
 } from "../firmware/dfu/DfuTypes.ts";
+import { OtaMessageTypes } from "../firmware/ota/Ota.ts";
 
 const _console = createConsole("BaseConnectionManager", { log: false });
 
@@ -55,7 +60,6 @@ export interface ClientConnectOptions extends BaseConnectOptions {
 }
 export interface WebSocketConnectOptions extends BaseWifiConnectOptions {
   type: "webSocket";
-  isWifiSecure?: boolean;
 }
 export interface UDPConnectOptions extends BaseWifiConnectOptions {
   type: "udp";
@@ -91,6 +95,24 @@ export const ConnectionEventTypes = [
 ] as const;
 export type ConnectionEventType = (typeof ConnectionEventTypes)[number];
 
+/**
+ * A device's connection status: a connection's, plus "incompatible" - the device is reached, but uses another protocol
+ * version (see ProtocolVersion), so only its firmware can be updated (see device.outdated)
+ */
+export const DeviceConnectionStatuses = [
+  ...ConnectionStatuses,
+  "incompatible",
+] as const;
+export type DeviceConnectionStatus = (typeof DeviceConnectionStatuses)[number];
+
+export const DeviceConnectionEventTypes = [
+  ...DeviceConnectionStatuses,
+  "connectionStatus",
+  "isConnected",
+] as const;
+export type DeviceConnectionEventType =
+  (typeof DeviceConnectionEventTypes)[number];
+
 export interface ConnectionStatusEventMessages {
   notConnected: any;
   connecting: any;
@@ -100,10 +122,41 @@ export interface ConnectionStatusEventMessages {
   isConnected: { isConnected: boolean };
 }
 
+export interface DeviceConnectionStatusEventMessages {
+  notConnected: any;
+  connecting: any;
+  connected: any;
+  disconnecting: any;
+  /** which side to update: "firmware" (the device's protocol is older) or "sdk" (it's newer) */
+  incompatible: { protocolVersion: number; outdated: "firmware" | "sdk" };
+  connectionStatus: { connectionStatus: DeviceConnectionStatus };
+  isConnected: { isConnected: boolean };
+}
+
 export interface TxMessage {
   type: TxRxMessageType;
   data?: ArrayBuffer;
 }
+
+/**
+ * The tx/rx messages' groups (see MessageIds): a message's id is [its group's index here, its index in the group].
+ * New groups only go at the end, and new messages only at the end of their group (and the same in the firmwares)
+ */
+export const TxRxMessageGroups = [
+  InformationMessageTypes,
+  SensorConfigurationMessageTypes,
+  SensorDataMessageTypes,
+  VibrationMessageTypes,
+  FileTransferMessageTypes,
+  TfliteMessageTypes,
+  WifiMessageTypes,
+  CameraMessageTypes,
+  MicrophoneMessageTypes,
+  DisplayMessageTypes,
+  SensorMetaDataMessageTypes,
+  LedMessageTypes,
+  TrackpadMessageTypes,
+] as const;
 
 export const TxRxMessageTypes = [
   ...InformationMessageTypes,
@@ -121,6 +174,12 @@ export const TxRxMessageTypes = [
   ...TrackpadMessageTypes,
 ] as const;
 export type TxRxMessageType = (typeof TxRxMessageTypes)[number];
+
+export const TxRxMessageIds = new MessageIds<TxRxMessageType>(
+  Object.fromEntries(TxRxMessageGroups.entries()) as {
+    [group: number]: readonly TxRxMessageType[];
+  },
+);
 
 export const SMPMessageTypes = ["smp"] as const;
 export type SMPMessageType = (typeof SMPMessageTypes)[number];
@@ -142,6 +201,7 @@ export const ConnectionMessageTypes = [
   ...TxRxMessageTypes,
   ...SMPMessageTypes,
   ...DfuMessageTypes,
+  ...OtaMessageTypes,
 ] as const;
 export type ConnectionMessageType = (typeof ConnectionMessageTypes)[number];
 
@@ -352,6 +412,23 @@ abstract class BaseConnectionManager {
     _console.log("sending dfu message", messageType, data);
   }
 
+  /**
+   * whether the device may have the OTA channel over this connection (see firmware-update-protocol.md): Bluetooth
+   * knows (the service is there or not), WebSocket/UDP can only ask
+   */
+  get mayHaveOtaChannel() {
+    return false;
+  }
+  /** the name the device advertises (Bluetooth), if any */
+  get advertisedName(): string | undefined {
+    return undefined;
+  }
+  /** a message for the OTA channel */
+  async sendOtaMessage(data: ArrayBuffer) {
+    this.assertIsConnectedAndNotDisconnecting();
+    _console.log("sending ota message", data);
+  }
+
   #pendingMessages: TxMessage[] = [];
   #isSendingMessages = false;
   async sendTxMessages(
@@ -383,7 +460,7 @@ abstract class BaseConnectionManager {
 
     const arrayBuffers: ArrayBuffer[] = [];
     const pendingMessages = this.#pendingMessages.filter((message) => {
-      const arrayBuffer = createMessage(TxRxMessageTypes, true, message);
+      const arrayBuffer = createIdMessage(TxRxMessageIds, message);
       const isDivisble = message.type == "displayContextCommands";
       _console.log({ message, isDivisble });
       if (arrayBuffer.byteLength > this.#getMaxMessageSize(isDivisble)) {
@@ -463,13 +540,7 @@ abstract class BaseConnectionManager {
   }
 
   protected parseRxMessage(dataView: DataView<ArrayBuffer>) {
-    parseMessage(
-      dataView,
-      TxRxMessageTypes,
-      this.#onRxMessage.bind(this),
-      null,
-      true,
-    );
+    parseIdMessages(dataView, TxRxMessageIds, this.#onRxMessage.bind(this));
     this.onMessagesReceived!();
   }
 

@@ -38,7 +38,6 @@ export const MaxNameLength = 30;
 
 export const InformationMessageTypes = [
   "isCharging",
-  "getBatteryCurrent",
   "getMtu",
   "getId",
   "getName",
@@ -47,6 +46,13 @@ export const InformationMessageTypes = [
   "setType",
   "getCurrentTime",
   "setCurrentTime",
+  /**
+   * asks the device for everything the SDK needs to know about it: it sends its replies to the "get" messages its
+   * firmware has, then replies to this one - so once that arrives, the SDK has all of it
+   */
+  "getRequiredInformation",
+  /** whether the device takes commands and settings (a device that requires authentication ignores them until then) */
+  "isAuthenticated",
 ] as const;
 export type InformationMessageType = (typeof InformationMessageTypes)[number];
 
@@ -55,12 +61,12 @@ export type InformationEventType = (typeof InformationEventTypes)[number];
 
 export interface InformationEventMessages {
   isCharging: { isCharging: boolean; chargingStatus: ChargingStatus };
-  getBatteryCurrent: { batteryCurrent: number };
   getMtu: { mtu: number };
   getId: { id: string };
   getName: { name: string };
   getType: { type: DeviceType };
   getCurrentTime: { currentTime: number };
+  isAuthenticated: { isAuthenticated: boolean };
 }
 
 export type InformationEventDispatcher = EventDispatcher<
@@ -103,25 +109,6 @@ class InformationManager {
     this.#dispatchEvent("isCharging", {
       isCharging: this.isCharging,
       chargingStatus: this.#chargingStatus,
-    });
-  }
-
-  #batteryCurrent!: number;
-  get batteryCurrent() {
-    return this.#batteryCurrent;
-  }
-  async getBatteryCurrent() {
-    _console.log("getting battery current...");
-    const promise = this.waitForEvent("getBatteryCurrent");
-    this.sendMessages([{ type: "getBatteryCurrent" }]);
-    await promise;
-  }
-  #updateBatteryCurrent(updatedBatteryCurrent: number) {
-    _console.assertTypeWithError(updatedBatteryCurrent, "number");
-    this.#batteryCurrent = updatedBatteryCurrent;
-    _console.log({ batteryCurrent: this.#batteryCurrent });
-    this.#dispatchEvent("getBatteryCurrent", {
-      batteryCurrent: this.#batteryCurrent,
     });
   }
 
@@ -327,11 +314,6 @@ class InformationManager {
         _console.log({ chargingStatus });
         this.#updateChargingStatus(chargingStatus);
         break;
-      case "getBatteryCurrent":
-        const batteryCurrent = dataView.getFloat32(0, true);
-        _console.log({ batteryCurrent });
-        this.#updateBatteryCurrent(batteryCurrent);
-        break;
       case "getId":
         const id = textDecoder.decode(dataView.buffer);
         _console.log({ id });
@@ -367,14 +349,31 @@ class InformationManager {
         const currentTime = Number(dataView.getBigUint64(0, true));
         this.#onCurrentTime(currentTime);
         break;
+      case "getRequiredInformation":
+        // (the end of the required information: see Device)
+        break;
+      case "isAuthenticated":
+        this.#isAuthenticated = dataView.getUint8(0) != 0;
+        _console.log({ isAuthenticated: this.#isAuthenticated });
+        this.#dispatchEvent("isAuthenticated", {
+          isAuthenticated: this.#isAuthenticated,
+        });
+        break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
     }
   }
 
+  #isAuthenticated?: boolean;
+  /** whether the device takes commands and settings (undefined if its firmware doesn't say: then it does) */
+  get isAuthenticated() {
+    return this.#isAuthenticated;
+  }
+
   clear() {
     this.#isCurrentTimeSet = false;
     this.#mtu = 0;
+    this.#isAuthenticated = undefined;
   }
 
   connectionType?: ConnectionType;

@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // DEVICE
@@ -89,7 +89,10 @@ onCurrentDevice((device) => {
 onCurrentDevice(async (device) => {
   if (device.hasCamera) {
     await device.setCameraConfiguration(
-      { resolution: 200, qualityFactor: 60 },
+      {
+        width: 200,
+        quality: 60,
+      },
       false,
     );
     await device.setSensorConfiguration({ camera: 5 });
@@ -229,7 +232,9 @@ onCurrentDevice((device) => {
 /** @type {HTMLInputElement} */
 const cameraResolutionInput = document.getElementById("cameraResolution");
 cameraResolutionInput.addEventListener("focusout", () => {
-  device.setCameraConfiguration({ resolution: +cameraResolutionInput.value });
+  device.setCameraConfiguration({
+    width: +cameraResolutionInput.value,
+  });
 });
 onCurrentDevice((device) => {
   device.addEventListener(
@@ -242,7 +247,7 @@ onCurrentDevice((device) => {
   device.addEventListener(
     "getCameraConfiguration",
     () => {
-      cameraResolutionInput.value = device.cameraConfiguration.resolution;
+      cameraResolutionInput.value = device.cameraConfiguration.width;
     },
     { immediate: true },
   );
@@ -253,7 +258,7 @@ onCurrentDevice((device) => {
 const cameraQualityInput = document.getElementById("cameraQuality");
 cameraQualityInput.addEventListener("focusout", () => {
   currentDevice.setCameraConfiguration({
-    qualityFactor: +cameraQualityInput.value,
+    quality: +cameraQualityInput.value,
   });
 });
 onCurrentDevice((device) => {
@@ -267,7 +272,7 @@ onCurrentDevice((device) => {
   device.addEventListener(
     "getCameraConfiguration",
     () => {
-      cameraQualityInput.value = device.cameraConfiguration.qualityFactor;
+      cameraQualityInput.value = device.cameraConfiguration.quality;
     },
     { immediate: true },
   );

@@ -13,12 +13,28 @@ export type { ConsoleOptions };
 import * as Environment from "./utils/environment.ts";
 export { Environment };
 
-/** BW.Version (package.json's version) and BW.BuildTime, to check which SDK build you're using */
-import { Version, BuildTime } from "./version.ts";
-export { Version, BuildTime };
+/**
+ * BW.Version (package.json's version) and BW.BuildTime, to check which SDK build you're using, and
+ * BW.ProtocolVersion, the device protocol it uses (see device.isProtocolCompatible), and BW.ServerProtocolVersion, the
+ * server/client protocol (see client.isProtocolCompatible)
+ */
+import {
+  Version,
+  BuildTime,
+  ProtocolVersion,
+  ServerProtocolVersion,
+  FirstOtaChannelProtocolVersion,
+} from "./version.ts";
+export {
+  Version,
+  BuildTime,
+  ProtocolVersion,
+  ServerProtocolVersion,
+  FirstOtaChannelProtocolVersion,
+};
 
 import { Vector2, Vector3, Quaternion, Euler } from "./utils/MathUtils.ts";
-export { Vector2, Vector3, Quaternion, Euler };
+export { type Vector2, type Vector3, type Quaternion, type Euler };
 
 import {
   default as Device,
@@ -31,25 +47,12 @@ import {
 } from "./Device.ts";
 export {
   Device,
-  DeviceEvent,
-  DeviceEventType,
+  type DeviceEvent,
+  type DeviceEventType,
   DeviceEventTypes,
-  DeviceEventMap,
-  DeviceEventListenerMap,
-  BoundDeviceEventListeners,
-};
-
-import {
-  isTensorFlowAvailable,
-  listTensorflowModels,
-  isTensorFlowModelAvailable,
-  getTensorFlowModel,
-} from "./utils/Tensorflow.ts";
-export {
-  isTensorFlowAvailable,
-  listTensorflowModels,
-  isTensorFlowModelAvailable,
-  getTensorFlowModel,
+  type DeviceEventMap,
+  type DeviceEventListenerMap,
+  type BoundDeviceEventListeners,
 };
 
 import {
@@ -62,11 +65,11 @@ import {
 } from "./DeviceManager.ts";
 export {
   DeviceManager,
-  DeviceManagerEvent,
-  DeviceManagerEventMap,
-  DeviceManagerEventListenerMap,
-  BoundDeviceManagerEventListeners,
-  LocalStorageDeviceInformation,
+  type DeviceManagerEvent,
+  type DeviceManagerEventMap,
+  type DeviceManagerEventListenerMap,
+  type BoundDeviceManagerEventListeners,
+  type LocalStorageDeviceInformation,
 };
 
 import { default as ServerManager } from "./server/ServerManager.ts";
@@ -86,43 +89,22 @@ import { default as BaseScanner } from "./scanner/BaseScanner.ts";
 export { BaseScanner };
 
 import { ScannerLike, NullScanner } from "./scanner/Scanner.ts";
-export { ScannerLike, NullScanner };
+export { type ScannerLike, NullScanner };
 
-/** BROWSER_START */
-
-import {
-  default as WindowManagerServer,
-  WindowManagerServerClient,
-} from "./window/WindowManagerServer.ts";
-export { WindowManagerServer, WindowManagerServerClient };
-
-import { default as WindowManagerClient } from "./window/WindowManagerClient.ts";
-export { WindowManagerClient };
-
-import { default as WindowServer } from "./server/window/WindowServer.ts";
-export { WindowServer };
-
-import { default as WindowClient } from "./server/window/WindowClient.ts";
-export { WindowClient };
-
-// other pages of this origin using the SDK: one is the server of the others (see BroadcastManager)
-import {
-  default as BroadcastManager,
-  BroadcastRole,
-  BroadcastManagerClient,
-} from "./broadcast/BroadcastManager.ts";
-export { BroadcastManager, BroadcastRole, BroadcastManagerClient };
-
-import { default as BroadcastServer } from "./server/broadcast/BroadcastServer.ts";
-export { BroadcastServer };
-
-import { default as BroadcastClient } from "./server/broadcast/BroadcastClient.ts";
-export { BroadcastClient };
-
-/** BROWSER_END */
+// scanning and connecting with a Bluetooth library the SDK doesn't use directly (e.g. a Capacitor plugin)
+export type {
+  BluetoothAdapter,
+  BluetoothAdapterScanResult,
+  BluetoothAdapterService,
+  BluetoothAdapterCharacteristic,
+} from "./scanner/adapter/BluetoothAdapter.ts";
+export { manufacturerDataToDataView } from "./scanner/adapter/BluetoothAdapter.ts";
+export { BluetoothAdapterScanner, useBluetoothAdapter } from "./scanner/adapter/BluetoothAdapterScanner.ts";
+export { capacitorCommunityAdapter, capgoAdapter } from "./scanner/adapter/capacitorAdapters.ts";
+export { nativescriptAdapter } from "./scanner/adapter/nativescriptAdapter.ts";
 
 import { DeviceInformation } from "./DeviceInformationManager.ts";
-export { DeviceInformation };
+export { type DeviceInformation };
 
 import {
   DeviceType,
@@ -134,19 +116,39 @@ import {
   ChargingStatuses,
   ChargingStatus,
 } from "./InformationManager.ts";
-export { DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, Side, ChargingStatuses, ChargingStatus };
+export { type DeviceType, DeviceTypes, MinNameLength, MaxNameLength, Sides, type Side, ChargingStatuses, type ChargingStatus };
 
 import {
   MinWifiSSIDLength,
   MaxWifiSSIDLength,
   MinWifiPasswordLength,
   MaxWifiPasswordLength,
+  WifiMode,
+  WifiModes,
+  WifiStatus,
+  WifiStatuses,
+  WifiConfiguration,
+  WifiConfigurationUpdate,
+  WifiConfigurationType,
+  WifiConfigurationTypes,
+  WifiAccessPointIpAddress,
+  getWifiHostname,
 } from "./WifiManager.ts";
 export {
   MinWifiSSIDLength,
   MaxWifiSSIDLength,
   MinWifiPasswordLength,
   MaxWifiPasswordLength,
+  type WifiMode,
+  WifiModes,
+  type WifiStatus,
+  WifiStatuses,
+  type WifiConfiguration,
+  type WifiConfigurationUpdate,
+  type WifiConfigurationType,
+  WifiConfigurationTypes,
+  WifiAccessPointIpAddress,
+  getWifiHostname,
 };
 
 import {
@@ -155,14 +157,14 @@ import {
   ContinuousSensorType,
   ContinuousSensorTypes,
 } from "./sensor/SensorDataManager.ts";
-export { SensorType, SensorTypes, ContinuousSensorType, ContinuousSensorTypes };
+export { type SensorType, SensorTypes, type ContinuousSensorType, ContinuousSensorTypes };
 
 import {
   MaxSensorRate,
   SensorRateStep,
   SensorConfiguration,
 } from "./sensor/SensorConfigurationManager.ts";
-export { MaxSensorRate, SensorRateStep, SensorConfiguration };
+export { MaxSensorRate, SensorRateStep, type SensorConfiguration };
 
 import {
   default as GuardManager,
@@ -173,10 +175,10 @@ import {
 } from "./utils/GuardManager.ts";
 export {
   GuardManager,
-  GuardManagerObject,
-  GuardManagerOptions,
+  type GuardManagerObject,
+  type GuardManagerOptions,
   DefaultGuardManagerOptions,
-  Guard,
+  type Guard,
 };
 
 import {
@@ -187,16 +189,13 @@ import {
 } from "./sensor/pressure/PressureSensorDataManager.ts";
 export {
   DefaultNumberOfPressureSensors,
-  PressureData,
-  PressureSensorPosition,
-  PressureSensorValue,
+  type PressureData,
+  type PressureSensorPosition,
+  type PressureSensorValue,
 };
 
 import { CenterOfPressure } from "./sensor/pressure/CenterOfPressureHelper.ts";
-export { CenterOfPressure };
-
-import CenterOfPressureModel from "./sensor/pressure/CenterOfPressureModel.ts";
-export { CenterOfPressureModel };
+export { type CenterOfPressure };
 
 import { concatenateArrayBuffers } from "./utils/ArrayBufferUtils.ts";
 export { concatenateArrayBuffers };
@@ -219,10 +218,10 @@ import {
   VibrationWaveformConfiguration,
 } from "./actuator/vibration/VibrationManager.ts";
 export {
-  VibrationConfiguration,
-  VibrationLocation,
+  type VibrationConfiguration,
+  type VibrationLocation,
   VibrationLocations,
-  VibrationType,
+  type VibrationType,
   VibrationTypes,
   MaxNumberOfVibrationWaveformEffectSegments,
   MaxVibrationWaveformSegmentDuration,
@@ -230,25 +229,38 @@ export {
   MaxVibrationWaveformEffectSegmentLoopCount,
   MaxNumberOfVibrationWaveformSegments,
   MaxVibrationWaveformEffectSequenceLoopCount,
-  VibrationWaveformSegment,
-  VibrationWaveformEffectSegment,
-  VibrationWaveformEffectConfiguration,
-  VibrationWaveformConfiguration,
+  type VibrationWaveformSegment,
+  type VibrationWaveformEffectSegment,
+  type VibrationWaveformEffectConfiguration,
+  type VibrationWaveformConfiguration,
 };
 
 import {
   VibrationWaveformEffect,
   VibrationWaveformEffects,
 } from "./actuator/vibration/VibrationWaveformEffects.ts";
-export { VibrationWaveformEffect, VibrationWaveformEffects };
+export { type VibrationWaveformEffect, VibrationWaveformEffects };
 
 import {
   FileType,
   FileTypes,
   FileTransferDirection,
   FileTransferDirections,
+  FileCompression,
+  FileCompressions,
+  FileTransferConfiguration,
+  FileTypeCompressions,
 } from "./FileTransferManager.ts";
-export { FileType, FileTypes, FileTransferDirection, FileTransferDirections };
+export {
+  type FileType,
+  FileTypes,
+  type FileTransferDirection,
+  FileTransferDirections,
+  type FileCompression,
+  FileCompressions,
+  type FileTransferConfiguration,
+  type FileTypeCompressions,
+};
 
 import { compressLz4Frame, decompressLz4Frame, isLz4Frame } from "./utils/Lz4.ts";
 // LZ4 frames: how files are compressed when sent to devices that accept it (eg sprite sheets on the Frame)
@@ -260,13 +272,103 @@ import {
   TfliteTask,
   TfliteTasks,
   TfliteFileConfiguration,
+  TfliteConfiguration,
+  TfliteConfigurationType,
+  TfliteConfigurationTypes,
+  TfliteInference,
+  TfliteUploadOptions,
 } from "./tflite/TfliteManager.ts";
 export {
-  TfliteSensorType,
+  type TfliteSensorType,
   TfliteSensorTypes,
-  TfliteTask,
+  type TfliteTask,
   TfliteTasks,
-  TfliteFileConfiguration,
+  type TfliteFileConfiguration,
+  type TfliteConfiguration,
+  type TfliteConfigurationType,
+  TfliteConfigurationTypes,
+  type TfliteInference,
+  type TfliteUploadOptions,
+};
+
+import {
+  TfliteModelMetadata,
+  TfliteModelMetadataName,
+  TfliteModelMetadataType,
+  TfliteModelMetadataTypes,
+  TfliteInformation,
+  TfliteStatus,
+  TfliteStatuses,
+  TflitePreprocessing,
+  TflitePreprocessings,
+  TfliteColorDepth,
+  TfliteColorDepths,
+  TfliteResizeMode,
+  TfliteResizeModes,
+  TfliteModelInfo,
+  TfliteTensorInfo,
+  TfliteModelIssue,
+  TfliteModelSummary,
+  TfliteModelValidationOptions,
+  TfliteModelError,
+  createTfliteModel,
+  readTfliteMetadata,
+  validateTfliteModel,
+  serializeTfliteModelMetadata,
+  parseTfliteModelMetadata,
+  getTfliteModelInfo,
+  listTfliteMetadata,
+  getTfliteMetadataBytes,
+  getTfliteMetadataString,
+  setTfliteMetadata,
+  setTfliteMetadataBytes,
+} from "./tflite/TfliteMetadata.ts";
+import {
+  EdgeImpulseDeploymentMetadata,
+  EdgeImpulseImportOptions,
+  getEdgeImpulseTfliteMetadata,
+  importEdgeImpulseModel,
+} from "./tflite/EdgeImpulse.ts";
+// Edge Impulse "Custom block" exports (deployment-metadata.json + trained.tflite) as models with "bw_tflite" metadata
+export {
+  type EdgeImpulseDeploymentMetadata,
+  type EdgeImpulseImportOptions,
+  getEdgeImpulseTfliteMetadata,
+  importEdgeImpulseModel,
+};
+
+// models: embed and read the "bw_tflite" metadata that tells a device how to run a model, and check a model first
+export {
+  type TfliteModelMetadata,
+  TfliteModelMetadataName,
+  type TfliteModelMetadataType,
+  TfliteModelMetadataTypes,
+  type TfliteInformation,
+  type TfliteStatus,
+  TfliteStatuses,
+  type TflitePreprocessing,
+  TflitePreprocessings,
+  type TfliteColorDepth,
+  TfliteColorDepths,
+  type TfliteResizeMode,
+  TfliteResizeModes,
+  type TfliteModelInfo,
+  type TfliteTensorInfo,
+  type TfliteModelIssue,
+  type TfliteModelSummary,
+  type TfliteModelValidationOptions,
+  TfliteModelError,
+  createTfliteModel,
+  readTfliteMetadata,
+  validateTfliteModel,
+  serializeTfliteModelMetadata,
+  parseTfliteModelMetadata,
+  getTfliteModelInfo,
+  listTfliteMetadata,
+  getTfliteMetadataBytes,
+  getTfliteMetadataString,
+  setTfliteMetadata,
+  setTfliteMetadataBytes,
 };
 
 import {
@@ -275,17 +377,61 @@ import {
   CameraCommands,
   CameraConfigurationType,
   CameraConfigurationTypes,
+  CameraConfigurationBooleanType,
+  CameraConfigurationBooleanTypes,
+  CameraConfigurationCenteredType,
+  CameraConfigurationCenteredTypes,
+  CameraConfigurationOptions,
+  CameraConfigurationOptionType,
+  CameraConfigurationOptionTypes,
+  CameraConfigurationOptionsOnDevice,
+  CameraWhiteBalancePreset,
+  CameraWhiteBalancePresets,
+  CameraMeteringMode,
+  CameraMeteringModes,
+  CameraImageFormat,
+  CameraImageFormats,
+  CameraImageMimeTypes,
+  CameraConfigurationNumberType,
+  CameraConfigurationRange,
+  CameraConfigurationRanges,
+  CameraInformation,
+  CameraInformationType,
+  CameraInformationTypes,
+  CameraFocusPoint,
   CameraImageIncomplete,
   DefaultIncompleteImageTimeout,
 } from "./sensor/camera/CameraManager.ts";
 export {
-  CameraImageIncomplete,
+  type CameraImageIncomplete,
   DefaultIncompleteImageTimeout,
-  CameraConfiguration,
-  CameraCommand,
+  type CameraConfiguration,
+  type CameraCommand,
   CameraCommands,
-  CameraConfigurationType,
+  type CameraConfigurationType,
   CameraConfigurationTypes,
+  type CameraConfigurationBooleanType,
+  CameraConfigurationBooleanTypes,
+  type CameraConfigurationCenteredType,
+  CameraConfigurationCenteredTypes,
+  CameraConfigurationOptions,
+  type CameraConfigurationOptionType,
+  CameraConfigurationOptionTypes,
+  type CameraConfigurationOptionsOnDevice,
+  type CameraWhiteBalancePreset,
+  CameraWhiteBalancePresets,
+  type CameraMeteringMode,
+  CameraMeteringModes,
+  type CameraImageFormat,
+  CameraImageFormats,
+  CameraImageMimeTypes,
+  type CameraConfigurationNumberType,
+  type CameraConfigurationRange,
+  type CameraConfigurationRanges,
+  type CameraInformation,
+  type CameraInformationType,
+  CameraInformationTypes,
+  type CameraFocusPoint,
 };
 
 import {
@@ -294,29 +440,40 @@ import {
   MicrophoneCommands,
   MicrophoneConfigurationType,
   MicrophoneConfigurationTypes,
-  MicrophoneConfigurationValues,
-  MicrophoneBitDepth,
-  MicrophoneBitDepths,
-  MicrophoneSampleRate,
-  MicrophoneSampleRates,
+  MicrophoneCompression,
+  MicrophoneCompressions,
+  MicrophoneVadSensitivity,
+  MicrophoneVadSensitivities,
+  MicrophoneInformation,
+  MicrophoneInformationType,
+  MicrophoneInformationTypes,
+  MicrophoneRecordingConfiguration,
 } from "./sensor/microphone/MicrophoneManager.ts";
 export {
-  MicrophoneConfiguration,
-  MicrophoneCommand,
+  type MicrophoneConfiguration,
+  type MicrophoneCommand,
   MicrophoneCommands,
-  MicrophoneConfigurationType,
+  type MicrophoneConfigurationType,
   MicrophoneConfigurationTypes,
-  MicrophoneConfigurationValues,
-  MicrophoneBitDepth,
-  MicrophoneBitDepths,
-  MicrophoneSampleRate,
-  MicrophoneSampleRates,
+  type MicrophoneCompression,
+  MicrophoneCompressions,
+  type MicrophoneVadSensitivity,
+  MicrophoneVadSensitivities,
+  type MicrophoneInformation,
+  type MicrophoneInformationType,
+  MicrophoneInformationTypes,
+  type MicrophoneRecordingConfiguration,
 };
 
 import {
   DisplaySize,
   DisplayBitmapColorPair,
   DisplayPixelDepths,
+  DisplayInformation,
+  DisplayInformationTypes,
+  DisplayConfiguration,
+  DisplayConfigurationType,
+  DisplayConfigurationTypes,
   DefaultNumberOfDisplayColors,
   MinSpriteSheetNameLength,
   MaxSpriteSheetNameLength,
@@ -328,23 +485,28 @@ import {
   DisplayBezierCurveTypes,
 } from "./actuator/display/DisplayManager.ts";
 export {
-  DisplaySize,
-  DisplayBitmapColorPair,
+  type DisplaySize,
+  type DisplayBitmapColorPair,
   DisplayPixelDepths,
+  type DisplayInformation,
+  DisplayInformationTypes,
+  type DisplayConfiguration,
+  type DisplayConfigurationType,
+  DisplayConfigurationTypes,
   DefaultNumberOfDisplayColors,
   MinSpriteSheetNameLength,
   MaxSpriteSheetNameLength,
-  DisplayBitmap,
-  DisplaySpriteColorPair,
-  DisplayWireframeEdge,
-  DisplayWireframe,
-  DisplayBezierCurveType,
+  type DisplayBitmap,
+  type DisplaySpriteColorPair,
+  type DisplayWireframeEdge,
+  type DisplayWireframe,
+  type DisplayBezierCurveType,
   DisplayBezierCurveTypes,
 };
 
 import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
 export type { DrawSpriteTextOptions, DrawSpritesStringOptions, DisplaySpritesHighlight } from "./actuator/display/DisplayManagerInterface.ts";
-export { DisplayManagerInterface };
+export { type DisplayManagerInterface };
 
 import { wait, Timer } from "./utils/Timer.ts";
 export { wait, Timer };
@@ -360,13 +522,13 @@ import {
   DisplayDirections,
 } from "./actuator/display/DisplayContextState.ts";
 export {
-  DisplaySegmentCap,
+  type DisplaySegmentCap,
   DisplaySegmentCaps,
-  DisplayFillRule,
+  type DisplayFillRule,
   DisplayFillRules,
-  DisplayAlignment,
+  type DisplayAlignment,
   DisplayAlignments,
-  DisplayDirection,
+  type DisplayDirection,
   DisplayDirections,
 };
 
@@ -382,8 +544,8 @@ import {
 } from "./actuator/display/DisplayUtils.ts";
 export {
   maxDisplayScale,
-  DisplayColorRGB,
-  DisplayColorRGBOrString,
+  type DisplayColorRGB,
+  type DisplayColorRGBOrString,
   pixelDepthToNumberOfColors,
   displayCurveTypeToNumberOfControlPoints,
   mergeWireframes,
@@ -423,10 +585,10 @@ import {
   DisplaySpriteContextCommandTypes,
 } from "./actuator/display/DisplayContextCommand.ts";
 export {
-  DisplayContextCommand,
-  DisplayContextCommandType,
+  type DisplayContextCommand,
+  type DisplayContextCommandType,
   DisplayContextCommandTypes,
-  DisplaySpriteContextCommandType,
+  type DisplaySpriteContextCommandType,
   DisplaySpriteContextCommandTypes,
 };
 
@@ -482,11 +644,11 @@ import {
 import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
 export { setHarfBuzzUrl };
 export {
-  DisplaySprite,
-  DisplaySpriteSheet,
-  DisplaySpriteSheetMetrics,
-  DisplaySpriteSheetKerning,
-  DisplaySpriteSheetPalette,
+  type DisplaySprite,
+  type DisplaySpriteSheet,
+  type DisplaySpriteSheetMetrics,
+  type DisplaySpriteSheetKerning,
+  type DisplaySpriteSheetPalette,
   parseFont,
   getFontUnicodeRange,
   textToSprites,
@@ -495,29 +657,29 @@ export {
   stringToSprites,
   stringToSpriteLines,
   stringToSpriteLinesWithRanges,
-  DisplaySpriteRange,
-  DisplaySpriteLinesRanges,
+  type DisplaySpriteRange,
+  type DisplaySpriteLinesRanges,
   getSpriteLinesRangeRects,
-  DisplaySpriteRangeRect,
+  type DisplaySpriteRangeRect,
   getSpriteLinesRuns,
-  DisplaySpriteLineRun,
+  type DisplaySpriteLineRun,
   getMissingSpriteCharacters,
   fontToSpriteSheet,
   getFontMetrics,
-  DisplaySpriteSubLine,
-  DisplaySpriteLine,
-  DisplaySpriteLines,
-  DisplaySpriteLineEntry,
-  DisplaySpriteOp,
-  DisplaySpriteShiftOp,
-  DisplaySpriteAttachOp,
-  DisplaySpriteOffset,
+  type DisplaySpriteSubLine,
+  type DisplaySpriteLine,
+  type DisplaySpriteLines,
+  type DisplaySpriteLineEntry,
+  type DisplaySpriteOp,
+  type DisplaySpriteShiftOp,
+  type DisplaySpriteAttachOp,
+  type DisplaySpriteOffset,
   getFontMaxHeight,
   getMaxSpriteSheetSize,
   englishRegex,
-  FontToSpriteSheetOptions,
-  FontMetrics,
-  FontSource,
+  type FontToSpriteSheetOptions,
+  type FontMetrics,
+  type FontSource,
 };
 
 import {
@@ -525,46 +687,7 @@ import {
   wildcardEventType,
   EventDispatcherOptions,
 } from "./utils/EventDispatcher.ts";
-export { WildcardEventType, wildcardEventType, EventDispatcherOptions };
-
-/** BROWSER_START */
-import {
-  default as DisplayCanvasHelper,
-  DisplayCanvasHelperEvent,
-  DisplayCanvasHelperEventMap,
-  DisplayCanvasHelperEventListenerMap,
-  DisplaySimulatedLatency,
-  DisplaySimulatedLatencyPreset,
-  DisplaySimulatedLatencyPresets,
-} from "./actuator/display/DisplayCanvasHelper.ts";
-export {
-  DisplayCanvasHelper,
-  DisplayCanvasHelperEvent,
-  DisplayCanvasHelperEventMap,
-  DisplayCanvasHelperEventListenerMap,
-  DisplaySimulatedLatency,
-  DisplaySimulatedLatencyPreset,
-  DisplaySimulatedLatencyPresets,
-};
-
-import {
-  default as DisplayCanvasHelperManager,
-  DisplayCanvasHelperManagerEvent,
-  DisplayCanvasHelperManagerEventMap,
-  DisplayCanvasHelperManagerEventListenerMap,
-} from "./actuator/display/DisplayCanvasHelperManager.ts";
-export {
-  DisplayCanvasHelperManager,
-  DisplayCanvasHelperManagerEvent,
-  DisplayCanvasHelperManagerEventMap,
-  DisplayCanvasHelperManagerEventListenerMap,
-};
-/** BROWSER_END */
-
-/** BROWSER_START */
-import { Font, Glyph } from "opentype.js";
-export { Font, Glyph };
-/** BROWSER_END */
+export { type WildcardEventType, wildcardEventType, type EventDispatcherOptions };
 
 // images -> bitmaps: in browsers, workers and Node (with @napi-rs/canvas for decoding and resizing images)
 import {
@@ -636,11 +759,11 @@ import {
 } from "./devicePair/DevicePair.ts";
 export {
   DevicePair,
-  DevicePairEvent,
-  DevicePairEventMap,
-  DevicePairEventListenerMap,
-  BoundDevicePairEventListeners,
-  DevicePairType,
+  type DevicePairEvent,
+  type DevicePairEventMap,
+  type DevicePairEventListenerMap,
+  type BoundDevicePairEventListeners,
+  type DevicePairType,
   DevicePairTypes,
 };
 
@@ -668,15 +791,15 @@ import {
   Led,
 } from "./actuator/led/LEDManager.ts";
 export {
-  LedType,
+  type LedType,
   LedTypes,
-  LedValue,
-  LedValueType,
+  type LedValue,
+  type LedValueType,
   LedValueTypes,
-  LedConfiguration,
-  LedColorConfiguration,
-  LedBrightnessConfiguration,
-  Led,
+  type LedConfiguration,
+  type LedColorConfiguration,
+  type LedBrightnessConfiguration,
+  type Led,
 };
 
 import {
@@ -686,20 +809,26 @@ import {
   ConnectionEventTypes,
   TxRxMessageType,
   TxRxMessageTypes,
+  TxRxMessageGroups,
   ConnectionStatus,
   ConnectionStatuses,
   ConnectionManagerConnectOptions,
+  DeviceConnectionStatus,
+  DeviceConnectionStatuses,
 } from "./connection/BaseConnectionManager.ts";
 export {
-  ConnectionMessageType,
+  type ConnectionMessageType,
   ConnectionMessageTypes,
-  ConnectionEventType,
+  type ConnectionEventType,
   ConnectionEventTypes,
-  TxRxMessageType,
+  type TxRxMessageType,
   TxRxMessageTypes,
-  ConnectionStatus,
+  TxRxMessageGroups,
+  type ConnectionStatus,
   ConnectionStatuses,
-  ConnectionManagerConnectOptions,
+  type ConnectionManagerConnectOptions,
+  type DeviceConnectionStatus,
+  DeviceConnectionStatuses,
 };
 
 import { default as BluetoothConnectionManager } from "./connection/bluetooth/BluetoothConnectionManager.ts";
@@ -717,13 +846,24 @@ import {
   FirmwareUploadOptions,
 } from "./firmware/FirmwareManager.ts";
 export {
-  FirmwareStatus,
+  type FirmwareStatus,
   FirmwareStatuses,
-  FirmwareImage,
-  FirmwareUpdateType,
+  type FirmwareImage,
+  type FirmwareUpdateType,
   FirmwareUpdateTypes,
-  FirmwareUploadOptions,
+  type FirmwareUploadOptions,
 };
+
+// the OTA channel (ESP32 firmware updates): see firmware-update-protocol.md
+import {
+  OtaInfo,
+  OtaStatus,
+  OtaStatuses,
+  OtaError,
+  OtaErrors,
+  OtaChannelVersion,
+} from "./firmware/ota/Ota.ts";
+export { type OtaInfo, type OtaStatus, OtaStatuses, type OtaError, OtaErrors, OtaChannelVersion };
 
 import {
   DfuType,
@@ -751,47 +891,35 @@ export {
   parseEspAppImage,
   isEspAppImage,
   extractEspAppImage,
-  EspAppImageInfo,
-  ExtractedEspAppImage,
+  type EspAppImageInfo,
+  type ExtractedEspAppImage,
 };
 export {
-  DfuType,
+  type DfuType,
   DfuTypes,
-  DfuImage,
-  DfuImageType,
-  DfuPackage,
-  DfuProgress,
-  DfuTransport,
+  type DfuImage,
+  type DfuImageType,
+  type DfuPackage,
+  type DfuProgress,
+  type DfuTransport,
   parseDfuPackage,
   isZip,
   uploadDfuFirmware,
-  UploadDfuFirmwareOptions,
+  type UploadDfuFirmwareOptions,
   WebBluetoothDfuTransport,
 };
-/** NODE_START */
-import { default as NobleDfuTransport } from "./firmware/dfu/NobleDfuTransport.ts";
-export { NobleDfuTransport };
-/** NODE_END */
 
 import {
   ConnectionManager,
   ConnectionManagers,
 } from "./connection/ConnectionManager.ts";
-export { ConnectionManager, ConnectionManagers };
+export { type ConnectionManager, ConnectionManagers };
 
 import {
   default as DiscoveredDevice,
   DiscoveredDeviceMetadata,
 } from "./scanner/DiscoveredDevice.ts";
-export { DiscoveredDevice, DiscoveredDeviceMetadata };
-
-/** NODE_START */
-import { default as WebSocketServer } from "./server/websocket/WebSocketServer.ts";
-import { default as UDPServer } from "./server/udp/UDPServer.ts";
-
-export { WebSocketServer };
-export { UDPServer };
-/** NODE_END */
+export { DiscoveredDevice, type DiscoveredDeviceMetadata };
 
 import {
   Server,
@@ -805,27 +933,22 @@ import {
   BoundServerEventListeners,
 } from "./server/Server.ts";
 export {
-  Server,
+  type Server,
   Servers,
-  ServerClient,
-  ServerEvent,
-  ServerEventDispatcher,
-  ServerEventDispatcherTypes,
-  ServerEventListenerMap,
-  ServerEventMap,
-  BoundServerEventListeners,
+  type ServerClient,
+  type ServerEvent,
+  type ServerEventDispatcher,
+  type ServerEventDispatcherTypes,
+  type ServerEventListenerMap,
+  type ServerEventMap,
+  type BoundServerEventListeners,
 };
 
 import { Client, Clients } from "./server/Client.ts";
-export { Client, Clients };
-
-/** BROWSER_START */
-import { default as WebSocketClient } from "./server/websocket/WebSocketClient.ts";
-export { WebSocketClient };
-/** BROWSER_END */
+export { type Client, Clients };
 
 import { default as RangeHelper, Range } from "./utils/RangeHelper.ts";
-export { RangeHelper, Range };
+export { RangeHelper, type Range };
 
 import { default as RangeHelper2 } from "./utils/RangeHelper2.ts";
 export { RangeHelper2 };

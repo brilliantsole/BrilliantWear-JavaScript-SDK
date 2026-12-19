@@ -1,4 +1,5 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import { PressureCalibration } from "../utils/pressure-calibration.js";
 window.BW = BW;
 //BW.setAllConsoleLevelFlags({ log: true });
 
@@ -267,11 +268,33 @@ devicePair.addEventListener("isConnected", () => {
 });
 togglePressureMotionAutoRangeButton.addEventListener("click", () => {
   pressureMotionAutoRange = !pressureMotionAutoRange;
-  devicePair.setPressureMotionAutoRange(pressureMotionAutoRange);
+  devicePair.sides.forEach((side) =>
+    getCalibration(side)?.setMotionAutoRange(pressureMotionAutoRange),
+  );
   togglePressureMotionAutoRangeButton.innerText = pressureMotionAutoRange
     ? "disable pressureMotion autoRange"
     : "enable pressureMotion autoRange";
 });
+// each insole's center of pressure from its orientation, and a model trained on it (see utils/pressure-calibration.js)
+/** @type {Object.<string, PressureCalibration>} */
+const calibrations = {};
+/** the latest centers from each side's calibration */
+const calibrationCenters = {};
+/** the side's calibration, for its current device (made again for a new device) */
+const getCalibration = (side) => {
+  const device = devicePair[side];
+  if (!device) return;
+  if (calibrations[side]?.device != device) {
+    const calibration = new PressureCalibration(device);
+    calibration.setMotionAutoRange(pressureMotionAutoRange);
+    calibration.addEventListener("center", (event) => {
+      const { motionCenter, calibratedCenter } = event.detail;
+      calibrationCenters[side] = { motionCenter, calibratedCenter };
+    });
+    calibrations[side] = calibration;
+  }
+  return calibrations[side];
+};
 // PRESSURE END
 
 // GAME ROTATION START
@@ -743,7 +766,8 @@ devicePair.addEventListener("pressure", (event) => {
   };
 
   BW.Sides.forEach((side) => {
-    const { normalizedCenter, motionCenter, calibratedCenter } = sides[side];
+    const { normalizedCenter } = sides[side];
+    const { motionCenter, calibratedCenter } = calibrationCenters[side] ?? {};
     normalizedCenters[side] =
       calibratedCenter ?? motionCenter ?? normalizedCenter;
   });
@@ -790,7 +814,8 @@ window.pedalsParams = pedalsParams;
 devicePair.addEventListener("devicePressure", (event) => {
   const { side, pressure } = event.message;
 
-  const { normalizedCenter, motionCenter, calibratedCenter } = pressure;
+  const { normalizedCenter } = pressure;
+  const { motionCenter, calibratedCenter } = calibrationCenters[side] ?? {};
   const center = calibratedCenter ?? motionCenter ?? normalizedCenter;
 
   let yaw = 0;
@@ -1730,7 +1755,7 @@ sendVrChatMessage({
 });
 // VRCHAT END
 
-// TF MODEL
+// CALIBRATION MODEL
 const getBasePressureCalibrationModelKey = (side) =>
   `bs.${side}.centerOfPressure.model`;
 const getPressureCalibrationModelIndexeddbKey = (side) =>
@@ -1740,7 +1765,8 @@ devicePair.addEventListener("deviceIsConnected", async (event) => {
   const { device, side } = event.message;
 
   if (device.isConnected) {
-    const isTensorFlowModelAvailable = await BW.isTensorFlowModelAvailable(
+    getCalibration(side);
+    const isTensorFlowModelAvailable = await PressureCalibration.isModelAvailable(
       getPressureCalibrationModelIndexeddbKey(side),
     );
     console.log({ isTensorFlowModelAvailable, side });
@@ -1764,12 +1790,12 @@ const loadPressureCalibratonModel = async () => {
     if (!devicePair[side]?.isConnected) {
       continue;
     }
-    const isTensorFlowModelAvailable = await BW.isTensorFlowModelAvailable(
+    const isTensorFlowModelAvailable = await PressureCalibration.isModelAvailable(
       getPressureCalibrationModelIndexeddbKey(side),
     );
     console.log({ isTensorFlowModelAvailable, side });
     if (isTensorFlowModelAvailable) {
-      const didLoad = await devicePair[side].loadPressureCalibrationModel(
+      const didLoad = await getCalibration(side)?.load(
         getPressureCalibrationModelIndexeddbKey(side),
       );
       console.log({ didLoad, side });

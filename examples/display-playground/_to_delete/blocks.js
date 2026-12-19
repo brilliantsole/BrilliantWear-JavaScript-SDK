@@ -647,7 +647,7 @@ function arcGeometry(p, state, radiusXKey, radiusYKey) {
   };
 }
 
-/** how a polygon's points are shifted for alignment (the canvas helper's rule: by its bounding box) */
+/** how a polygon's points are shifted for alignment (the display canvas's rule: by its bounding box) */
 function polygonShift(points, state) {
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
@@ -699,7 +699,7 @@ function cubicPoints([a, b, c, d]) {
 
 // THE SEQUENCE'S GEOMETRY
 // Where each block's shape is on the display. The style each block runs with comes from the SDK itself: the page runs
-// the sequence on a hidden display canvas helper and records its context state before and after every block (see
+// the sequence on a hidden display canvas and records its context state before and after every block (see
 // script.js), so the SDK's own rules (a sprite resetting the style, save/restore, reset style) are what's used here.
 // What's tracked here is only the coordinate frames: inside a sprite, blocks draw relative to its center.
 

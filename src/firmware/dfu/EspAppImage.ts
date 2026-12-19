@@ -1,3 +1,4 @@
+import { textDecoder } from "../../utils/Text.ts";
 /**
  * ESP32 app images (.pio/build/<env>/firmware.bin), as sent with the "fileTransfer" firmware update type.
  * Layout: esp_image_header_t (24 bytes), first segment header (8), then esp_app_desc_t (256).
@@ -39,7 +40,7 @@ export interface EspAppImageInfo {
 function readString(bytes: Uint8Array, offset: number, length: number) {
   const slice = bytes.subarray(offset, offset + length);
   const end = slice.indexOf(0);
-  return new TextDecoder().decode(end >= 0 ? slice.subarray(0, end) : slice);
+  return textDecoder.decode(end >= 0 ? slice.subarray(0, end) : slice);
 }
 
 /** returns undefined if it isn't an ESP32 app image (e.g. a merged or bootloader image, or a .zip) */

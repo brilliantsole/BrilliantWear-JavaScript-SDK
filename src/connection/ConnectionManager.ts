@@ -1,7 +1,4 @@
-/** NODE_START */
-import UDPConnectionManager from "./udp/UDPConnectionManager.ts";
-import NobleConnectionManager from "./bluetooth/NobleConnectionManager.ts";
-/** NODE_END */
+import { platformConnectionManagers } from "#platform/connectionManagers";
 
 import ClientConnectionManager from "./ClientConnectionManager.ts";
 import WebBluetoothConnectionManager from "./bluetooth/WebBluetoothConnectionManager.ts";
@@ -13,11 +10,8 @@ export const ConnectionManagers = [
   WebBluetoothConnectionManager,
   WebSocketConnectionManager,
   ClientConnectionManager,
-
-  /** NODE_START */
-  NobleConnectionManager,
-  UDPConnectionManager,
-  /** NODE_END */
+  // (Node: noble and UDP)
+  ...platformConnectionManagers,
 ] as const;
 
 export type ConnectionManager = InstanceType<

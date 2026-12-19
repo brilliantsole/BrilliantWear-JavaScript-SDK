@@ -1,9 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // BW.setConsoleLevelFlagsForType("DisplayManager", { log: false });
 // BW.setConsoleLevelFlagsForType("DeviceManager", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 // BW.setConsoleLevelFlagsForType("WebBluetoothConnectionManager", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
@@ -184,22 +184,22 @@ if (connectOnLoad) {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-const clearDisplayCanvasHelper = async () => {
-  await displayCanvasHelper.clearContext();
-  await displayCanvasHelper.clear();
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+const clearDisplayCanvas = async () => {
+  await displayCanvas.clearContext();
+  await displayCanvas.clear();
 };
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 // COLORS
@@ -210,7 +210,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -221,7 +221,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -237,8 +237,8 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -318,13 +318,13 @@ const createIframeContainer = (src) => {
     if (urlSelect.value == "none") {
       return;
     }
-    await clearDisplayCanvasHelper();
+    await clearDisplayCanvas();
     iframe.src = urlSelect.value;
   });
 
   const urlGo = async () => {
     console.log("urlGo");
-    await clearDisplayCanvasHelper();
+    await clearDisplayCanvas();
     iframe.src = urlInput.value;
   };
   const urlGoButton = iframeContainer.querySelector(".urlGo");
@@ -333,7 +333,7 @@ const createIframeContainer = (src) => {
   const urlRefresh = async () => {
     console.log("urlRefresh");
     // iframe.contentWindow.location.reload();
-    await clearDisplayCanvasHelper();
+    await clearDisplayCanvas();
     iframe.src = iframe.src;
   };
   const urlRefreshButton = iframeContainer.querySelector(".urlRefresh");
@@ -438,7 +438,7 @@ const generateSpriteSheet = (name, length) => {
       ],
     });
   }
-  displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+  displayCanvas.uploadSpriteSheet(spriteSheet);
 };
 // generateSpriteSheet("test", 50);
 // generateSpriteSheet("test2", 100);

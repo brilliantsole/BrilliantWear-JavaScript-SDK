@@ -16,15 +16,17 @@ export function getInterpolation(
 }
 
 export const Uint16Max = 2 ** 16;
-export const Int16Max = 2 ** 15;
-export const Int16Min = -(2 ** 15) - 1;
+export const Int16Max = 2 ** 15 - 1;
+export const Int16Min = -(2 ** 15);
 
 function removeLower2Bytes(number: number) {
   const lower2Bytes = number % Uint16Max;
   return number - lower2Bytes;
 }
 
-const timestampThreshold = 60_000;
+// the low 16 bits of a ms timestamp can only tell apart times within half their range of each other (±32.8s), so
+// past that the reading is taken to be from the next or previous wraparound
+const timestampThreshold = Uint16Max / 2;
 
 export function parseTimestamp(
   dataView: DataView<ArrayBuffer>,

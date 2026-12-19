@@ -1,13 +1,13 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
 // BW.setConsoleLevelFlagsForType("Device", { log: true });
 
 BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 window.BW = BW;
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
@@ -158,16 +158,16 @@ toggleGlassesConnectionButton.addEventListener("click", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 deviceStores.glasses.addListener((device) => {
-  displayCanvasHelper.device = device;
+  displayCanvas.device = device;
 });
 
 // COLORS
@@ -178,7 +178,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -189,7 +189,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -204,8 +204,8 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -218,10 +218,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -233,7 +233,7 @@ const draw = async () => {
   if (!didLoad) {
     return;
   }
-  if (!displayCanvasHelper.isReady) {
+  if (!displayCanvas.isReady) {
     console.log("not ready yet");
     return;
   }
@@ -245,13 +245,13 @@ const draw = async () => {
   }
   isDrawing = true;
 
-  displayCanvasHelper.setColor(1, "white");
-  displayCanvasHelper.setColor(intersectingColorIndex, "lightgreen");
-  displayCanvasHelper.setColor(draggingColorIndex, "green");
-  displayCanvasHelper.setColor(boxColorIndex, "#00BFFF");
-  displayCanvasHelper.selectFillColor(1);
-  displayCanvasHelper.setSegmentRadius(2);
-  displayCanvasHelper.resetAlignment();
+  displayCanvas.setColor(1, "white");
+  displayCanvas.setColor(intersectingColorIndex, "lightgreen");
+  displayCanvas.setColor(draggingColorIndex, "green");
+  displayCanvas.setColor(boxColorIndex, "#00BFFF");
+  displayCanvas.selectFillColor(1);
+  displayCanvas.setSegmentRadius(2);
+  displayCanvas.resetAlignment();
 
   switch (mode) {
     case "scene":
@@ -261,10 +261,10 @@ const draw = async () => {
       await drawScene(punchScene);
       break;
     case "glove":
-      displayCanvasHelper.selectFillColor(1);
-      // displayCanvasHelper.setSegmentRadius(2);
+      displayCanvas.selectFillColor(1);
+      // displayCanvas.setSegmentRadius(2);
       await drawScene(gloveScene, (entity) => entity.nodeName == "A-PLANE");
-      displayCanvasHelper.selectFillColor(
+      displayCanvas.selectFillColor(
         draggingEntity
           ? draggingColorIndex
           : intersecting
@@ -285,7 +285,7 @@ const draw = async () => {
       break;
   }
 
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
@@ -362,17 +362,17 @@ const drawScene = async (scene, filterCallback) => {
         { type: "drawWireframe", wireframe },
       ],
     };
-    await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-    displayCanvasHelper.selectSpriteSheet("scene");
-    displayCanvasHelper.selectSpriteColor(1, 1);
-    displayCanvasHelper.drawSprite(640 / 2, 400 / 2, "wireframe");
+    await displayCanvas.uploadSpriteSheet(spriteSheet);
+    displayCanvas.selectSpriteSheet("scene");
+    displayCanvas.selectSpriteColor(1, 1);
+    displayCanvas.drawSprite(640 / 2, 400 / 2, "wireframe");
   } else {
-    displayCanvasHelper.drawWireframe(wireframe);
+    displayCanvas.drawWireframe(wireframe);
   }
 };
 window.drawScene = drawScene;
 function getWireframeEdges(entity) {
-  const canvas = displayCanvasHelper.canvas;
+  const canvas = displayCanvas.canvas;
   const mesh = entity.getObject3D("mesh");
   if (!mesh || !mesh.geometry) return { points: [], edges: [] };
 
@@ -428,7 +428,7 @@ function getWireframeEdges(entity) {
   return { points, edges };
 }
 function getWireframeCulled(entity) {
-  const canvas = displayCanvasHelper.canvas;
+  const canvas = displayCanvas.canvas;
   const mesh = entity.getObject3D("mesh");
   if (!mesh || !mesh.geometry) return { points: [], edges: [] };
 
@@ -586,8 +586,8 @@ glovesIframe.addEventListener("load", () => {
 
   window.glovesScene = gloveScene;
   window.gloveIframe = gloveIframe;
-  gloveIframe.parentElement.style.width = displayCanvasHelper.width;
-  gloveIframe.parentElement.style.height = displayCanvasHelper.height;
+  gloveIframe.parentElement.style.width = displayCanvas.width;
+  gloveIframe.parentElement.style.height = displayCanvas.height;
   gloveIframe.parentElement.style.margin = "0";
   gloveIframe.style.width = "100%";
   gloveIframe.style.height = "100%";
@@ -601,7 +601,7 @@ window.movementRange = { min: 0, max: 0.05 };
 let isBouncing = false;
 window.bounceScaleRange = { min: 0.5, max: 1.4 };
 const drawGloveCursor = async () => {
-  await displayCanvasHelper.saveContext();
+  await displayCanvas.saveContext();
 
   const fillCircle = isCursorDown;
   let lineColorIndex = 1;
@@ -610,11 +610,11 @@ const drawGloveCursor = async () => {
   } else if (intersecting) {
     lineColorIndex = intersectingColorIndex;
   }
-  await displayCanvasHelper.selectLineColor(lineColorIndex);
-  await displayCanvasHelper.selectFillColor(1);
+  await displayCanvas.selectLineColor(lineColorIndex);
+  await displayCanvas.selectFillColor(1);
   if (fillCircle) {
   } else {
-    await displayCanvasHelper.setIgnoreFill(true);
+    await displayCanvas.setIgnoreFill(true);
   }
 
   interpolatedGloveCursorPosition.lerpVectors(
@@ -646,8 +646,8 @@ const drawGloveCursor = async () => {
   let x = interpolatedGloveCursorPosition.x;
   let y = interpolatedGloveCursorPosition.y;
 
-  x *= displayCanvasHelper.width;
-  y *= displayCanvasHelper.height;
+  x *= displayCanvas.width;
+  y *= displayCanvas.height;
 
   const cursorRadius = isCursorDown ? 8 : 10;
   let radiusX = cursorRadius;
@@ -690,15 +690,15 @@ const drawGloveCursor = async () => {
     radiusY *= bounceScalarY;
   }
 
-  await displayCanvasHelper.setLineWidth(4);
+  await displayCanvas.setLineWidth(4);
   if (!isBouncing) {
     radiusX *= scaleX;
     radiusY *= scaleY;
-    await displayCanvasHelper.setRotation(rotation, true);
+    await displayCanvas.setRotation(rotation, true);
   }
-  await displayCanvasHelper.drawEllipse(x, y, radiusX, radiusY);
+  await displayCanvas.drawEllipse(x, y, radiusX, radiusY);
 
-  await displayCanvasHelper.restoreContext();
+  await displayCanvas.restoreContext();
 };
 
 // CAMERA
@@ -786,7 +786,7 @@ const selectCameraInput = async (deviceId) => {
     cameraStream = await navigator.mediaDevices.getUserMedia({
       video: {
         deviceId: { exact: deviceId },
-        aspectRatio: displayCanvasHelper.aspectRatio,
+        aspectRatio: displayCanvas.aspectRatio,
       },
     });
 
@@ -1006,14 +1006,14 @@ const drawHand = async () => {
       if (mirrorCamera) {
         x = 1 - x;
       }
-      x *= displayCanvasHelper.width;
-      y *= displayCanvasHelper.height;
+      x *= displayCanvas.width;
+      y *= displayCanvas.height;
       wireframe.points.push({ x, y });
     });
     HAND_CONNECTIONS.forEach(([startIndex, endIndex]) => {
       wireframe.edges.push({ startIndex, endIndex });
     });
-    await displayCanvasHelper.drawWireframe(wireframe);
+    await displayCanvas.drawWireframe(wireframe);
   }
 };
 
@@ -1181,8 +1181,8 @@ const drawFace = async () => {
       if (mirrorCamera) {
         x = 1 - x;
       }
-      x *= displayCanvasHelper.width;
-      y *= displayCanvasHelper.height;
+      x *= displayCanvas.width;
+      y *= displayCanvas.height;
       wireframe.points.push({ x, y });
     });
     addEdgesToWireframe(wireframe, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, 7);
@@ -1205,7 +1205,7 @@ const drawFace = async () => {
     wireframe.edges.pop();
 
     console.log("face wireframe", wireframe);
-    await displayCanvasHelper.drawWireframe(wireframe);
+    await displayCanvas.drawWireframe(wireframe);
   }
 };
 
@@ -1249,14 +1249,14 @@ const drawPose = async () => {
       if (mirrorCamera) {
         x = 1 - x;
       }
-      x *= displayCanvasHelper.width;
-      y *= displayCanvasHelper.height;
+      x *= displayCanvas.width;
+      y *= displayCanvas.height;
       wireframe.points.push({ x, y });
     });
     PoseLandmarker.POSE_CONNECTIONS.forEach(({ start, end }) => {
       wireframe.edges.push({ startIndex: start, endIndex: end });
     });
-    await displayCanvasHelper.drawWireframe(wireframe);
+    await displayCanvas.drawWireframe(wireframe);
   }
 };
 
@@ -1338,13 +1338,13 @@ const setAutoDraw = (newAutoDraw) => {
   }
 };
 
-displayCanvasHelper.addEventListener("deviceConnected", () => {
+displayCanvas.addEventListener("deviceConnected", () => {
   console.log("device - gonna draw");
   setAutoDraw(true);
   draw();
 });
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   if (isWaitingToRedraw || autoDraw) {
     isWaitingToRedraw = false;

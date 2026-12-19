@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 window.BW = BW;
 console.log({ BW });
 //BW.setAllConsoleLevelFlags({ log: true });
@@ -335,16 +340,20 @@ const onDevice = () => {
     const updateInput = () => {
       const value = device.cameraConfiguration[cameraConfigurationType];
       span.innerText = value;
-      input.value = value;
+      input.value = getCameraConfigurationInputValue(
+        device,
+        cameraConfigurationType,
+      );
     };
 
     const updateRange = () => {
       if (!device.hasCamera) {
         return;
       }
-      const range = device.cameraConfigurationRanges[cameraConfigurationType];
+      const range = getCameraConfigurationRange(device, cameraConfigurationType);
       input.min = range.min;
       input.max = range.max;
+      input.step = range.step;
     };
     device.addEventListener("connected", () => {
       updateRange();
@@ -368,9 +377,13 @@ const onDevice = () => {
     });
 
     input.addEventListener("change", () => {
-      const value = Number(input.value);
+      const value = parseCameraConfigurationValue(
+        device,
+        cameraConfigurationType,
+        input.value,
+      );
       // console.log(`updating ${cameraConfigurationType} to ${value}`);
-      device.setCameraConfiguration({
+      device.setNormalizedCameraConfiguration({
         [cameraConfigurationType]: value,
       });
       if (takePictureAfterUpdate) {
@@ -403,7 +416,7 @@ const onDevice = () => {
         return;
       }
 
-      device.setCameraConfiguration(config);
+      device.setNormalizedCameraConfiguration(config);
 
       if (takePictureAfterUpdate) {
         device.addEventListener(
@@ -423,9 +436,7 @@ const onDevice = () => {
       .replace("#", "")
       .match(/.{1,2}/g)
       .map((value) => Number(`0x${value}`))
-      .map((value) => value / 255)
-      .map((value) => value * device.cameraConfigurationRanges.blueGain.max)
-      .map((value) => Math.round(value));
+      .map((value) => value / 255);
 
     updateWhiteBalance({ redGain, greenGain, blueGain });
   });
@@ -436,13 +447,12 @@ const onDevice = () => {
     cameraWhiteBalanceInput.disabled =
       !device.isConnected || !device.hasCamera || device.cameraStatus != "idle";
 
-    const { redGain, blueGain, greenGain } = device.cameraConfiguration;
+    const { redGain, blueGain, greenGain } = device.normalizedCameraConfiguration;
 
-    cameraWhiteBalanceInput.value = `#${[redGain, blueGain, greenGain]
-      .map((value) => value / device.cameraConfigurationRanges.redGain.max)
+    cameraWhiteBalanceInput.value = `#${[redGain, greenGain, blueGain]
       .map((value) => value * 255)
       .map((value) => Math.round(value))
-      .map((value) => value.toString(16))
+      .map((value) => value.toString(16).padStart(2, "0"))
       .join("")}`;
   };
   device.addEventListener("connected", () => {

@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 window.BW = BW;
 
@@ -463,8 +463,8 @@ function setupSensor({
  * @param {import("three").CanvasTexture<HTMLCanvasElement>?} texture
  */
 function setupCanvas(device, canvas, aspectRatio, texture) {
-  const trackpadInformation = device.trackpadsInformation[0];
-  const { width, height } = trackpadInformation.actualSize;
+  // (the size in mm of trackpad 0)
+  const { width, height } = device.sensorSizes.get("trackpadTouches")[0];
   aspectRatio = aspectRatio ?? width / height;
   canvas.width = canvas.height * aspectRatio;
 
@@ -1191,7 +1191,7 @@ const tapToToggleMicrophone = false;
 onRingDeviceIsConnected((device, isConnected) => {
   toggleMicrophoneRecordingButton.disabled = !isConnected;
   if (isConnected) {
-    device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "4" });
+    device.setMicrophoneConfiguration({ sampleRate: 16000, compression: "adpcm" });
     device.addEventListener(
       "microphoneRecording",
       (event) => {

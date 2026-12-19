@@ -30,6 +30,7 @@ import {
   Singleton,
 } from "./utils/TypeScriptUtils.ts";
 import { serviceUUIDs } from "./connection/bluetooth/bluetoothUUIDs.ts";
+import { WifiAccessPointIpAddress } from "./WifiManager.ts";
 
 const _console = createConsole("DeviceManager", { log: false });
 
@@ -39,7 +40,8 @@ export interface LocalStorageDeviceInformation {
   name: string;
   bluetoothId: string;
   ipAddress?: string;
-  isWifiSecure?: boolean;
+  /** when the device has Wi-Fi (see device.wifiHostname) */
+  wifiHostname?: string;
 }
 
 export interface LocalStorageConfiguration {
@@ -142,6 +144,7 @@ class DeviceManager {
     getName: this.#onDeviceName.bind(this),
     notConnected: this.#onDeviceNotConnected.bind(this),
     connected: this.#onDeviceConnected.bind(this),
+    incompatible: this.#onDeviceIncompatible.bind(this),
     [wildcardEventType]: this.#onDeviceEvent.bind(this),
   };
   private _onDevice(device: Device) {
@@ -269,6 +272,75 @@ class DeviceManager {
     this.#localStorageConfiguration!.devices[deviceInformationIndex].name =
       device.name;
     this.#SaveToLocalStorage();
+  }
+
+  // WI-FI
+  /**
+   * the addresses connectViaWifi tries by default: the hostnames of the devices with Wi-Fi this browser has connected
+   * to over Bluetooth (most recent last), then the access point address (192.168.4.1)
+   */
+  get wifiAddresses() {
+    const hostnames =
+      this.#localStorageConfiguration?.devices
+        .map((deviceInformation) => deviceInformation.wifiHostname)
+        .filter((hostname) => typeof hostname == "string")
+        .reverse() ?? [];
+    return [...new Set([...hostnames, WifiAccessPointIpAddress])];
+  }
+  /**
+   * connects over Wi-Fi to the device at the first of `addresses` (IP addresses or ".local" hostnames) that answers,
+   * trying them one at a time, and resolves to that device - or to undefined when none answers (each gets `timeout` ms).
+   * A device on other firmware resolves too, with connectionStatus "incompatible" (only its firmware can be updated).
+   *
+   * With no addresses, it tries wifiAddresses: the devices this browser has connected to over Bluetooth, then the
+   * access point address.
+   *
+   * _Browsers can't search the network, so only these addresses are tried. From a page served over https, Chrome asks
+   * for local network access first; other browsers only allow it from pages served over http, or from localhost_
+   */
+  async connectViaWifi(
+    addresses: string | string[] = this.wifiAddresses,
+    { timeout = 3000 }: { timeout?: number } = {},
+  ): Promise<Device | undefined> {
+    if (typeof addresses == "string") {
+      addresses = [addresses];
+    }
+    for (const address of addresses) {
+      const existingDevice = this.connectedDevices.find(
+        (device) =>
+          device.connectionType == "webSocket" &&
+          (device.connectionManager as { ipAddress?: string } | undefined)
+            ?.ipAddress == address,
+      );
+      if (existingDevice) {
+        return existingDevice;
+      }
+
+      _console.log(`trying "${address}"...`);
+      const device = new Device();
+      const abortController = new AbortController();
+      const { signal } = abortController;
+      const didReach = await Promise.race([
+        device
+          .connect({ type: "webSocket", ipAddress: address })
+          .then(() => device.connectionStatus == "connected" || device.connectionStatus == "incompatible")
+          .catch(() => false),
+        device.waitForEvent("notConnected", { signal }).then(() => false),
+        wait(timeout, signal).then(() => false),
+      ]);
+      abortController.abort();
+      if (didReach) {
+        _console.log(`found a device at "${address}"`);
+        return device;
+      }
+      _console.log(`no device at "${address}"`);
+      try {
+        await device.disconnect();
+      } catch (error) {
+        _console.log(error);
+      }
+    }
+    return undefined;
   }
 
   // AVAILABLE DEVICES
@@ -497,6 +569,23 @@ class DeviceManager {
     const { target: device } = deviceEvent;
     this.#onDeviceIsConnected(device);
   }
+  /** (an incompatible device isn't connected, but is available, so its firmware can be updated) */
+  #onDeviceIncompatible(deviceEvent: DeviceEventMap["incompatible"]) {
+    const { target: device } = deviceEvent;
+    const existingAvailableDevice = this.availableDevices.find(
+      (_device) =>
+        _device != device && _device.bluetoothId == device.bluetoothId,
+    );
+    if (existingAvailableDevice) {
+      this.#availableDevices[
+        this.#availableDevices.indexOf(existingAvailableDevice)
+      ] = device;
+      this.#dispatchEvent("availableDevice", { device });
+      this.#dispatchAvailableDevices();
+    } else {
+      this.#pushAvailableDevice(device);
+    }
+  }
   #onDeviceIsConnected(device: Device) {
     if (device.isConnected) {
       if (!this.#connectedDevices.includes(device)) {
@@ -513,7 +602,7 @@ class DeviceManager {
             bluetoothId: device.bluetoothId!,
             id: device.id,
             ipAddress: device.ipAddress,
-            isWifiSecure: device.isWifiSecure,
+            wifiHostname: device.wifiHostname,
           };
           const deviceInformationIndex =
             this.#localStorageConfiguration!.devices.findIndex(

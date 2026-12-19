@@ -4,8 +4,16 @@
     <meta charset="utf-8" />
     <title>Connection | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
     <link rel="stylesheet" href="./style.css" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
   </head>
   <body>
@@ -16,10 +24,11 @@
       bottom, with timings.
     </p>
     <p class="note" id="httpsNote" hidden>
-      This page is served over https: browsers block <code>ws://</code> from
-      https pages, so Wi-Fi only works with <code>wss://</code> (tick wss, and
-      the device has to serve wss). Serve this page over http (eg localhost) to
-      test <code>ws://</code>.
+      This page is served over https. Devices serve plain <code>ws://</code>:
+      Chrome allows it to local addresses (an IP address or a
+      <code>.local</code> name) after asking for local network access, but
+      other browsers block it. Serve this page over http (eg localhost) to test
+      Wi-Fi in those.
     </p>
 
     <section>
@@ -31,12 +40,17 @@
       </div>
       <div class="row">
         <label
-          >Wi-Fi IP address
-          <input id="ipAddress" type="text" placeholder="192.168.1.50" />
+          >Wi-Fi address
+          <input id="ipAddress" type="text" placeholder="192.168.1.50 or brilliantsole-….local" size="30" />
         </label>
-        <label title="isWifiSecure: wss:// instead of ws://"><input id="isWifiSecure" type="checkbox" /> wss</label>
         <button id="addWifi">Connect over Wi-Fi</button>
+        <button id="findWifi">Find on Wi-Fi</button>
       </div>
+      <p class="note">
+        Find on Wi-Fi tries the devices this browser has connected to over Bluetooth (by their .local name), then
+        192.168.4.1 (a device in access point mode, once you've joined its network). Browsers can't search the network
+        for new devices. From an https page Chrome asks for local network access; other browsers need this page on http.
+      </p>
     </section>
 
     <section>
@@ -93,7 +107,6 @@
           <label
             >IP <input data-ip type="text" placeholder="from the device" size="14"
           /></label>
-          <label title="isWifiSecure: wss:// instead of ws:// (starts as what the device says it serves)"><input data-secure type="checkbox" /> wss</label>
         </div>
         <div class="row">
           <label

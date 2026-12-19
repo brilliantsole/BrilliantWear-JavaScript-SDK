@@ -34,6 +34,14 @@
 
     <script src="edge-impulse-standalone.js"></script>
     <script src="run-impulse.js"></script>
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script src="./script.js" type="module"></script>
     <script>
       (async () => {

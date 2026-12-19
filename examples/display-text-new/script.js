@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // A minimal text example: turn a font into sprite sheets, upload them, and draw text in a drawCallback. Works the
@@ -23,9 +23,9 @@ device.addEventListener("connectionStatus", () => {
 });
 
 // DISPLAY
-// The canvas helper previews the display on a <canvas> and forwards everything to the device once connected.
+// The display canvas previews the display on a <canvas> and forwards everything to the device once connected.
 
-const display = new BW.DisplayCanvasHelper();
+const display = new BW.DisplayCanvas();
 display.canvas = document.getElementById("display");
 display.simulatedLatency = "frame"; // without a device, behave roughly like one
 window.display = display;
@@ -240,7 +240,7 @@ const uploadSheet = async (sheet) => {
   if (device) {
     // timed from sending it to the device having loaded it (so decompressing on the device counts too)
     try {
-      recordUpload(sheet, performance.now() - start, device.isFileTransferCompressed);
+      recordUpload(sheet, performance.now() - start, device.fileTransferConfiguration?.compression == "lz4");
     } catch (error) {
       console.error("couldn't record the upload", error); // (the upload itself went fine: carry on)
     }
@@ -410,7 +410,14 @@ const fontSelect = document.getElementById("font");
 const addFont = async (arrayBuffer, label) => {
   setStatus(`parsing ${label}`);
   await nextFrame();
-  const font = await BW.parseFont(arrayBuffer);
+  let font;
+  try {
+    font = await BW.parseFont(arrayBuffer);
+  } catch (error) {
+    console.error(`couldn't parse ${label}`, error);
+    setStatus(`couldn't parse ${label}: ${error.message}`);
+    return;
+  }
   const name = font.getEnglishName("fullName");
   if (!fonts[name]) {
     fontSelect.appendChild(new Option(name));
@@ -598,8 +605,8 @@ const recordUpload = (sheet, ms, isCompressed) => {
 const renderUploads = () => {
   const device = display.device?.isConnected ? display.device : undefined;
   // (an SDK build from before compressFiles was on Device can't turn compression on and off)
-  const canToggleCompression = device && "compressibleFileTypes" in device;
-  const acceptsCompressed = canToggleCompression && device.compressibleFileTypes.includes("spriteSheet");
+  const canToggleCompression = device && "fileTypeCompressions" in device;
+  const acceptsCompressed = canToggleCompression && Boolean(device.fileTypeCompressions.spriteSheet?.includes("lz4"));
   uploadsNote.innerText = !device
     ? "Connect a device to time uploads."
     : !canToggleCompression

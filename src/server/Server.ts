@@ -4,47 +4,14 @@ import {
   ServerType,
 } from "./BaseServer.ts";
 
-/** NODE_START */
-import { default as UDPServer, UDPServerClient } from "./udp/UDPServer.ts";
-import {
-  default as WebSocketServer,
-  WebSocketServerClient,
-} from "./websocket/WebSocketServer.ts";
-/** NODE_END */
+import { platformServers, type PlatformServerClient } from "#platform/servers";
 
-/** BROWSER_START */
-import { WindowServer, WindowServerClient } from "./window/WindowServer.ts";
-import {
-  BroadcastServer,
-  BroadcastServerClient,
-} from "./broadcast/BroadcastServer.ts";
-/** BROWSER_END */
-
-export const Servers = [
-  /** BROWSER_START */
-  WindowServer,
-  BroadcastServer,
-  /** BROWSER_END */
-
-  /** NODE_START */
-  WebSocketServer,
-  UDPServer,
-  /** NODE_END */
-] as const;
+// (browsers: for other pages and tabs. Node: over WebSockets and UDP)
+export const Servers = [...platformServers] as const;
 
 export type Server = InstanceType<NonNullable<(typeof Servers)[number]>>;
 
-export type ServerClient =
-  /** BROWSER_START */
-  | WindowServerClient
-  | BroadcastServerClient
-  /** BROWSER_END */
-
-  /** NODE_START */
-  | WebSocketServerClient
-  | UDPServerClient
-  /** NODE_END */
-  | never;
+export type ServerClient = PlatformServerClient;
 
 export type ServerEventMessages = BaseServerEventMessages<ServerClient>;
 

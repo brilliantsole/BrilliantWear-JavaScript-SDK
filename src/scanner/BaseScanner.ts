@@ -248,7 +248,6 @@ abstract class BaseScanner {
 
     let deviceType: DeviceType | undefined;
     let ipAddress: string | undefined;
-    let isWifiSecure: boolean | undefined;
 
     _console.log("_parseAdvertisement", dataView);
     if (dataView.byteLength >= 3) {
@@ -260,12 +259,7 @@ abstract class BaseScanner {
       ipAddress = new Uint8Array(dataView.buffer.slice(3, 3 + 4)).join(".");
       _console.log({ ipAddress });
     }
-    if (dataView.byteLength >= 3 + 4 + 1) {
-      isWifiSecure = dataView.getUint8(3 + 4) != 0;
-      _console.log({ isWifiSecure });
-    }
-
-    return { deviceType, ipAddress, isWifiSecure };
+    return { deviceType, ipAddress };
   }
   protected _onDiscoveredDevice(
     discoveredDeviceMetadata: DiscoveredDeviceMetadata,
@@ -379,12 +373,11 @@ abstract class BaseScanner {
       device.connectionManager = this._createConnectionManager(bluetoothId);
     }
 
-    const { ipAddress, isWifiSecure } = this.discoveredDevices[bluetoothId];
+    const { ipAddress } = this.discoveredDevices[bluetoothId];
     if (connectionType && connectionType != this.connectionType && ipAddress) {
       await device.connect({
         type: connectionType,
         ipAddress,
-        isWifiSecure,
         reconnect: true,
       });
     } else {

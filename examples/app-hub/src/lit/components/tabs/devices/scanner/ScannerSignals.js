@@ -8,7 +8,7 @@ export const isScanningSignal = signal(false);
 /** @type {import("@lit-labs/signals").Signal.State<Boolean>} */
 export const isScanningAvailableSignal = signal(false);
 
-/** @typedef {import("../../../../../../../../build/brilliantwear.module.js").BaseScanner} Scanner */
+/** @typedef {import("brilliantwear").BaseScanner} Scanner */
 
 /** @type {AbortController?} */
 let scannerAbortController;

@@ -23,16 +23,20 @@ class WindowServer extends BaseServer<WindowServerClient> {
 
   static readonly shared: WindowServer;
 
-  protected _init() {
-    // _console.log("_init");
-    addEventListeners(
-      WindowManagerServer,
-      this.#boundWindowManagerServerEventListeners,
-    );
-  }
-
   constructor() {
     super();
+
+    WindowManagerServer._setServer({
+      addEventListeners: () =>
+        addEventListeners(
+          WindowManagerServer,
+          this.#boundWindowManagerServerEventListeners,
+        ),
+      parseClientMessage: (client, dataView) =>
+        this.parseClientMessage(client, dataView),
+      sendClientContext: (clientContext) =>
+        this.sendClientContext(clientContext),
+    });
 
     this.clearSensorConfigurationsWhenNoClients = false; // may set to true if purely a headless hub
   }

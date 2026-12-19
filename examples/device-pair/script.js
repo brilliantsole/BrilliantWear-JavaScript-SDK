@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
 //BW.setAllConsoleLevelFlags({ log: true });
@@ -217,8 +217,6 @@ devicePair.sides.forEach((side) => {
         scaledSum: pressure.scaledSum,
         normalizedCenter: pressure.normalizedCenter,
         normalizedSum: pressure.normalizedSum,
-        motionCenter: pressure.motionCenter,
-        calibratedCenter: pressure.calibratedCenter,
       },
       (key, value) => value?.toFixed?.(3) || value,
       2,

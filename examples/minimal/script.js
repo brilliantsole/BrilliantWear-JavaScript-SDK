@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 const device = new BW.Device();
 const toggleConnectionButton = document.getElementById("toggleConnection");

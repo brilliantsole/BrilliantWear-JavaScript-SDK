@@ -12,7 +12,7 @@ import "https://ka-f.webawesome.com/webawesome@3.12.0/components/input/input.js"
 import { createActiveTabContextConsumer } from "../../../contexts/activeTabContext.js";
 import { createLayersContextConsumer } from "../../../contexts/layersContext.js";
 
-/** @typedef {import("../../../../../../../build/brilliantwear.module.js").WindowManagerServerClient} WindowManagerServerClient */
+/** @typedef {import("brilliantwear").WindowManagerServerClient} WindowManagerServerClient */
 
 class Layer extends LitElement {
   createRenderRoot() {

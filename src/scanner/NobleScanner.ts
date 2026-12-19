@@ -12,8 +12,14 @@ let filterManually = true;
 const filterServiceUuid = (serviceUUIDs[0] as string).replaceAll("-", "");
 
 let isLinux = false;
-import noble from "@stoprocent/noble";
+import type Noble from "@stoprocent/noble";
 import os from "os";
+import {
+  missingOptionalPackageError,
+  tryLoadOptionalPackage,
+} from "../utils/optionalPackages.ts";
+/** (optional: without it, Bluetooth scanning isn't available, and startScan says what to install) */
+const noble = tryLoadOptionalPackage<typeof Noble>("@stoprocent/noble");
 const platform = os.platform();
 isLinux = platform == "linux";
 filterManually = isLinux;
@@ -116,7 +122,7 @@ class NobleScanner extends BaseScanner {
 
     const { manufacturerData } = noblePeripheral.advertisement;
     _console.log("manufacturerData", manufacturerData);
-    const { deviceType, ipAddress, isWifiSecure } = this._parseManufacturerData(
+    const { deviceType, ipAddress } = this._parseManufacturerData(
       new DataView(manufacturerData.buffer),
     );
 
@@ -126,7 +132,6 @@ class NobleScanner extends BaseScanner {
       deviceType: deviceType!,
       rssi: noblePeripheral.rssi,
       ipAddress,
-      isWifiSecure,
     };
     this._onDiscoveredDevice(discoveredDeviceMetadata);
   }
@@ -134,7 +139,11 @@ class NobleScanner extends BaseScanner {
   // CONSTRUCTOR
   constructor() {
     super();
-    addEventListeners(noble, this.#boundNobleListeners);
+    if (noble) {
+      addEventListeners(noble, this.#boundNobleListeners);
+    } else {
+      _console.log(`"@stoprocent/noble" isn't installed: no Bluetooth scanning`);
+    }
     addEventListeners(this, this.#boundBaseScannerListeners);
   }
 
@@ -145,6 +154,9 @@ class NobleScanner extends BaseScanner {
 
   // SCANNING
   startScan() {
+    if (!noble) {
+      throw missingOptionalPackageError("@stoprocent/noble", "Bluetooth scanning");
+    }
     if (!super.startScan()) {
       return false;
     }
@@ -160,7 +172,7 @@ class NobleScanner extends BaseScanner {
       return false;
     }
     _console.log("noble.stopScan");
-    noble.stopScanningAsync();
+    noble?.stopScanningAsync();
     return true;
   }
 
@@ -170,7 +182,7 @@ class NobleScanner extends BaseScanner {
   }
   reset() {
     super.reset();
-    noble.reset();
+    noble?.reset();
   }
 
   // BASESCANNER LISTENERS

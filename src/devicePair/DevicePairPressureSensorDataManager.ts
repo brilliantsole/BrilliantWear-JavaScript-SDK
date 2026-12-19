@@ -21,6 +21,8 @@ export interface DevicePairPressureData {
   sensors: { [key in Side]: PressureSensorValue[] };
   scaledSum: number;
   normalizedSum: number;
+  /** whether both sides are calibrated (see PressureData.isCalibrated) */
+  isCalibrated: boolean;
   center?: CenterOfPressure;
   normalizedCenter?: CenterOfPressure;
 }
@@ -75,6 +77,9 @@ class DevicePairPressureSensorDataManager {
     const pressureData: DevicePairPressureData = {
       scaledSum: 0,
       normalizedSum: 0,
+      isCalibrated: Sides.every(
+        (side) => this.#rawPressure[side]!.isCalibrated,
+      ),
       sensors: { left: [], right: [] },
       sides: { left: this.#rawPressure.left!, right: this.#rawPressure.right! },
     };
@@ -82,14 +87,6 @@ class DevicePairPressureSensorDataManager {
     Sides.forEach((side) => {
       const sidePressure = this.#rawPressure[side]!;
       pressureData.sensors[side].push(...sidePressure.sensors);
-    });
-
-    let numberOfSidesWithCenter = 0;
-    Sides.forEach((side) => {
-      const sidePressureData = this.#rawPressure[side]!;
-      if (sidePressureData.center) {
-        numberOfSidesWithCenter++;
-      }
     });
 
     Sides.forEach((side) => {
@@ -101,55 +98,25 @@ class DevicePairPressureSensorDataManager {
         pressureData.scaledSum,
       );
 
-    if (numberOfSidesWithCenter == 2) {
-      pressureData.center = { x: 0, y: 0 };
-      Sides.forEach((side) => {
+    // x: the right side's share of the pressure (0: all on the left foot, 1: all on the right). y: the center of each
+    // side that has one, weighted by its pressure (so standing on one foot gives that foot's center)
+    const sidesWithCenter = Sides.filter(
+      (side) => this.#rawPressure[side]!.center,
+    );
+    if (sidesWithCenter.length > 0 && pressureData.scaledSum > 0) {
+      const sidesWithCenterSum = sidesWithCenter.reduce(
+        (sum, side) => sum + this.#rawPressure[side]!.scaledSum,
+        0,
+      );
+      pressureData.center = {
+        x: this.#rawPressure.right!.scaledSum / pressureData.scaledSum,
+        y: 0,
+      };
+      sidesWithCenter.forEach((side) => {
         const sidePressureData = this.#rawPressure[side]!;
-        let centerOfPressure: CenterOfPressure | undefined;
-        if (sidePressureData.calibratedCenter) {
-          centerOfPressure = sidePressureData.calibratedCenter;
-        } else if (sidePressureData.motionCenter) {
-          centerOfPressure = sidePressureData.motionCenter;
-        }
-
-        const sidePressureWeight =
-          sidePressureData.scaledSum / pressureData.scaledSum;
-
-        if (sidePressureWeight > 0) {
-          if (centerOfPressure) {
-            // simple average
-            pressureData.center!.x += centerOfPressure.x * 0.5;
-            pressureData.center!.y += centerOfPressure.y * 0.5;
-          } else if (true) {
-            // average across pressureData
-            if (sidePressureData.normalizedCenter?.y != undefined) {
-              pressureData.center!.y +=
-                sidePressureData.normalizedCenter!.y * sidePressureWeight;
-            }
-            if (side == "right") {
-              pressureData.center!.x = sidePressureWeight;
-            }
-          } else {
-            // average across sensors
-            pressureData.sensors[side].length = 0;
-            sidePressureData.sensors.forEach((sensor) => {
-              const _sensor: PressureSensorValue = structuredClone(sensor);
-              _sensor.weightedValue =
-                sensor.scaledValue / pressureData.scaledSum;
-              let { x, y } = sensor.position;
-              x /= 2;
-              if (side == "right") {
-                x += 0.5;
-              }
-              _sensor.position = { x, y };
-              pressureData.center!.x +=
-                _sensor.position.x * _sensor.weightedValue;
-              pressureData.center!.y +=
-                _sensor.position.y * _sensor.weightedValue;
-              pressureData.sensors[side].push(_sensor);
-            });
-          }
-        }
+        pressureData.center!.y +=
+          sidePressureData.center!.y *
+          (sidePressureData.scaledSum / sidesWithCenterSum);
       });
 
       pressureData.normalizedCenter =

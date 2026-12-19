@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 console.log(BW);
 
@@ -241,8 +241,8 @@ device.addEventListener("isConnected", () => {
 device.addEventListener("connected", () => {
   if (device.hasCamera && sensorTypes.includes("camera")) {
     device.setCameraConfiguration({
-      resolution: 320,
-      qualityFactor: 40,
+      width: 320,
+      quality: 40,
     });
   }
 });
@@ -254,7 +254,7 @@ device.addEventListener("cameraStatus", () => {
 // MICROPHONE
 let microphoneSamples = [];
 device.addEventListener("microphoneData", (event) => {
-  const { samples, sampleRate, bitDepth } = event.message;
+  const { samples } = event.message;
   microphoneSamples.push(
     ...Array.from(samples).map((value) =>
       Math.round(value * (value > 0 ? 32767 : 32768)),

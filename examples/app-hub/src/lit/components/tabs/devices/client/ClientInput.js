@@ -185,13 +185,13 @@ class ClientInput extends SignalWatcher(LitElement) {
       options,
     );
   }
-  /** @type {import('../../../../../../../../build/brilliantwear.module.js').WebSocketClient} */
+  /** @type {import('brilliantwear').WebSocketClient} */
   get _client() {
     return this.client;
   }
   /**
    * @param {boolean} createIfNotFound
-   * @returns {import('../../../../../../../../build/brilliantwear.module.js').WebSocketClient}
+   * @returns {import('brilliantwear').WebSocketClient}
    */
   getClient(createIfNotFound) {
     let client = this._client ?? this.__client;

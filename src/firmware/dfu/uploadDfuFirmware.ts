@@ -12,10 +12,7 @@ import type {
 import { parseDfuPackage } from "./DfuPackage.ts";
 import { performSecureDfu } from "./SecureDfu.ts";
 import { performLegacyDfu } from "./LegacyDfu.ts";
-import WebBluetoothDfuTransport from "./WebBluetoothDfuTransport.ts";
-/** NODE_START */
-import NobleDfuTransport from "./NobleDfuTransport.ts";
-/** NODE_END */
+import { createDfuTransport } from "#platform/dfuTransport";
 
 const _console = createConsole("uploadDfuFirmware", { log: false });
 
@@ -90,26 +87,8 @@ export async function uploadDfuFirmware(
   const type: DfuType = dfuPackage.type;
 
   let transport = options.transport;
-  if (!transport) {
-    /** NODE_START */
-    if (isInNode) {
-      transport = new NobleDfuTransport({ type });
-    }
-    /** NODE_END */
-    /** BROWSER_START */
-    if (isInBrowser) {
-      if (type == "legacyDfu") {
-        throw Error(
-          "Legacy DFU isn't available in the browser (Web Bluetooth blocklists it) - use Node.js",
-        );
-      }
-      transport = new WebBluetoothDfuTransport({
-        type,
-        bluetooth: navigator.bluetooth,
-      });
-    }
-    /** BROWSER_END */
-  }
+  // (Web Bluetooth in the browser, noble in Node)
+  transport ??= createDfuTransport(type);
   if (!transport) {
     throw Error("no DFU transport available");
   }

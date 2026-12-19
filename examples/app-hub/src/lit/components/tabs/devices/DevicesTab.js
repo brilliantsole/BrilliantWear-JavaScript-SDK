@@ -33,7 +33,7 @@ import {
   isScanningSignal,
 } from "./scanner/ScannerSignals.js";
 
-/** @typedef {import("../../../../../../../build/brilliantwear.module.js").WebSocketClient} WebSocketClient */
+/** @typedef {import("brilliantwear").WebSocketClient} WebSocketClient */
 
 class DevicesTab extends LitElement {
   createRenderRoot() {

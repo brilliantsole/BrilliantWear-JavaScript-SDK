@@ -18,18 +18,35 @@ import { getDfuImage, transferDfuImage } from "./dfu/uploadDfuFirmware.ts";
 import { LegacyDfuEnterBootloaderCommand } from "./dfu/LegacyDfu.ts";
 import { isMissingUserGestureError, wait } from "./dfu/DfuUtils.ts";
 import { extractEspAppImage, isEspImage } from "./dfu/EspAppImage.ts";
+import {
+  OtaMessageTypes,
+  createOtaGetInfoMessage,
+  OtaInfo,
+  OtaResponse,
+  parseOtaMessages,
+  uploadOtaFirmware,
+} from "./ota/Ota.ts";
+import type { OtaMessageType } from "./ota/Ota.ts";
 
 const _console = createConsole("FirmwareManager", { log: false });
 
 export { FirmwareUpdateTypes };
 export type { FirmwareUpdateType };
 
-export const FirmwareMessageTypes = ["smp", ...DfuMessageTypes] as const;
+export { OtaMessageTypes };
+export type { OtaMessageType };
+
+export const FirmwareMessageTypes = [
+  "smp",
+  ...DfuMessageTypes,
+  ...OtaMessageTypes,
+] as const;
 export type FirmwareMessageType = (typeof FirmwareMessageTypes)[number];
 
 export const FirmwareEventTypes = [
   ...FirmwareMessageTypes,
   "firmwareImages",
+  "otaInfo",
   "firmwareUploadProgress",
   "firmwareStatus",
   "firmwareUploadComplete",
@@ -68,6 +85,8 @@ export interface FirmwareEventMessages {
   dfuButtonless: { dataView: DataView<ArrayBuffer> };
   legacyDfuControl: { dataView: DataView<ArrayBuffer> };
   legacyDfuVersion: { legacyDfuVersion: number };
+  ota: { dataView: DataView<ArrayBuffer> };
+  otaInfo: { otaInfo: OtaInfo };
   firmwareImages: { firmwareImages: FirmwareImage[] };
   firmwareUploadProgress: { progress: number };
   firmwareStatus: { firmwareStatus: FirmwareStatus };
@@ -107,11 +126,10 @@ class FirmwareManager {
   createDfuTransport!: (type: DfuType) => DfuTransport | undefined;
   /** resolves when the device disconnects (or times out) */
   waitForDisconnection!: (timeout: number) => Promise<void>;
-  /** "fileTransfer": send the image as a "firmware" file - resolves once the device has verified it (it then restarts) */
-  sendFirmwareFile?: (
-    arrayBuffer: ArrayBuffer,
-    onProgress: (progress: number) => void,
-  ) => Promise<void>;
+  /** sends a message over the OTA channel (see firmware-update-protocol.md) */
+  sendOtaMessage?: (message: ArrayBuffer) => Promise<void> | void;
+  /** a lower limit on OTA block lengths than the device's (e.g. a server relay's) */
+  getMaxOtaBlockLength?: () => number | undefined;
   /** the device stops/starts reconnecting while it's in its bootloader */
   onDfuStart?: () => void;
   onDfuEnd?: (didSucceed: boolean) => void;
@@ -166,6 +184,10 @@ class FirmwareManager {
       case "legacyDfuControl":
         this.#dispatchEvent("legacyDfuControl", { dataView });
         break;
+      case "ota":
+        this.#parseOtaMessage(dataView);
+        this.#dispatchEvent("ota", { dataView });
+        break;
       case "legacyDfuVersion":
         if (dataView.byteLength >= 2) {
           this.#legacyDfuVersion = dataView.getUint16(0, true);
@@ -182,9 +204,9 @@ class FirmwareManager {
 
   /**
    * - "smp" devices: a .bin (MCUboot image), uploaded to slot 1 (then use testImage/confirmImage/reset)
-   * - "fileTransfer" devices (ESP32): the app .bin (.pio/build/<env>/firmware.bin), or a merged image (the app is
-   *   extracted from it). The device verifies it, restarts into it, and keeps it once a client reconnects
-   *   (otherwise it rolls back)
+   * - "ota" devices (ESP32): the app .bin (.pio/build/<env>/firmware.bin), or a merged image (the app is extracted
+   *   from it). The device verifies it, restarts into it, and keeps it once a client reconnects (otherwise it rolls
+   *   back)
    * - "dfu"/"legacyDfu" devices: a Nordic DFU package (.zip). The device reboots into its bootloader,
    *   which is then connected to and updated. In the browser, call this from a user gesture (e.g. a click):
    *   the Bluetooth chooser opens so you can pick the bootloader ("DfuTarg")
@@ -199,11 +221,11 @@ class FirmwareManager {
       if (isZip(arrayBuffer)) {
         type = parseDfuPackage(arrayBuffer).type;
       } else if (
-        firmwareUpdateTypes.includes("fileTransfer") &&
+        firmwareUpdateTypes.includes("ota") &&
         (!firmwareUpdateTypes.includes("smp") ||
           Boolean(extractEspAppImage(arrayBuffer)))
       ) {
-        type = "fileTransfer";
+        type = "ota";
       } else {
         type = "smp";
       }
@@ -225,8 +247,8 @@ class FirmwareManager {
         "smp firmware must be a .bin image, not a .zip",
       );
       await this.#uploadSmpFirmware(arrayBuffer);
-    } else if (type == "fileTransfer") {
-      await this.#uploadFileTransferFirmware(arrayBuffer);
+    } else if (type == "ota") {
+      await this.#uploadOtaFirmware(arrayBuffer, options);
     } else {
       await this.#uploadDfuFirmware(type, arrayBuffer, options);
     }
@@ -263,42 +285,147 @@ class FirmwareManager {
     this.#dispatchEvent("firmwareStatus", { firmwareStatus: this.#status });
   }
 
-  // FILE TRANSFER (ESP32 OTA)
+  // OTA CHANNEL
 
-  async #uploadFileTransferFirmware(arrayBuffer: ArrayBuffer) {
+  #otaInfo?: OtaInfo;
+  /** what the device said about its OTA channel (undefined until it has, or if it has none) */
+  get otaInfo() {
+    return this.#otaInfo;
+  }
+  #otaInfoMessage?: DataView<ArrayBuffer>;
+  /** the device's last "info" message, as it sent it (for a server to pass on to clients) */
+  get otaInfoMessage() {
+    return this.#otaInfoMessage;
+  }
+  clearOta() {
+    this.#otaInfo = undefined;
+    this.#otaInfoMessage = undefined;
+    this.#otaResponses.length = 0;
+  }
+  /** asks the device for its OTA channel's info ("otaInfo" event) */
+  async requestOtaInfo() {
     _console.assertWithError(
-      this.sendFirmwareFile,
-      "can't send firmware files over this connection",
+      this.sendOtaMessage,
+      "no OTA channel over this connection",
     );
-    // an app image, or the app inside a merged image (bootloader + partition table + app)
-    const appImage = extractEspAppImage(arrayBuffer);
+    await this.sendOtaMessage!(createOtaGetInfoMessage());
+  }
+
+  #otaResponses: OtaResponse[] = [];
+  #otaResponseWaiters: ((response: OtaResponse) => void)[] = [];
+  #parseOtaMessage(dataView: DataView<ArrayBuffer>) {
+    for (const { response, raw } of parseOtaMessages(dataView)) {
+      _console.log("ota", response);
+      if (response.type == "info") {
+        this.#otaInfo = response.info;
+        // (copied: the dataView may be reused)
+        this.#otaInfoMessage = new DataView(
+          raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength),
+        );
+        this.#dispatchEvent("otaInfo", { otaInfo: response.info });
+      }
+      const waiter = this.#otaResponseWaiters.shift();
+      if (waiter) {
+        waiter(response);
+      } else if (this.#status == "uploading") {
+        this.#otaResponses.push(response);
+      }
+    }
+  }
+  #nextOtaResponse(signal: AbortSignal) {
+    const response = this.#otaResponses.shift();
+    if (response) {
+      return Promise.resolve(response);
+    }
+    return new Promise<OtaResponse>((resolve) => {
+      const waiter = (response: OtaResponse) => resolve(response);
+      this.#otaResponseWaiters.push(waiter);
+      signal.addEventListener(
+        "abort",
+        () => {
+          const index = this.#otaResponseWaiters.indexOf(waiter);
+          if (index != -1) {
+            this.#otaResponseWaiters.splice(index, 1);
+          }
+        },
+        { once: true },
+      );
+    });
+  }
+
+  async #uploadOtaFirmware(
+    arrayBuffer: ArrayBuffer,
+    options: FirmwareUploadOptions,
+  ) {
     _console.assertWithError(
-      appImage,
-      isZip(arrayBuffer)
-        ? "this device needs its .bin (.pio/build/<env>/firmware.bin), not a .zip"
-        : isEspImage(arrayBuffer)
-          ? "this is a bootloader image, not an app - upload .pio/build/<env>/firmware.bin or a merged image"
-          : "no ESP32 app image found - upload .pio/build/<env>/firmware.bin or a merged image",
+      this.sendOtaMessage,
+      "no OTA channel over this connection",
     );
-    if (appImage!.isMerged) {
-      // only the app is updated - the bootloader and partition table in the merged image are ignored
-      _console.log(
-        `using the app from the merged image (${appImage!.image.byteLength} bytes at 0x${appImage!.offset.toString(16)})`,
+    _console.assertWithError(this.#status == "idle", "already uploading");
+    // the app inside a merged image (bootloader + partition table + app). Anything else is sent as it is: the device
+    // checks it
+    const appImage = isEspImage(arrayBuffer)
+      ? extractEspAppImage(arrayBuffer)
+      : undefined;
+    if (isEspImage(arrayBuffer) && !appImage) {
+      throw Error(
+        "this is a bootloader image, not an app - upload .pio/build/<env>/firmware.bin or a merged image",
       );
     }
-    _console.log("uploading ESP32 app image", appImage!.info);
-    arrayBuffer = appImage!.image.slice().buffer as ArrayBuffer;
+    if (appImage) {
+      if (appImage.isMerged) {
+        // only the app is updated - the bootloader and partition table in the merged image are ignored
+        _console.log(
+          `using the app from the merged image (${appImage.image.byteLength} bytes at 0x${appImage.offset.toString(16)})`,
+        );
+      }
+      _console.log("uploading ESP32 app image", appImage.info);
+      arrayBuffer = appImage.image.slice().buffer as ArrayBuffer;
+    }
 
+    this.#otaResponses.length = 0;
+    this.#abortController = new AbortController();
+    const signal = options.signal
+      ? AbortSignal.any([options.signal, this.#abortController.signal])
+      : this.#abortController.signal;
+    this.#isUploadingViaOta = true;
     this.#updateStatus("uploading");
-    this.#dispatchEvent("firmwareUploadProgress", { progress: 0 });
     try {
-      await this.sendFirmwareFile!(arrayBuffer, (progress) => {
-        this.#dispatchEvent("firmwareUploadProgress", { progress });
+      // (fresh: the block length depends on the connection)
+      const infoPromise = this.waitForEvent("otaInfo");
+      await this.requestOtaInfo();
+      const info = await Promise.race([
+        infoPromise.then((event) => event.message.otaInfo),
+        wait(5000).then(() => undefined),
+      ]);
+      _console.assertWithError(info, "the device's OTA channel didn't answer");
+      this.#otaResponses.length = 0;
+
+      this.#dispatchEvent("firmwareUploadProgress", { progress: 0 });
+      await uploadOtaFirmware(arrayBuffer, {
+        info: info!,
+        send: (message) => this.sendOtaMessage!(message),
+        nextResponse: (signal) => this.#nextOtaResponse(signal),
+        onProgress: (progress) =>
+          this.#dispatchEvent("firmwareUploadProgress", { progress }),
+        maxBlockLength: this.getMaxOtaBlockLength?.(),
+        signal,
       });
       this.#dispatchEvent("firmwareUploadProgress", { progress: 1 });
       this.#dispatchEvent("firmwareUploadComplete", {});
     } finally {
+      this.#isUploadingViaOta = false;
+      this.#otaResponses.length = 0;
       this.#updateStatus("idle");
+    }
+  }
+  #isUploadingViaOta = false;
+  /** the connection was lost: an "ota" upload stops (the device keeps its firmware) */
+  onDisconnected() {
+    if (this.#isUploadingViaOta) {
+      this.#abortController?.abort(
+        Error("firmware upload interrupted (disconnected)"),
+      );
     }
   }
 
@@ -415,7 +542,10 @@ class FirmwareManager {
   }
 
   #abortController?: AbortController;
-  /** stop a DFU upload (the device may stay in its bootloader until it times out, or until you upload again with uploadDfuFirmware) */
+  /**
+   * stop an upload: "ota" cancels it (the device keeps its firmware). "dfu": the device may stay in its bootloader until
+   * it times out, or until you upload again
+   */
   abortFirmwareUpload() {
     this.#abortController?.abort();
     this.#bootloaderRequest?.reject(Error("firmware upload aborted"));

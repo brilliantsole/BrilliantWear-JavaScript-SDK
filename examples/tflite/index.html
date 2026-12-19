@@ -3,16 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>bw_config editor</title>
-    <meta
-      name="claude:search"
-      content="A tool for inspecting and editing the bw_config metadata entry inside a TensorFlow Lite (.tflite) model in the browser. Open a model to see its input and output tensors and metadata, edit sensor types, preprocessing, threshold, inference interval and audio feature settings with checks against the model's input size, then save the updated model. Dark blue interface with form fields, a raw config string and a list of checks; a TFLite metadata editor."
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600;700&display=swap"
-    />
+    <title>tflite model metadata</title>
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
     <style>
       :root {
         color-scheme: dark;
@@ -28,1568 +20,162 @@
       }
       * {
         box-sizing: border-box;
-        min-width: 0;
       }
-      [hidden] {
-        display: none !important;
-      }
-      html,
       body {
         margin: 0;
         background: var(--bg);
         color: var(--ink);
-        font:
-          16px/1.55 "Hanken Grotesk",
-          system-ui,
-          sans-serif;
-        overflow-x: clip;
+        font: 16px/1.5 system-ui, sans-serif;
       }
-      .band {
-        padding-block: clamp(20px, 3vw, 40px);
-        padding-left: max(4vw, 16px, env(safe-area-inset-left, 0px));
-        padding-right: max(4vw, 16px, env(safe-area-inset-right, 0px));
-      }
-      .wrap {
-        max-width: 1240px;
+      main {
+        max-width: 1100px;
         margin: 0 auto;
+        padding: 24px 16px 64px;
+        display: grid;
+        gap: 16px;
       }
       h1 {
-        font-weight: 300;
-        font-size: clamp(34px, 5vw, 52px);
-        line-height: 1.05;
         margin: 0;
+        font-size: 28px;
       }
       h2 {
-        font-size: 20px;
-        font-weight: 600;
-        margin: 0 0 12px;
-      }
-      button,
-      .btn {
-        font: 600 16px/1 inherit;
-        min-height: 44px;
-        padding: 0 18px;
-        border-radius: 10px;
-        border: 1px solid var(--line);
-        background: var(--panel);
-        color: var(--ink);
-        cursor: pointer;
-      }
-      button:focus-visible,
-      input:focus-visible,
-      select:focus-visible,
-      textarea:focus-visible,
-      label.chip:focus-within {
-        outline: 3px solid var(--sky);
-        outline-offset: 2px;
-      }
-      button.primary {
-        background: var(--pink);
-        border-color: var(--pink);
-        color: #1a0610;
-      }
-      button:disabled {
-        opacity: 0.45;
-        cursor: not-allowed;
-      }
-      input,
-      select,
-      textarea {
-        font: 16px/1.3 inherit;
-        color: var(--ink);
-        background: #0b2a4a;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        padding: 10px 12px;
-        min-height: 44px;
-        width: 100%;
-      }
-      code,
-      .mono {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 14px;
+        margin: 0 0 8px;
+        font-size: 18px;
+        color: var(--sky);
       }
       .dim {
         color: var(--dim);
       }
-      .small {
-        font-size: 14px;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        *,
-        *::before,
-        *::after {
-          animation: none !important;
-          transition: none !important;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <style>
-      header .wrap {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px 24px;
-        align-items: end;
-        justify-content: space-between;
-      }
-      #drop {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 12px;
-        align-items: center;
-        border: 2px dashed var(--line);
-        border-radius: 14px;
-        padding: 12px 16px;
-      }
-      #drop.over {
-        border-color: var(--sky);
-        background: #0f3257;
-      }
-      #file-name {
-        font-weight: 600;
-        overflow-wrap: anywhere;
-      }
-      #sample-note {
-        font-size: 14px;
-        color: var(--warn);
-      }
-    </style>
-    <header class="band">
-      <div class="wrap">
-        <div>
-          <h1>bw_config editor</h1>
-          <p class="dim" style="margin: 8px 0 0">
-            Inspect and edit the settings a .tflite model carries for the
-            firmware.
-          </p>
-        </div>
-        <div id="drop">
-          <div>
-            <div id="file-name">No model</div>
-            <div id="file-meta" class="dim small"></div>
-            <div id="sample-note" hidden>
-              Sample model, built for testing. Open your own to edit it.
-            </div>
-          </div>
-          <label
-            class="btn"
-            for="file"
-            style="display: inline-flex; align-items: center"
-            >Open model…</label
-          >
-          <input
-            id="file"
-            type="file"
-            accept=".tflite,application/octet-stream"
-            hidden
-          />
-        </div>
-      </div>
-    </header>
-
-    <style>
-      #window {
-        border-top: 1px solid var(--line);
-        border-bottom: 1px solid var(--line);
-      }
-      #window .wrap {
-        display: grid;
-        gap: 10px;
-      }
-      #strip {
-        height: 56px;
-        border-radius: 8px;
-        background: #0b2a4a;
-        position: relative;
-        overflow: hidden;
-      }
-      #strip-fill {
-        position: absolute;
-        inset: 0;
-      }
-      #window-text {
-        font-size: clamp(20px, 2.6vw, 28px);
-        font-weight: 300;
-      }
-      #window-text b {
-        font-weight: 700;
-        color: var(--sky);
-      }
-    </style>
-    <section id="window" class="band">
-      <div class="wrap">
-        <div id="window-text">Open a model to see its input window.</div>
-        <div id="strip" aria-hidden="true"><div id="strip-fill"></div></div>
-        <div id="window-sub" class="dim small"></div>
-      </div>
-    </section>
-
-    <style>
-      main .wrap {
-        display: grid;
-        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-        gap: 24px;
-      }
-      @media (max-width: 860px) {
-        main .wrap {
-          grid-template-columns: minmax(0, 1fr);
-        }
-      }
-      .panel {
+      section {
         background: var(--panel);
         border: 1px solid var(--line);
         border-radius: 14px;
-        padding: 18px;
+        padding: 16px;
       }
-      .field {
-        display: grid;
-        grid-template-columns: minmax(0, 11em) minmax(0, 1fr);
-        gap: 4px 14px;
-        align-items: center;
-        padding: 8px 0;
-        border-top: 1px solid #1d4470;
-      }
-      .field:first-of-type {
-        border-top: 0;
-      }
-      .field label {
-        font-weight: 600;
-      }
-      .field .help {
-        grid-column: 2;
-        font-size: 14px;
-        color: var(--dim);
-      }
-      .unit {
-        display: flex;
-        gap: 8px;
-        align-items: center;
-      }
-      .unit span {
-        color: var(--dim);
-        white-space: nowrap;
-      }
-      @media (max-width: 520px) {
-        .field {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .field .help {
-          grid-column: 1;
-        }
-      }
-      .chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-      }
-      label.chip {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        min-height: 44px;
-        padding: 0 14px;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        background: #0b2a4a;
-        cursor: pointer;
-        font-weight: 600;
-      }
-      label.chip input {
-        width: 18px;
-        height: 18px;
-        min-height: 0;
-        accent-color: var(--pink);
-      }
-      label.chip.on {
-        background: var(--sky);
-        color: #06213d;
-        border-color: var(--sky);
-      }
-      fieldset {
-        border: 0;
-        padding: 0;
-        margin: 16px 0 0;
-      }
-      legend {
-        font-size: 18px;
-        font-weight: 600;
-        margin-bottom: 4px;
-      }
-      #raw {
-        min-height: 88px;
-        resize: vertical;
-      }
-      #extra {
-        margin: 8px 0 0;
-      }
-    </style>
-    <main class="band" style="padding-top: 8px">
-      <div class="wrap">
-        <section class="panel" aria-labelledby="cfg-h">
-          <h2 id="cfg-h">Config</h2>
-          <div class="field">
-            <label>Sensor types</label>
-            <div
-              class="chips"
-              id="st"
-              role="group"
-              aria-label="Sensor types"
-            ></div>
-            <div class="help">
-              Camera and microphone are used alone; motion and pressure can't be
-              combined.
-            </div>
-          </div>
-          <div class="field">
-            <label for="pt">Preprocessing</label>
-            <select id="pt"></select>
-          </div>
-          <div class="field">
-            <label for="t">Threshold</label>
-            <div class="unit">
-              <input
-                id="t"
-                type="number"
-                min="0"
-                max="100"
-                step="1"
-                inputmode="numeric"
-                placeholder="0"
-              /><span>%</span>
-            </div>
-            <div class="help">
-              Lowest score reported. Class 0 is the idle class and is never
-              reported.
-            </div>
-          </div>
-          <div class="field">
-            <label for="ii">Inference interval</label>
-            <div class="unit">
-              <input
-                id="ii"
-                type="number"
-                min="0"
-                step="1"
-                inputmode="numeric"
-                placeholder="auto"
-              /><span>ms</span>
-            </div>
-            <div class="help">
-              Time from one inference to the next. Blank or 0: a quarter of the
-              window. The device stretches it if inference is too slow.
-            </div>
-          </div>
-          <fieldset id="audio" hidden>
-            <legend>Audio</legend>
-            <div id="audio-fields"></div>
-            <p id="unused" class="dim small" hidden></p>
-          </fieldset>
-          <fieldset>
-            <legend><label for="raw">Raw bw_config</label></legend>
-            <textarea
-              id="raw"
-              class="mono"
-              spellcheck="false"
-              autocomplete="off"
-            ></textarea>
-            <div id="raw-meta" class="dim small"></div>
-            <p id="extra" class="dim small" hidden></p>
-          </fieldset>
-        </section>
-
-        <div style="display: grid; gap: 24px; align-content: start">
-          <section class="panel" aria-labelledby="chk-h">
-            <h2 id="chk-h">Checks</h2>
-            <ul
-              id="checks"
-              style="
-                list-style: none;
-                margin: 0;
-                padding: 0;
-                display: grid;
-                gap: 8px;
-              "
-            ></ul>
-          </section>
-          <section class="panel" aria-labelledby="mdl-h">
-            <h2 id="mdl-h">Model</h2>
-            <div id="tensors"></div>
-            <h2 style="margin-top: 18px">Metadata entries</h2>
-            <ul id="meta" style="margin: 0; padding-left: 20px"></ul>
-            <div
-              id="name-keys"
-              class="small"
-              hidden
-              style="margin-top: 14px"
-            ></div>
-          </section>
-        </div>
-      </div>
-    </main>
-
-    <style>
-      #checks li {
-        display: grid;
-        grid-template-columns: 22px minmax(0, 1fr);
-        gap: 8px;
-        align-items: start;
-      }
-      #checks .dot {
-        width: 12px;
-        height: 12px;
-        border-radius: 50%;
-        margin-top: 6px;
-      }
-      .ok .dot {
-        background: var(--ok);
-      }
-      .warn .dot {
-        background: var(--warn);
-      }
-      .err .dot {
-        background: var(--pink);
-      }
-      .err {
-        color: #ffd0dc;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        font-size: 15px;
-      }
-      th,
-      td {
-        text-align: left;
-        padding: 6px 8px;
-        border-bottom: 1px solid #1d4470;
-        vertical-align: top;
-      }
-      th {
-        color: var(--dim);
-        font-weight: 600;
-      }
-      .scroll {
-        overflow-x: auto;
-      }
-      td.name {
-        overflow-wrap: anywhere;
-        font-size: 13px;
-      }
-      @media (max-width: 600px) {
-        footer button {
-          flex: 1 1 auto;
-        }
-        th,
-        td {
-          padding: 6px 4px;
-        }
-      }
-      footer {
-        position: sticky;
-        bottom: 0;
-        background: #071c33;
-        border-top: 1px solid var(--line);
-      }
-      footer .wrap {
+      .row {
         display: flex;
         flex-wrap: wrap;
         gap: 12px;
         align-items: center;
       }
-      #status {
-        flex: 1 1 220px;
-        font-size: 15px;
+      .fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 10px 16px;
+      }
+      .fields label {
+        display: grid;
+        gap: 2px;
+        align-content: start;
+        font-size: 14px;
+        color: var(--dim);
+      }
+      .fields label.wide {
+        grid-column: 1 / -1;
+      }
+      .fields label[hidden] {
+        display: none;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        color: var(--ink);
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 8px;
+      }
+      button {
+        cursor: pointer;
+        background: #1b4a7a;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      #issues li.error {
+        color: var(--pink);
+      }
+      #issues li.warning {
+        color: var(--warn);
+      }
+      #status.ready {
+        color: var(--ok);
+      }
+      #status:not(.ready) {
+        color: var(--pink);
+      }
+      pre {
+        margin: 0;
+        white-space: pre-wrap;
+        font-size: 13px;
+      }
+      .sensorTypes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 14px;
+      }
+      .fields .sensorTypes label {
+        display: inline-flex;
+        gap: 4px;
+        align-items: center;
+        color: var(--ink);
       }
     </style>
-    <footer class="band" style="padding-block: 14px">
-      <div class="wrap">
-        <div id="status" class="dim" role="status" aria-live="polite"></div>
-        <button id="copy" type="button">Copy config</button>
-        <button id="revert" type="button" disabled>Revert</button>
-        <button id="save" type="button" class="primary" disabled>
-          Save model
-        </button>
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <main>
+      <div>
+        <h1>tflite model metadata</h1>
+        <p class="dim">
+          A model carries how a device runs it (sensor types, sample rate,
+          preprocessing, classes and defaults) as its "bw_tflite" metadata.
+          Open a .tflite model to view and edit it, or import an Edge Impulse
+          "Custom block" export, then save the model.
+        </p>
       </div>
-    </footer>
 
-    <script id="core">
-      {
-        /* ---------- .tflite reading / metadata (same storage as tfliteMetadata.js) ---------- */
-        const enc = new TextEncoder(),
-          dec = new TextDecoder();
-        const MODEL_VERSION = 0,
-          MODEL_SUBGRAPHS = 2,
-          MODEL_BUFFERS = 4,
-          MODEL_METADATA = 6,
-          MODEL_KNOWN_FIELD_COUNT = 10;
-        const TENSOR_TYPES = [
-          "float32",
-          "float16",
-          "int32",
-          "uint8",
-          "int64",
-          "string",
-          "bool",
-          "int16",
-          "complex64",
-          "int8",
-          "float64",
-          "complex128",
-          "uint64",
-          "resource",
-          "variant",
-          "uint32",
-          "uint16",
-          "int4",
-          "bfloat16",
-          "int2",
-          "uint4",
-          "float8_e4m3fn",
-          "float8_e5m2",
-        ];
-        const viewOf = (b) =>
-          new DataView(b.buffer, b.byteOffset, b.byteLength);
-        const deref = (v, p) => p + v.getUint32(p, true);
-        function table(v, pos) {
-          const vt = pos - v.getInt32(pos, true),
-            n = (v.getUint16(vt, true) - 4) >> 1;
-          return {
-            pos,
-            n,
-            f(i) {
-              if (i >= n) return 0;
-              const o = v.getUint16(vt + 4 + 2 * i, true);
-              return o ? pos + o : 0;
-            },
-          };
-        }
-        function vec(v, fieldPos) {
-          if (!fieldPos) return null;
-          const p = deref(v, fieldPos);
-          return { pos: p + 4, len: v.getUint32(p, true) };
-        }
-        function tables(v, fieldPos) {
-          const x = vec(v, fieldPos);
-          const out = [];
-          if (x)
-            for (let i = 0; i < x.len; i++) out.push(deref(v, x.pos + 4 * i));
-          return out;
-        }
-        function str(v, b, fieldPos) {
-          const x = vec(v, fieldPos);
-          return x ? dec.decode(b.subarray(x.pos, x.pos + x.len)) : null;
-        }
-        function parse(bytes) {
-          if (
-            bytes.byteLength < 8 ||
-            dec.decode(bytes.subarray(4, 8)) !== "TFL3"
-          )
-            throw new Error("This isn’t a .tflite model (no TFL3 identifier).");
-          const v = viewOf(bytes),
-            model = table(v, deref(v, 0));
-          const buffers = tables(v, model.f(MODEL_BUFFERS));
-          const metadata = tables(v, model.f(MODEL_METADATA)).map((p) => {
-            const t = table(v, p),
-              bf = t.f(1);
-            return {
-              tablePos: p,
-              name: str(v, bytes, t.f(0)),
-              bufferIndex: bf ? v.getUint32(bf, true) : 0,
-            };
-          });
-          return { v, model, buffers, metadata };
-        }
-        function bufferData(v, bufferPos) {
-          return vec(v, table(v, bufferPos).f(0));
-        }
-        function getMetadata(bytes, name) {
-          const { v, buffers, metadata } = parse(bytes);
-          const e = metadata.find((m) => m.name === name);
-          if (!e || e.bufferIndex >= buffers.length) return null;
-          const d = bufferData(v, buffers[e.bufferIndex]);
-          if (!d) return new Uint8Array(0);
-          const p = bytes.subarray(d.pos, d.pos + d.len),
-            z = p.indexOf(0);
-          return p.slice(0, z < 0 ? p.length : z);
-        }
-        function setMetadata(original, name, payload, minCapacity = 128) {
-          const data =
-            typeof payload === "string" ? enc.encode(payload) : payload;
-          if (data.includes(0))
-            throw new Error("The config can’t contain zero bytes.");
-          const { v, model, buffers, metadata } = parse(original);
-          const existing = metadata.find((m) => m.name === name);
-          if (existing && existing.bufferIndex < buffers.length) {
-            const d = bufferData(v, buffers[existing.bufferIndex]);
-            if (d && d.len >= data.length) {
-              const r = original.slice();
-              r.set(data, d.pos);
-              r.fill(0, d.pos + data.length, d.pos + d.len);
-              return r;
-            }
-          }
-          for (let i = MODEL_KNOWN_FIELD_COUNT; i < model.n; i++)
-            if (model.f(i))
-              throw new Error(
-                "This model uses a newer schema than this editor knows.",
-              );
-          const nameBytes = enc.encode(name),
-            cap = Math.max(minCapacity, data.length),
-            newIndex = buffers.length;
-          const block = new Uint8Array(
-              256 +
-                4 * (buffers.length + metadata.length + 2) +
-                nameBytes.length +
-                cap +
-                64,
-            ),
-            o = viewOf(block);
-          let pos = 8;
-          const align = (n, extra = 0) => {
-            while ((pos + extra) % n) pos++;
-          };
-          const patches = [],
-            rel = (at, target) => o.setUint32(at, target - at, true);
-          block.set(enc.encode("TFL3"), 4);
-          const nf = Math.max(model.n, MODEL_METADATA + 1),
-            present = [];
-          for (let i = 0; i < nf; i++)
-            if (i === MODEL_BUFFERS || i === MODEL_METADATA || model.f(i))
-              present.push(i);
-          align(2);
-          const mvt = pos;
-          o.setUint16(pos, 4 + 2 * nf, true);
-          o.setUint16(pos + 2, 4 + 4 * present.length, true);
-          for (let i = 0; i < nf; i++) {
-            const s = present.indexOf(i);
-            o.setUint16(pos + 4 + 2 * i, s < 0 ? 0 : 4 + 4 * s, true);
-          }
-          pos += 4 + 2 * nf;
-          align(4);
-          const mt = pos;
-          o.setInt32(pos, mt - mvt, true);
-          const fp = {};
-          present.forEach((i, s) => {
-            fp[i] = mt + 4 + 4 * s;
-          });
-          pos += 4 + 4 * present.length;
-          o.setUint32(0, mt, true);
-          for (const i of present) {
-            if (i === MODEL_BUFFERS || i === MODEL_METADATA) continue;
-            if (i === MODEL_VERSION)
-              o.setUint32(fp[i], v.getUint32(model.f(i), true), true);
-            else patches.push([fp[i], deref(v, model.f(i))]);
-          }
-          const kept = metadata.filter((m) => m.name !== name);
-          align(4);
-          rel(fp[MODEL_METADATA], pos);
-          o.setUint32(pos, kept.length + 1, true);
-          pos += 4;
-          kept.forEach((m, i) => patches.push([pos + 4 * i, m.tablePos]));
-          const newMetaEntry = pos + 4 * kept.length;
-          pos += 4 * (kept.length + 1);
-          rel(fp[MODEL_BUFFERS], pos);
-          o.setUint32(pos, buffers.length + 1, true);
-          pos += 4;
-          buffers.forEach((p, i) => patches.push([pos + 4 * i, p]));
-          const newBufEntry = pos + 4 * buffers.length;
-          pos += 4 * (buffers.length + 1);
-          align(2);
-          const metaVt = pos;
-          o.setUint16(pos, 8, true);
-          o.setUint16(pos + 2, 12, true);
-          o.setUint16(pos + 4, 4, true);
-          o.setUint16(pos + 6, 8, true);
-          pos += 8;
-          align(4);
-          const metaT = pos;
-          o.setInt32(pos, metaT - metaVt, true);
-          o.setUint32(pos + 8, newIndex, true);
-          rel(newMetaEntry, metaT);
-          pos += 12;
-          align(2);
-          const bufVt = pos;
-          o.setUint16(pos, 6, true);
-          o.setUint16(pos + 2, 8, true);
-          o.setUint16(pos + 4, 4, true);
-          pos += 6;
-          align(4);
-          const bufT = pos;
-          o.setInt32(pos, bufT - bufVt, true);
-          rel(newBufEntry, bufT);
-          pos += 8;
-          align(4);
-          rel(metaT + 4, pos);
-          o.setUint32(pos, nameBytes.length, true);
-          block.set(nameBytes, pos + 4);
-          pos += 4 + nameBytes.length + 1;
-          align(16, 4);
-          rel(bufT + 4, pos);
-          o.setUint32(pos, cap, true);
-          block.set(data, pos + 4);
-          pos += 4 + cap;
-          align(16);
-          const size = pos;
-          for (const [at, t] of patches) o.setUint32(at, size + t - at, true);
-          const r = new Uint8Array(size + original.byteLength);
-          r.set(block.subarray(0, size));
-          r.set(original, size);
-          return r;
-        }
-        function modelInfo(bytes) {
-          const { v, model, buffers, metadata } = parse(bytes);
-          const sub = tables(v, model.f(MODEL_SUBGRAPHS))[0];
-          const info = {
-            inputs: [],
-            outputs: [],
-            buffers: buffers.length,
-            metadata: [],
-          };
-          for (const m of metadata) {
-            const b =
-              m.bufferIndex < buffers.length
-                ? bufferData(v, buffers[m.bufferIndex])
-                : null;
-            info.metadata.push({ name: m.name, bytes: b ? b.len : 0 });
-          }
-          if (!sub) return info;
-          const st = table(v, sub),
-            ts = tables(v, st.f(0));
-          const ints = (fieldPos) => {
-            const x = vec(v, fieldPos),
-              a = [];
-            if (x)
-              for (let i = 0; i < x.len; i++)
-                a.push(v.getInt32(x.pos + 4 * i, true));
-            return a;
-          };
-          const tensor = (i) => {
-            const t = table(v, ts[i]),
-              tf = t.f(1),
-              q = t.f(4);
-            const out = {
-              name: str(v, bytes, t.f(3)) || `tensor ${i}`,
-              shape: ints(t.f(0)),
-              type: TENSOR_TYPES[tf ? v.getInt8(tf) : 0] || "unknown",
-            };
-            if (q) {
-              const qt = table(v, deref(v, q)),
-                sc = vec(v, qt.f(2)),
-                zp = vec(v, qt.f(3));
-              if (sc && sc.len) out.scale = v.getFloat32(sc.pos, true);
-              if (zp && zp.len)
-                out.zeroPoint = Number(v.getBigInt64(zp.pos, true));
-            }
-            out.count = out.shape.reduce((a, b) => a * Math.max(b, 1), 1);
-            return out;
-          };
-          info.inputs = ints(st.f(1)).map(tensor);
-          info.outputs = ints(st.f(2)).map(tensor);
-          return info;
-        }
+      <section>
+        <h2>model</h2>
+        <div class="row">
+          <label>open a .tflite model <input id="modelFile" type="file" accept=".tflite" /></label>
+          <label>
+            or an Edge Impulse export (deployment-metadata.json + trained.tflite)
+            <input id="edgeImpulseFiles" type="file" accept=".json,.tflite" multiple />
+          </label>
+        </div>
+        <p id="modelSummary" class="dim"></p>
+      </section>
 
-        /* ---------- zip (stored) for the in-Claude save: .tflite isn't an allowed download type ---------- */
-        const CRC = new Uint32Array(256).map((_, n) => {
-          let c = n;
-          for (let k = 0; k < 8; k++)
-            c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-          return c >>> 0;
-        });
-        function crc32(b) {
-          let c = 0xffffffff;
-          for (let i = 0; i < b.length; i++)
-            c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8);
-          return (c ^ 0xffffffff) >>> 0;
-        }
-        function zipOne(name, data) {
-          const n = enc.encode(name),
-            crc = crc32(data),
-            d = new Date();
-          const time =
-              (d.getHours() << 11) |
-              (d.getMinutes() << 5) |
-              (d.getSeconds() >> 1),
-            date =
-              ((d.getFullYear() - 1980) << 9) |
-              ((d.getMonth() + 1) << 5) |
-              d.getDate();
-          const out = new Uint8Array(
-              30 + n.length + data.length + 46 + n.length + 22,
-            ),
-            o = viewOf(out);
-          const head = (p, central) => {
-            let q = p;
-            o.setUint32(q, central ? 0x02014b50 : 0x04034b50, true);
-            q += 4;
-            if (central) {
-              o.setUint16(q, 20, true);
-              q += 2;
-            }
-            o.setUint16(q, 20, true);
-            o.setUint16(q + 2, 0x0800, true);
-            o.setUint16(q + 4, 0, true);
-            o.setUint16(q + 6, time, true);
-            o.setUint16(q + 8, date, true);
-            o.setUint32(q + 10, crc, true);
-            o.setUint32(q + 14, data.length, true);
-            o.setUint32(q + 18, data.length, true);
-            o.setUint16(q + 22, n.length, true);
-            o.setUint16(q + 24, 0, true);
-            q += 26;
-            if (central) {
-              o.setUint16(q, 0, true);
-              o.setUint16(q + 2, 0, true);
-              o.setUint16(q + 4, 0, true);
-              o.setUint32(q + 6, 0, true);
-              o.setUint32(q + 10, 0, true);
-              q += 14;
-            }
-            out.set(n, q);
-            return q + n.length;
-          };
-          let p = head(0, false);
-          out.set(data, p);
-          p += data.length;
-          const cd = p;
-          p = head(p, true);
-          o.setUint32(p, 0x06054b50, true);
-          o.setUint16(p + 8, 1, true);
-          o.setUint16(p + 10, 1, true);
-          o.setUint32(p + 12, p - cd, true);
-          o.setUint32(p + 16, cd, true);
-          return out;
-        }
+      <section id="editor" hidden>
+        <h2>metadata</h2>
+        <div class="fields" id="fields"></div>
+      </section>
 
-        /* ---------- bw_config keys (match tflite.cpp's parser) ---------- */
-        const SENSORS = [
-          ["a", "Acceleration", "motion"],
-          ["la", "Linear acceleration", "motion"],
-          ["gr", "Gravity", "motion"],
-          ["g", "Gyroscope", "motion"],
-          ["mg", "Magnetometer", "motion"],
-          ["tg", "Tilt-compensated gyroscope", "motion"],
-          ["tla", "Tilt-compensated linear acceleration", "motion"],
-          ["p", "Pressure", "pressure"],
-          ["c", "Camera", "camera"],
-          ["m", "Microphone", "mic"],
-        ];
-        const PRE = [
-          ["", "Default for the sensors"],
-          ["r", "Raw data"],
-          ["i", "Image"],
-          ["s", "Spectrogram"],
-          ["mf", "MFE (mel energies)"],
-          ["mc", "MFCC"],
-        ];
-        // ui: value shown; cfg: integer written. modes: which audio preprocessing uses it (r = raw audio)
-        const AUDIO = [
-          {
-            k: "sr",
-            label: "Sample rate",
-            unit: "kHz",
-            def: 16,
-            modes: "r s mf mc",
-            help: "Microphone rate while inferencing.",
-          },
-          {
-            k: "fl",
-            label: "FFT length",
-            unit: "points",
-            def: 256,
-            modes: "s mf mc",
-            help: "Power of 2. On nRF (CMSIS) 32–4096.",
-          },
-          {
-            k: "fd",
-            label: "Frame length",
-            unit: "ms",
-            def: 25,
-            modes: "s mf mc",
-          },
-          {
-            k: "fsd",
-            label: "Frame stride",
-            unit: "ms",
-            def: 10,
-            modes: "s mf mc",
-            help: "At most the frame length.",
-          },
-          {
-            k: "lf",
-            label: "Low frequency",
-            unit: "Hz",
-            def: 80,
-            modes: "mf mc",
-          },
-          {
-            k: "hf",
-            label: "High frequency",
-            unit: "Hz",
-            def: 0,
-            modes: "mf mc",
-            help: "0 means half the sample rate.",
-          },
-          {
-            k: "mb",
-            label: "Mel bins",
-            unit: "",
-            def: 40,
-            modes: "mf mc",
-            help: "For MFCC: a power of 2, at most the FFT length.",
-          },
-          {
-            k: "pec",
-            label: "Pre-emphasis",
-            unit: "",
-            def: 0.98,
-            modes: "mf mc",
-            step: 0.01,
-            toCfg: (x) => Math.round(x * 100),
-            toUi: (c) => c / 100,
-          },
-          {
-            k: "mc",
-            label: "MFCC coefficients",
-            unit: "",
-            def: 13,
-            modes: "mc",
-          },
-          {
-            k: "mcw",
-            label: "Normalization window",
-            unit: "frames",
-            def: 151,
-            modes: "mc",
-            help: "0 turns normalization off.",
-          },
-          {
-            k: "mn",
-            label: "Noise floor",
-            unit: "dB",
-            def: -100,
-            modes: "s mf",
-            step: 1,
-            max: 0,
-            toCfg: (x) => Math.abs(Math.round(x)),
-            toUi: (c) => -c,
-          },
-        ];
-        const KNOWN = new Set([
-          "st",
-          "pt",
-          "t",
-          "ii",
-          ...AUDIO.map((a) => a.k),
-        ]);
+      <section id="checks" hidden>
+        <h2>checks: <span id="status"></span></h2>
+        <p id="summary" class="dim"></p>
+        <ul id="issues"></ul>
+        <div class="row">
+          <button id="save" disabled>save model</button>
+          <span class="dim">saved as a copy with the metadata embedded</span>
+        </div>
+      </section>
 
-        // same rules as parseConfigPass: skip anything before the first "key=", then key=value pairs split by '_'
-        function parseConfig(text) {
-          const pairs = [],
-            eq = text.indexOf("=");
-          if (eq < 0) return pairs;
-          let p = eq;
-          while (p > 0 && text[p - 1] !== "_") p--;
-          while (p < text.length) {
-            const k0 = p;
-            while (p < text.length && text[p] !== "=") p++;
-            if (text[p] !== "=") break;
-            const key = text.slice(k0, p);
-            p++;
-            const v0 = p;
-            while (p < text.length && text[p] !== "_") p++;
-            pairs.push([key, text.slice(v0, p)]);
-            if (text[p] === "_") p++;
-          }
-          return pairs;
-        }
-        const atou = (s) => {
-          const n = parseInt(s, 10);
-          return Number.isFinite(n) ? Math.max(0, n) : 0;
-        };
-        const isPow2 = (n) => n > 0 && (n & (n - 1)) === 0;
-
-        function checks(cfg, info) {
-          const out = [],
-            add = (level, text) => out.push({ level, text });
-          const raw = cfg.string;
-          if (enc.encode(raw).length > 255)
-            add(
-              "err",
-              `Config is ${enc.encode(raw).length} bytes; the firmware ignores configs over 255 bytes.`,
-            );
-          const st = cfg.st,
-            kinds = new Set(
-              st
-                .map((s) => (SENSORS.find((x) => x[0] === s) || [])[2])
-                .filter(Boolean),
-            );
-          if (!st.length)
-            add(
-              "warn",
-              "No sensor types set: the firmware keeps whatever the model name or earlier settings chose.",
-            );
-          if (kinds.has("motion") && kinds.has("pressure"))
-            add("err", "Motion and pressure can’t be combined in one model.");
-          if ((kinds.has("camera") || kinds.has("mic")) && st.length > 1)
-            add("err", "Camera and microphone models use that sensor alone.");
-          const input = info && info.inputs[0],
-            output = info && info.outputs[0],
-            n = input ? input.count : 0;
-          if (info && !input) add("err", "The model has no input tensor.");
-          if (output) {
-            if (output.count < 1 || output.count > 10)
-              add(
-                "err",
-                `The model has ${output.count} outputs; the firmware supports 1–10.`,
-              );
-            else
-              add(
-                "ok",
-                `${output.count} output${output.count === 1 ? "" : "s"} (${output.type})${output.count === 1 ? ": set the task to regression before enabling inferencing" : ""}.`,
-              );
-          }
-          if (input && !["float32", "int8"].includes(input.type))
-            add(
-              "err",
-              `Input type ${input.type} isn’t supported (float32 or int8).`,
-            );
-          const win = { text: "", sub: "", segments: 0 };
-          const pt =
-            cfg.pt ||
-            (kinds.has("mic") ? "s" : kinds.has("camera") ? "i" : "r");
-          if (kinds.has("mic") && input) {
-            const a = cfg.audio,
-              fl = a.fl,
-              fd = a.fd,
-              fsd = a.fsd,
-              sr = a.sr;
-            if (pt !== "r") {
-              if (!isPow2(fl))
-                add("err", `FFT length ${fl} isn’t a power of 2.`);
-              else if (fl < 32 || fl > 4096)
-                add(
-                  "warn",
-                  `FFT length ${fl} is outside 32–4096, which nRF (CMSIS) builds reject.`,
-                );
-              if (!fd || !fsd)
-                add("err", "Frame length and stride must be above 0.");
-              else if (fsd > fd)
-                add(
-                  "err",
-                  `Frame stride ${fsd} ms is longer than the frame (${fd} ms).`,
-                );
-              const frameSamples = fd * sr;
-              if (fl && frameSamples > fl)
-                add(
-                  "warn",
-                  `Frames are ${frameSamples} samples but the FFT is ${fl}: only the first ${fl} samples of each frame are used.`,
-                );
-              const per =
-                pt === "s"
-                  ? fl / 2 + 1
-                  : pt === "mf"
-                    ? a.mb
-                    : pt === "mc"
-                      ? a.mc
-                      : 0;
-              const perName =
-                pt === "s"
-                  ? "FFT bins"
-                  : pt === "mf"
-                    ? "mel bins"
-                    : "MFCC coefficients";
-              if (pt === "mc") {
-                if (!isPow2(a.mb))
-                  add(
-                    "err",
-                    `MFCC needs a power-of-2 number of mel bins (got ${a.mb}).`,
-                  );
-                else if (a.mb < 32 || a.mb > 4096)
-                  add(
-                    "warn",
-                    `${a.mb} mel bins is outside 32–4096, which nRF (CMSIS) builds reject for MFCC.`,
-                  );
-                if (a.mc < 1 || a.mc > a.mb)
-                  add(
-                    "err",
-                    `MFCC coefficients must be 1–${a.mb} (the mel bins).`,
-                  );
-              }
-              if (per > 0 && n % per !== 0)
-                add(
-                  "err",
-                  `The model takes ${n} inputs, which isn’t a multiple of ${per} ${perName}.`,
-                );
-              else if (per > 0) {
-                const frames = n / per,
-                  ms = fd + (frames - 1) * fsd;
-                add(
-                  "ok",
-                  `${frames} frames × ${per} ${perName} = ${n} inputs.`,
-                );
-                win.text = `<b>${(ms / 1000).toFixed(2)} s</b> of audio, ${frames} frames of ${fd} ms every ${fsd} ms`;
-                win.sub = `${PRE.find((x) => x[0] === pt)[1]} · ${per} ${perName} per frame · ${ms * sr} samples at ${sr} kHz`;
-                win.segments = frames;
-                win.windowMs = ms;
-              }
-            } else {
-              win.text = `<b>${(n / (sr * 1000)).toFixed(2)} s</b> of raw audio, ${n} samples at ${sr} kHz`;
-              win.windowMs = Math.floor(n / sr);
-              add("ok", `Raw audio: ${n} samples.`);
-            }
-          } else if (kinds.has("camera") && input) {
-            const [, h, w, c] = input.shape;
-            if (input.shape.length < 4 || ![1, 3].includes(c))
-              add(
-                "err",
-                `Camera models need a [1, height, width, 1 or 3] input (got [${input.shape.join(", ")}]).`,
-              );
-            else {
-              add("ok", `${w}×${h} ${c === 3 ? "color" : "greyscale"} image.`);
-              win.text = `<b>${w}×${h}</b> ${c === 3 ? "color" : "greyscale"} image`;
-            }
-          } else if ((kinds.has("motion") || kinds.has("pressure")) && input) {
-            const per = st.reduce(
-              (s, x) =>
-                s +
-                ((SENSORS.find((y) => y[0] === x) || [])[2] === "motion"
-                  ? 3
-                  : x === "p"
-                    ? 16
-                    : 0),
-              0,
-            );
-            if (n % per !== 0)
-              add(
-                "err",
-                `The model takes ${n} inputs, which isn’t a multiple of ${per} values per sample.`,
-              );
-            else {
-              add("ok", `${n / per} samples × ${per} values = ${n} inputs.`);
-              win.text = `<b>${n / per} samples</b> of ${st.map((x) => SENSORS.find((y) => y[0] === x)[1].toLowerCase()).join(", ")}`;
-              win.sub = `${per} values per sample · timing follows the TFLite sample rate setting`;
-              win.segments = n / per;
-              win.windowSamples = n / per;
-            }
-          }
-          // inference interval, same rule as tflite.cpp: configured, or the window / 4
-          const ii = cfg.ii || 0;
-          if (win.windowMs) {
-            if (ii > win.windowMs)
-              add(
-                "warn",
-                `An inference every ${ii} ms is longer than the ${win.windowMs} ms window, so some input is never classified.`,
-              );
-            win.rate = `inference every ${ii || Math.floor(win.windowMs / 4)} ms${ii ? "" : " (window \u00f7 4)"}`;
-          } else if (win.windowSamples) {
-            win.rate = ii
-              ? `inference every ${ii} ms`
-              : `inference every ${Math.max(1, Math.floor(win.windowSamples / 4))} samples (window \u00f7 4)`;
-          } else if (kinds.has("camera")) {
-            win.rate = ii
-              ? `inference every ${ii} ms`
-              : "inference as often as capture and the model allow";
-          }
-          if (cfg.t > 100)
-            add(
-              "warn",
-              `Threshold ${cfg.t}% is above 100%, so nothing would be reported.`,
-            );
-          if (!out.some((c) => c.level !== "ok"))
-            add("ok", "Nothing the firmware would reject.");
-          return { list: out, window: win, pt };
-        }
-
-        window.BW = {
-          parse,
-          getMetadata,
-          setMetadata,
-          modelInfo,
-          zipOne,
-          crc32,
-          parseConfig,
-          checks,
-          atou,
-          SENSORS,
-          PRE,
-          AUDIO,
-          KNOWN,
-        };
-      }
-    </script>
-
-    <script id="sample" type="application/octet-stream">
-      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FAAAAAMAAAAAAAACHAAAAKz///8PAAAAYXJpdGguY29uc3RhbnQyAAEAAAABAAAAAAAWABwAGAAXABAADAAIAAAAAAAAAAcAFgAAAAAAAAEYAAAAGAAAAAIAAAAAAAACIAAAAAQABAAEAAAADwAAAGFyaXRoLmNvbnN0YW50MQABAAAAAQAAAAAAFgAgABwAGwAUABAADAAAAAAACAAHABYAAAAAAAABGAAAADQAAABQAAAAAQAAAAAAAAloAAAABAAAAP////8xAAAADQAAAAEAAAAMAAwAAAAAAAgABAAMAAAACAAAABAAAAABAAAAgP////////8BAAAAx3+AOx4AAABzZXJ2aW5nX2RlZmF1bHRfa2VyYXNfdGVuc29yOjAAAAQAAAABAAAAMQAAAA0AAAABAAAACQAAAKwAAACMAAAAeAAAAGgAAABMAAAAPAAAACwAAAAYAAAABAAAAIT///8ZAAAAAgAAAAAAABmU////CQAAAAQAAAAAAAAJ3P///xYAAAAAAAAW6P///1MAAAAAAABT9P///y0AAAAAAAAtDAAMAAsAAAAAAAQADAAAAE0AAAAAAABN4P///wQAAAADAAAAAAAABPD///8RAAAAAgAAAAAAABEMABAADwAAAAgABAAMAAAAAwAAAAMAAAAAAAAD
-    </script>
-
-    <script>
-      {
-        const $ = (id) => document.getElementById(id);
-        const esc = (s) =>
-          String(s).replace(
-            /[&<>"']/g,
-            (c) =>
-              ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;",
-              })[c],
-          );
-        const {
-          getMetadata,
-          setMetadata,
-          modelInfo,
-          zipOne,
-          parseConfig,
-          checks,
-          atou,
-          SENSORS,
-          PRE,
-          AUDIO,
-          KNOWN,
-        } = window.BW;
-        const NAME = "bw_config";
-        let model = null,
-          fileName = "",
-          info = null,
-          loadedConfig = "",
-          loadedNormalized = "",
-          extra = [];
-
-        // ---- form setup
-        $("st").innerHTML = SENSORS.map(
-          ([k, l]) =>
-            `<label class="chip" id="chip-${k}"><input type="checkbox" id="st-${k}" value="${k}">${l}</label>`,
-        ).join("");
-        $("pt").innerHTML = PRE.map(
-          ([k, l]) => `<option value="${k}">${l}</option>`,
-        ).join("");
-        $("audio-fields").innerHTML = AUDIO.map(
-          (
-            a,
-          ) => `<div class="field" id="row-${a.k}"><label for="f-${a.k}">${a.label}</label>
-  <div class="unit"><input id="f-${a.k}" type="number" step="${a.step || 1}" ${a.max !== undefined ? `max="${a.max}"` : 'min="0"'} placeholder="${a.k === "hf" ? "half the sample rate" : a.def}" inputmode="decimal">${a.unit ? `<span>${a.unit}</span>` : ""}</div>
-  ${a.help ? `<div class="help">${a.help}</div>` : ""}</div>`,
-        ).join("");
-
-        function readForm() {
-          const st = SENSORS.map((s) => s[0]).filter(
-            (k) => $("st-" + k).checked,
-          );
-          const audio = {},
-            set = {};
-          for (const a of AUDIO) {
-            const raw = $("f-" + a.k).value.trim();
-            set[a.k] =
-              raw !== ""
-                ? a.toCfg
-                  ? a.toCfg(+raw)
-                  : Math.max(0, Math.round(+raw))
-                : null;
-            audio[a.k] =
-              set[a.k] !== null ? set[a.k] : a.toCfg ? a.toCfg(a.def) : a.def;
-          }
-          const tRaw = $("t").value.trim(),
-            iiRaw = $("ii").value.trim();
-          return {
-            st,
-            pt: $("pt").value,
-            t: tRaw === "" ? null : Math.max(0, Math.round(+tRaw)),
-            ii: iiRaw === "" ? null : Math.max(0, Math.round(+iiRaw)),
-            audio,
-            set,
-          };
-        }
-        function buildString(f) {
-          const parts = [];
-          if (f.st.length) parts.push("st=" + f.st.join(","));
-          if (f.pt) parts.push("pt=" + f.pt);
-          if (f.t !== null) parts.push("t=" + f.t);
-          if (f.ii !== null) parts.push("ii=" + f.ii);
-          for (const a of AUDIO)
-            if (f.set[a.k] !== null) parts.push(`${a.k}=${f.set[a.k]}`);
-          for (const [k, v] of extra) parts.push(`${k}=${v}`);
-          return parts.join("_");
-        }
-        function fillForm(text) {
-          const pairs = parseConfig(text),
-            get = (k) => {
-              const p = pairs.filter((x) => x[0] === k).pop();
-              return p ? p[1] : null;
-            };
-          const st = (get("st") || "").split(",").filter(Boolean);
-          for (const [k] of SENSORS) $("st-" + k).checked = st.includes(k);
-          const pt = get("pt");
-          $("pt").value = PRE.some((x) => x[0] === pt) ? pt : "";
-          const t = get("t");
-          $("t").value = t === null ? "" : atou(t);
-          const ii = get("ii");
-          $("ii").value = ii === null ? "" : atou(ii);
-          for (const a of AUDIO) {
-            const v = get(a.k);
-            $("f-" + a.k).value =
-              v === null ? "" : a.toUi ? a.toUi(atou(v)) : atou(v);
-          }
-          extra = pairs.filter(([k]) => !KNOWN.has(k));
-        }
-
-        // ---- rendering
-        function render(fromRaw) {
-          const f = readForm(),
-            string = buildString(f);
-          if (!fromRaw) $("raw").value = string;
-          const kinds = new Set(
-            f.st.map((s) => SENSORS.find((x) => x[0] === s)[2]),
-          );
-          for (const [k] of SENSORS)
-            $("chip-" + k).classList.toggle("on", $("st-" + k).checked);
-          const res = checks(
-            { ...f, string, t: f.t ?? 0, ii: f.ii ?? 0 },
-            info,
-          );
-          // audio fields for the active mode only; values set for other modes are kept and listed
-          $("audio").hidden = !kinds.has("mic");
-          const unused = [];
-          for (const a of AUDIO) {
-            const used = a.modes.split(" ").includes(res.pt);
-            $("row-" + a.k).hidden = !used;
-            if (!used && f.set[a.k] !== null)
-              unused.push(`${a.k}=${f.set[a.k]}`);
-          }
-          $("unused").hidden = !unused.length || !kinds.has("mic");
-          $("unused").textContent =
-            `Also set, not used by this mode: ${unused.join(", ")}`;
-          $("extra").hidden = !extra.length;
-          $("extra").textContent =
-            `Kept as is (not recognized by this editor): ${extra.map(([k, v]) => `${k}=${v}`).join(", ")}`;
-          const bytes = new TextEncoder().encode(string).length;
-          $("raw-meta").textContent =
-            `${bytes} of 255 bytes${string === loadedNormalized ? "" : " · changed"}`;
-          $("checks").innerHTML = res.list
-            .map(
-              (c) =>
-                `<li class="${c.level}"><span class="dot" aria-hidden="true"></span><span>${esc(c.text)}</span></li>`,
-            )
-            .join("");
-          $("window-text").innerHTML =
-            res.window.text ||
-            (info
-              ? "Set the sensor types to see the input window."
-              : "Open a model to see its input window.");
-          $("window-sub").textContent = [res.window.sub, res.window.rate]
-            .filter(Boolean)
-            .join(" \u00b7 ");
-          const seg = Math.min(res.window.segments || 0, 400);
-          $("strip-fill").style.background = seg
-            ? `repeating-linear-gradient(90deg, var(--sky) 0 calc(100% / ${seg} - 2px), transparent calc(100% / ${seg} - 2px) calc(100% / ${seg}))`
-            : "none";
-          $("strip-fill").style.opacity = seg ? "0.85" : "0";
-          const changed = !!model && string !== loadedNormalized;
-          $("revert").disabled = !changed;
-          $("save").disabled =
-            !model || res.list.some((c) => c.level === "err");
-          return string;
-        }
-        function renderModel() {
-          const row = (t, kind) =>
-            `<tr><td>${kind}</td><td class="mono name">${esc(t.name)}</td><td class="mono" style="white-space:nowrap">${t.shape.map(Number).join("×")}</td><td>${esc(t.type)}${t.scale !== undefined && t.type === "int8" ? `<div class="dim small">scale ${(+t.scale).toPrecision(4)}, zero ${+t.zeroPoint}</div>` : ""}</td></tr>`;
-          $("tensors").innerHTML =
-            `<div class="scroll"><table><thead><tr><th>Tensor</th><th>Name</th><th>Shape</th><th>Type</th></tr></thead><tbody>${info.inputs.map((t) => row(t, "Input")).join("")}${info.outputs.map((t) => row(t, "Output")).join("")}</tbody></table></div>`;
-          $("meta").innerHTML =
-            info.metadata
-              .map(
-                (m) =>
-                  `<li><span class="mono">${esc(m.name)}</span> <span class="dim small">${m.bytes} bytes${m.name === NAME ? " · edited here" : ""}</span></li>`,
-              )
-              .join("") || '<li class="dim">None</li>';
-          const nameKeys = parseConfig(fileName.replace(/\.tflite$/i, ""));
-          $("name-keys").hidden = !nameKeys.length;
-          $("name-keys").innerHTML = nameKeys.length
-            ? `<span class="dim">The file name also sets</span> <span class="mono">${esc(nameKeys.map(([k, v]) => `${k}=${v}`).join("_"))}</span><span class="dim">. If the model name keeps these, bw_config wins where both set a key.</span> <button id="import" type="button" style="margin-top:8px">Use these in bw_config</button>`
-            : "";
-          if (nameKeys.length)
-            $("import").onclick = () => {
-              const cur = parseConfig($("raw").value);
-              const merged = [
-                ...nameKeys.filter(([k]) => !cur.some((c) => c[0] === k)),
-                ...cur,
-              ];
-              fillForm(merged.map(([k, v]) => `${k}=${v}`).join("_"));
-              render(false);
-              status(
-                "Imported the file name’s keys (bw_config’s own values kept).",
-              );
-            };
-        }
-        const status = (text, tone) => {
-          $("status").textContent = text;
-          $("status").className = tone === "err" ? "err" : "dim";
-        };
-
-        function load(bytes, name, isSample) {
-          try {
-            info = modelInfo(bytes);
-            const cfg = getMetadata(bytes, NAME);
-            model = bytes;
-            fileName = name;
-            loadedConfig = cfg ? new TextDecoder().decode(cfg) : "";
-            fillForm(loadedConfig);
-            loadedNormalized = buildString(readForm());
-            $("file-name").textContent = name;
-            $("file-meta").textContent =
-              `${(bytes.length / 1024).toFixed(1)} KB · ${info.buffers} buffers · ${cfg ? "has bw_config" : "no bw_config yet"}`;
-            $("sample-note").hidden = !isSample;
-            renderModel();
-            render(false);
-            status(
-              cfg
-                ? `Loaded ${name}.`
-                : `Loaded ${name}. It has no bw_config yet; set the fields and save to add one.`,
-            );
-          } catch (e) {
-            status(`Couldn’t read ${name}: ${e.message}`, "err");
-          }
-        }
-
-        // ---- events
-        $("st").addEventListener("change", (e) => {
-          const k = e.target.value,
-            kind = SENSORS.find((s) => s[0] === k)[2];
-          if (e.target.checked)
-            for (const [o, , ok] of SENSORS) {
-              // keep the combination the firmware accepts
-              if (o === k) continue;
-              if (
-                kind === "camera" ||
-                kind === "mic" ||
-                ok === "camera" ||
-                ok === "mic" ||
-                ok !== kind
-              )
-                $("st-" + o).checked = false;
-            }
-          render(false);
-        });
-        for (const id of ["pt", "t", "ii", ...AUDIO.map((a) => "f-" + a.k)])
-          $(id).addEventListener("input", () => render(false));
-        $("raw").addEventListener("input", () => {
-          fillForm($("raw").value);
-          render(true);
-        });
-        $("revert").addEventListener("click", () => {
-          fillForm(loadedConfig);
-          render(false);
-          status("Reverted to the config in the file.");
-        });
-        $("copy").addEventListener("click", async () => {
-          try {
-            await navigator.clipboard.writeText($("raw").value);
-            status("Config copied.");
-          } catch {
-            $("raw").select();
-            status("Select the raw config and copy it.");
-          }
-        });
-        $("file").addEventListener("change", async (e) => {
-          const f = e.target.files[0];
-          if (f) load(new Uint8Array(await f.arrayBuffer()), f.name, false);
-          e.target.value = "";
-        });
-        const drop = $("drop");
-        for (const ev of ["dragenter", "dragover"])
-          document.addEventListener(ev, (e) => {
-            e.preventDefault();
-            drop.classList.add("over");
-          });
-        for (const ev of ["dragleave", "drop"])
-          document.addEventListener(ev, (e) => {
-            e.preventDefault();
-            if (ev === "drop" || !e.relatedTarget)
-              drop.classList.remove("over");
-          });
-        document.addEventListener("drop", async (e) => {
-          const f = e.dataTransfer.files[0];
-          if (f) load(new Uint8Array(await f.arrayBuffer()), f.name, false);
-        });
-
-        let downloads;
-        const downloadsReady = window.claude?.use
-          ? window.claude
-              .use("downloads")
-              .then((d) => {
-                downloads = d;
-                return d;
-              })
-              .catch(() => null)
-          : Promise.resolve(undefined);
-        $("save").addEventListener("click", async () => {
-          const string = render(false);
-          let updated;
-          try {
-            updated = setMetadata(model, NAME, string);
-          } catch (e) {
-            status(e.message, "err");
-            return;
-          }
-          const outName = fileName.toLowerCase().endsWith(".tflite")
-            ? fileName
-            : fileName + ".tflite";
-          if (!window.claude?.use) {
-            // page opened on its own: a normal download of the .tflite works
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(new Blob([updated]));
-            a.download = outName;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-            model = updated;
-            loadedConfig = string;
-            loadedNormalized = string;
-            render(false);
-            status(`Saved ${outName}.`);
-            return;
-          }
-          const d = downloads ?? (await downloadsReady);
-          if (!d) {
-            status(
-              "Saving isn’t available in this view. Open the page on claude.ai, or copy the config and use tflite_metadata.py.",
-              "err",
-            );
-            return;
-          }
-          try {
-            // .tflite isn't an allowed download type here, so the model is saved inside a zip
-            await d.save({
-              filename: outName.replace(/\.tflite$/i, "") + ".zip",
-              data: zipOne(outName, updated),
-            });
-            model = updated;
-            loadedConfig = string;
-            loadedNormalized = string;
-            info = modelInfo(updated);
-            renderModel();
-            render(false);
-            status(
-              `Saved ${outName} (inside a .zip, since this viewer can’t save .tflite files directly).`,
-            );
-          } catch (e) {
-            status(
-              e && e.code === "declined"
-                ? "Save cancelled."
-                : `Couldn’t save: ${e && (e.message || e.code)}`,
-              e && e.code === "declined" ? "" : "err",
-            );
-          }
-        });
-
-        // open with the sample so the page is usable right away
-        const b64 = $("sample").textContent.trim();
-        const sample = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        load(sample, "sample_kws_int8.tflite", true);
-      }
-    </script>
+      <section id="json" hidden>
+        <h2>metadata (json)</h2>
+        <pre id="metadataJson"></pre>
+      </section>
+    </main>
   </body>
 </html>

@@ -1,0 +1,8 @@
+{
+  // The Node build's view of the SDK: "#platform/..." resolves to src/platform/node (the default, tsconfig.json, is the
+  // browser's). Type-check both: tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "customConditions": ["node"]
+  }
+}

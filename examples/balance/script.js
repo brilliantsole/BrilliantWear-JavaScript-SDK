@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
 //BW.setAllConsoleLevelFlags({ log: true });
@@ -142,22 +142,6 @@ togglePressureAutoRangeButton.addEventListener("click", () => {
   togglePressureAutoRangeButton.innerText = pressureAutoRange
     ? "disable pressure autoRange"
     : "enable pressure autoRange";
-});
-
-let pressureMotionAutoRange = false;
-/** @type {HTMLButtonElement} */
-const togglePressureMotionAutoRangeButton = document.getElementById(
-  "togglePressureMotionAutoRange",
-);
-devicePair.addEventListener("isConnected", () => {
-  togglePressureMotionAutoRangeButton.disabled = !devicePair.isConnected;
-});
-togglePressureMotionAutoRangeButton.addEventListener("click", () => {
-  pressureMotionAutoRange = !pressureMotionAutoRange;
-  devicePair.setPressureMotionAutoRange(pressureMotionAutoRange);
-  togglePressureMotionAutoRangeButton.innerText = pressureMotionAutoRange
-    ? "disable pressureMotion autoRange"
-    : "enable pressureMotion autoRange";
 });
 
 // GAME ROTATION
@@ -343,10 +327,10 @@ centerOfPressureInput.addEventListener("input", () => {
 
 // GLASSES START
 const glassesDisplayTargetColors = ["yellow", "limegreen"];
-const glassesDisplayCanvasHelper = new BW.DisplayCanvasHelper();
-const glassesDisplayCanvas = document.getElementById("glassesDisplay");
-glassesDisplayCanvasHelper.canvas = glassesDisplayCanvas;
-window.glassesDisplayCanvasHelper = glassesDisplayCanvasHelper;
+const glassesDisplayCanvas = new BW.DisplayCanvas();
+const glassesDisplayCanvasElement = document.getElementById("glassesDisplay");
+glassesDisplayCanvas.canvas = glassesDisplayCanvasElement;
+window.glassesDisplayCanvas = glassesDisplayCanvas;
 
 const glassesDevice = new BW.Device();
 const toggleGlassesConnectionButton = document.getElementById(
@@ -372,7 +356,7 @@ glassesDevice.addEventListener("connected", () => {
   if (!glassesDevice.isGlasses || !glassesDevice.isDisplayAvailable) {
     glassesDevice.disconnect();
   }
-  glassesDisplayCanvasHelper.device = glassesDevice;
+  glassesDisplayCanvas.device = glassesDevice;
 });
 
 /** @type {HTMLProgressElement} */
@@ -390,19 +374,19 @@ glassesDevice.addEventListener("fileTransferStatus", () => {
   }
 });
 
-glassesDisplayCanvasHelper.addEventListener(
+glassesDisplayCanvas.addEventListener(
   "deviceSpriteSheetUploadStart",
   () => {
     isUploadingToGlasses = true;
   },
 );
-glassesDisplayCanvasHelper.addEventListener(
+glassesDisplayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   () => {
     isUploadingToGlasses = false;
   },
 );
-glassesDisplayCanvasHelper.addEventListener("deviceUpdated", () => {
+glassesDisplayCanvas.addEventListener("deviceUpdated", () => {
   drawGlassesDisplay();
 });
 
@@ -439,12 +423,12 @@ let drawGlassesDisplay = async () => {
   isDrawingToGlassesDisplay = true;
 
   // console.log("drawGlassesDisplay");
-  const displayCanvasHelper = glassesDisplayCanvasHelper;
+  const displayCanvas = glassesDisplayCanvas;
 
-  await displayCanvasHelper.setColor(1, "white");
-  await displayCanvasHelper.setColor(2, "red");
-  await displayCanvasHelper.setColor(3, glassesDisplayTargetColors[0]);
-  await displayCanvasHelper.setColor(4, "blue");
+  await displayCanvas.setColor(1, "white");
+  await displayCanvas.setColor(2, "red");
+  await displayCanvas.setColor(3, glassesDisplayTargetColors[0]);
+  await displayCanvas.setColor(4, "blue");
 
   const {
     offset,
@@ -459,12 +443,12 @@ let drawGlassesDisplay = async () => {
 
   const innerWidth = size.width - innerPadding;
 
-  await displayCanvasHelper.setHorizontalAlignment("center");
-  await displayCanvasHelper.setVerticalAlignment("center");
+  await displayCanvas.setHorizontalAlignment("center");
+  await displayCanvas.setVerticalAlignment("center");
 
   const interpolation = currentCenter.x;
 
-  await glassesDisplayCanvasHelper.setColor(
+  await glassesDisplayCanvas.setColor(
     3,
     glassesDisplayTargetColors[target.isInside ? 1 : 0],
   );
@@ -473,20 +457,20 @@ let drawGlassesDisplay = async () => {
     const side = i == 0 ? "left" : "right";
 
     if (false) {
-      await displayCanvasHelper.setFillBackground(true);
-      await displayCanvasHelper.selectBackgroundColor(2);
+      await displayCanvas.setFillBackground(true);
+      await displayCanvas.selectBackgroundColor(2);
     }
 
-    await displayCanvasHelper.setVerticalAlignment("center");
+    await displayCanvas.setVerticalAlignment("center");
 
     let xOffset = (size.width + padding) / 2;
     if (side == "left") {
       xOffset *= -1;
     }
     const x = offset.x + xOffset;
-    await displayCanvasHelper.selectSpriteColor(1, 1);
-    await displayCanvasHelper.selectSpriteColor(2, 2);
-    await displayCanvasHelper.startSprite(
+    await displayCanvas.selectSpriteColor(1, 1);
+    await displayCanvas.selectSpriteColor(2, 2);
+    await displayCanvas.startSprite(
       x,
       offset.y,
       size.width + lineWidth,
@@ -498,22 +482,22 @@ let drawGlassesDisplay = async () => {
       yInterpolation = 1 - yInterpolation;
     }
 
-    await displayCanvasHelper.setLineWidth(0);
-    await displayCanvasHelper.selectFillColor(2);
-    await displayCanvasHelper.setIgnoreFill(false);
-    await displayCanvasHelper.setVerticalAlignment("end");
-    await displayCanvasHelper.drawRect(
+    await displayCanvas.setLineWidth(0);
+    await displayCanvas.selectFillColor(2);
+    await displayCanvas.setIgnoreFill(false);
+    await displayCanvas.setVerticalAlignment("end");
+    await displayCanvas.drawRect(
       0,
       size.height / 2 - lineWidth / 2,
       innerWidth,
       (size.height - lineWidth) * yInterpolation,
     );
 
-    await displayCanvasHelper.setVerticalAlignment("center");
-    await displayCanvasHelper.setLineWidth(lineWidth);
-    await displayCanvasHelper.selectLineColor(1);
-    await displayCanvasHelper.setIgnoreFill(true);
-    await displayCanvasHelper.drawRoundRect(
+    await displayCanvas.setVerticalAlignment("center");
+    await displayCanvas.setLineWidth(lineWidth);
+    await displayCanvas.selectLineColor(1);
+    await displayCanvas.setIgnoreFill(true);
+    await displayCanvas.drawRoundRect(
       0,
       0,
       innerWidth,
@@ -521,7 +505,7 @@ let drawGlassesDisplay = async () => {
       borderRadius,
     );
 
-    await displayCanvasHelper.endSprite();
+    await displayCanvas.endSprite();
 
     if (isPlayingGame) {
       let targetY = size.height / 2;
@@ -531,23 +515,23 @@ let drawGlassesDisplay = async () => {
       }
       targetY += offset.y;
 
-      await displayCanvasHelper.setVerticalAlignment(
+      await displayCanvas.setVerticalAlignment(
         side == "left" ? "start" : "end",
       );
 
-      await displayCanvasHelper.selectSpriteColor(1, 2);
-      await displayCanvasHelper.selectSpriteColor(2, 3);
-      await displayCanvasHelper.selectSpriteColor(3, 4);
-      await displayCanvasHelper.startSprite(
+      await displayCanvas.selectSpriteColor(1, 2);
+      await displayCanvas.selectSpriteColor(2, 3);
+      await displayCanvas.selectSpriteColor(3, 4);
+      await displayCanvas.startSprite(
         x,
         targetY,
         size.width + 20,
         size.height * target.height,
       );
 
-      await displayCanvasHelper.setLineWidth(0);
-      await displayCanvasHelper.selectFillColor(2);
-      await displayCanvasHelper.drawRoundRect(
+      await displayCanvas.setLineWidth(0);
+      await displayCanvas.selectFillColor(2);
+      await displayCanvas.drawRoundRect(
         0,
         0,
         size.width + 20,
@@ -569,11 +553,11 @@ let drawGlassesDisplay = async () => {
         }
       }
 
-      await displayCanvasHelper.setIgnoreFill(false);
-      await displayCanvasHelper.setLineWidth(0);
-      await displayCanvasHelper.setVerticalAlignment("end");
-      await displayCanvasHelper.selectFillColor(1);
-      await displayCanvasHelper.drawRect(
+      await displayCanvas.setIgnoreFill(false);
+      await displayCanvas.setLineWidth(0);
+      await displayCanvas.setVerticalAlignment("end");
+      await displayCanvas.selectFillColor(1);
+      await displayCanvas.drawRect(
         0,
         (target.height * size.height) / 2,
         size.width - Math.floor(padding / 4),
@@ -587,11 +571,11 @@ let drawGlassesDisplay = async () => {
         timeInterpolation = Math.max(0, Math.min(1, timeInterpolation));
         console.log({ timeInterpolation });
 
-        await displayCanvasHelper.setVerticalAlignment("center");
-        await displayCanvasHelper.setLineWidth(lineWidth);
-        await displayCanvasHelper.selectLineColor(3);
-        await displayCanvasHelper.setIgnoreFill(true);
-        await displayCanvasHelper.drawRoundRect(
+        await displayCanvas.setVerticalAlignment("center");
+        await displayCanvas.setLineWidth(lineWidth);
+        await displayCanvas.selectLineColor(3);
+        await displayCanvas.setIgnoreFill(true);
+        await displayCanvas.drawRoundRect(
           0,
           0,
           (size.width + 20) * (1 - timeInterpolation),
@@ -600,15 +584,15 @@ let drawGlassesDisplay = async () => {
         );
       }
 
-      await displayCanvasHelper.endSprite();
+      await displayCanvas.endSprite();
     }
   }
 
-  await displayCanvasHelper.show();
+  await displayCanvas.show();
 };
 window.draw = drawGlassesDisplay;
 
-glassesDisplayCanvasHelper.addEventListener("ready", () => {
+glassesDisplayCanvas.addEventListener("ready", () => {
   isDrawingToGlassesDisplay = false;
   if (isWaitingToRedrawToGlassesDisplay || (isPlayingGame && target.isInside)) {
     isWaitingToRedrawToGlassesDisplay = false;
@@ -624,13 +608,12 @@ const setGlassesDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setGlassesDisplayBrightnessOptgroup =
   setGlassesDisplayBrightnessSelect.querySelector("optgroup");
-BW.DisplayBrightnesses.forEach((displayBrightness) => {
-  setGlassesDisplayBrightnessOptgroup.appendChild(
-    new Option(displayBrightness),
-  );
-});
+// (brightness is 0-100)
+for (let displayBrightness = 0; displayBrightness <= 100; displayBrightness += 10) {
+  setGlassesDisplayBrightnessOptgroup.appendChild(new Option(displayBrightness));
+}
 setGlassesDisplayBrightnessSelect.addEventListener("input", (event) => {
-  glassesDisplayCanvasHelper.setBrightness(event.target.value);
+  glassesDisplayCanvas.setBrightness(Number(event.target.value));
 });
-setGlassesDisplayBrightnessSelect.value = glassesDisplayCanvasHelper.brightness;
+setGlassesDisplayBrightnessSelect.value = glassesDisplayCanvas.brightness;
 // GLASSES END

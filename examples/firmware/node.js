@@ -2,7 +2,7 @@
  * Firmware update example (Node.js)
  *
  * Node.js is the only way to update "legacyDfu" devices (Adafruit nRF52 bootloader, e.g. the XIAO nRF52840 Sense),
- * since Web Bluetooth blocklists that service. It also works for "dfu", "smp" and "fileTransfer" (ESP32) devices.
+ * since Web Bluetooth blocklists that service. It also works for "dfu", "smp" and "ota" (ESP32) devices.
  *
  * Usage (from the SDK root, after `npm run build`):
  *   node examples/firmware/node.js <firmware.zip|firmware.bin> [options]
@@ -23,7 +23,8 @@
  *   node examples/firmware/node.js ../brilliantsole-ukaton-firmware/.pio/build/seeed_xiao_esp32s3/firmware.bin
  */
 
-import * as BW from "../../build/brilliantwear.node.module.js";
+// (in your own project, after "npm i brilliantwear": the same line)
+import * as BW from "brilliantwear/node";
 import { readFileSync } from "fs";
 import { basename } from "path";
 
@@ -88,7 +89,7 @@ if (BW.isZip(firmware)) {
 } else if (BW.extractEspAppImage(firmware)) {
   // an ESP32 app image, or a merged image (only its app is sent)
   const { info, image, offset, isMerged } = BW.extractEspAppImage(firmware);
-  fileUpdateType = "fileTransfer";
+  fileUpdateType = "ota";
   totalBytes = image.byteLength;
   console.log(
     `${basename(filePath)}: ${info.chip} ${isMerged ? `merged image (sending its ${image.byteLength} byte app at 0x${offset.toString(16)})` : `app image (${image.byteLength} bytes)`}`,
@@ -152,14 +153,15 @@ function waitForConnection(device, timeout = 60_000) {
       () => reject(Error("device didn't reconnect")),
       timeout,
     );
-    device.addEventListener(
-      "connected",
-      () => {
-        clearTimeout(timeoutId);
-        resolve();
-      },
-      { once: true },
-    );
+    // (or "incompatible": the new firmware uses another protocol version than this SDK)
+    const onConnected = () => {
+      clearTimeout(timeoutId);
+      device.removeEventListener("connected", onConnected);
+      device.removeEventListener("incompatible", onConnected);
+      resolve();
+    };
+    device.addEventListener("connected", onConnected);
+    device.addEventListener("incompatible", onConnected);
   });
 }
 
@@ -206,73 +208,85 @@ function onScanner() {
 BW.ScannerManager.addEventListener("scanner", onScanner, { immediate: true });
 onScanner();
 
-BW.DeviceManager.addEventListener(
-  "deviceConnected",
-  async (event) => {
-    const { device } = event.message;
-    scanner?.stopScan();
-    // the device reboots during an update - reconnect afterwards
-    device.reconnectOnDisconnection = true;
-
-    const revisionBefore = device.deviceInformation.firmwareRevision;
-    const { firmwareUpdateTypes } = device;
+// a connected device, or an "incompatible" one (using another protocol version: only its firmware can be updated)
+let didStart = false;
+async function onDevice(event) {
+  // (once: the device reconnects after the update)
+  if (didStart) {
+    return;
+  }
+  didStart = true;
+  const { device } = event.message;
+  scanner?.stopScan();
+  if (device.outdated) {
     console.log(
-      `connected to "${device.name}" (firmware "${revisionBefore}", update types: [${firmwareUpdateTypes.join(", ")}])`,
+      `"${device.name}" uses protocol version ${device.protocolVersion} and this SDK uses ${BW.ProtocolVersion} (incompatible: only its firmware can be updated)`,
     );
-    if (!firmwareUpdateTypes.includes(fileUpdateType)) {
-      exit(
-        1,
-        `this device can't be updated with a "${fileUpdateType}" file (it supports [${firmwareUpdateTypes.join(", ")}])`,
-      );
+  }
+  // the device reboots during an update - reconnect afterwards
+  device.reconnectOnDisconnection = true;
+
+  const revisionBefore = device.deviceInformation.firmwareRevision;
+  const { firmwareUpdateTypes } = device;
+  console.log(
+    `${device.isConnected ? "connected to" : "reached (incompatible)"} "${device.name}" (firmware "${revisionBefore}", update types: [${firmwareUpdateTypes.join(", ")}])`,
+  );
+  if (!firmwareUpdateTypes.includes(fileUpdateType)) {
+    exit(
+      1,
+      `this device can't be updated with a "${fileUpdateType}" file (it supports [${firmwareUpdateTypes.join(", ")}])`,
+    );
+  }
+
+  device.addEventListener("firmwareStatus", () => {
+    if (device.firmwareStatus != "uploading") {
+      console.log(`  status: ${device.firmwareStatus}`);
     }
+  });
+  device.addEventListener("firmwareUploadProgress", (event) =>
+    printProgress(event.message.progress),
+  );
 
-    device.addEventListener("firmwareStatus", () => {
-      if (device.firmwareStatus != "uploading") {
-        console.log(`  status: ${device.firmwareStatus}`);
-      }
-    });
-    device.addEventListener("firmwareUploadProgress", (event) =>
-      printProgress(event.message.progress),
-    );
+  try {
+    console.log(`uploading via "${fileUpdateType}"...`);
+    await device.uploadFirmware(firmware, dfuOptions);
 
-    try {
-      console.log(`uploading via "${fileUpdateType}"...`);
-      await device.uploadFirmware(firmware, dfuOptions);
-
-      if (fileUpdateType == "smp") {
-        // MCUboot: the image is in slot 1. Test it (pending), reset to boot it, then confirm it
-        console.log("testing image in slot 1...");
-        await device.testFirmwareImage(1);
-        console.log("resetting...");
-        const reconnected = waitForConnection(device);
-        await device.reset();
-        await reconnected;
-        await device.getFirmwareImages();
-        if (shouldConfirm) {
-          console.log("confirming image...");
-          await device.confirmFirmwareImage(0);
-        } else {
-          console.log("not confirming (--no-confirm) - it reverts on the next reset");
-        }
+    if (fileUpdateType == "smp") {
+      // MCUboot: the image is in slot 1. Test it (pending), reset to boot it, then confirm it
+      console.log("testing image in slot 1...");
+      await device.testFirmwareImage(1);
+      console.log("resetting...");
+      const reconnected = waitForConnection(device);
+      await device.reset();
+      await reconnected;
+      await device.getFirmwareImages();
+      if (shouldConfirm) {
+        console.log("confirming image...");
+        await device.confirmFirmwareImage(0);
       } else {
-        // dfu: the bootloader boots the new firmware. fileTransfer: the device restarts into it.
-        // Either way it reconnects (and an ESP32 keeps the new firmware once it does)
-        console.log("waiting for the device to reboot and reconnect...");
-        if (!device.isConnected) {
-          await waitForConnection(device);
-        }
+        console.log(
+          "not confirming (--no-confirm) - it reverts on the next reset",
+        );
       }
-
-      const revisionAfter = device.deviceInformation.firmwareRevision;
-      exit(
-        0,
-        revisionAfter != revisionBefore
-          ? `✓ updated: "${revisionBefore}" → "${revisionAfter}"`
-          : `done - firmware revision is still "${revisionAfter}" (fine if it's the same version)`,
-      );
-    } catch (error) {
-      exit(1, `\nfailed: ${error.message}`);
+    } else {
+      // dfu: the bootloader boots the new firmware. ota: the device restarts into it.
+      // Either way it reconnects (and an ESP32 keeps the new firmware once it does)
+      console.log("waiting for the device to reboot and reconnect...");
+      if (!device.isConnected) {
+        await waitForConnection(device);
+      }
     }
-  },
-  { once: true },
-);
+
+    const revisionAfter = device.deviceInformation.firmwareRevision;
+    exit(
+      0,
+      revisionAfter != revisionBefore
+        ? `✓ updated: "${revisionBefore}" → "${revisionAfter}"`
+        : `done - firmware revision is still "${revisionAfter}" (fine if it's the same version)`,
+    );
+  } catch (error) {
+    exit(1, `\nfailed: ${error.message}`);
+  }
+}
+BW.DeviceManager.addEventListener("deviceConnected", onDevice);
+BW.DeviceManager.addEventListener("deviceIncompatible", onDevice);

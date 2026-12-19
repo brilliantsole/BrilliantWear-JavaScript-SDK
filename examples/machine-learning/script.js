@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import * as THREE from "../utils/three/three.module.min.js";
 window.BW = BW;
 console.log({ BW });
@@ -798,8 +798,8 @@ function flattenDevicesData(devicesData) {
   return flattenedDevicesData;
 }
 
+// the training data is scaled to about -1 to 1 (the model's metadata tells the device to scale its data the same way)
 const scalars = {
-  pressure: 1 / (2 ** 16 - 1),
   linearAcceleration: 1 / 4,
   gyroscope: 1 / 720,
   magnetometer: 1 / 2500,
@@ -844,7 +844,7 @@ function flattenDeviceData(deviceData) {
             /** @type {BW.PressureData} */
             const pressure = sensorData;
             flattenedDeviceData.push(
-              ...pressure.sensors.map((sensor) => sensor.rawValue * scalar),
+              ...pressure.sensors.map((sensor) => sensor.value * scalar),
             );
           }
           break;
@@ -1662,10 +1662,29 @@ const transferTfliteButton = document.getElementById("transferTflite");
 transferTfliteButton.addEventListener("click", async () => {
   const device = selectedDevices[0];
   if (device.fileTransferStatus == "idle") {
-    await device.setTfliteSampleRate(samplingRate);
-    await device.setTfliteTask(task);
-    await device.setTfliteSensorTypes(sensorTypes);
-    device.sendFile("tflite", tfLiteFiles.model_tflite);
+    /** @type {BW.TfliteModelMetadata} */
+    const metadata = {
+      task,
+      sensorTypes,
+      sampleInterval: samplingRate,
+      sensorScales: Object.fromEntries(
+        sensorTypes
+          .filter((sensorType) => scalars[sensorType])
+          .map((sensorType) => [sensorType, scalars[sensorType]]),
+      ),
+      captureDelay: 1000,
+    };
+    if (task == "classification") {
+      metadata.classes = outputLabels.slice();
+      metadata.idleClass = 0; // (the first output isn't shown below)
+    }
+    try {
+      const model = tfLiteFiles.model_tflite.blob ?? tfLiteFiles.model_tflite;
+      await device.uploadTfliteModel(model, { metadata });
+    } catch (error) {
+      console.error(error);
+      alert(`the device can't run the model: ${error.message}`);
+    }
   } else {
     device.cancelFileTransfer();
   }
@@ -1736,7 +1755,6 @@ const toggleTfliteInferencingEnabledButton = document.getElementById(
   "toggleTfliteInferencingEnabled",
 );
 toggleTfliteInferencingEnabledButton.addEventListener("click", async () => {
-  await selectedDevices[0].setTfliteCaptureDelay(1000);
   await selectedDevices[0].toggleTfliteInferencing();
   toggleTfliteInferencingEnabledButton.disabled = true;
 });
@@ -1758,14 +1776,11 @@ window.addEventListener(
     if (selectedDevices.length == 1) {
       const device = selectedDevices[0];
 
-      device.addEventListener("tfliteIsReady", (e) => {
+      device.addEventListener("tfliteStatus", () => {
         setTfliteIsReadyInput.checked = device.tfliteIsReady;
-      });
-
-      device.addEventListener("tfliteIsReady", () => {
         toggleTfliteInferencingEnabledButton.disabled = !device.tfliteIsReady;
       });
-      device.addEventListener("getTfliteInferencingEnabled", () => {
+      device.addEventListener("getTfliteConfiguration", () => {
         toggleTfliteInferencingEnabledButton.innerText =
           device.tfliteInferencingEnabled
             ? "disable inferencing"

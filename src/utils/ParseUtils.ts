@@ -115,3 +115,35 @@ export function valueToUInt32ArrayBuffer(
 ) {
   return valueToUInt32DataView(value, littleEndian).buffer;
 }
+
+/**
+ * [type u8][length u8][value]... - calls back for each type it knows (in typeNames), skipping the rest. A type can be
+ * repeated (e.g. a list split into entries), and a long list can come in several messages (merge them)
+ */
+export function parseTypeLengthValues<Type extends string>(
+  dataView: DataView<ArrayBuffer>,
+  typeNames: readonly Type[],
+  callback: (type: Type, value: DataView<ArrayBuffer>) => void,
+) {
+  let byteOffset = 0;
+  while (byteOffset + 2 <= dataView.byteLength) {
+    const typeEnum = dataView.getUint8(byteOffset++);
+    const length = dataView.getUint8(byteOffset++);
+    if (byteOffset + length > dataView.byteLength) {
+      _console.warn(`value of type ${typeEnum} past the end`);
+      break;
+    }
+    const value = new DataView(
+      dataView.buffer,
+      dataView.byteOffset + byteOffset,
+      length,
+    );
+    byteOffset += length;
+    const type = typeNames[typeEnum];
+    if (type == undefined) {
+      _console.log(`skipping unknown type ${typeEnum}`);
+      continue;
+    }
+    callback(type, value);
+  }
+}

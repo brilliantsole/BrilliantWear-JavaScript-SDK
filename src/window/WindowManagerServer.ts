@@ -17,8 +17,7 @@ import {
 } from "./WindowManagerUtils.ts";
 
 import { Singleton } from "../utils/TypeScriptUtils.ts";
-import { BaseServerClientContext } from "../server/BaseServer.ts";
-import { default as WindowServer } from "../server/window/WindowServer.ts";
+import type { BaseServerClientContext } from "../server/BaseServer.ts";
 
 const _console = createConsole("WindowManagerServer", { log: false });
 
@@ -30,6 +29,22 @@ export interface WindowManagerServerClient {
   didLoad?: boolean;
   transfer?: Transferable[];
 }
+/** @private what WindowManagerServer needs from WindowServer (see _setServer) */
+export interface WindowManagerServerServer {
+  /** (again after removeAllEventListeners()) */
+  addEventListeners(): void;
+  parseClientMessage(
+    client: WindowManagerServerClient,
+    dataView: DataView<ArrayBuffer>,
+  ):
+    | Pick<
+        BaseServerClientContext<WindowManagerServerClient>,
+        "responseMessages" | "broadcastMessages" | "localBroadcastMessages"
+      >
+    | undefined;
+  sendClientContext(clientContext: WindowManagerServerClientContext): void;
+}
+
 export interface WindowManagerServerClientContext extends BaseServerClientContext<WindowManagerServerClient> {
   transfer: Transferable[];
 }
@@ -86,8 +101,18 @@ class WindowManagerServer {
   }
   removeAllEventListeners() {
     this.#eventDispatcher.removeAllEventListeners();
-    // @ts-expect-error
-    WindowServer._init();
+    this.#server?.addEventListeners();
+  }
+
+  // WINDOW SERVER
+  #server?: WindowManagerServerServer;
+  /**
+   * @private for WindowServer, which handles the device messages ("serverMessage") from other windows.
+   * (WindowServer imports this module - not the other way around - so the two load in any order)
+   */
+  _setServer(server: WindowManagerServerServer) {
+    this.#server = server;
+    server.addEventListeners();
   }
 
   // CONSTRUCTOR
@@ -419,8 +444,7 @@ class WindowManagerServer {
 
     client.transfer = clientContext.transfer;
 
-    // @ts-expect-error
-    WindowServer.sendClientContext(clientContext);
+    this.#server?.sendClientContext(clientContext);
   }
 
   #onClientMessage(
@@ -446,8 +470,7 @@ class WindowManagerServer {
       case "pong":
         break;
       case "serverMessage":
-        // @ts-expect-error
-        const _clientContext = WindowServer.parseClientMessage(
+        const _clientContext = this.#server?.parseClientMessage(
           client,
           dataView,
         );
@@ -488,5 +511,3 @@ class WindowManagerServer {
 }
 
 export default WindowManagerServer.shared;
-// @ts-expect-error
-WindowServer._init();

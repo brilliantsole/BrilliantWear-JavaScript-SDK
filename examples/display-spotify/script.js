@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -30,18 +30,18 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -53,7 +53,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -64,7 +64,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -80,18 +80,18 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
 setupColors();
-const getImageNumberOfColors = () => displayCanvasHelper.numberOfColors - 3;
-const getTextColorIndex = () => displayCanvasHelper.numberOfColors - 1;
+const getImageNumberOfColors = () => displayCanvas.numberOfColors - 3;
+const getTextColorIndex = () => displayCanvas.numberOfColors - 1;
 const getCurrentTextBackgroundColorIndex = () =>
-  displayCanvasHelper.numberOfColors - 2;
+  displayCanvas.numberOfColors - 2;
 const getTextBackgroundColorIndex = () =>
-  displayCanvasHelper.numberOfColors - 3;
+  displayCanvas.numberOfColors - 3;
 
 // DRAW
 let isDrawing = false;
@@ -99,15 +99,15 @@ let isUpdated = true;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
   console.log({ isUploading });
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
   console.log({ isUploading });
 });
-displayCanvasHelper.addEventListener("deviceUpdated", () => {
+displayCanvas.addEventListener("deviceUpdated", () => {
   isUpdated = true;
   console.log({ isUpdated });
   draw();
@@ -132,7 +132,7 @@ const draw = async () => {
     isWaitingToRedraw = true;
     return;
   }
-  if (!displayCanvasHelper.isReady) {
+  if (!displayCanvas.isReady) {
     isWaitingToRedraw = true;
     return;
   }
@@ -155,13 +155,13 @@ const draw = async () => {
 
   console.log("drawing...");
 
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.setColor(getTextColorIndex(), "white");
-  displayCanvasHelper.setColor(getCurrentTextBackgroundColorIndex(), "green");
-  displayCanvasHelper.setColor(getTextBackgroundColorIndex(), "#004700");
-  displayCanvasHelper.setVerticalAlignment("center");
-  displayCanvasHelper.setHorizontalAlignment("center");
-  displayCanvasHelper.selectLineColor(1);
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.setColor(getTextColorIndex(), "white");
+  displayCanvas.setColor(getCurrentTextBackgroundColorIndex(), "green");
+  displayCanvas.setColor(getTextBackgroundColorIndex(), "#004700");
+  displayCanvas.setVerticalAlignment("center");
+  displayCanvas.setHorizontalAlignment("center");
+  displayCanvas.selectLineColor(1);
 
   if (spotifyState) {
     const { current_track } = spotifyState.track_window;
@@ -174,7 +174,7 @@ const draw = async () => {
     // console.log({ duration, spotifyPosition, spotifyPaused });
 
     if (true && syncedLyrics && !isUpdatingNonEnglishCharacters) {
-      displayCanvasHelper.saveContext();
+      displayCanvas.saveContext();
 
       const currentLyric = syncedLyrics[currentSpotifyLyricsLineIndex];
       const nextLyric = syncedLyrics[currentSpotifyLyricsLineIndex + 1];
@@ -189,13 +189,13 @@ const draw = async () => {
       let nextNextLyricY, currentLyricY, nextLyricY;
 
       if (currentLyric) {
-        displayCanvasHelper.setSpriteScale(1.1); // FIX
+        displayCanvas.setSpriteScale(1.1); // FIX
         console.log("save before lyrics");
-        displayCanvasHelper.saveContext();
+        displayCanvas.saveContext();
       }
 
       const maxLyricWidth =
-        displayCanvasHelper.width - lineDurationTimerWidth - 16;
+        displayCanvas.width - lineDurationTimerWidth - 16;
 
       lyricSpacing = spritesLineHeight;
 
@@ -207,7 +207,7 @@ const draw = async () => {
             ? currentLyric.line
             : currentLyric.line + " ";
 
-        currentLyricMetrics = displayCanvasHelper.textToSpriteLinesMetrics(
+        currentLyricMetrics = displayCanvas.textToSpriteLinesMetrics(
           currentLyricLine,
           false,
           maxLyricWidth,
@@ -222,7 +222,7 @@ const draw = async () => {
             ? nextLyric.line
             : nextLyric.line + " ";
 
-        const nextLyricMetrics = displayCanvasHelper.textToSpriteLinesMetrics(
+        const nextLyricMetrics = displayCanvas.textToSpriteLinesMetrics(
           nextLyricLine,
           false,
           maxLyricWidth,
@@ -238,7 +238,7 @@ const draw = async () => {
             : nextNextLyric.line + " ";
 
         const nextNextLyricMetrics =
-          displayCanvasHelper.textToSpriteLinesMetrics(
+          displayCanvas.textToSpriteLinesMetrics(
             nextNextLyricLine,
             false,
             maxLyricWidth,
@@ -266,10 +266,10 @@ const draw = async () => {
 
         //console.log({ lyricInterpolation });
 
-        displayCanvasHelper.setFillBackground(true);
-        displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
+        displayCanvas.setFillBackground(true);
+        displayCanvas.selectSpriteColor(1, getTextColorIndex());
 
-        const centerX = displayCanvasHelper.width / 2;
+        const centerX = displayCanvas.width / 2;
 
         const timeUntilEndOfLyric = currentLyric.endTimestamp - spotifyPosition;
         let lyricAnimationInterpolation = 0;
@@ -302,7 +302,7 @@ const draw = async () => {
 
         drawCurrentLyric = () => {
           console.log("drawCurrentLyric");
-          displayCanvasHelper.drawSpriteText(
+          displayCanvas.drawSpriteText(
             lyricX,
             currentLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
             currentLyricLine,
@@ -320,7 +320,7 @@ const draw = async () => {
 
           drawNextLyric = () => {
             console.log("drawNextLyric");
-            displayCanvasHelper.drawSpriteText(
+            displayCanvas.drawSpriteText(
               lyricX,
               nextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextLyricLine,
@@ -340,7 +340,7 @@ const draw = async () => {
 
           drawNextNextLyric = () => {
             console.log("drawNextNextLyric");
-            displayCanvasHelper.drawSpriteText(
+            displayCanvas.drawSpriteText(
               lyricX,
               nextNextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextNextLyricLine,
@@ -350,10 +350,10 @@ const draw = async () => {
           };
         }
 
-        displayCanvasHelper.selectBackgroundColor(
+        displayCanvas.selectBackgroundColor(
           getCurrentTextBackgroundColorIndex(),
         );
-        displayCanvasHelper.selectSpriteColor(
+        displayCanvas.selectSpriteColor(
           0,
           getCurrentTextBackgroundColorIndex(),
         );
@@ -362,10 +362,10 @@ const draw = async () => {
         } else {
           drawCurrentLyric();
         }
-        displayCanvasHelper.selectBackgroundColor(
+        displayCanvas.selectBackgroundColor(
           getTextBackgroundColorIndex(),
         );
-        displayCanvasHelper.selectSpriteColor(0, getTextBackgroundColorIndex());
+        displayCanvas.selectSpriteColor(0, getTextBackgroundColorIndex());
         if (isAnimatingLyric) {
           drawCurrentLyric();
           drawNextNextLyric();
@@ -376,11 +376,11 @@ const draw = async () => {
 
         if (!isSpotifyTimeInputChanging && (!isMouseDown || !didMouseSeek)) {
           console.log("drawing arc");
-          displayCanvasHelper.selectLineColor(getTextColorIndex());
-          displayCanvasHelper.setLineWidth(8);
-          displayCanvasHelper.setIgnoreFill(true);
-          displayCanvasHelper.setFillBackground(false);
-          displayCanvasHelper.drawArc(
+          displayCanvas.selectLineColor(getTextColorIndex());
+          displayCanvas.setLineWidth(8);
+          displayCanvas.setIgnoreFill(true);
+          displayCanvas.setFillBackground(false);
+          displayCanvas.drawArc(
             centerX +
               (false && isAnimatingLyric
                 ? nextLyricSize.width
@@ -397,23 +397,23 @@ const draw = async () => {
         }
 
         console.log("restore after lyrics");
-        displayCanvasHelper.restoreContext();
+        displayCanvas.restoreContext();
       }
 
-      displayCanvasHelper.restoreContext();
+      displayCanvas.restoreContext();
     }
 
     if (true && !isUpdatingNonEnglishCharacters) {
-      displayCanvasHelper.saveContext();
-      displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
-      displayCanvasHelper.selectSpriteColor(0, 0);
-      displayCanvasHelper.setFillBackground(false);
+      displayCanvas.saveContext();
+      displayCanvas.selectSpriteColor(1, getTextColorIndex());
+      displayCanvas.selectSpriteColor(0, 0);
+      displayCanvas.setFillBackground(false);
 
-      displayCanvasHelper.setHorizontalAlignment("start");
-      displayCanvasHelper.setVerticalAlignment("end");
-      displayCanvasHelper.setSpriteScale(fontScale);
+      displayCanvas.setHorizontalAlignment("start");
+      displayCanvas.setVerticalAlignment("end");
+      displayCanvas.setSpriteScale(fontScale);
       const trackStringMaxWidth =
-        displayCanvasHelper.width - (imageHeight + imagePadding);
+        displayCanvas.width - (imageHeight + imagePadding);
       const isTrackStringTooWide =
         trackMetrics.size.width > trackStringMaxWidth;
       // console.log({ isTrackStringTooWide });
@@ -445,83 +445,83 @@ const draw = async () => {
           lastTrackStringOffsetXUpdate = now;
         }
       }
-      displayCanvasHelper.drawSpriteText(
+      displayCanvas.drawSpriteText(
         imageHeight + imagePadding - trackStringOffsetX,
-        displayCanvasHelper.height - timelineHeight - 10,
+        displayCanvas.height - timelineHeight - 10,
         trackString,
       );
-      displayCanvasHelper.restoreContext();
+      displayCanvas.restoreContext();
     }
 
     if (true) {
-      displayCanvasHelper.saveContext();
-      // displayCanvasHelper.selectLineColor(1);
-      // displayCanvasHelper.setFillBackground(false);
-      displayCanvasHelper.resetSpriteScale();
-      displayCanvasHelper.resetSpriteColors();
-      displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
-      displayCanvasHelper.selectSpriteColor(
+      displayCanvas.saveContext();
+      // displayCanvas.selectLineColor(1);
+      // displayCanvas.setFillBackground(false);
+      displayCanvas.resetSpriteScale();
+      displayCanvas.resetSpriteColors();
+      displayCanvas.selectSpriteColor(1, getTextColorIndex());
+      displayCanvas.selectSpriteColor(
         2,
         getCurrentTextBackgroundColorIndex(),
       );
-      // displayCanvasHelper.selectBackgroundColor(1);
-      // displayCanvasHelper.setFillBackground(true);
-      displayCanvasHelper.setHorizontalAlignment("start");
-      displayCanvasHelper.setVerticalAlignment("end");
+      // displayCanvas.selectBackgroundColor(1);
+      // displayCanvas.setFillBackground(true);
+      displayCanvas.setHorizontalAlignment("start");
+      displayCanvas.setVerticalAlignment("end");
       const spriteWidth =
-        displayCanvasHelper.width - imageHeight - imagePadding - 10;
+        displayCanvas.width - imageHeight - imagePadding - 10;
       const spriteHeight = timelineHeight;
-      displayCanvasHelper.startSprite(
+      displayCanvas.startSprite(
         imageHeight + imagePadding,
-        displayCanvasHelper.height - 6,
+        displayCanvas.height - 6,
         spriteWidth,
         38,
       );
-      displayCanvasHelper.setHorizontalAlignment("start");
+      displayCanvas.setHorizontalAlignment("start");
 
       const width = spriteWidth - 6;
       const height = spriteHeight - 8;
       const x = -width / 2;
-      displayCanvasHelper.selectFillColor(
+      displayCanvas.selectFillColor(
         spotifyPaused || isSpotifyTimeInputChanging ? 1 : 2,
       );
-      displayCanvasHelper.drawRect(
+      displayCanvas.drawRect(
         x + 3,
         0,
         width * timelineInterpolation,
         height - 6,
       );
-      displayCanvasHelper.setLineWidth(6);
-      displayCanvasHelper.setIgnoreFill(true);
-      displayCanvasHelper.drawRoundRect(x - 2, 0, width, height, 10);
+      displayCanvas.setLineWidth(6);
+      displayCanvas.setIgnoreFill(true);
+      displayCanvas.drawRoundRect(x - 2, 0, width, height, 10);
 
-      displayCanvasHelper.endSprite();
-      displayCanvasHelper.restoreContext();
+      displayCanvas.endSprite();
+      displayCanvas.restoreContext();
     }
 
     if (
       true &&
       didUploadSpotifyAlbumArt &&
-      displayCanvasHelper.spriteSheets["album"]
+      displayCanvas.spriteSheets["album"]
     ) {
       //console.log("drawing album art...");
-      displayCanvasHelper.saveContext();
-      displayCanvasHelper.setHorizontalAlignment("start");
-      displayCanvasHelper.setVerticalAlignment("end");
-      displayCanvasHelper.selectSpriteSheet("album");
-      displayCanvasHelper.selectSpriteSheetPalette("album", 0, true);
-      displayCanvasHelper.setSpriteScale(1);
-      displayCanvasHelper.drawSprite(0, displayCanvasHelper.height, "album");
-      displayCanvasHelper.selectSpriteSheetPalette("album", 0);
-      displayCanvasHelper.restoreContext();
+      displayCanvas.saveContext();
+      displayCanvas.setHorizontalAlignment("start");
+      displayCanvas.setVerticalAlignment("end");
+      displayCanvas.selectSpriteSheet("album");
+      displayCanvas.selectSpriteSheetPalette("album", 0, true);
+      displayCanvas.setSpriteScale(1);
+      displayCanvas.drawSprite(0, displayCanvas.height, "album");
+      displayCanvas.selectSpriteSheetPalette("album", 0);
+      displayCanvas.restoreContext();
     }
   }
 
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   //console.log("ready");
   isDrawing = false;
   if (isWaitingToRedraw) {
@@ -536,14 +536,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -870,7 +870,7 @@ const setSpotifyState = async (newSpotifyState) => {
 
       trackString = `${trackName} - ${artistName}`;
       trackMetrics =
-        displayCanvasHelper.textToSpriteLinesMetrics(trackString);
+        displayCanvas.textToSpriteLinesMetrics(trackString);
       trackStringOffsetX = 0;
       lastTrackStringOffsetXUpdate = Date.now() + 1000;
 
@@ -906,7 +906,7 @@ const setSpotifyState = async (newSpotifyState) => {
       );
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
       if (nonEnglishSpriteSheet.sprites.length > 0) {
-        await displayCanvasHelper.uploadSpriteSheet(nonEnglishSpriteSheet);
+        await displayCanvas.uploadSpriteSheet(nonEnglishSpriteSheet);
       }
       isUpdatingNonEnglishCharacters = false;
       shouldDraw = true;
@@ -1400,7 +1400,7 @@ spotifyAlbumArt.addEventListener("load", async () => {
   }
   spotifyAlbumArtSpriteSheet.palettes[0].colors[0] = "black";
   console.log("spotifyAlbumArtSpriteSheet", spotifyAlbumArtSpriteSheet);
-  await displayCanvasHelper.uploadSpriteSheet(spotifyAlbumArtSpriteSheet);
+  await displayCanvas.uploadSpriteSheet(spotifyAlbumArtSpriteSheet);
   didUploadSpotifyAlbumArt = true;
   await draw();
 });
@@ -1682,8 +1682,8 @@ const selectFont = async (newFontName) => {
   const spriteSheet = fontSpriteSheets[newFontName];
   fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   console.log({ spritesLineHeight }, selectedFont, fontSize);
   await draw();
 };
@@ -1705,7 +1705,7 @@ const fetchMusicSpriteSheet = async () => {
     const json = await response.json();
     musicSpriteSheet = json;
     //console.log("musicSpriteSheet", musicSpriteSheet);
-    displayCanvasHelper.uploadSpriteSheet(musicSpriteSheet);
+    displayCanvas.uploadSpriteSheet(musicSpriteSheet);
   } catch (error) {
     console.error(error);
   }
@@ -1715,18 +1715,18 @@ if (useCustomNoteSprite) {
 }
 
 let isLocked = false;
-displayCanvas.addEventListener("click", async () => {
+displayCanvasElement.addEventListener("click", async () => {
   if (isLocked) {
     return;
   }
-  await displayCanvas.requestPointerLock();
+  await displayCanvasElement.requestPointerLock();
 });
 
 let isMouseDown = false;
-displayCanvas.addEventListener("mousedown", () => {
+displayCanvasElement.addEventListener("mousedown", () => {
   setIsMouseDown(true);
 });
-displayCanvas.addEventListener("mouseup", () => {
+displayCanvasElement.addEventListener("mouseup", () => {
   setIsMouseDown(false);
 });
 document.addEventListener("keydown", (event) => {
@@ -1772,7 +1772,7 @@ const setIsMouseDown = (newIsMouseDown) => {
 };
 window.spotifyMouseMovementXScalar = 2000;
 let didMouseSeek = false;
-displayCanvas.addEventListener("click", () => {
+displayCanvasElement.addEventListener("click", () => {
   if (!isLocked || !spotifyPlayer) {
     return;
   }
@@ -1781,7 +1781,7 @@ displayCanvas.addEventListener("click", () => {
   }
   toggleSpotifyPlayback();
 });
-displayCanvas.addEventListener("mousemove", (event) => {
+displayCanvasElement.addEventListener("mousemove", (event) => {
   if (!isLocked || !spotifyState) {
     return;
   }
@@ -1796,7 +1796,7 @@ displayCanvas.addEventListener("mousemove", (event) => {
   }
 });
 document.addEventListener("pointerlockchange", () => {
-  if (document.pointerLockElement === displayCanvas) {
+  if (document.pointerLockElement === displayCanvasElement) {
     isLocked = true;
   } else {
     isLocked = false;

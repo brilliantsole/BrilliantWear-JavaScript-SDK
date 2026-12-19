@@ -1,6 +1,6 @@
 let didLoad = false;
 
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 import * as three from "../utils/three/three.module.min.js";
 /** @type {import("../utils/three/three.module.min")} */
@@ -35,37 +35,20 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
-
-// BRIGHTNESS
-/** @type {HTMLSelectElement} */
-const setDisplayBrightnessSelect = document.getElementById(
-  "setDisplayBrightnessSelect",
-);
-/** @type {HTMLOptGroupElement} */
-const setDisplayBrightnessSelectOptgroup =
-  setDisplayBrightnessSelect.querySelector("optgroup");
-BW.DisplayBrightnesses.forEach((displayBrightness) => {
-  setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
-setDisplayBrightnessSelect.addEventListener("input", () => {
-  displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
-});
-
-setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
 
 // COLORS
 
@@ -75,7 +58,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -86,7 +69,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -102,8 +85,8 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -118,10 +101,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -262,19 +245,19 @@ const drawGraph = (x, y, senseGraphData) => {
   //console.log("drawGraph", { x, y }, senseGraphData);
   const { graphData, sensorTypes, numberOfSamples } = senseGraphData;
 
-  // displayCanvasHelper.setFillBackground(true);
-  // displayCanvasHelper.selectBackgroundColor(1);
+  // displayCanvas.setFillBackground(true);
+  // displayCanvas.selectBackgroundColor(1);
 
-  displayCanvasHelper.selectSpriteColors([
+  displayCanvas.selectSpriteColors([
     { spriteColorIndex: 1, colorIndex: getGraphIndex1() },
     { spriteColorIndex: 2, colorIndex: getGraphIndex2() },
     { spriteColorIndex: 3, colorIndex: getGraphIndex3() },
   ]);
-  displayCanvasHelper.setHorizontalAlignment("start");
-  displayCanvasHelper.setVerticalAlignment("start");
+  displayCanvas.setHorizontalAlignment("start");
+  displayCanvas.setVerticalAlignment("start");
   const { size } = drawGraphParams;
-  displayCanvasHelper.startSprite(x, y, size.width, size.height);
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.startSprite(x, y, size.width, size.height);
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
 
   let _sensorLabels = sensorLabels[graphType];
 
@@ -313,18 +296,18 @@ const drawGraph = (x, y, senseGraphData) => {
   //console.log("_graphData", _graphData);
   if (_graphData) {
     if (_graphData.length > 1) {
-      displayCanvasHelper.setVerticalAlignment("end");
-      displayCanvasHelper.setHorizontalAlignment("start");
-      displayCanvasHelper.setSpriteScale(fontScale);
+      displayCanvas.setVerticalAlignment("end");
+      displayCanvas.setHorizontalAlignment("start");
+      displayCanvas.setSpriteScale(fontScale);
 
       let labelOffset = { x: 0, y: size.height / 2 };
 
       if (graphType != "pressure") {
-        const metrics = displayCanvasHelper.textToSpriteLinesMetrics(
+        const metrics = displayCanvas.textToSpriteLinesMetrics(
           graphType == "pressure" ? "sum" : _sensorLabels.join(""),
         );
-        displayCanvasHelper.selectFillColor(0);
-        displayCanvasHelper.drawRect(
+        displayCanvas.selectFillColor(0);
+        displayCanvas.drawRect(
           -size.width / 2,
           labelOffset.y,
           metrics.size.width,
@@ -340,7 +323,7 @@ const drawGraph = (x, y, senseGraphData) => {
           continue;
         }
 
-        displayCanvasHelper.selectSpriteColor(1, labelIndex + 1);
+        displayCanvas.selectSpriteColor(1, labelIndex + 1);
         let x = 0;
         let y = 0;
 
@@ -349,15 +332,15 @@ const drawGraph = (x, y, senseGraphData) => {
         x += labelOffset.x;
         y += labelOffset.y;
 
-        const metrics = displayCanvasHelper.textToSpriteLinesMetrics(label);
+        const metrics = displayCanvas.textToSpriteLinesMetrics(label);
         labelOffset.x += metrics.size.width;
 
-        displayCanvasHelper.drawSpriteText(x, y, label);
+        displayCanvas.drawSpriteText(x, y, label);
       }
-      displayCanvasHelper.selectSpriteColor(1, 1); // reset
+      displayCanvas.selectSpriteColor(1, 1); // reset
 
-      displayCanvasHelper.setSegmentCap("round");
-      displayCanvasHelper.setSegmentRadius(2);
+      displayCanvas.setSegmentCap("round");
+      displayCanvas.setSegmentRadius(2);
 
       for (let labelIndex in _sensorLabels) {
         labelIndex = Number(labelIndex);
@@ -368,7 +351,7 @@ const drawGraph = (x, y, senseGraphData) => {
         }
 
         //console.log({ label, labelIndex, labelIndexPlus1: labelIndex + 1 });
-        displayCanvasHelper.selectFillColor(labelIndex + 1);
+        displayCanvas.selectFillColor(labelIndex + 1);
 
         /** @type {BW.Vector2} */
         const points = [];
@@ -386,14 +369,14 @@ const drawGraph = (x, y, senseGraphData) => {
           //console.log({ label, timestamp, value, x, y });
           points.push({ x, y });
         });
-        displayCanvasHelper.drawSegments(points);
+        displayCanvas.drawSegments(points);
       }
     }
   } else {
     console.error("no graph data found");
   }
   // FILL - draw device name
-  displayCanvasHelper.endSprite();
+  displayCanvas.endSprite();
 };
 
 let graphTypeScale = 1;
@@ -417,26 +400,26 @@ const draw = () => {
 
   // console.log("drawing...");
 
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.setColor(getTextColorIndex(), "white");
-  displayCanvasHelper.setColor(getGraphIndex1(), "red");
-  displayCanvasHelper.setColor(getGraphIndex2(), "limegreen");
-  displayCanvasHelper.setColor(getGraphIndex3(), "aqua");
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.setColor(getTextColorIndex(), "white");
+  displayCanvas.setColor(getGraphIndex1(), "red");
+  displayCanvas.setColor(getGraphIndex2(), "limegreen");
+  displayCanvas.setColor(getGraphIndex3(), "aqua");
 
   {
-    displayCanvasHelper.setVerticalAlignment("start");
-    displayCanvasHelper.setHorizontalAlignment("start");
-    displayCanvasHelper.saveContext();
-    displayCanvasHelper.setSpriteScale(graphTypeScale);
-    displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
+    displayCanvas.setVerticalAlignment("start");
+    displayCanvas.setHorizontalAlignment("start");
+    displayCanvas.saveContext();
+    displayCanvas.setSpriteScale(graphTypeScale);
+    displayCanvas.selectSpriteColor(1, getTextColorIndex());
     let string = graphType;
     switch (graphType) {
       case "linearAcceleration":
         string = "acceleration";
         break;
     }
-    displayCanvasHelper.drawSpriteText(0, 0, string);
-    displayCanvasHelper.restoreContext();
+    displayCanvas.drawSpriteText(0, 0, string);
+    displayCanvas.restoreContext();
   }
 
   {
@@ -453,11 +436,11 @@ const draw = () => {
     }
   }
 
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   // console.log("ready", { isWaitingToRedraw });
   if (isWaitingToRedraw) {
@@ -471,14 +454,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -705,9 +688,9 @@ const selectFont = async (newFontName) => {
   fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.setSpritesLineHeight(spritesLineHeight);
   await draw();
 };
 

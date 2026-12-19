@@ -2,8 +2,8 @@ import { waitForGlobals } from "../../../../utils/cross-origin-storage-utils.js"
 const { litSignals, BW } = await waitForGlobals();
 const { signal } = litSignals;
 
-/** @typedef {import("../../../../../../../build/brilliantwear.module.js").Device} Device */
-/** @typedef {import("../../../../../../../build/brilliantwear.module.js").DiscoveredDevice} DiscoveredDevice */
+/** @typedef {import("brilliantwear").Device} Device */
+/** @typedef {import("brilliantwear").DiscoveredDevice} DiscoveredDevice */
 
 /** @type {import("@lit-labs/signals").Signal.State<string[]>} */
 export const availableDeviceBluetoothIdsSignal = signal([]);

@@ -9,13 +9,19 @@ import {
 } from "./MicrophonePlayer.ts";
 
 import * as _alawmulaw from "alawmulaw";
-import { enumToArrayBuffer } from "../../utils/ParseUtils.ts";
+import {
+  enumToArrayBuffer,
+  parseTypeLengthValues,
+} from "../../utils/ParseUtils.ts";
 import {
   decode4BitFrame,
   imaAdpcmSampleCount,
   int16ToFloat32,
 } from "./imaAdpcm.ts";
-const alawmulaw = (_alawmulaw as any).default ?? _alawmulaw;
+// (Node's CommonJS build has it as the default export, the ES module as named exports: read without a static
+// ".default", which bundlers warn about when the module has none)
+const alawmulaw =
+  (Reflect.get(_alawmulaw, "default") as typeof _alawmulaw | undefined) ?? _alawmulaw;
 const { mulaw } = alawmulaw;
 
 const _console = createConsole("MicrophoneManager", { log: false });
@@ -44,6 +50,8 @@ export const MicrophoneCommands = [
   "stop",
   "vad",
   "inferencing",
+  /** every setting back to how it starts (the device replies with them all) */
+  "resetConfiguration",
 ] as const;
 export type MicrophoneCommand = (typeof MicrophoneCommands)[number];
 
@@ -56,15 +64,45 @@ export const MicrophoneStatuses = [
 ] as const;
 export type MicrophoneStatus = (typeof MicrophoneStatuses)[number];
 
-export const MicrophoneConfigurationTypes = ["sampleRate", "bitDepth"] as const;
+// (on the wire, configuration and information are [type u8][length u8][value]..., and unknown types are skipped)
+export const MicrophoneConfigurationTypes = [
+  "sampleRate",
+  "compression",
+  "gain",
+  "vadSensitivity",
+  "vadHangover",
+] as const;
 export type MicrophoneConfigurationType =
   (typeof MicrophoneConfigurationTypes)[number];
 
-export const MicrophoneSampleRates = ["8000", "16000"] as const;
-export type MicrophoneSampleRate = (typeof MicrophoneSampleRates)[number];
+/** how the device encodes its samples: 16-bit, 8-bit mu-law, or 4-bit IMA ADPCM */
+export const MicrophoneCompressions = ["none", "mulaw", "adpcm"] as const;
+export type MicrophoneCompression = (typeof MicrophoneCompressions)[number];
 
-export const MicrophoneBitDepths = ["8", "16", "4"] as const;
-export type MicrophoneBitDepth = (typeof MicrophoneBitDepths)[number];
+/**
+ * how readily voice detection (the "vad" command) calls a sound voice: "high" catches quieter speech and also more
+ * noise, "veryLow" ignores more noise and can miss quiet speech
+ */
+export const MicrophoneVadSensitivities = [
+  "high",
+  "medium",
+  "low",
+  "veryLow",
+] as const;
+export type MicrophoneVadSensitivity =
+  (typeof MicrophoneVadSensitivities)[number];
+
+export const MicrophoneInformationTypes = [
+  "sampleRates",
+  "compressions",
+  "vad",
+  "gainRange",
+  "resetConfiguration",
+  "vadSensitivities",
+  "vadHangoverRange",
+] as const;
+export type MicrophoneInformationType =
+  (typeof MicrophoneInformationTypes)[number];
 
 export const MicrophoneMessageTypes = [
   "microphoneStatus",
@@ -72,23 +110,42 @@ export const MicrophoneMessageTypes = [
   "getMicrophoneConfiguration",
   "setMicrophoneConfiguration",
   "microphoneData",
+  "getMicrophoneInformation",
 ] as const;
 export type MicrophoneMessageType = (typeof MicrophoneMessageTypes)[number];
 
 export type MicrophoneConfiguration = {
-  sampleRate?: MicrophoneSampleRate;
-  bitDepth?: MicrophoneBitDepth;
+  /** Hz (one of microphoneInformation.sampleRates) */
+  sampleRate?: number;
+  /** one of microphoneInformation.compressions */
+  compression?: MicrophoneCompression;
+  /** the device's gain in dB, in 0.5dB steps (within microphoneInformation.gainRange) */
+  gain?: number;
+  /** how readily voice detection calls a sound voice (one of microphoneInformation.vadSensitivities). Applies right away */
+  vadSensitivity?: MicrophoneVadSensitivity;
+  /**
+   * ms voice detection waits after speech stops before it ends (within microphoneInformation.vadHangoverRange): longer
+   * keeps short pauses in one clip. Applies right away
+   */
+  vadHangover?: number;
 };
 
-export const MicrophoneConfigurationValues = {
-  sampleRate: MicrophoneSampleRates,
-  bitDepth: MicrophoneBitDepths,
+/** what the device's microphone can do (anything it doesn't say is left out) */
+export type MicrophoneInformation = {
+  /** Hz */
+  sampleRates?: number[];
+  compressions?: MicrophoneCompression[];
+  /** whether it can detect voice (the "vad" command) */
+  vad?: boolean;
+  /** dB */
+  gainRange?: { min: number; max: number };
+  /** whether resetMicrophoneConfiguration() is available */
+  resetConfiguration?: boolean;
+  /** the vadSensitivity values it takes */
+  vadSensitivities?: MicrophoneVadSensitivity[];
+  /** ms (vadHangover) */
+  vadHangoverRange?: { min: number; max: number };
 };
-
-export const RequiredMicrophoneMessageTypes: MicrophoneMessageType[] = [
-  "getMicrophoneConfiguration",
-  "microphoneStatus",
-] as const;
 
 export const MicrophoneEventTypes = [
   ...MicrophoneMessageTypes,
@@ -99,6 +156,11 @@ export const MicrophoneEventTypes = [
 ] as const;
 export type MicrophoneEventType = (typeof MicrophoneEventTypes)[number];
 
+export interface MicrophoneRecordingConfiguration {
+  sampleOffset: number;
+  microphoneConfiguration: Readonly<MicrophoneConfiguration>;
+}
+
 export interface MicrophoneEventMessages {
   microphoneStatus: {
     microphoneStatus: MicrophoneStatus;
@@ -107,19 +169,29 @@ export interface MicrophoneEventMessages {
   getMicrophoneConfiguration: {
     microphoneConfiguration: MicrophoneConfiguration;
   };
+  getMicrophoneInformation: {
+    microphoneInformation: MicrophoneInformation;
+  };
   microphoneData: {
     samples: Float32Array;
-    sampleRate: MicrophoneSampleRate;
-    bitDepth: MicrophoneBitDepth;
+    sampleRate: number;
     /** samples missing right before this packet (lost packets, fifo overruns, or VAD silence) */
     skippedSamples: number;
+    /** the microphone's configuration for this packet (how it was recorded and sent) */
+    microphoneConfiguration: Readonly<MicrophoneConfiguration>;
   };
   isRecordingMicrophone: {
     isRecordingMicrophone: boolean;
   };
   microphoneRecording: {
     samples: Float32Array;
-    configuration: MicrophoneConfiguration;
+    /** the recording's rate (its first samples' rate: later samples at another rate are resampled to it) */
+    sampleRate: number;
+    /**
+     * the microphone's configurations during the recording: each from its sampleOffset (in the recording's samples)
+     * on - one, at 0, unless the configuration changed while recording
+     */
+    microphoneConfigurations: MicrophoneRecordingConfiguration[];
     blob: Blob;
     url: string;
     _url?: string;
@@ -149,14 +221,6 @@ class MicrophoneManager {
   }
   get waitForEvent() {
     return this.eventDispatcher.waitForEvent;
-  }
-
-  requestRequiredInformation() {
-    _console.log("requesting required microphone information");
-    const messages = RequiredMicrophoneMessageTypes.map((messageType) => ({
-      type: messageType,
-    }));
-    this.sendMessages(messages, false);
   }
 
   // MICROPHONE STATUS
@@ -259,7 +323,37 @@ class MicrophoneManager {
     await this.#sendMicrophoneCommand("stop", sendImmediately);
   }
   async vad(sendImmediately?: boolean) {
+    _console.assertWithError(
+      this.#microphoneInformation.vad != false,
+      "this microphone can't detect voice (microphoneInformation.vad is false)",
+    );
     await this.#sendMicrophoneCommand("vad", sendImmediately);
+  }
+  /**
+   * Puts every setting back to how it starts (the device's defaults), and resolves with the configuration. While
+   * streaming, the microphone restarts with them (as with setMicrophoneConfiguration)
+   */
+  async resetConfiguration(sendImmediately?: boolean) {
+    _console.assertWithError(
+      this.#microphoneInformation.resetConfiguration,
+      "this microphone can't reset its configuration (microphoneInformation.resetConfiguration isn't true)",
+    );
+    _console.assertWithError(
+      this.#microphoneStatus != "inferencing",
+      "microphone is busy inferencing",
+    );
+    const promise = this.waitForEvent("getMicrophoneConfiguration");
+    this.sendMessages(
+      [
+        {
+          type: "microphoneCommand",
+          data: enumToArrayBuffer(MicrophoneCommands, "resetConfiguration"),
+        },
+      ],
+      sendImmediately,
+    );
+    await promise;
+    return this.#microphoneConfiguration;
   }
   async toggle(sendImmediately?: boolean) {
     switch (this.microphoneStatus) {
@@ -273,8 +367,8 @@ class MicrophoneManager {
   }
 
   // MICROPHONE DATA
-  #assertValidBitDepth() {
-    _console.assertEnumWithError(MicrophoneBitDepths, this.bitDepth!);
+  #assertValidCompression() {
+    _console.assertEnumWithError(MicrophoneCompressions, this.compression!);
   }
   #fadeDuration = 0.01;
   #applyFade = false;
@@ -313,7 +407,7 @@ class MicrophoneManager {
   }
 
   #parseMicrophoneData(_dataView: DataView<ArrayBuffer>) {
-    this.#assertValidBitDepth();
+    this.#assertValidCompression();
 
     _console.log("parsing microphone data", _dataView);
 
@@ -332,57 +426,44 @@ class MicrophoneManager {
     );
 
     let numberOfSamples: number | undefined;
-    switch (this.bitDepth) {
-      case "16":
-      case "8":
-        numberOfSamples = dataView.byteLength / this.#bytesPerSample!;
+    switch (this.compression) {
+      case "none":
+        numberOfSamples = dataView.byteLength / 2;
         break;
-      case "4":
+      case "mulaw":
+        numberOfSamples = dataView.byteLength;
+        break;
+      case "adpcm":
         numberOfSamples = imaAdpcmSampleCount(dataView.byteLength);
         break;
       default:
-        throw `uncaught bitDepth "${this.bitDepth}"`;
-        break;
+        throw `uncaught compression "${this.compression}"`;
     }
 
     let samples: Float32Array | undefined;
 
-    switch (this.bitDepth) {
-      case "16":
-      case "8":
-        {
-          samples = new Float32Array(numberOfSamples);
-          for (let i = 0; i < numberOfSamples; i++) {
-            let sample;
-            switch (this.bitDepth) {
-              case "16":
-                sample = dataView.getInt16(i * 2, true);
-                samples[i] = sample / 2 ** 15; // Normalize to [-1, 1]
-                break;
-              case "8":
-                // mu-law compression
-                sample = dataView.getUint8(i);
-                sample = mulaw.decodeSample(sample);
-                sample = sample / 2 ** 15; // Normalize to [-1, 1]
-                samples[i] = sample;
-                break;
-            }
-          }
+    switch (this.compression) {
+      case "none":
+        samples = new Float32Array(numberOfSamples);
+        for (let i = 0; i < numberOfSamples; i++) {
+          samples[i] = dataView.getInt16(i * 2, true) / 2 ** 15; // Normalize to [-1, 1]
         }
         break;
-      case "4":
-        {
-          const rawSamples = decode4BitFrame(dataView, true);
-          samples = int16ToFloat32(rawSamples);
+      case "mulaw":
+        samples = new Float32Array(numberOfSamples);
+        for (let i = 0; i < numberOfSamples; i++) {
+          samples[i] = mulaw.decodeSample(dataView.getUint8(i)) / 2 ** 15; // Normalize to [-1, 1]
         }
+        break;
+      case "adpcm":
+        samples = int16ToFloat32(decode4BitFrame(dataView, true));
         break;
       default:
-        throw `uncaught bitDepth "${this.bitDepth}"`;
-        break;
+        throw `uncaught compression "${this.compression}"`;
     }
 
-    if (this.#gain != 1) {
-      const gain = this.#gain;
+    if (this.#softwareGain != 1) {
+      const gain = this.#softwareGain;
       for (let i = 0; i < samples.length; i++) {
         const sample = samples[i] * gain;
         samples[i] = sample > 1 ? 1 : sample < -1 ? -1 : sample; // (stays in [-1, 1]: loud parts clip)
@@ -402,8 +483,14 @@ class MicrophoneManager {
     // trust the device's index over our own count, so rounding never accumulates
     this.#nextSampleIndex = (firstSampleIndex + samples.length) >>> 0;
 
+    const microphoneConfiguration = this.#getMicrophoneConfigurationSnapshot();
     if (this.#isRecording && this.#microphoneRecordingData) {
-      this.#addRecordingSamples(samples, skippedSamples, isIndexRestart);
+      this.#addRecordingSamples(
+        samples,
+        skippedSamples,
+        isIndexRestart,
+        microphoneConfiguration,
+      );
     }
 
     if (this.#audioContext && this.#gainNode) {
@@ -411,7 +498,7 @@ class MicrophoneManager {
         // (a copy: the samples also go to the microphoneData event and recordings)
         const copy = samples.slice();
         this.#player.port.postMessage(
-          { samples: copy, sampleRate: Number(this.sampleRate!) },
+          { samples: copy, sampleRate: this.sampleRate! },
           [copy.buffer],
         );
       } else {
@@ -422,9 +509,17 @@ class MicrophoneManager {
     this.#dispatchEvent("microphoneData", {
       samples,
       sampleRate: this.sampleRate!,
-      bitDepth: this.bitDepth!,
       skippedSamples,
+      microphoneConfiguration,
     });
+  }
+  /** a frozen copy of the configuration, shared by the packets until it changes */
+  #microphoneConfigurationSnapshot?: Readonly<MicrophoneConfiguration>;
+  #getMicrophoneConfigurationSnapshot() {
+    this.#microphoneConfigurationSnapshot ??= Object.freeze({
+      ...this.#microphoneConfiguration,
+    });
+    return this.#microphoneConfigurationSnapshot;
   }
   /**
    * Fallback playback (no AudioWorklet): a node per packet, each starting where the last one ends, about
@@ -435,7 +530,7 @@ class MicrophoneManager {
     const audioBuffer = audioContext.createBuffer(
       1,
       samples.length,
-      Number(this.sampleRate!),
+      this.sampleRate!,
     );
     audioBuffer.getChannelData(0).set(samples);
 
@@ -450,7 +545,7 @@ class MicrophoneManager {
     bufferSource.buffer = audioBuffer;
 
     const channelData = audioBuffer.getChannelData(0);
-    const sampleRate = Number(this.sampleRate!);
+    const sampleRate = this.sampleRate!;
 
     if (this.#applyFade) {
       for (let i = 0; i < this.#fadeDuration * sampleRate; i++) {
@@ -481,17 +576,6 @@ class MicrophoneManager {
     this.#pendingBufferSources.push(bufferSource);
     this.#playbackTime += audioBuffer.duration;
   }
-  get #bytesPerSample() {
-    switch (this.bitDepth) {
-      case "4":
-        return 0.5;
-      case "8":
-        return 1;
-      case "16":
-        return 2;
-    }
-  }
-
   // CONFIG
   #microphoneConfiguration: MicrophoneConfiguration = {};
   get microphoneConfiguration() {
@@ -502,67 +586,190 @@ class MicrophoneManager {
     return this.#availableMicrophoneConfigurationTypes;
   }
 
-  get bitDepth() {
-    return this.#microphoneConfiguration.bitDepth;
-  }
   get sampleRate() {
     return this.#microphoneConfiguration.sampleRate;
+  }
+  get compression() {
+    return this.#microphoneConfiguration.compression;
   }
 
   #parseMicrophoneConfiguration(dataView: DataView<ArrayBuffer>) {
     const parsedMicrophoneConfiguration: MicrophoneConfiguration = {};
 
-    let byteOffset = 0;
-    while (byteOffset < dataView.byteLength) {
-      const microphoneConfigurationTypeIndex = dataView.getUint8(byteOffset++);
-      const microphoneConfigurationType =
-        MicrophoneConfigurationTypes[microphoneConfigurationTypeIndex];
-      _console.assertWithError(
-        microphoneConfigurationType,
-        `invalid microphoneConfigurationTypeIndex ${microphoneConfigurationTypeIndex}`,
-      );
-      let rawValue = dataView.getUint8(byteOffset++);
-      const values = MicrophoneConfigurationValues[microphoneConfigurationType];
-      const value = values[rawValue];
-      _console.assertEnumWithError(values, value);
-      _console.log({ microphoneConfigurationType, value });
-      // @ts-expect-error
-      parsedMicrophoneConfiguration[microphoneConfigurationType] = value;
-    }
+    parseTypeLengthValues(
+      dataView,
+      MicrophoneConfigurationTypes,
+      (type, value) => {
+        switch (type) {
+          case "sampleRate":
+            if (value.byteLength == 4) {
+              parsedMicrophoneConfiguration.sampleRate = value.getUint32(
+                0,
+                true,
+              );
+            }
+            break;
+          case "compression":
+            if (value.byteLength == 1) {
+              const compression = MicrophoneCompressions[value.getUint8(0)];
+              if (compression) {
+                parsedMicrophoneConfiguration.compression = compression;
+              }
+            }
+            break;
+          case "gain":
+            if (value.byteLength == 1) {
+              parsedMicrophoneConfiguration.gain = value.getInt8(0) / 2;
+            }
+            break;
+          case "vadSensitivity":
+            if (value.byteLength == 1) {
+              const vadSensitivity =
+                MicrophoneVadSensitivities[value.getUint8(0)];
+              if (vadSensitivity) {
+                parsedMicrophoneConfiguration.vadSensitivity = vadSensitivity;
+              }
+            }
+            break;
+          case "vadHangover":
+            if (value.byteLength == 2) {
+              parsedMicrophoneConfiguration.vadHangover = value.getUint16(
+                0,
+                true,
+              );
+            }
+            break;
+        }
+      },
+    );
 
     _console.log({ parsedMicrophoneConfiguration });
+    // (merged: a configuration can come in several messages)
+    Object.assign(this.#microphoneConfiguration, parsedMicrophoneConfiguration);
+    this.#microphoneConfigurationSnapshot = undefined;
     this.#availableMicrophoneConfigurationTypes = Object.keys(
-      parsedMicrophoneConfiguration,
+      this.#microphoneConfiguration,
     ) as MicrophoneConfigurationType[];
-    this.#microphoneConfiguration = parsedMicrophoneConfiguration;
     this.#dispatchEvent("getMicrophoneConfiguration", {
       microphoneConfiguration: this.#microphoneConfiguration,
     });
   }
 
-  #isMicrophoneConfigurationRedundant(
-    microphoneConfiguration: MicrophoneConfiguration,
-  ) {
-    let microphoneConfigurationTypes = Object.keys(
-      microphoneConfiguration,
-    ) as MicrophoneConfigurationType[];
-    return microphoneConfigurationTypes.every((microphoneConfigurationType) => {
-      return (
-        this.microphoneConfiguration[microphoneConfigurationType] ==
-        microphoneConfiguration[microphoneConfigurationType]
-      );
+  // INFORMATION
+  #microphoneInformation: MicrophoneInformation = {};
+  /** what the device's microphone can do (sample rates, compressions, voice detection, gain range) */
+  get microphoneInformation() {
+    return this.#microphoneInformation;
+  }
+  #parseMicrophoneInformation(dataView: DataView<ArrayBuffer>) {
+    // (merged: the information can come in several messages)
+    const microphoneInformation = this.#microphoneInformation;
+
+    parseTypeLengthValues(
+      dataView,
+      MicrophoneInformationTypes,
+      (type, value) => {
+        switch (type) {
+          case "sampleRates":
+            // (added to: a list can be split into entries)
+            microphoneInformation.sampleRates ??= [];
+            for (let i = 0; i + 4 <= value.byteLength; i += 4) {
+              const sampleRate = value.getUint32(i, true);
+              if (!microphoneInformation.sampleRates.includes(sampleRate)) {
+                microphoneInformation.sampleRates.push(sampleRate);
+              }
+            }
+            break;
+          case "compressions":
+            microphoneInformation.compressions ??= [];
+            for (let i = 0; i < value.byteLength; i++) {
+              const compression = MicrophoneCompressions[value.getUint8(i)];
+              // (ones this SDK can't decode are left out)
+              if (
+                compression &&
+                !microphoneInformation.compressions.includes(compression)
+              ) {
+                microphoneInformation.compressions.push(compression);
+              }
+            }
+            break;
+          case "vad":
+            if (value.byteLength == 1) {
+              microphoneInformation.vad = value.getUint8(0) != 0;
+            }
+            break;
+          case "gainRange":
+            if (value.byteLength == 2) {
+              microphoneInformation.gainRange = {
+                min: value.getInt8(0) / 2,
+                max: value.getInt8(1) / 2,
+              };
+            }
+            break;
+          case "resetConfiguration":
+            if (value.byteLength == 1) {
+              microphoneInformation.resetConfiguration = value.getUint8(0) != 0;
+            }
+            break;
+          case "vadSensitivities":
+            microphoneInformation.vadSensitivities ??= [];
+            for (let i = 0; i < value.byteLength; i++) {
+              const vadSensitivity = MicrophoneVadSensitivities[value.getUint8(i)];
+              if (
+                vadSensitivity &&
+                !microphoneInformation.vadSensitivities.includes(vadSensitivity)
+              ) {
+                microphoneInformation.vadSensitivities.push(vadSensitivity);
+              }
+            }
+            break;
+          case "vadHangoverRange":
+            if (value.byteLength == 4) {
+              microphoneInformation.vadHangoverRange = {
+                min: value.getUint16(0, true),
+                max: value.getUint16(2, true),
+              };
+            }
+            break;
+        }
+      },
+    );
+
+    _console.log({ microphoneInformation });
+    this.#dispatchEvent("getMicrophoneInformation", {
+      microphoneInformation,
     });
   }
+
+  /**
+   * Changes some of the microphone's settings, and resolves with its configuration once the device has applied them.
+   * - sampleRate is snapped to the closest one the device has, gain to its range in 0.5dB steps, and vadHangover to its
+   *   range in whole ms
+   * - throws for a setting the device doesn't have, a compression or vadSensitivity it doesn't have, or a value of the
+   *   wrong type
+   */
   async setMicrophoneConfiguration(
     newMicrophoneConfiguration: MicrophoneConfiguration,
   ) {
     _console.log({ newMicrophoneConfiguration });
-    if (this.#isMicrophoneConfigurationRedundant(newMicrophoneConfiguration)) {
+    const microphoneConfiguration: MicrophoneConfiguration = {};
+    (
+      Object.keys(newMicrophoneConfiguration) as MicrophoneConfigurationType[]
+    ).forEach((type) => {
+      this.#assertAvailableMicrophoneConfigurationType(type);
+      const value = this.#getValidValue(type, newMicrophoneConfiguration[type]);
+      // (only what changes)
+      if (this.#microphoneConfiguration[type] != value) {
+        // @ts-expect-error
+        microphoneConfiguration[type] = value;
+      }
+    });
+    if (Object.keys(microphoneConfiguration).length == 0) {
       _console.log("redundant microphone configuration");
-      return;
+      return this.#microphoneConfiguration;
     }
     const setMicrophoneConfigurationData = this.#createData(
-      newMicrophoneConfiguration,
+      microphoneConfiguration,
     );
     _console.log({ setMicrophoneConfigurationData });
 
@@ -574,6 +781,18 @@ class MicrophoneManager {
       },
     ]);
     await promise;
+
+    // (the device may still not apply a value - e.g. while it's busy inferencing)
+    (
+      Object.keys(microphoneConfiguration) as MicrophoneConfigurationType[]
+    ).forEach((type) => {
+      const sent = microphoneConfiguration[type];
+      const actual = this.#microphoneConfiguration[type];
+      if (sent != actual) {
+        _console.warn(`microphone ${type} is ${actual} (asked for ${sent})`);
+      }
+    });
+    return this.#microphoneConfiguration;
   }
 
   #assertAvailableMicrophoneConfigurationType(
@@ -612,43 +831,202 @@ class MicrophoneManager {
     );
   }
 
+  /** the value as it's sent: sampleRate snapped to the closest one the device has, gain to its range in 0.5dB steps */
+  #getValidValue(
+    type: MicrophoneConfigurationType,
+    value: MicrophoneConfiguration[MicrophoneConfigurationType],
+  ) {
+    const information = this.#microphoneInformation;
+    switch (type) {
+      case "sampleRate": {
+        _console.assertWithError(
+          typeof value == "number" && Number.isFinite(value),
+          `microphone sampleRate must be a number (got ${value})`,
+        );
+        const sampleRates = information.sampleRates;
+        if (!sampleRates?.length) {
+          return value;
+        }
+        return sampleRates.reduce((closest, sampleRate) =>
+          Math.abs(sampleRate - (value as number)) <
+          Math.abs(closest - (value as number))
+            ? sampleRate
+            : closest,
+        );
+      }
+      case "compression":
+        _console.assertEnumWithError(
+          MicrophoneCompressions,
+          value as MicrophoneCompression,
+        );
+        _console.assertWithError(
+          information.compressions?.includes(value as MicrophoneCompression) ??
+            true,
+          `unsupported microphone compression "${value}" (supported: ${information.compressions?.join(", ")})`,
+        );
+        return value;
+      case "gain": {
+        _console.assertWithError(
+          typeof value == "number" && Number.isFinite(value),
+          `microphone gain must be a number (got ${value})`,
+        );
+        let gain = Math.round((value as number) * 2) / 2;
+        const range = information.gainRange;
+        if (range) {
+          gain = Math.min(Math.max(gain, range.min), range.max);
+        }
+        return gain;
+      }
+      case "vadSensitivity":
+        _console.assertEnumWithError(
+          MicrophoneVadSensitivities,
+          value as MicrophoneVadSensitivity,
+        );
+        _console.assertWithError(
+          information.vadSensitivities?.includes(
+            value as MicrophoneVadSensitivity,
+          ) ?? true,
+          `unsupported microphone vadSensitivity "${value}" (supported: ${information.vadSensitivities?.join(", ")})`,
+        );
+        return value;
+      case "vadHangover": {
+        _console.assertWithError(
+          typeof value == "number" && Number.isFinite(value),
+          `microphone vadHangover must be a number of ms (got ${value})`,
+        );
+        let vadHangover = Math.round(value as number);
+        const range = information.vadHangoverRange;
+        if (range) {
+          vadHangover = Math.min(Math.max(vadHangover, range.min), range.max);
+        }
+        return Math.min(Math.max(vadHangover, 0), 0xffff);
+      }
+    }
+    return value;
+  }
+
+  /** the whole current configuration as one "getMicrophoneConfiguration" message (e.g. for a server's new client) */
+  serializeMicrophoneConfiguration() {
+    return this.#createData(this.#microphoneConfiguration);
+  }
+  /** the whole microphone information as one "getMicrophoneInformation" message (e.g. for a server's new client) */
+  serializeMicrophoneInformation() {
+    const {
+      sampleRates,
+      compressions,
+      vad,
+      gainRange,
+      resetConfiguration,
+      vadSensitivities,
+      vadHangoverRange,
+    } = this.#microphoneInformation;
+    const bytes: number[] = [];
+    const add = (type: MicrophoneInformationType, value: number[]) =>
+      bytes.push(MicrophoneInformationTypes.indexOf(type), value.length, ...value);
+    if (sampleRates) {
+      add(
+        "sampleRates",
+        sampleRates.flatMap((sampleRate) => [
+          sampleRate & 0xff,
+          (sampleRate >>> 8) & 0xff,
+          (sampleRate >>> 16) & 0xff,
+          (sampleRate >>> 24) & 0xff,
+        ]),
+      );
+    }
+    if (compressions) {
+      add(
+        "compressions",
+        compressions.map((compression) =>
+          MicrophoneCompressions.indexOf(compression),
+        ),
+      );
+    }
+    if (vad != undefined) {
+      add("vad", [vad ? 1 : 0]);
+    }
+    if (resetConfiguration != undefined) {
+      add("resetConfiguration", [resetConfiguration ? 1 : 0]);
+    }
+    if (gainRange) {
+      add("gainRange", [
+        Math.round(gainRange.min * 2) & 0xff,
+        Math.round(gainRange.max * 2) & 0xff,
+      ]);
+    }
+    if (vadSensitivities) {
+      add(
+        "vadSensitivities",
+        vadSensitivities.map((vadSensitivity) =>
+          MicrophoneVadSensitivities.indexOf(vadSensitivity),
+        ),
+      );
+    }
+    if (vadHangoverRange) {
+      add("vadHangoverRange", [
+        vadHangoverRange.min & 0xff,
+        (vadHangoverRange.min >> 8) & 0xff,
+        vadHangoverRange.max & 0xff,
+        (vadHangoverRange.max >> 8) & 0xff,
+      ]);
+    }
+    return new DataView(Uint8Array.from(bytes).buffer);
+  }
+
   #createData(microphoneConfiguration: MicrophoneConfiguration) {
-    let microphoneConfigurationTypes = Object.keys(
+    const microphoneConfigurationTypes = Object.keys(
       microphoneConfiguration,
     ) as MicrophoneConfigurationType[];
-    microphoneConfigurationTypes = microphoneConfigurationTypes.filter(
-      (microphoneConfigurationType) =>
-        this.#assertAvailableMicrophoneConfigurationType(
-          microphoneConfigurationType,
-        ),
-    );
 
-    const dataView = new DataView(
-      new ArrayBuffer(microphoneConfigurationTypes.length * 2),
-    );
-    microphoneConfigurationTypes.forEach(
-      (microphoneConfigurationType, index) => {
-        MicrophoneManager.AssertValidMicrophoneConfigurationType(
-          microphoneConfigurationType,
-        );
-        const microphoneConfigurationTypeEnum =
-          MicrophoneConfigurationTypes.indexOf(microphoneConfigurationType);
-        dataView.setUint8(index * 2, microphoneConfigurationTypeEnum);
-
-        let value = microphoneConfiguration[microphoneConfigurationType]!;
-        if (typeof value == "number") {
-          // @ts-ignore
-          value = value.toString();
+    const bytes: number[] = [];
+    microphoneConfigurationTypes.forEach((microphoneConfigurationType) => {
+      MicrophoneManager.AssertValidMicrophoneConfigurationType(
+        microphoneConfigurationType,
+      );
+      const value = microphoneConfiguration[microphoneConfigurationType];
+      bytes.push(
+        MicrophoneConfigurationTypes.indexOf(microphoneConfigurationType),
+      );
+      switch (microphoneConfigurationType) {
+        case "sampleRate":
+          {
+            const sampleRate = value as number;
+            bytes.push(
+              4,
+              sampleRate & 0xff,
+              (sampleRate >> 8) & 0xff,
+              (sampleRate >> 16) & 0xff,
+              (sampleRate >>> 24) & 0xff,
+            );
+          }
+          break;
+        case "compression":
+          bytes.push(
+            1,
+            MicrophoneCompressions.indexOf(value as MicrophoneCompression),
+          );
+          break;
+        case "gain":
+          // (0.5dB steps)
+          bytes.push(1, Math.round((value as number) * 2) & 0xff);
+          break;
+        case "vadSensitivity":
+          bytes.push(
+            1,
+            MicrophoneVadSensitivities.indexOf(
+              value as MicrophoneVadSensitivity,
+            ),
+          );
+          break;
+        case "vadHangover": {
+          const vadHangover = value as number;
+          bytes.push(2, vadHangover & 0xff, (vadHangover >> 8) & 0xff);
+          break;
         }
-        const values =
-          MicrophoneConfigurationValues[microphoneConfigurationType];
-        _console.assertEnumWithError(values, value);
-        // @ts-expect-error
-        const rawValue = values.indexOf(value);
-        dataView.setUint8(index * 2 + 1, rawValue);
-      },
-    );
-    _console.log({ sensorConfigurationData: dataView });
+      }
+    });
+    const dataView = new DataView(Uint8Array.from(bytes).buffer);
+    _console.log({ microphoneConfigurationData: dataView });
     return dataView;
   }
 
@@ -673,6 +1051,9 @@ class MicrophoneManager {
         break;
       case "microphoneCommand":
         this.#parseMicrophoneCommand(dataView);
+        break;
+      case "getMicrophoneInformation":
+        this.#parseMicrophoneInformation(dataView);
         break;
       default:
         throw Error(`uncaught messageType ${messageType}`);
@@ -740,27 +1121,28 @@ class MicrophoneManager {
     this.#player?.port.postMessage({ reset: true });
   }
 
-  #gain = 1;
+  #softwareGain = 1;
   /**
    * Multiplies every sample as it's received (default 1, eg 4 for a quiet microphone), so everything gets it: the
    * microphoneData event's samples, recordings and playback. Samples stay in [-1, 1], so loud parts clip.
-   * gainNode is separate and only changes playback (it needs an audioContext): the two multiply
+   * gainNode is separate and only changes playback (it needs an audioContext): the two multiply. Done here, after the
+   * device's own gain (see MicrophoneConfiguration.gain)
    */
-  get gain() {
-    return this.#gain;
+  get softwareGain() {
+    return this.#softwareGain;
   }
-  set gain(newGain: number) {
+  set softwareGain(newSoftwareGain: number) {
     _console.assertWithError(
-      Number.isFinite(newGain) && newGain >= 0,
-      `microphone gain must be a number 0 or more (got ${newGain})`,
+      Number.isFinite(newSoftwareGain) && newSoftwareGain >= 0,
+      `microphone softwareGain must be a number 0 or more (got ${newSoftwareGain})`,
     );
-    this.#gain = newGain;
+    this.#softwareGain = newSoftwareGain;
   }
 
   #gainNode?: GainNode;
   /**
    * Playback only (the audioContext's output, mediaStreamDestination): changes how loud it plays, not the samples
-   * (see gain for that). Needs an audioContext
+   * (see softwareGain for that). Needs an audioContext
    */
   get gainNode() {
     _console.assertWithError(
@@ -803,15 +1185,17 @@ class MicrophoneManager {
   /** the recording's rate: the rate of its first samples (later samples at another rate are resampled to it) */
   #recordingSampleRate?: number;
   #recordingLength = 0;
+  #recordingConfigurations: MicrophoneRecordingConfiguration[] = [];
   /** when the last recorded packet arrived (ms), to time a pause in the microphone */
   #recordingLastPacketTime?: number;
   #addRecordingSamples(
     samples: Float32Array,
     skippedSamples: number,
     isIndexRestart: boolean,
+    microphoneConfiguration: Readonly<MicrophoneConfiguration>,
   ) {
     const data = this.#microphoneRecordingData!;
-    const sampleRate = Number(this.sampleRate!);
+    const sampleRate = this.sampleRate!;
     const now = performance.now();
     if (this.#recordingSampleRate == undefined) {
       this.#recordingSampleRate = sampleRate;
@@ -839,6 +1223,15 @@ class MicrophoneManager {
         this.#recordingLength += silentSamples;
       }
     }
+    if (
+      this.#recordingConfigurations.at(-1)?.microphoneConfiguration !=
+      microphoneConfiguration
+    ) {
+      this.#recordingConfigurations.push({
+        sampleOffset: this.#recordingLength,
+        microphoneConfiguration,
+      });
+    }
     const recordingSamples =
       sampleRate == recordingSampleRate
         ? samples
@@ -855,6 +1248,7 @@ class MicrophoneManager {
     this.#microphoneRecordingData = [];
     this.#recordingSampleRate = undefined;
     this.#recordingLength = 0;
+    this.#recordingConfigurations = [];
     this.#recordingLastPacketTime = undefined;
     this.#isRecording = true;
     this.#dispatchEvent("isRecordingMicrophone", {
@@ -894,11 +1288,8 @@ class MicrophoneManager {
           return this._url;
         },
         samples,
-        configuration: {
-          ...structuredClone(this.microphoneConfiguration),
-          // (the recording's rate: the one it started with)
-          sampleRate: String(this.#recordingSampleRate) as MicrophoneSampleRate,
-        },
+        sampleRate: this.#recordingSampleRate!,
+        microphoneConfigurations: this.#recordingConfigurations,
         blob,
       });
     }
@@ -924,6 +1315,7 @@ class MicrophoneManager {
     // @ts-ignore
     this.#microphoneStatus = undefined;
     this.#microphoneConfiguration = {};
+    this.#microphoneInformation = {};
     this.#nextSampleIndex = undefined;
     if (this.isRecording) {
       this.stopRecording();

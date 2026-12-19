@@ -33,20 +33,21 @@ export const TrackpadGestures = [
 ] as const;
 export type TrackpadGesture = (typeof TrackpadGestures)[number];
 
-export const TrackpadInformationTypes = ["actualSize", "bitmapSize"] as const;
+/** (a trackpad's size in mm is in the device's sensorSizes) */
+/** the device's getTrackpadInformation entries: [type][length][value] */
+export const TrackpadInformationTypes = [
+  /** [count u8] (first, so trackpads without other entries are listed too) */
+  "numberOfTrackpads",
+  /** [trackpad index u8][width u16][height u16] */
+  "bitmapSize",
+] as const;
 export type TrackpadInformationType = (typeof TrackpadInformationTypes)[number];
 
-export const TrackpadMessageTypes = ["trackpadsInformation"] as const;
+export const TrackpadMessageTypes = ["getTrackpadInformation"] as const;
 export type TrackpadMessageType = (typeof TrackpadMessageTypes)[number];
-
-export const RequiredTrackpadMessageTypes: TrackpadMessageType[] = [
-  "trackpadsInformation",
-] as const;
 
 export interface TrackpadInformation {
   index: number;
-  /** trackpad size in millimeters */
-  actualSize: Size2;
   bitmapSize?: Size2;
 }
 export type TrackpadsInformation = TrackpadInformation[];
@@ -110,7 +111,7 @@ export interface TrackpadSensorDataEventMessages {
 export const TrackpadSensorEventTypes = [
   ...TrackpadSensorTypes,
 
-  "trackpadsInformation",
+  "getTrackpadInformation",
   "trackpadInformation",
 
   "trackpadBitmap",
@@ -184,7 +185,7 @@ export interface TrackpadSensorEventMessages {
   trackpadInformation: {
     trackpadInformation: TrackpadInformation;
   };
-  trackpadsInformation: {
+  getTrackpadInformation: {
     trackpadsInformation: TrackpadsInformation;
   };
   trackpadTouchDown: {
@@ -268,59 +269,57 @@ class TrackpadSensorDataManager {
     return this.information.length;
   }
   parseInformation(dataView: DataView<ArrayBuffer>) {
-    const trackpadsInformation: TrackpadsInformation = [];
-
     _console.log("parseInformation", dataView);
 
-    let offset = 0;
-    while (offset < dataView.byteLength) {
-      const trackpadInformationLength = dataView.getUint8(offset++);
-      const _finalOffset = offset + trackpadInformationLength;
-      _console.assertWithError(
-        _finalOffset <= dataView.byteLength,
-        `invalid _finalOffset ${_finalOffset} (max ${dataView.byteLength})`,
-      );
-
-      let actualSize!: Size2;
-      let bitmapSize: Size2 | undefined;
-
-      while (offset < _finalOffset) {
-        const typeIndex = dataView.getUint8(offset++);
-        const type = TrackpadInformationTypes[typeIndex];
-        _console.log({ type, typeIndex });
-        _console.assertEnumWithError(TrackpadInformationTypes, type);
-        switch (type) {
-          case "actualSize":
-            {
-              const width = dataView.getUint16(offset, true);
-              offset += 2;
-              const height = dataView.getUint16(offset, true);
-              offset += 2;
-              actualSize = { width, height };
-            }
-            break;
-          case "bitmapSize":
-            {
-              const width = dataView.getUint16(offset, true);
-              offset += 2;
-              const height = dataView.getUint16(offset, true);
-              offset += 2;
-              bitmapSize = { width, height };
-            }
-            break;
-          default:
-            _console.log(`uncaught information type "${type}"`);
-            break;
-        }
+    // [type][length][value] entries, which a long reply splits between messages (on entry boundaries), so entries
+    // are merged into the current information. An empty message means no trackpads
+    let trackpadsInformation: TrackpadsInformation =
+      dataView.byteLength == 0
+        ? []
+        : this.#information.map((trackpadInformation) => ({
+            ...trackpadInformation,
+          }));
+    const getTrackpadInformation = (index: number) => {
+      while (trackpadsInformation.length <= index) {
+        trackpadsInformation.push({ index: trackpadsInformation.length });
       }
+      return trackpadsInformation[index];
+    };
 
-      _console.assertWithError(actualSize, "actualSize is not included");
-      const trackpadInformation: TrackpadInformation = {
-        index: trackpadsInformation.length,
-        actualSize,
-        bitmapSize,
-      };
-      trackpadsInformation.push(trackpadInformation);
+    let offset = 0;
+    while (offset + 2 <= dataView.byteLength) {
+      const typeIndex = dataView.getUint8(offset++);
+      const length = dataView.getUint8(offset++);
+      const valueOffset = offset;
+      offset += length;
+      _console.assertWithError(
+        offset <= dataView.byteLength,
+        `trackpad information entry overruns the message (${offset} > ${dataView.byteLength})`,
+      );
+      const type = TrackpadInformationTypes[typeIndex];
+      switch (type) {
+        case "numberOfTrackpads":
+          {
+            const numberOfTrackpads = dataView.getUint8(valueOffset);
+            trackpadsInformation = [];
+            getTrackpadInformation(numberOfTrackpads - 1);
+          }
+          break;
+        case "bitmapSize":
+          {
+            const trackpadInformation = getTrackpadInformation(
+              dataView.getUint8(valueOffset),
+            );
+            trackpadInformation.bitmapSize = {
+              width: dataView.getUint16(valueOffset + 1, true),
+              height: dataView.getUint16(valueOffset + 3, true),
+            };
+          }
+          break;
+        default:
+          _console.log(`skipping unknown trackpad information type ${typeIndex}`);
+          break;
+      }
     }
 
     this.touches.length = 0;
@@ -328,7 +327,7 @@ class TrackpadSensorDataManager {
       this.touches.push([]);
     });
 
-    _console.log("trackpadsInformation", ...trackpadsInformation);
+    _console.log("getTrackpadInformation", ...trackpadsInformation);
     this.#information = trackpadsInformation.slice();
 
     trackpadsInformation.forEach((trackpadInformation) => {
@@ -336,9 +335,32 @@ class TrackpadSensorDataManager {
         trackpadInformation,
       });
     });
-    this.#eventDispatcher.dispatchEvent("trackpadsInformation", {
+    this.#eventDispatcher.dispatchEvent("getTrackpadInformation", {
       trackpadsInformation,
     });
+  }
+
+  /** @private the information as the device sends it (for a server's clients) */
+  serializeInformation() {
+    const bytes: number[] = [];
+    if (this.#information.length > 0) {
+      bytes.push(TrackpadInformationTypes.indexOf("numberOfTrackpads"), 1, this.#information.length);
+    }
+    this.#information.forEach(({ index, bitmapSize }) => {
+      if (bitmapSize) {
+        const { width, height } = bitmapSize;
+        bytes.push(
+          TrackpadInformationTypes.indexOf("bitmapSize"),
+          5,
+          index,
+          width & 255,
+          width >> 8,
+          height & 255,
+          height >> 8,
+        );
+      }
+    });
+    return new DataView(Uint8Array.from(bytes).buffer);
   }
 
   #touches: InternalTrackpadTouch[][] = [];

@@ -23,15 +23,20 @@ const _console = createConsole("NobleConnectionManager", { log: false });
 
 let filterUUIDs = true;
 
-import * as noble from "@stoprocent/noble";
+import type * as noble from "@stoprocent/noble";
 import os from "os";
+import { tryLoadOptionalPackage } from "../../utils/optionalPackages.ts";
 const isLinux = os.platform() == "linux";
 filterUUIDs = !isLinux;
 
-noble.withBindings("default", {
-  extended: true,
-  userChannel: true,
-});
+// (optional: without it, Bluetooth isn't available in Node - the scanner says what to install)
+tryLoadOptionalPackage<typeof noble>("@stoprocent/noble")?.withBindings(
+  "default",
+  {
+    extended: true,
+    userChannel: true,
+  },
+);
 
 import {
   BluetoothCharacteristicName,
@@ -61,6 +66,9 @@ class NobleConnectionManager extends BluetoothConnectionManager {
     return this.#noblePeripheral!.id;
   }
 
+  get advertisedName() {
+    return this.#noblePeripheral?.advertisement?.localName ?? undefined;
+  }
   protected hasCharacteristic(characteristicName: BluetoothCharacteristicName) {
     return this.#characteristics.has(characteristicName);
   }

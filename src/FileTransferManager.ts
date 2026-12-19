@@ -1,4 +1,5 @@
 import { createConsole } from "./utils/Console.ts";
+import { MessageHeaderLength } from "./utils/MessageIds.ts";
 import { crc32 } from "./utils/checksum.ts";
 import {
   concatenateArrayBuffers,
@@ -9,7 +10,7 @@ import Device, { SendMessagesCallback } from "./Device.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
-import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
+import { enumToArrayBuffer, parseTypeLengthValues } from "./utils/ParseUtils.ts";
 import { compressLz4Frame } from "./utils/Lz4.ts";
 import {
   ExtendedTfliteFileConfiguration,
@@ -24,36 +25,22 @@ import {
   ExtendedCameraImageFileConfiguration,
 } from "./sensor/camera/CameraManager.ts";
 import {
-  ExtendedWifiServerCertFileConfiguration,
-  ExtendedWifiServerKeyFileConfiguration,
-  WifiServerCertFileConfiguration,
-  WifiServerKeyFileConfiguration,
 } from "./WifiManager.ts";
 
 const _console = createConsole("FileTransferManager", { log: false });
 
 const emptyHeaderDataView = new DataView(new ArrayBuffer(2));
 
-/**
- * A file type's top bit: the file is compressed (as an LZ4 frame storing its size; the device tells the algorithm from
- * the file's first bytes). A device's file types have it set on the types it can receive compressed
- */
-export const FileTypeCompressedFlag = 0x80;
 /** compress a file only if that saves at least this much (else it's sent as is) */
 const minCompressionSaving = 0.1;
 emptyHeaderDataView.setUint16(0, 2, true);
 export { emptyHeaderDataView };
 
 export const FileTransferMessageTypes = [
-  "getFileTypes",
-  "maxFileLength",
-  "getFileType",
-  "setFileType",
-  "getFileLength",
-  "setFileLength",
-  "getFileChecksum",
-  "setFileChecksum",
-  "setFileTransferCommand",
+  "getFileTransferInformation",
+  "getFileTransferConfiguration",
+  "setFileTransferConfiguration",
+  "fileTransferCommand",
   "fileTransferStatus",
   "getFileBlock",
   "setFileBlock",
@@ -61,14 +48,72 @@ export const FileTransferMessageTypes = [
 ] as const;
 export type FileTransferMessageType = (typeof FileTransferMessageTypes)[number];
 
+/** how a file is sent: "lz4" is an LZ4 frame (storing its size) of the file */
+export const FileCompressions = ["none", "lz4"] as const;
+export type FileCompression = (typeof FileCompressions)[number];
+
+/**
+ * A file transfer's configuration, set in one message before a transfer starts (and sent by the device before it
+ * sends a file). Its length and checksum (CRC-32) are of the bytes transferred, so of the compressed file if compressed
+ */
+export interface FileTransferConfiguration {
+  fileType: FileType;
+  compression: FileCompression;
+  length: number;
+  checksum: number;
+}
+/** a file transfer configuration message's types, in wire order ([type u8][length u8][value]) */
+export const FileTransferConfigurationTypes = [
+  "fileType", // u8
+  "compression", // u8
+  "length", // u32
+  "checksum", // u32
+] as const;
+export type FileTransferConfigurationType =
+  (typeof FileTransferConfigurationTypes)[number];
+
+/**
+ * a file transfer information message's types ([type u8][length u8][value]): "maxLength" (u32 bytes), and a
+ * "fileType" entry per file type the device takes ([fileType u8][compression u8...], the compressions it can take it in)
+ */
+/** a file transfer configuration message (the given settings only) */
+export function serializeFileTransferConfiguration(
+configuration: Partial<FileTransferConfiguration>,
+) {
+  const bytes: number[] = [];
+  const add = (type: FileTransferConfigurationType, value: number[]) => {
+    bytes.push(FileTransferConfigurationTypes.indexOf(type), value.length, ...value);
+  };
+  const u32 = (value: number) => [
+    value & 0xff,
+    (value >>> 8) & 0xff,
+    (value >>> 16) & 0xff,
+    (value >>> 24) & 0xff,
+  ];
+  const { fileType, compression, length, checksum } = configuration;
+  if (fileType != undefined) {
+    add("fileType", [FileTypes.indexOf(fileType)]);
+  }
+  if (compression != undefined) {
+    add("compression", [FileCompressions.indexOf(compression)]);
+  }
+  if (length != undefined) {
+    add("length", u32(length));
+  }
+  if (checksum != undefined) {
+    add("checksum", u32(checksum));
+  }
+  return Uint8Array.from(bytes).buffer;
+}
+export const FileTransferInformationTypes
+ = ["maxLength", "fileType"] as const;
+export type FileTransferInformationType =
+  (typeof FileTransferInformationTypes)[number];
+
 export const FileTypes = [
   "tflite",
-  "wifiServerCert",
-  "wifiServerKey",
   "spriteSheet",
   "cameraImage",
-  /** firmware update (ESP32 OTA): streamed into the device's OTA partition. See device.uploadFirmware() */
-  "firmware",
 ] as const;
 export type FileType = (typeof FileTypes)[number];
 
@@ -105,14 +150,6 @@ export const FileTransferEventTypes = [
 ] as const;
 export type FileTransferEventType = (typeof FileTransferEventTypes)[number];
 
-export const RequiredFileTransferMessageTypes: FileTransferMessageType[] = [
-  "maxFileLength",
-  "getFileLength",
-  "getFileChecksum",
-  "getFileType",
-  "fileTransferStatus",
-];
-
 export interface BaseFileConfiguration {
   readonly fileType: FileType;
   file: FileLike;
@@ -132,22 +169,23 @@ export type FileConfiguration =
   | TfliteFileConfiguration
   | DisplaySpriteSheetFileConfiguration
   | CameraImageFileConfiguration
-  | WifiServerCertFileConfiguration
-  | WifiServerKeyFileConfiguration;
+;
 
 export type ExtendedFileConfiguration =
   | ExtendedTfliteFileConfiguration
   | ExtendedDisplaySpriteSheetFileConfiguration
   | ExtendedCameraImageFileConfiguration
-  | ExtendedWifiServerCertFileConfiguration
-  | ExtendedWifiServerKeyFileConfiguration;
+;
 
 export interface FileTransferEventMessages {
-  getFileTypes: { fileTypes: FileType[] };
-  maxFileLength: { maxFileLength: number };
-  getFileType: { fileType: FileType };
-  getFileLength: { fileLength: number };
-  getFileChecksum: { fileChecksum: number };
+  getFileTransferInformation: {
+    fileTypes: FileType[];
+    fileTypeCompressions: FileTypeCompressions;
+    maxFileLength: number;
+  };
+  getFileTransferConfiguration: {
+    fileTransferConfiguration: FileTransferConfiguration;
+  };
   fileTransferStatus: {
     fileType: FileType;
     fileTransferStatus: FileTransferStatus;
@@ -184,6 +222,9 @@ export interface FileTransferEventMessages {
   };
   fileBytesTransferred: { bytesTransferred: number };
 }
+
+/** the compressions the device can take each of its file types in */
+export type FileTypeCompressions = Partial<Record<FileType, FileCompression[]>>;
 
 export type FileTransferEventDispatcher = EventDispatcher<
   Device,
@@ -239,12 +280,6 @@ class FileTransferManager {
       `invalid typeEnum ${typeEnum}`,
     );
   }
-  /** a type byte as [type, compressed] */
-  #parseTypeByte(typeByte: number): [FileType, boolean] {
-    const typeEnum = typeByte & ~FileTypeCompressedFlag;
-    this.#assertValidTypeEnum(typeEnum);
-    return [FileTypes[typeEnum], (typeByte & FileTypeCompressedFlag) != 0];
-  }
 
   #assertValidStatusEnum(statusEnum: number) {
     _console.assertWithError(
@@ -256,57 +291,117 @@ class FileTransferManager {
     _console.assertEnumWithError(FileTransferCommands, command);
   }
 
+  // INFORMATION
+
+  #fileTypeCompressions: FileTypeCompressions = {};
+  /** the compressions the device can take each of its file types in (e.g. { spriteSheet: ["none", "lz4"] }) */
+  get fileTypeCompressions(): Readonly<FileTypeCompressions> {
+    return this.#fileTypeCompressions;
+  }
   #fileTypes: FileType[] = [];
+  /** the file types the device takes */
   get fileTypes() {
     return this.#fileTypes;
   }
-  #compressibleFileTypes: FileType[] = [];
-  /** the file types the device can receive compressed (sent compressed when that saves enough, if compressFiles) */
-  get compressibleFileTypes() {
-    return this.#compressibleFileTypes;
-  }
-  /** compress files the device can receive compressed (default true) */
+  /** compress files the device can take compressed, when that saves enough (default true) */
   compressFiles = true;
-  #parseFileTypes(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
-    if (isSending) {
-      return;
-    }
-    const typeBytes = Array.from(new Uint8Array(dataView.buffer));
-    const typeOf = (typeByte: number) => FileTypes[typeByte & ~FileTypeCompressedFlag];
-    const fileTypes = typeBytes.map(typeOf).filter(Boolean);
-    this.#fileTypes = fileTypes;
-    this.#compressibleFileTypes = typeBytes
-      .filter((typeByte) => typeByte & FileTypeCompressedFlag)
-      .map(typeOf)
-      .filter(Boolean);
-    _console.log("fileTypes", fileTypes, "compressible", this.#compressibleFileTypes);
-    this.#dispatchEvent("getFileTypes", {
-      fileTypes: this.#fileTypes,
-    });
-  }
 
   static #MaxLength = 0; // kB
   static get MaxLength() {
     return this.#MaxLength;
   }
   #maxLength = FileTransferManager.MaxLength;
-  /** kB */
+  /** the largest file the device takes (bytes) */
   get maxLength() {
     return this.#maxLength;
   }
-  #parseMaxLength(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
+  /** (a partial message adds to what's known: a "fileType" entry replaces that type's compressions) */
+  #parseInformation(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
     if (isSending) {
       return;
     }
-    _console.log("parseFileMaxLength", dataView);
-    const maxLength = dataView.getUint32(0, true);
-    _console.log(`maxLength: ${maxLength / 1024}kB`);
-    this.#updateMaxLength(maxLength);
+    _console.log("parseFileTransferInformation", dataView);
+    parseTypeLengthValues(
+      dataView,
+      FileTransferInformationTypes,
+      (type, value) => {
+        switch (type) {
+          case "maxLength":
+            if (value.byteLength >= 4) {
+              this.#maxLength = value.getUint32(0, true);
+            }
+            break;
+          case "fileType":
+            {
+              if (value.byteLength < 1) {
+                break;
+              }
+              const fileType = FileTypes[value.getUint8(0)];
+              if (!fileType) {
+                _console.log(`skipping unknown fileType ${value.getUint8(0)}`);
+                break;
+              }
+              const compressions: FileCompression[] = [];
+              for (let i = 1; i < value.byteLength; i++) {
+                const compression = FileCompressions[value.getUint8(i)];
+                if (compression && !compressions.includes(compression)) {
+                  compressions.push(compression);
+                }
+              }
+              if (compressions.length == 0) {
+                compressions.push("none");
+              }
+              this.#fileTypeCompressions[fileType] = compressions;
+            }
+            break;
+        }
+      },
+    );
+    this.#fileTypes = FileTypes.filter(
+      (fileType) => fileType in this.#fileTypeCompressions,
+    );
+    _console.log({
+      maxLength: this.#maxLength,
+      fileTypeCompressions: this.#fileTypeCompressions,
+    });
+    this.#dispatchEvent("getFileTransferInformation", {
+      fileTypes: this.#fileTypes,
+      fileTypeCompressions: this.#fileTypeCompressions,
+      maxFileLength: this.#maxLength,
+    });
   }
-  #updateMaxLength(maxLength: number) {
-    _console.log({ maxLength });
-    this.#maxLength = maxLength;
-    this.#dispatchEvent("maxFileLength", { maxFileLength: maxLength });
+  /** the whole information as one "getFileTransferInformation" message (e.g. for a server's new client) */
+  serializeInformation() {
+    const bytes: number[] = [];
+    const maxLength = this.#maxLength;
+    bytes.push(FileTransferInformationTypes.indexOf("maxLength"), 4);
+    bytes.push(
+      maxLength & 0xff,
+      (maxLength >>> 8) & 0xff,
+      (maxLength >>> 16) & 0xff,
+      (maxLength >>> 24) & 0xff,
+    );
+    this.#fileTypes.forEach((fileType) => {
+      const compressions = this.#fileTypeCompressions[fileType] ?? ["none"];
+      bytes.push(
+        FileTransferInformationTypes.indexOf("fileType"),
+        1 + compressions.length,
+        FileTypes.indexOf(fileType),
+        ...compressions.map((compression) =>
+          FileCompressions.indexOf(compression),
+        ),
+      );
+    });
+    return new DataView(Uint8Array.from(bytes).buffer);
+  }
+  /** the whole configuration as one "getFileTransferConfiguration" message (e.g. for a server's new client) */
+  serializeConfiguration() {
+    const { fileType, ...configuration } = this.configuration;
+    return new DataView(
+      serializeFileTransferConfiguration(
+        fileType ? { fileType, ...configuration } : configuration,
+      ),
+    );
   }
   #assertValidLength(length: number) {
     _console.assertWithError(
@@ -314,198 +409,108 @@ class FileTransferManager {
       `file length ${(length / 1024).toFixed(1)}kB too large - must be ${(this.maxLength / 1024).toFixed(1)}kB or less`,
     );
   }
-  /** ask the device for the max length (it can depend on the file type, e.g. "firmware") */
-  async #requestMaxLength() {
-    const promise = this.waitForEvent("maxFileLength");
-    this.sendMessages([{ type: "maxFileLength" }]);
-    await promise;
-  }
+
+  // CONFIGURATION
 
   #type: FileType | undefined;
   get type() {
     return this.#type;
   }
-  #parseType(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
+  #compression: FileCompression = "none";
+  /** how the current file transfer's file is compressed */
+  get compression() {
+    return this.#compression;
+  }
+  #length = 0;
+  /** the current file transfer's length (bytes transferred) */
+  get length() {
+    return this.#length;
+  }
+  #checksum = 0;
+  /** the current file transfer's checksum (of the bytes transferred) */
+  get checksum() {
+    return this.#checksum;
+  }
+  get configuration(): FileTransferConfiguration {
+    return {
+      fileType: this.#type!,
+      compression: this.#compression,
+      length: this.#length,
+      checksum: this.#checksum,
+    };
+  }
+  #parseConfiguration(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
     if (isSending) {
       return;
     }
-    _console.log("parseFileType", dataView);
-    const [type, isCompressed] = this.#parseTypeByte(dataView.getUint8(0));
-    this.#isCompressed = isCompressed;
-    this.#updateType(type);
-  }
-  #isCompressed = false;
-  /** whether the current file transfer is of a compressed file */
-  get isCompressed() {
-    return this.#isCompressed;
-  }
-  #updateType(type: FileType) {
-    _console.log({ fileTransferType: type });
-    this.#type = type;
-    this.#dispatchEvent("getFileType", { fileType: type });
-  }
-  async #setType(newType: FileType, sendImmediately?: boolean, isCompressed = false) {
-    this.#assertValidType(newType);
-    if (this.type == newType && this.#isCompressed == isCompressed && !this.isClientConnectionType) {
-      _console.log(`redundant type assignment ${newType}`);
-      return;
-    }
-
-    let promise: Promise<any>;
-    if (false) {
-      promise = this.waitForEvent("getFileType");
-    } else {
-      const abortController = new AbortController();
-      promise = new Promise<void>((resolve) => {
-        this.addEventListener(
-          "getFileType",
-          (event) => {
-            const { fileType } = event.message;
-            if (fileType == newType && this.#isCompressed == isCompressed) {
-              abortController.abort();
-              resolve();
-            } else {
-              _console.log(
-                `different fileType "${fileType}" - waiting for "${newType}"`,
-              );
+    _console.log("parseFileTransferConfiguration", dataView);
+    parseTypeLengthValues(
+      dataView,
+      FileTransferConfigurationTypes,
+      (type, value) => {
+        switch (type) {
+          case "fileType":
+            if (value.byteLength >= 1) {
+              const typeEnum = value.getUint8(0);
+              this.#assertValidTypeEnum(typeEnum);
+              this.#type = FileTypes[typeEnum];
             }
-          },
-          { signal: abortController.signal },
-        );
-      });
+            break;
+          case "compression":
+            if (value.byteLength >= 1) {
+              this.#compression =
+                FileCompressions[value.getUint8(0)] ?? this.#compression;
+            }
+            break;
+          case "length":
+            if (value.byteLength >= 4) {
+              this.#length = value.getUint32(0, true);
+            }
+            break;
+          case "checksum":
+            if (value.byteLength >= 4) {
+              this.#checksum = value.getUint32(0, true);
+            }
+            break;
+        }
+      },
+    );
+    const fileTransferConfiguration = this.configuration;
+    _console.log({ fileTransferConfiguration });
+    this.#dispatchEvent("getFileTransferConfiguration", {
+      fileTransferConfiguration,
+    });
+  }
+  /** sets the configuration (in one message), resolving with the device's reply (the configuration it now has) */
+  async #setConfiguration(
+    configuration: Partial<FileTransferConfiguration>,
+    sendImmediately?: boolean,
+  ) {
+    const { fileType, compression, length } = configuration;
+    if (fileType != undefined) {
+      this.#assertValidType(fileType);
     }
+    if (compression != undefined) {
+      _console.assertEnumWithError(FileCompressions, compression);
+    }
+    if (length != undefined) {
+      _console.assertTypeWithError(length, "number");
+      this.#assertValidLength(length);
+    }
+    _console.log("#setConfiguration", configuration, { sendImmediately });
 
+    const promise = this.waitForEvent("getFileTransferConfiguration");
     this.sendMessages(
       [
         {
-          type: "setFileType",
-          data: Uint8Array.from([FileTypes.indexOf(newType) | (isCompressed ? FileTypeCompressedFlag : 0)]).buffer,
+          type: "setFileTransferConfiguration",
+          data: serializeFileTransferConfiguration(configuration),
         },
       ],
       sendImmediately,
     );
-
-    await promise;
-  }
-
-  #length = 0;
-  get length() {
-    return this.#length;
-  }
-  #parseLength(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
-    if (isSending) {
-      return;
-    }
-    _console.log("parseFileLength", dataView, { isSending });
-    const length = dataView.getUint32(0, true);
-
-    this.#updateLength(length);
-  }
-  #updateLength(length: number) {
-    _console.log(`length: ${length / 1024}kB (${length} bytes)`);
-    this.#length = length;
-    this.#dispatchEvent("getFileLength", { fileLength: length });
-  }
-  async #setLength(newLength: number, sendImmediately: boolean) {
-    _console.assertTypeWithError(newLength, "number");
-    this.#assertValidLength(newLength);
-    _console.log("#setLength", { newLength, sendImmediately });
-    if (this.length == newLength && !this.isClientConnectionType) {
-      _console.log(`redundant length assignment ${newLength}`);
-      return;
-    }
-
-    let promise: Promise<any>;
-    if (false) {
-      promise = this.waitForEvent("getFileLength");
-    } else {
-      const abortController = new AbortController();
-      promise = new Promise<void>((resolve) => {
-        this.addEventListener(
-          "getFileLength",
-          (event) => {
-            const { fileLength } = event.message;
-            if (fileLength == newLength) {
-              abortController.abort();
-              resolve();
-            } else {
-              _console.log(
-                `different fileLength "${fileLength}" - waiting for "${newLength}"`,
-              );
-            }
-          },
-          { signal: abortController.signal },
-        );
-      });
-    }
-
-    const dataView = new DataView(new ArrayBuffer(4));
-    dataView.setUint32(0, newLength, true);
-    this.sendMessages(
-      [{ type: "setFileLength", data: dataView.buffer }],
-      sendImmediately,
-    );
-
-    await promise;
-  }
-
-  #checksum = 0;
-  get checksum() {
-    return this.#checksum;
-  }
-  #parseChecksum(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
-    if (isSending) {
-      return;
-    }
-    _console.log("checksum", dataView);
-    const checksum = dataView.getUint32(0, true);
-    this.#updateChecksum(checksum);
-  }
-  #updateChecksum(checksum: number) {
-    _console.log({ checksum });
-    this.#checksum = checksum;
-    this.#dispatchEvent("getFileChecksum", { fileChecksum: checksum });
-  }
-  async #setChecksum(newChecksum: number, sendImmediately: boolean) {
-    _console.assertTypeWithError(newChecksum, "number");
-    _console.log("#setChecksum", { newChecksum, sendImmediately });
-    if (this.checksum == newChecksum && !this.isClientConnectionType) {
-      _console.log(`redundant checksum assignment ${newChecksum}`);
-      return;
-    }
-
-    let promise: Promise<any>;
-    if (false) {
-      promise = this.waitForEvent("getFileChecksum");
-    } else {
-      const abortController = new AbortController();
-      promise = new Promise<void>((resolve) => {
-        this.addEventListener(
-          "getFileChecksum",
-          (event) => {
-            const { fileChecksum } = event.message;
-            if (fileChecksum == newChecksum) {
-              abortController.abort();
-              resolve();
-            } else {
-              _console.log(
-                `different fileChecksum "${fileChecksum}" - waiting for "${newChecksum}"`,
-              );
-            }
-          },
-          { signal: abortController.signal },
-        );
-      });
-    }
-
-    const dataView = new DataView(new ArrayBuffer(4));
-    dataView.setUint32(0, newChecksum, true);
-    this.sendMessages(
-      [{ type: "setFileChecksum", data: dataView.buffer }],
-      sendImmediately,
-    );
-
-    await promise;
+    const { fileTransferConfiguration } = (await promise).message;
+    return fileTransferConfiguration as FileTransferConfiguration;
   }
 
   async #setCommand(command: FileTransferCommand, sendImmediately?: boolean) {
@@ -541,7 +546,7 @@ class FileTransferManager {
     this.sendMessages(
       [
         {
-          type: "setFileTransferCommand",
+          type: "fileTransferCommand",
           data: enumToArrayBuffer(FileTransferCommands, command),
         },
       ],
@@ -707,23 +712,12 @@ class FileTransferManager {
     _console.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
-      case "getFileTypes":
-        this.#parseFileTypes(dataView, isSending);
+      case "getFileTransferInformation":
+        this.#parseInformation(dataView, isSending);
         break;
-      case "maxFileLength":
-        this.#parseMaxLength(dataView, isSending);
-        break;
-      case "getFileType":
-      case "setFileType":
-        this.#parseType(dataView, isSending);
-        break;
-      case "getFileLength":
-      case "setFileLength":
-        this.#parseLength(dataView, isSending);
-        break;
-      case "getFileChecksum":
-      case "setFileChecksum":
-        this.#parseChecksum(dataView, isSending);
+      case "getFileTransferConfiguration":
+      case "setFileTransferConfiguration":
+        this.#parseConfiguration(dataView, isSending);
         break;
       case "fileTransferStatus":
         this.#parseStatus(dataView, isSending);
@@ -737,7 +731,7 @@ class FileTransferManager {
       case "setFileBlock":
         this.#parseSentFileBlock(dataView, isSending);
         break;
-      case "setFileTransferCommand":
+      case "fileTransferCommand":
         this.#parseFileTransferCommand(dataView);
         break;
       default:
@@ -793,12 +787,16 @@ class FileTransferManager {
     // compressed, if the device takes this type compressed and it saves enough. Only by whatever sends to the device
     // itself (a client sending through a server sends it as is, and the server compresses it). The length and
     // checksum are of what's sent; the file kept here (for events and other clients) stays as it was
-    let isCompressed = false;
+    let compression: FileCompression = "none";
     let sentBuffer = fileBuffer;
-    if (this.compressFiles && !this.isClientConnectionType && this.#compressibleFileTypes.includes(type)) {
+    if (
+      this.compressFiles &&
+      !this.isClientConnectionType &&
+      this.#fileTypeCompressions[type]?.includes("lz4")
+    ) {
       const compressed = compressLz4Frame(new Uint8Array(fileBuffer));
       if (compressed.byteLength <= fileBuffer.byteLength * (1 - minCompressionSaving)) {
-        isCompressed = true;
+        compression = "lz4";
         sentBuffer = compressed.buffer as ArrayBuffer;
         _console.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
       }
@@ -806,12 +804,7 @@ class FileTransferManager {
 
     const fileLength = sentBuffer.byteLength;
     const checksum = crc32(sentBuffer);
-    _console.log({ checksum, fileLength, isCompressed });
-    if ((type != this.type || isCompressed != this.#isCompressed) && !this.isClientConnectionType) {
-      // the max length depends on the type (e.g. "firmware" is limited by the OTA partition, not the file buffer)
-      await this.#setType(type, undefined, isCompressed);
-      await this.#requestMaxLength();
-    }
+    _console.log({ checksum, fileLength, compression });
     this.#assertValidLength(fileLength);
 
     if (type != this.type) {
@@ -831,9 +824,13 @@ class FileTransferManager {
     // (the file's own checksum: the transfer's is of what's sent, which may be compressed)
     this.#pendingBufferChecksum = crc32(fileBuffer);
 
-    promises.push(this.#setType(type, false, isCompressed));
-    promises.push(this.#setLength(fileLength, false));
-    promises.push(this.#setChecksum(checksum, false));
+    const configuration: FileTransferConfiguration = {
+      fileType: type,
+      compression,
+      length: fileLength,
+      checksum,
+    };
+    promises.push(this.#setConfiguration(configuration, false));
     promises.push(this.#setCommand("startSend", false));
     promises.push(this.waitForEvent("fileTransferStatus"));
 
@@ -858,16 +855,12 @@ class FileTransferManager {
       await this.cancel();
       return false;
     }
-    if (this.#length != fileLength) {
-      _console.log(
-        `wrong fileLength - expected ${fileLength}, got ${this.#length}`,
-      );
-      await this.cancel();
-      return false;
-    }
-    if (this.#checksum != checksum) {
-      _console.log(
-        `wrong checksum - expected ${checksum}, got ${this.#checksum}`,
+    const mismatch = FileTransferConfigurationTypes.find(
+      (key) => this.configuration[key] != configuration[key],
+    );
+    if (mismatch) {
+      _console.error(
+        `the device didn't take the file transfer configuration - expected ${mismatch} ${configuration[mismatch]}, got ${this.configuration[mismatch]}`,
       );
       await this.cancel();
       return false;
@@ -881,95 +874,6 @@ class FileTransferManager {
     );
 
     return true;
-  }
-
-  /**
-   * Send a firmware image (e.g. an ESP32 app .bin) as a "firmware" file. The device writes it straight to its OTA
-   * partition, and only acknowledges the last block once it has verified the image and set it to boot - so the
-   * transfer going back to "idle" before it completes means the device rejected it. Resolves once it's accepted
-   * (the device then restarts into it). Pass a signal that aborts on disconnection.
-   */
-  sendFirmware(
-    file: FileLike,
-    options: { onProgress?: (progress: number) => void; signal?: AbortSignal } = {},
-  ) {
-    const { onProgress, signal } = options;
-    return new Promise<void>((resolve, reject) => {
-      const abortController = new AbortController();
-      const listenerOptions = { signal: abortController.signal };
-      let didStart = false;
-      let isComplete = false;
-      let isDone = false;
-      let completeTimeoutId: ReturnType<typeof setTimeout> | undefined;
-      const finish = (error?: Error) => {
-        if (isDone) {
-          return;
-        }
-        isDone = true;
-        clearTimeout(completeTimeoutId);
-        abortController.abort();
-        signal?.removeEventListener("abort", onAbort);
-        if (error) {
-          reject(error);
-        } else {
-          resolve();
-        }
-      };
-      const rejectedError = () =>
-        Error(
-          "the device rejected the firmware (wrong chip, not an app image, too big for its OTA partition, or it failed verification) - its logs say why",
-        );
-      const onAbort = () =>
-        finish(Error("firmware upload interrupted (disconnected)"));
-      if (signal?.aborted) {
-        onAbort();
-        return;
-      }
-      signal?.addEventListener("abort", onAbort);
-
-      this.addEventListener(
-        "fileTransferProgress",
-        (event) => {
-          const { fileType, direction, progress } = event.message;
-          if (fileType != "firmware" || direction != "sending") {
-            return;
-          }
-          onProgress?.(progress);
-          if (event.message.isComplete) {
-            // accepted - finish once the status is back to idle (it's sent right after), so another transfer can start
-            isComplete = true;
-            if (this.status == "idle") {
-              finish();
-            } else {
-              completeTimeoutId = setTimeout(() => finish(), 2000);
-            }
-          }
-        },
-        listenerOptions,
-      );
-      this.addEventListener(
-        "fileTransferStatus",
-        (event) => {
-          const { fileTransferStatus } = event.message;
-          if (fileTransferStatus == "sending") {
-            didStart = true;
-          } else if (fileTransferStatus == "idle" && didStart) {
-            // idle after the last block was acknowledged: done. Before that: the device rejected it
-            finish(isComplete ? undefined : rejectedError());
-          }
-        },
-        listenerOptions,
-      );
-
-      this.send("firmware", file).then(
-        (didSend) => {
-          if (didSend === false) {
-            finish(rejectedError());
-          }
-        },
-        (error) => finish(error),
-      );
-    });
   }
 
   #pendingBufferWithHeader?: ArrayBuffer;
@@ -1128,7 +1032,11 @@ class FileTransferManager {
 
     _console.log("sending block", { buffer, offset, mtu: this.mtu });
 
-    const slicedBuffer = buffer.slice(offset, offset + (this.mtu - 3 - 3));
+    // (minus the ATT header and the message's)
+    const slicedBuffer = buffer.slice(
+      offset,
+      offset + (this.mtu - 3 - MessageHeaderLength),
+    );
     _console.log("slicedBuffer", slicedBuffer);
     const bytesLeft = buffer.byteLength - offset;
 
@@ -1156,12 +1064,9 @@ class FileTransferManager {
         direction,
       };
       _console.log("sent file directly", fileConfiguration);
-      // don't hold on to firmware images (they're megabytes)
-      if (fileType != "firmware") {
-        this.fileConfigurations.push(
-          fileConfiguration as ExtendedFileConfiguration,
-        );
-      }
+      this.fileConfigurations.push(
+        fileConfiguration as ExtendedFileConfiguration,
+      );
     }
 
     this.#dispatchEvent("fileTransferProgress", {
@@ -1191,12 +1096,6 @@ class FileTransferManager {
           break;
         case "cameraImage":
           fileName += ".tflite";
-          break;
-        case "wifiServerCert":
-          fileName += "_server.crt";
-          break;
-        case "wifiServerKey":
-          fileName += "_server.key";
           break;
       }
     }
@@ -1395,8 +1294,12 @@ class FileTransferManager {
     // TODO: - return false if failed
 
     this.#isRequestingReceive = true;
-    await this.#setType(type);
-    await this.#setCommand("startReceive");
+    const promises = [
+      this.#setConfiguration({ fileType: type, compression: "none" }, false),
+      this.#setCommand("startReceive", false),
+    ];
+    this.sendMessages();
+    await Promise.all(promises);
     return true;
   }
 
@@ -1408,14 +1311,6 @@ class FileTransferManager {
     await this.#setCommand("cancel");
   }
 
-  requestRequiredInformation() {
-    _console.log("requesting required fileTransfer information");
-    const messages = RequiredFileTransferMessageTypes.map((messageType) => ({
-      type: messageType,
-    }));
-    this.sendMessages(messages, false);
-  }
-
   clear() {
     this.#receivedBlocks.length = 0;
     this.#indirectSentBlocks.length = 0;
@@ -1425,8 +1320,11 @@ class FileTransferManager {
     this.#bufferWithHeader = undefined;
     this.#bytesTransferred = 0;
     this.#checksum = 0;
-    this.#fileTypes.length = 0;
+    this.#fileTypes = [];
+    this.#fileTypeCompressions = {};
+    this.#maxLength = FileTransferManager.MaxLength;
     this.#type = undefined;
+    this.#compression = "none";
     this.#length = 0;
     this.#checksum = 0;
     this.#status = "idle";

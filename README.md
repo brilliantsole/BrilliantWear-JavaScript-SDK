@@ -19,17 +19,28 @@ Each version converts to GPL v2 or later four years after it is published. Relea
 
 ## Installation
 
-**To insall via npm:**
-
-```javascript
+```sh
 npm install brilliantwear
 ```
 
-**to add in a webpage:**
+```js
+import * as BW from "brilliantwear"; // in Node.js: "brilliantwear/node"
+```
+
+Or in a web page, with no build tools, by an import map:
 
 ```html
-<script src="https://unpkg.com/brilliantwear@latest/build/brilliantwear.js"></script>
+<script type="importmap">
+  { "imports": { "brilliantwear": "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" } }
+</script>
+<script type="module">
+  import * as BW from "brilliantwear";
+</script>
 ```
+
+See [Getting Started](guides/getting-started.md) for more (a page without modules, Node.js), and the
+[examples](https://brilliantsole.github.io/BrilliantWear-JavaScript-SDK/) to try and copy. To work on the SDK itself:
+[Developing the SDK](guides/development.md).
 
 ## Version
 

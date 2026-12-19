@@ -3,19 +3,12 @@ import { createConsole } from "../../utils/Console.ts";
 
 const _console = createConsole("bluetoothUUIDs", { log: false });
 
-import { BluetoothUUID as _BluetoothUUID } from "webbluetooth";
+import type { BluetoothUUID as _BluetoothUUID } from "webbluetooth";
 var BluetoothUUID: typeof _BluetoothUUID;
 
-/** NODE_START */
-import * as webbluetooth from "webbluetooth";
-BluetoothUUID = webbluetooth.BluetoothUUID;
-/** NODE_END */
-
-/** BROWSER_START */
-if (isInBrowser) {
-  BluetoothUUID = window.BluetoothUUID;
-}
-/** BROWSER_END */
+// (the browser's, or the optional webbluetooth package's in Node; without either, the fallback below)
+import { platformBluetoothUUID } from "#platform/bluetooth";
+BluetoothUUID = platformBluetoothUUID!;
 
 if (typeof BluetoothUUID == "undefined") {
   function toUUID(uuid: number | string): string {
@@ -115,6 +108,7 @@ export type BluetoothCharacteristicName =
   | "batteryLevel"
   | "rx"
   | "tx"
+  | "ota"
   | "smp"
   | "dfuButtonless"
   | "dfuControl"
@@ -187,6 +181,11 @@ const bluetoothUUIDs: BluetoothServicesInformation = Object.freeze({
       characteristics: {
         rx: { uuid: generateBluetoothUUID("1000") },
         tx: { uuid: generateBluetoothUUID("1001") },
+        /**
+         * the OTA channel (ESP32 firmware updates, see firmware-update-protocol.md), independent of rx/tx: the app
+         * writes to it, the device notifies it. Optional (a device without it connects as usual)
+         */
+        ota: { uuid: generateBluetoothUUID("1002") },
       },
     },
     smp: {
@@ -244,6 +243,7 @@ export const ignoredServiceNames: BluetoothServiceName[] = [
 
 /** characteristics that are optional (a device doesn't need them to be considered connected) */
 export const optionalCharacteristicNames: BluetoothCharacteristicName[] = [
+  "ota",
   "smp",
   "dfuButtonless",
   "dfuControl",
@@ -360,6 +360,7 @@ export function getCharacteristicProperties(
   switch (characteristicName) {
     case "rx":
     case "tx":
+    case "ota":
     case "smp":
     case "dfuButtonless":
     case "dfuControl":
@@ -374,6 +375,7 @@ export function getCharacteristicProperties(
   switch (characteristicName) {
     case "batteryLevel":
     case "rx":
+    case "ota":
     case "smp":
     case "dfuControl":
     case "legacyDfuControl":
@@ -390,6 +392,7 @@ export function getCharacteristicProperties(
 
   // write without response
   switch (characteristicName) {
+    case "ota":
     case "smp":
     case "dfuPacket":
     case "legacyDfuPacket":

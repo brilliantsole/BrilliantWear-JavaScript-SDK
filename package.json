@@ -5,33 +5,42 @@
   "main": "./build/brilliantwear.module.js",
   "module": "./build/brilliantwear.module.js",
   "browser": "./build/brilliantwear.module.js",
-  "types": "./build/index.d.ts",
+  "types": "./build/brilliantwear.module.d.ts",
   "type": "module",
   "exports": {
     ".": {
-      "import": "./build/brilliantwear.module.js",
-      "default": "./build/brilliantwear.module.js",
-      "types": "./build/index.d.ts"
+      "types": "./build/brilliantwear.module.d.ts",
+      "default": "./build/brilliantwear.module.js"
     },
     "./browser": {
-      "import": "./build/brilliantwear.module.js",
-      "default": "./build/brilliantwear.module.js",
-      "types": "./build/index.d.ts"
+      "types": "./build/brilliantwear.module.d.ts",
+      "default": "./build/brilliantwear.module.js"
     },
     "./node": {
-      "import": "./build/brilliantwear.node.module.js",
-      "node": "./build/brilliantwear.node.module.js",
-      "require": "./build/brilliantwear.cjs",
-      "default": "./build/brilliantwear.node.module.js",
-      "types": "./build/index.node.d.ts"
+      "import": {
+        "types": "./build/brilliantwear.node.module.d.ts",
+        "default": "./build/brilliantwear.node.module.js"
+      },
+      "require": {
+        "types": "./build/brilliantwear.d.cts",
+        "default": "./build/brilliantwear.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#platform/*": {
+      "node": "./src/platform/node/*.ts",
+      "default": "./src/platform/browser/*.ts"
     }
   },
   "scripts": {
-    "build": "rollup -c",
-    "dev": "rollup -c -w",
+    "build": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\" && tsdown && node -e \"require('fs').copyFileSync('build/brilliantwear.node.module.d.ts','build/brilliantwear.d.cts')\"",
+    "dev": "node scripts/dev.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "server": "node server.js",
     "simple-server": "node simple-server.js",
-    "docs": "npx typedoc"
+    "docs": "typedoc"
   },
   "repository": {
     "type": "git",
@@ -48,12 +57,8 @@
     "@lit-labs/router": "^0.1.4",
     "@lit-labs/signals": "^0.3.0",
     "@lit/context": "^1.1.6",
-    "@rollup/plugin-commonjs": "^25.0.8",
-    "@rollup/plugin-node-resolve": "^15.2.3",
-    "@rollup/plugin-replace": "^5.0.5",
-    "@rollup/plugin-terser": "^0.4.4",
-    "@rollup/plugin-typescript": "^11.1.6",
     "@sparkjsdev/spark": "^0.1.10",
+    "@stoprocent/noble": "^2.4.0",
     "@types/dom-chromium-ai": "^0.0.16",
     "@types/node": "^25.0.0",
     "@types/opentype.js": "1.3.4",
@@ -65,48 +70,41 @@
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^4.18.3",
-    "ip": "^2.0.1",
+    "harfbuzzjs": "1.6.4",
     "lit": "^3.3.3",
     "magic-string": "^0.30.5",
     "nocache": "^4.0.0",
     "osc": "^2.4.5",
     "pitchy": "^4.1.0",
-    "rollup": "^4.18.0",
-    "rollup-plugin-babel": "^4.4.0",
-    "rollup-plugin-cleanup": "^3.2.1",
-    "rollup-plugin-commonjs": "^10.1.0",
-    "rollup-plugin-copy": "^3.5.0",
-    "rollup-plugin-dts": "^6.1.1",
-    "rollup-plugin-eslint": "^7.0.0",
-    "rollup-plugin-filesize": "^10.0.0",
-    "rollup-plugin-multi-entry": "^2.1.0",
-    "rollup-plugin-node-resolve": "^5.2.0",
-    "rollup-plugin-progress": "^1.1.2",
-    "rollup-plugin-uglify": "^6.0.4",
-    "rollup-plugin-visualizer": "^7.0.1",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
     "tone": "^15.1.22",
-    "tslib": "^2.6.3",
+    "tsdown": "^0.23.11",
     "typedoc": "^0.28.15",
+    "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "^5.5.3",
-    "webmidi": "^3.1.14",
-    "ws": "^8.16.0"
+    "webbluetooth": "^3.7.0",
+    "webmidi": "^3.1.14"
+  },
+  "overrides": {
+    "osc": {
+      "ws": "$ws"
+    },
+    "cmake-js": {
+      "tar": "^8.1.3"
+    }
   },
   "dependencies": {
-    "@stoprocent/noble": "^2.4.0",
-    "@tensorflow/tfjs": "^4.22.0",
     "alawmulaw": "^6.0.0",
     "auto-bind": "^5.0.1",
+    "clipper2-ts": "^3.0.1",
     "fflate": "^0.8.2",
     "fit-curve": "^0.2.0",
-    "fluent-ffmpeg": "^2.1.3",
-    "harfbuzzjs": "1.6.4",
     "opentype.js": "1.3.4",
-    "os": "^0.1.2",
-    "sharp": "^0.34.5",
     "svg-pathdata": "^8.0.0",
     "svgson": "^5.3.1",
-    "webbluetooth": "3.2.1",
-    "woff2-encoder": "^2.0.0"
+    "woff2-encoder": "^2.0.0",
+    "ws": "^8.23.4"
   },
   "files": [
     "package.json",
@@ -115,10 +113,26 @@
     "build"
   ],
   "peerDependencies": {
-    "@napi-rs/canvas": ">=0.1.50"
+    "@napi-rs/canvas": ">=0.1.50",
+    "@stoprocent/noble": "^2.4.0",
+    "harfbuzzjs": "1.6.4",
+    "sharp": "^0.34.5 || ^0.35.0",
+    "webbluetooth": "^3.2.1"
   },
   "peerDependenciesMeta": {
     "@napi-rs/canvas": {
+      "optional": true
+    },
+    "@stoprocent/noble": {
+      "optional": true
+    },
+    "harfbuzzjs": {
+      "optional": true
+    },
+    "sharp": {
+      "optional": true
+    },
+    "webbluetooth": {
       "optional": true
     }
   }

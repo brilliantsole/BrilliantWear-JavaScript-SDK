@@ -99,7 +99,7 @@ export async function waitForGlobals(justBW) {
   /** @type {import("lit/directives/repeat.js")} */
   const litRepeat = window.litRepeat;
   /** @type {import("../brilliantwear/brilliantwear.module.js")} */
-  /** @type {import("../../../../build/brilliantwear.module.js")} */
+  /** @type {import("brilliantwear")} */
   const BW = window.BW;
 
   // console.log({ lit, litRouter, litContext, BW });

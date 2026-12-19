@@ -12,9 +12,22 @@ import {
   serializeDisplayContextCommands,
 } from "./DisplayContextCommand.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
-import * as opentype from "opentype.js";
+import type * as OpenType from "opentype.js";
 import type { Glyph, Font } from "opentype.js";
-import decompress from "woff2-encoder/decompress";
+
+// The font libraries load the first time a font is used (most apps never use one), each in its own file in the
+// ES module build
+let opentypeModule: typeof OpenType | undefined;
+async function loadOpentype() {
+  // (a default export when bundled, the module itself otherwise)
+  const loadedModule: any = await import("opentype.js");
+  opentypeModule ??= (loadedModule.parse ? loadedModule : loadedModule.default) as typeof OpenType;
+  return opentypeModule;
+}
+async function decompressWoff2(arrayBuffer: ArrayBuffer) {
+  const { default: decompress } = await import("woff2-encoder/decompress");
+  return decompress(arrayBuffer);
+}
 import { createCanvas } from "../../utils/CanvasUtils.ts";
 import {
   setFontData,
@@ -31,6 +44,7 @@ import {
   isDirectionPositive,
 } from "./DisplayContextState.ts";
 import { classifySubpath, doCurvesCrossThemselves } from "./SvgUtils.ts";
+import { removePathOverlaps } from "./DisplayOverlaps.ts";
 import { removeRedundantCharacters, removeSubstrings } from "../../utils/stringUtils.ts";
 import { textDecoder, textEncoder } from "../../utils/Text.ts";
 
@@ -958,10 +972,11 @@ async function fontSourceToArrayBuffer(source: FontSource): Promise<ArrayBuffer>
 export async function parseFont(source: FontSource) {
   let arrayBuffer = await fontSourceToArrayBuffer(source);
   if (isWoff2(arrayBuffer)) {
-    const result = await decompress(arrayBuffer);
+    const result = await decompressWoff2(arrayBuffer);
     // @ts-expect-error
     arrayBuffer = result.buffer;
   }
+  const opentype = await loadOpentype();
   const font = opentype.parse(arrayBuffer);
   // HarfBuzz (for joined letters) reads the font file itself
   setFontData(font, arrayBuffer);
@@ -1118,6 +1133,8 @@ function combineShapedGlyphs(font: Font, name: string, run: DisplayShapedRun) {
       return glyph;
     }
   }
+  // (loaded by getJoinedFormGlyphs)
+  const opentype = opentypeModule!;
   const path = new opentype.Path();
   for (const { glyphIndex, x, y } of run.glyphs) {
     for (const command of font.glyphs.get(glyphIndex).path.commands) {
@@ -1149,6 +1166,7 @@ function getJoinedFormContexts(name: string): [DisplayJoiningForm, string, numbe
  * available (any font), else opentype.js (fonts with simple substitutions)
  */
 async function getJoinedFormGlyphs(font: Font, names: string[]) {
+  await loadOpentype();
   const result: JoinedFormGlyph[] = [];
   if (names.length == 0) {
     return result;
@@ -1913,6 +1931,9 @@ export async function fontToSpriteSheet(
           fontSize,
         );
         if (options.style == "stroke") {
+          // (outlined, a glyph built from overlapping contours, like a variable font's, would show their edges
+          // inside it: merged into one outline first)
+          path.commands = await removePathOverlaps(path.commands);
           path.stroke = "white";
           path.strokeWidth = strokeWidth;
           commands.push({ type: "setLineWidth", lineWidth: strokeWidth });

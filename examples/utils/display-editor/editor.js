@@ -1,4 +1,4 @@
-import * as BW from "../../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import {
   blockTypes,
   categories,
@@ -62,7 +62,7 @@ const template = `
 /**
  * @param {object} options
  * @param {HTMLElement} options.container where the editor builds itself
- * @param {BW.DisplayCanvasHelper} options.display draws the sequence (the editor sets its canvas and draw callback)
+ * @param {BW.DisplayCanvas} options.display draws the sequence (the editor sets its canvas and draw callback)
  * @param {(type: string) => boolean} [options.blockFilter] which blocks are offered (default: all)
  * @param {() => { before?: {type, params}[], after?: {type, params}[] }} [options.wrap] blocks run around the
  * sequence, not shown or edited (eg the sprite a sprite's commands are drawn in)
@@ -345,8 +345,8 @@ export function createSequenceEditor(options) {
     { type: "selectBackgroundColor", backgroundColorIndex: defaultStyle.backgroundColorIndex },
   ];
   /**
-   * runs a context command with the SDK's runContextCommand, which runs every type but save and restore context (left
-   * out there, as in a sprite's commands): those are called directly
+   * runs a context command with the SDK's runContextCommand. Save and restore style aren't context commands (there's
+   * no such command: the SDK keeps saved styles itself, and restoring one sends what changed): they're called directly
    */
   const runCommand = async (target, command) => {
     if (command.type == "saveContext" || command.type == "restoreContext") {
@@ -410,7 +410,7 @@ export function createSequenceEditor(options) {
   // The sequence also runs on a hidden display, recording the SDK's context state before and after each block. The canvas
   // overlay places shapes with it, and the style panel shows it.
 
-  const shadowDisplay = new BW.DisplayCanvasHelper();
+  const shadowDisplay = new BW.DisplayCanvas();
   /** the SDK's default context state (a new display's) */
   const defaultStyle = structuredClone(shadowDisplay.contextState);
   shadowDisplay.canvas = Object.assign(document.createElement("canvas"), { width: 640, height: 400 });
@@ -1445,21 +1445,29 @@ export function createSequenceEditor(options) {
     );
     return `await display.${type}(${args.join(", ")});`;
   };
-  /** the sequence as DisplayContextCommands (hidden blocks get the SDK's `hide: true`). Not text: see toCode */
+  /**
+   * the sequence as DisplayContextCommands (hidden blocks get the SDK's `hide: true`). Not text (see toCode), or save
+   * and restore style, which aren't context commands (see runCommand): leftOut and leftOutSaves count them
+   */
   const toCommands = () => {
     const commands = [...frameStartCommands()];
     let leftOut = 0;
+    let leftOutSaves = 0;
     for (const block of doc.blocks) {
       if (block.type == "text") {
         leftOut++;
         continue;
       }
       for (const command of getCommands(block).commands) {
+        if (command.type == "saveContext" || command.type == "restoreContext") {
+          if (block.enabled) leftOutSaves++;
+          continue;
+        }
         commands.push(block.enabled ? command : { ...command, hide: true });
       }
     }
     const lines = commands.map((command) => `  ${formatArg(command)},`);
-    return { code: `[\n${lines.join("\n")}\n]`, leftOut };
+    return { code: `[\n${lines.join("\n")}\n]`, leftOut, leftOutSaves };
   };
   /** an argument as JavaScript: { x: 1, y: 2 } rather than JSON's {"x":1,"y":2} */
   const formatArg = (arg) => {

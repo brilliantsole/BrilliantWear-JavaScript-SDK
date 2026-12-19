@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 console.log(BW);
 
@@ -104,7 +104,7 @@ onCurrentDevice((device) => {
 const isModelReadyCheckbox = document.getElementById("isModelReady");
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getTfliteInferencingEnabled",
+    "getTfliteConfiguration",
     () => {
       isModelReadyCheckbox.checked = device.tfliteInferencingEnabled;
     },
@@ -138,24 +138,10 @@ onCurrentDevice((device) => {
 });
 
 // GLOVE
-/** @type {BW.TfliteFileConfiguration} */
-const punchConfiguration = {
-  name: "punch",
-  task: "classification",
-  sensorTypes: ["gyroscope", "linearAcceleration"],
-  sampleRate: 20,
-  captureDelay: 200,
-  classes: ["idle", "punch", "hook", "uppercut"],
-};
-fetch("./punch.tflite")
-  .then((response) => response.arrayBuffer())
-  .then((buffer) => {
-    punchConfiguration.file = buffer;
-    console.log("updated punchModelConfiguration", punchConfiguration);
-  })
-  .catch((err) => {
-    console.error("Error loading punch model:", err);
-  });
+// the model's "bw_tflite" metadata has its sensor types, sample interval, classes ("idle" isn't reported) and capture delay
+const punchModel = fetch("./punch.tflite").then((response) =>
+  response.arrayBuffer(),
+);
 
 onCurrentDevice((device) => {
   device.addEventListener(
@@ -167,12 +153,12 @@ onCurrentDevice((device) => {
         return;
       }
       console.log("sending tflite");
-      device.uploadTfliteModel(punchConfiguration);
+      await device.uploadTfliteModel(await punchModel);
     },
     { immediate: true },
   );
   device.addEventListener(
-    "tfliteIsReady",
+    "tfliteStatus",
     () => {
       if (device.tfliteIsReady) {
         device.enableTfliteInferencing();

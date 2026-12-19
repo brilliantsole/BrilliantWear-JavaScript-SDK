@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // A page for testing connections: Bluetooth, Wi-Fi (WebSocket), switching between them, dropping and reconnecting.
@@ -148,7 +148,6 @@ document.getElementById("getDevices").addEventListener("click", async () => {
 });
 
 const ipAddressInput = document.getElementById("ipAddress");
-const isWifiSecureCheckbox = document.getElementById("isWifiSecure");
 ipAddressInput.value = localStorage.getItem("connection.ipAddress") ?? "";
 document.getElementById("addWifi").addEventListener("click", async () => {
   const ipAddress = ipAddressInput.value.trim();
@@ -160,8 +159,26 @@ document.getElementById("addWifi").addEventListener("click", async () => {
   const device = new BW.Device();
   devices.add(device);
   renderDevices();
-  const options = { type: "webSocket", ipAddress, isWifiSecure: isWifiSecureCheckbox.checked };
+  const options = { type: "webSocket", ipAddress };
   await runAction(device, `connect over Wi-Fi to ${webSocketUrl(options)}`, () => device.connect(options));
+  renderDevices();
+});
+
+document.getElementById("findWifi").addEventListener("click", async (event) => {
+  const button = event.target;
+  button.disabled = true;
+  const addresses = BW.DeviceManager.wifiAddresses;
+  log(`looking on Wi-Fi at ${addresses.join(", ")}…`);
+  const start = performance.now();
+  const device = await BW.DeviceManager.connectViaWifi(addresses);
+  const ms = Math.round(performance.now() - start);
+  if (device) {
+    devices.add(device);
+    log(`found ${deviceLabel(device)} at ${device.connectionManager.ipAddress} in ${ms} ms (${device.connectionStatus})`);
+  } else {
+    log(`no device answered on Wi-Fi (${ms} ms)`, "warn");
+  }
+  button.disabled = false;
   renderDevices();
 });
 
@@ -194,20 +211,11 @@ function renderDevices() {
   }
 }
 
-/** the URL WebSocketConnectionManager will use: wss only if isWifiSecure is true */
-const webSocketUrl = ({ ipAddress, isWifiSecure }) => `${isWifiSecure ? "wss" : "ws"}://${ipAddress}/ws`;
-function warnIfSchemeMismatch(device, options) {
-  // (the device reports whether it serves wss once it's connected and has Wi-Fi)
-  if (device.isWifiAvailable && device.isWifiConnected && Boolean(device.isWifiSecure) != Boolean(options.isWifiSecure)) {
-    log(
-      `${deviceLabel(device)}: connecting with ${options.isWifiSecure ? "wss" : "ws"}, but the device says it serves ${device.isWifiSecure ? "wss" : "ws"}`,
-      "warn",
-    );
-  }
-}
+/** the URL WebSocketConnectionManager will use (devices serve plain WebSockets, so this page must be loaded over http) */
+const webSocketUrl = ({ ipAddress }) => `ws://${ipAddress}/ws`;
 function wifiOptions(device, card) {
   const ipAddress = card.querySelector("[data-ip]").value.trim() || device.ipAddress;
-  return { type: "webSocket", ipAddress, isWifiSecure: card.querySelector("[data-secure]").checked };
+  return { type: "webSocket", ipAddress };
 }
 
 function createCard(device) {
@@ -220,7 +228,6 @@ function createCard(device) {
   $("[data-connect-wifi]").addEventListener("click", () => {
     const options = wifiOptions(device, card);
     if (!options.ipAddress) return log(`${deviceLabel(device)}: no IP address (the device reports it once on Wi-Fi)`, "warn");
-    warnIfSchemeMismatch(device, options);
     runAction(device, `connect over Wi-Fi to ${webSocketUrl(options)}`, () => device.connect(options));
   });
   $("[data-reconnect]").addEventListener("click", () => runAction(device, "reconnect", () => device.reconnect()));
@@ -247,7 +254,6 @@ function createCard(device) {
   $("[data-switch-wifi]").addEventListener("click", () => {
     const options = wifiOptions(device, card);
     if (!options.ipAddress) return log(`${deviceLabel(device)}: no IP address to switch to`, "warn");
-    warnIfSchemeMismatch(device, options);
     switchTo(`switch to Wi-Fi (${webSocketUrl(options)})`, () => options);
   });
   $("[data-switch-bluetooth]").addEventListener("click", () =>
@@ -275,8 +281,8 @@ function createCard(device) {
     const ssid = $("[data-ssid]").value;
     const password = $("[data-password]").value;
     try {
-      if (ssid) await device.setWifiSSID(ssid);
-      if (password) await device.setWifiPassword(password);
+      // (together, so the device reconnects once)
+      await device.setWifiConfiguration({ ...(ssid && { ssid }), ...(password && { password }) });
       log(`${deviceLabel(device)}: Wi-Fi settings saved${ssid ? ` (SSID "${ssid}")` : ""}`, "good");
     } catch (error) {
       log(`${deviceLabel(device)}: couldn't save the Wi-Fi settings: ${error.message}`, "error");
@@ -308,7 +314,6 @@ function render(device) {
   const info = {
     type: device.type,
     "connected via": device.connectionType,
-    // ws or wss comes from the connection (connect's isWifiSecure), not from the device
     "WebSocket URL": device.connectionType == "webSocket" ? device.connectionManager?.url : undefined,
     "is connected": device.isConnected,
     "can reconnect": device.canReconnect,
@@ -317,14 +322,21 @@ function render(device) {
     mtu: device.mtu,
     battery: device.batteryLevel != undefined ? `${device.batteryLevel}%${device.isCharging ? " (charging)" : ""}` : undefined,
     "has Wi-Fi": device.isWifiAvailable,
+    // the device's protocol version, against this SDK's: which one to update if they differ
+    protocol:
+      device.protocolVersion == undefined
+        ? undefined
+        : `${device.protocolVersion} (SDK ${BW.ProtocolVersion})` +
+          (device.outdated ? `: update the ${device.outdated == "sdk" ? "SDK" : "firmware"}` : ""),
   };
   if (device.isWifiAvailable) {
     Object.assign(info, {
       "Wi-Fi SSID": device.wifiSSID,
       "Wi-Fi on": device.wifiConnectionEnabled,
-      "Wi-Fi connected": device.isWifiConnected,
+      "Wi-Fi mode": device.wifiMode,
+      "Wi-Fi status": device.wifiStatus,
       "IP address": device.ipAddress,
-      "device serves wss": device.isWifiSecure,
+      "Wi-Fi hostname": device.wifiHostname,
     });
   }
   const dl = $("[data-info]");
@@ -343,9 +355,6 @@ function render(device) {
   const ipInput = $("[data-ip]");
   if (!ipInput.value && device.ipAddress && document.activeElement != ipInput) {
     ipInput.placeholder = device.ipAddress;
-  }
-  if (document.activeElement != $("[data-secure]") && device.isWifiSecure != undefined && !$("[data-secure]").dataset.touched) {
-    $("[data-secure]").checked = Boolean(device.isWifiSecure);
   }
   const hasIp = Boolean(ipInput.value.trim() || device.ipAddress);
   $("[data-connect-bluetooth]").disabled = isConnected || isBusy;
@@ -369,11 +378,6 @@ function render(device) {
 
   renderStreamControls(device, card);
 }
-// (the wss checkbox follows what the device says it serves, until it's changed by hand)
-document.addEventListener("input", (event) => {
-  if (event.target.matches?.("[data-secure]")) event.target.dataset.touched = "1";
-});
-
 // STREAM TEST
 // streams one sensor and measures what arrives: messages per second against the rate asked for, and the gaps.
 // the camera is different: setting its rate only says how fast a picture's chunks are sent, so pictures are
@@ -637,7 +641,7 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
     if (streams.has(device)) stopStream(device, "ended by the disconnection");
   }
 });
-for (const type of ["deviceIpAddress", "deviceIsWifiConnected", "deviceIsWifiSecure", "deviceGetWifiSSID"]) {
+for (const type of ["deviceIpAddress", "deviceIsWifiConnected", "deviceWifiStatus", "deviceGetWifiConfiguration"]) {
   BW.DeviceManager.addEventListener(type, (event) => {
     const { device, ...message } = event.message;
     log(`${deviceLabel(device)}: ${type.replace(/^device/, "")} ${JSON.stringify(message)}`);

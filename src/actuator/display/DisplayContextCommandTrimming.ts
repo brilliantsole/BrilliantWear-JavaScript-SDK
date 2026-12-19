@@ -18,17 +18,16 @@ const _console = createConsole("DisplayContextCommandTrimming", {
  * 2. Dead writes (backward pass): state that is overwritten (or restored) before any command reads it, eg changing
  *    the rotation 3 times before drawing anything. Each draw command declares the state it reads, so a fill color
  *    change only survives if a following draw actually uses the fill color.
- * 3. Empty saveContext/restoreContext pairs left behind by 1 and 2.
- * 4. Merging (unless `merge: false`): writes that together set what one shorter command sets become that command, eg
+ * 3. Merging (unless `merge: false`): writes that together set what one shorter command sets become that command, eg
  *    setSpriteScaleX(2) and setSpriteScaleY(2) -> setSpriteScale(2), the 4 setCrop*(0) -> clearCrop, setRotation(0)
  *    -> clearRotation, setSpriteScale(1) -> resetSpriteScale. Only when nothing between them reads those fields (draws
- *    that don't, and writes to other fields, may come between), and never across save/restore or sprite start/end.
+ *    that don't, and writes to other fields, may come between), and never across sprite start/end.
  *
  * The state is modelled per field ("rotation", "cropTop", "spriteColorIndices.3", "color.2", ...), so commands that
  * set several fields at once (setSegmentCap, clearCrop, resetAlignment, setBitmapScale, clearContext, ...) are
  * understood together with their single-field versions (setSegmentStartCap, setCropTop, ...).
  *
- * Draws, show/clear, save/restore and sprite start/end are never removed (except empty save/restore pairs).
+ * Draws, show/clear and sprite start/end are never removed.
  * Hidden commands (`hide: true`, for switching commands off while prototyping) are left alone, and nothing is trimmed
  * across them: never removed, merged or moved, as if they might run. So the trimmed commands draw the same whether a
  * hidden command stays hidden or is shown again later.
@@ -112,7 +111,7 @@ const paletteFields = [
   ...range(MaxNumberOfColors).map((i) => `colorOpacity.${i}`),
 ];
 
-/** the drawing context (saved/restored by saveContext/restoreContext); the palette isn't part of it */
+/** the drawing context (saved and restored around a sprite); the palette isn't part of it */
 const contextFields = [
   ...fillFields,
   ...shapeFields,
@@ -356,8 +355,6 @@ function getWrites(command: DisplayContextCommand): Writes | undefined {
 type Kind =
   | { kind: "write"; writes: Writes }
   | { kind: "read"; reads: string[] }
-  | { kind: "save" }
-  | { kind: "restore" }
   | { kind: "startSprite"; reads: string[] }
   | { kind: "endSprite" }
   | { kind: "barrier" };
@@ -371,10 +368,6 @@ function classify(command: DisplayContextCommand): Kind {
     return { kind: "write", writes };
   }
   switch (command.type) {
-    case "saveContext":
-      return { kind: "save" };
-    case "restoreContext":
-      return { kind: "restore" };
     case "startSprite":
       return { kind: "startSprite", reads: spriteDrawReads };
     case "endSprite":
@@ -496,10 +489,6 @@ function removeRedundantWrites(
         touched?.forEach((field) => known.delete(field));
         break;
       }
-      case "save":
-        pushContext();
-        break;
-      case "restore":
       case "endSprite":
         pop();
         break;
@@ -527,7 +516,7 @@ function removeDeadWrites(
   let live = new Set<string>(keepFinalState ? allFields : paletteFields);
   const stack: Set<string>[] = [];
 
-  // walking backwards over a restore: inside the save/restore region only the palette carries through
+  // walking backwards over a sprite's end (its state restored): inside the sprite only the palette carries through
   const enterRestore = () => {
     stack.push(live);
     live = new Set([...live].filter((field) => !contextFieldSet.has(field)));
@@ -565,12 +554,8 @@ function removeDeadWrites(
       case "read":
         k.reads.forEach((field) => live.add(field));
         break;
-      case "restore":
       case "endSprite":
         enterRestore();
-        break;
-      case "save":
-        exitSave();
         break;
       case "startSprite":
         // forward: reads -> save -> clear (keeping colors). Backward: clear, save, reads
@@ -586,36 +571,7 @@ function removeDeadWrites(
   }
 }
 
-/** 3. saveContext immediately followed by restoreContext does nothing */
-function removeEmptySaveRestorePairs(
-  commands: DisplayContextCommand[],
-  keep: boolean[],
-) {
-  let changed = true;
-  while (changed) {
-    changed = false;
-    let previous = -1;
-    for (let i = 0; i < commands.length; i++) {
-      if (!keep[i]) continue;
-      if (
-        previous != -1 &&
-        commands[previous].type == "saveContext" &&
-        commands[i].type == "restoreContext" &&
-        !commands[previous].hide &&
-        !commands[i].hide
-      ) {
-        keep[previous] = false;
-        keep[i] = false;
-        changed = true;
-        previous = -1;
-        continue;
-      }
-      previous = i;
-    }
-  }
-}
-
-// 4. MERGING
+// 3. MERGING
 // Combined commands: the fields they set together, and the command for the values the writes leave them with (or
 // undefined if those values don't fit it, eg different X and Y scales)
 type Merge = {
@@ -714,7 +670,7 @@ function mergeCommands(commands: DisplayContextCommand[]): DisplayContextCommand
         } else if (kind.kind == "read") {
           if (kind.reads.some((field) => mergeFields.has(field))) break;
         } else {
-          break; // save/restore, sprite start/end, unknown commands
+          break; // sprite start/end, unknown commands
         }
       }
       if (values.size != mergeFields.size) continue;
@@ -754,7 +710,6 @@ export function trimContextCommands(
       break;
     }
   }
-  removeEmptySaveRestorePairs(commands, keep);
 
   let trimmedCommands = commands.filter((_, i) => keep[i]);
   if (merge) {

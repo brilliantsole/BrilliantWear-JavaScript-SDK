@@ -3,7 +3,15 @@ import https, { Server } from "https";
 import http from "http";
 const app = express();
 import fs from "fs";
-import ip from "ip";
+import os from "os";
+
+/** this computer's address on its network (IPv4), e.g. "192.168.1.20" */
+function getLocalAddress() {
+  const address = Object.values(os.networkInterfaces())
+    .flat()
+    .find((info) => info && info.family == "IPv4" && !info.internal && !info.address.startsWith("169.254."));
+  return address?.address ?? "127.0.0.1";
+}
 import path from "path";
 import * as BW from "./build/brilliantwear.node.module.js";
 import { WebSocketServer } from "ws";
@@ -62,7 +70,7 @@ app.use(express.json());
 const httpServer = http.createServer(app);
 httpServer.listen(80, () => {
   console.log(
-    `server listening on http://localhost and http://${ip.address()}`,
+    `server listening on http://localhost and http://${getLocalAddress()}`,
   );
 });
 
@@ -76,7 +84,7 @@ if (useHttps) {
   httpsServer = https.createServer(serverOptions, app);
   httpsServer.listen(443, () => {
     console.log(
-      `server listening on  https://localhost and https://${ip.address()}`,
+      `server listening on  https://localhost and https://${getLocalAddress()}`,
     );
   });
 }

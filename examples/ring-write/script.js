@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 window.BW = BW;
 
@@ -684,8 +684,9 @@ function onConnected(newDevice) {
   connectionStatus.textContent = `connected: ${device.name ?? "ring"}`;
   updateDemoConnect();
 
-  const information = device.trackpadsInformation?.[0];
-  if (information?.actualSize) padSize = { ...information.actualSize };
+  // (the size in mm of trackpad 0)
+  const trackpadSize = device.sensorSizes.get("trackpadTouches")?.[0];
+  if (trackpadSize) padSize = { ...trackpadSize };
   resizePad();
 
   const signal = device.connectionAbortSignalObject;

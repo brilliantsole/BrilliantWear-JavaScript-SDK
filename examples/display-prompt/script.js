@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -28,18 +33,18 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -51,7 +56,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -62,7 +67,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -78,16 +83,16 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
 setupColors();
-const getImageNumberOfColors = () => displayCanvasHelper.numberOfColors - 2;
-const getTextColorIndex = () => displayCanvasHelper.numberOfColors - 1;
+const getImageNumberOfColors = () => displayCanvas.numberOfColors - 2;
+const getTextColorIndex = () => displayCanvas.numberOfColors - 1;
 const getTextBackgroundColorIndex = () =>
-  displayCanvasHelper.numberOfColors - 2;
+  displayCanvas.numberOfColors - 2;
 
 // TEXTAREA
 
@@ -102,10 +107,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -134,7 +139,7 @@ const uploadPictureSpriteSheet = async () => {
   );
   cameraImageSpriteSheet.palettes[0].colors[0] = "black";
   console.log("cameraImageSpriteSheet", cameraImageSpriteSheet);
-  await displayCanvasHelper.uploadSpriteSheet(cameraImageSpriteSheet);
+  await displayCanvas.uploadSpriteSheet(cameraImageSpriteSheet);
   isUploadingPicture = false;
   didUploadCameraImageSpriteSheet = true;
   await draw();
@@ -159,52 +164,52 @@ const draw = async () => {
 
   console.log("drawing...");
 
-  await displayCanvasHelper.setColor(getTextColorIndex(), "white");
-  await displayCanvasHelper.setColor(getTextColorIndex(), "white");
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  await displayCanvas.setColor(getTextColorIndex(), "white");
+  await displayCanvas.setColor(getTextColorIndex(), "white");
+  await displayCanvas.setSpritesLineHeight(spritesLineHeight);
 
   if (
     !isTakingPicture &&
     includePicture &&
     didUploadCameraImageSpriteSheet &&
     !isUploadingPicture &&
-    displayCanvasHelper.spriteSheets[cameraImageName]
+    displayCanvas.spriteSheets[cameraImageName]
   ) {
     console.log("drawing camera image...");
-    await displayCanvasHelper.saveContext();
-    await displayCanvasHelper.setHorizontalAlignment("end");
-    await displayCanvasHelper.setVerticalAlignment("start");
-    await displayCanvasHelper.selectSpriteSheet(cameraImageName);
-    await displayCanvasHelper.selectSpriteSheetPalette(
+    await displayCanvas.saveContext();
+    await displayCanvas.setHorizontalAlignment("end");
+    await displayCanvas.setVerticalAlignment("start");
+    await displayCanvas.selectSpriteSheet(cameraImageName);
+    await displayCanvas.selectSpriteSheetPalette(
       cameraImageName,
       0,
       true,
     );
-    await displayCanvasHelper.setSpriteScale(cameraImageScale);
-    await displayCanvasHelper.drawSprite(
-      displayCanvasHelper.width,
+    await displayCanvas.setSpriteScale(cameraImageScale);
+    await displayCanvas.drawSprite(
+      displayCanvas.width,
       0,
       cameraImageName,
     );
-    await displayCanvasHelper.selectSpriteSheetPalette(cameraImageName, 0);
-    await displayCanvasHelper.restoreContext();
+    await displayCanvas.selectSpriteSheetPalette(cameraImageName, 0);
+    await displayCanvas.restoreContext();
   }
 
   {
-    await displayCanvasHelper.saveContext();
+    await displayCanvas.saveContext();
 
-    await displayCanvasHelper.setSpriteScale(fontScale);
-    await displayCanvasHelper.selectSpriteColor(
+    await displayCanvas.setSpriteScale(fontScale);
+    await displayCanvas.selectSpriteColor(
       0,
       getTextBackgroundColorIndex(),
     );
-    await displayCanvasHelper.selectSpriteColor(1, getTextColorIndex());
-    await displayCanvasHelper.selectBackgroundColor(
+    await displayCanvas.selectSpriteColor(1, getTextColorIndex());
+    await displayCanvas.selectBackgroundColor(
       getTextBackgroundColorIndex(),
     );
-    await displayCanvasHelper.setFillBackground(true);
-    await displayCanvasHelper.setHorizontalAlignment("start");
-    await displayCanvasHelper.setVerticalAlignment("start");
+    await displayCanvas.setFillBackground(true);
+    await displayCanvas.setHorizontalAlignment("start");
+    await displayCanvas.setVerticalAlignment("start");
 
     let text = textarea.value;
     if (isTakingPicture) {
@@ -219,24 +224,24 @@ const draw = async () => {
     if (isThinking) {
       text += " (Thinking...)";
     }
-    await displayCanvasHelper.drawSpriteText(
+    await displayCanvas.drawSpriteText(
       0,
       0,
       text,
       false,
-      displayCanvasHelper.width -
+      displayCanvas.width -
         (includePicture
           ? drawnImageWidth * cameraImageScale + imagePadding
           : 0),
     );
-    await displayCanvasHelper.restoreContext();
+    await displayCanvas.restoreContext();
   }
 
-  await displayCanvasHelper.show();
+  await displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   if (isWaitingToRedraw) {
     isWaitingToRedraw = false;
@@ -249,14 +254,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -456,7 +461,7 @@ updateCameraSources();
 
 const imageHeight = 720;
 const getImageHeight = () =>
-  device.isConnected ? device.cameraConfiguration.resolution : imageHeight;
+  (device.isConnected && device.cameraHeight) || imageHeight;
 device.addEventListener("cameraImage", (event) => {
   cameraImage.src = event.message.url;
 });
@@ -472,9 +477,10 @@ device.addEventListener("cameraImageProgress", (event) => {
 device.addEventListener("connected", async () => {
   if (device.hasCamera) {
     console.log("setting camera configuration");
+    // (snapped to the closest this camera can do)
     await device.setCameraConfiguration({
-      resolution: imageHeight,
-      qualityFactor: 100,
+      width: imageHeight,
+      quality: 100,
     });
   }
 });
@@ -620,16 +626,20 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = device.cameraConfiguration[cameraConfigurationType];
     valueSpan.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      device,
+      cameraConfigurationType,
+    );
   };
 
   device.addEventListener("connected", () => {
     if (!device.hasCamera) {
       return;
     }
-    const range = device.cameraConfigurationRanges[cameraConfigurationType];
+    const range = getCameraConfigurationRange(device, cameraConfigurationType);
     input.min = range.min;
     input.max = range.max;
+    input.step = range.step;
 
     updateInput();
     setIncludePicture(true);
@@ -640,9 +650,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      device,
+      cameraConfigurationType,
+      input.value,
+    );
     console.log(`updating ${cameraConfigurationType} to ${value}`);
-    device.setCameraConfiguration({
+    device.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (true) {
@@ -1139,10 +1153,10 @@ const selectFont = async (newFontName) => {
   const spriteSheet = fontSpriteSheets[newFontName];
   fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   console.log({ spritesLineHeight }, selectedFont, fontSize);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  await displayCanvas.setSpritesLineHeight(spritesLineHeight);
   await draw();
 };
 
@@ -1807,20 +1821,11 @@ setUseSpeechDetectionCheckbox.addEventListener("input", () => {
   setUseSpeechDetection(setUseSpeechDetectionCheckbox.checked);
 });
 
-/** @type {BW.TfliteFileConfiguration} */
-const speechDetectionTfliteConfiguration = {
-  name: "promptCommands2_st=m_pt=mc_sr=16_fl=512_fd=25_fsd=20_lf=80_mb=32_pec=98_mc=13_mcw=151",
-  task: "classification",
-  sensorTypes: ["microphone"],
-  sampleRate: 10,
-  captureDelay: 1000,
-  threshold: 0.92,
-  classes: ["idle", "lookAtThat", "question"],
-  file: "./promptCommands2_st=m_pt=mc_sr=16_fl=512_fd=25_fsd=20_lf=80_mb=32_pec=98_mc=13_mcw=151.tflite",
-};
+// the model's "bw_tflite" metadata has its microphone settings (16kHz mfcc), classes ("idle" isn't reported), threshold and capture delay
+const speechDetectionModel = "./promptCommands2.tflite";
 const uploadSpeechDetectionModel = () => {
   console.log("uploadSpeechDetectionModel");
-  device.uploadTfliteModel(speechDetectionTfliteConfiguration);
+  device.uploadTfliteModel(speechDetectionModel);
   uploadSpeechDetectionModelButton.disabled;
 };
 const uploadSpeechDetectionModelButton = document.getElementById(
@@ -1843,8 +1848,8 @@ const toggleSpeechDetectionButton = document.getElementById(
 toggleSpeechDetectionButton.addEventListener("click", () => {
   toggleSpeechDetection();
 });
-device.addEventListener("getTfliteInferencingEnabled", (event) => {
-  const { tfliteInferencingEnabled } = event.message;
+device.addEventListener("getTfliteConfiguration", () => {
+  const { tfliteInferencingEnabled } = device;
   console.log({ tfliteInferencingEnabled });
   toggleSpeechDetectionButton.innerText = tfliteInferencingEnabled
     ? "disable speech detection"
@@ -1853,8 +1858,8 @@ device.addEventListener("getTfliteInferencingEnabled", (event) => {
 device.addEventListener("notConnected", () => {
   toggleSpeechDetectionButton.disabled = true;
 });
-device.addEventListener("tfliteIsReady", (event) => {
-  const { tfliteIsReady } = event.message;
+device.addEventListener("tfliteStatus", () => {
+  const { tfliteIsReady } = device;
   console.log({ tfliteIsReady });
   toggleSpeechDetectionButton.disabled = !tfliteIsReady;
 });

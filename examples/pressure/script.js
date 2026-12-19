@@ -1,4 +1,5 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import { PressureCalibration } from "../utils/pressure-calibration.js";
 window.BW = BW;
 console.log({ BW });
 //BW.setAllConsoleLevelFlags({ log: true });
@@ -83,7 +84,64 @@ devicePair.addEventListener("isConnected", () => {
 });
 window.devicePair = devicePair;
 
-// TF MODEL
+// CALIBRATION
+// the center of pressure from each insole's orientation, and a model trained on it (see utils/pressure-calibration.js)
+
+/** @type {Object.<string, PressureCalibration>} */
+const calibrations = {};
+/** the side's calibration, for its current device (made again for a new device) */
+const getCalibration = (side) => {
+  const device = devicePair[side];
+  if (!device) return;
+  if (calibrations[side]?.device != device) {
+    const calibration = new PressureCalibration(device);
+    calibrations[side] = calibration;
+    calibration.addEventListener("motionAutoRange", (event) => {
+      toggleMotionAutoRangeButtons[side].innerText = event.detail.motionAutoRange
+        ? "disable motion autoRange"
+        : "enable motion autoRange";
+    });
+    calibration.addEventListener("isRecording", (event) => {
+      toggleRecordingPressureCalibrationDataButtons[side].innerText = event.detail.isRecording
+        ? "stop recording"
+        : "record";
+    });
+    calibration.addEventListener("numberOfSamples", (event) => {
+      clearRecordingPressureCalibrationDataButtons[side].disabled = event.detail.numberOfSamples == 0;
+    });
+    calibration.addEventListener("trainProgress", (event) => {
+      pressureCalibrationProgresses[side].value = event.detail.progress;
+    });
+    calibration.addEventListener("trained", (event) => {
+      savePressureCalibrationModelButtons[side].disabled = false;
+      pressureCalibrationProgresses[side].value = 0;
+      if (!event.detail.wasLoaded) {
+        calibration.save(getPressureCalibrationModelIndexeddbKey(side));
+      }
+    });
+    calibration.addEventListener("center", (event) => {
+      const { motionCenter, calibratedCenter, pressure } = event.detail;
+      let center;
+      switch (centerOfPressureVisualizationMode) {
+        case "motionCenter":
+          center = motionCenter;
+          break;
+        case "calibratedCenter":
+          center = calibratedCenter;
+          break;
+        default:
+          return; // (the SDK's centers: see the "devicePressure" listener)
+      }
+      const container = centerOfPressureElementsContainers[side];
+      container.style.opacity = pressure.scaledSum * 5;
+      if (!center) return;
+      container.style.left = `${center.x * 100}%`;
+      container.style.bottom = `${center.y * 100}%`;
+    });
+  }
+  return calibrations[side];
+};
+
 const getBasePressureCalibrationModelKey = (side) =>
   `bs.${side}.centerOfPressure.model`;
 const getPressureCalibrationModelIndexeddbKey = (side) =>
@@ -187,7 +245,7 @@ devicePair.sides.forEach((side) => {
     ".toggleMotionAutoRange",
   );
   toggleMotionAutoRangeButton.addEventListener("click", () => {
-    devicePair[side].togglePressureMotionAutoRange();
+    getCalibration(side)?.toggleMotionAutoRange();
   });
   toggleMotionAutoRangeButtons[side] = toggleMotionAutoRangeButton;
 
@@ -212,7 +270,7 @@ devicePair.sides.forEach((side) => {
   const toggleRecordingPressureCalibrationDataButton =
     insoleContainer.querySelector(".toggleRecordingPressureCalibrationData");
   toggleRecordingPressureCalibrationDataButton.addEventListener("click", () => {
-    devicePair[side].toggleRecordingPressureCalibrationData();
+    getCalibration(side)?.toggleRecording();
   });
   toggleRecordingPressureCalibrationDataButtons[side] =
     toggleRecordingPressureCalibrationDataButton;
@@ -221,7 +279,7 @@ devicePair.sides.forEach((side) => {
   const clearRecordingPressureCalibrationDataButton =
     insoleContainer.querySelector(".clearPressureCalibrationModelData");
   clearRecordingPressureCalibrationDataButton.addEventListener("click", () => {
-    devicePair[side].clearPressureCalibrationModelData();
+    getCalibration(side)?.clearSamples();
   });
   clearRecordingPressureCalibrationDataButtons[side] =
     clearRecordingPressureCalibrationDataButton;
@@ -232,9 +290,8 @@ devicePair.sides.forEach((side) => {
   );
   trainPressureCalibrationModelButton.addEventListener("click", async () => {
     trainPressureCalibrationModelButton.innerText = "training";
-    await devicePair[side].trainPressureCalibrationModel();
-    trainPressureCalibrationModelButton.innerText = devicePair[side]
-      .isTrainingPressureCalibrationModel
+    await getCalibration(side)?.train();
+    trainPressureCalibrationModelButton.innerText = getCalibration(side)?.isTraining
       ? "training"
       : "train";
   });
@@ -246,9 +303,7 @@ devicePair.sides.forEach((side) => {
     ".loadPressureCalibratonModel",
   );
   loadPressureCalibratonModelButton.addEventListener("click", () => {
-    devicePair[side].loadPressureCalibrationModel(
-      getPressureCalibrationModelIndexeddbKey(side),
-    );
+    getCalibration(side)?.load(getPressureCalibrationModelIndexeddbKey(side));
     loadPressureCalibratonModelButton.disabled = true;
   });
   loadPressureCalibratonModelButtons[side] = loadPressureCalibratonModelButton;
@@ -258,9 +313,7 @@ devicePair.sides.forEach((side) => {
     ".savePressureCalibrationModel",
   );
   savePressureCalibrationModelButton.addEventListener("click", async () => {
-    devicePair[side].savePressureCalibrationModel(
-      getPressureCalibrationModelDownloadsKey,
-    );
+    getCalibration(side)?.save(getPressureCalibrationModelDownloadsKey(side));
   });
   savePressureCalibrationModelButtons[side] =
     savePressureCalibrationModelButton;
@@ -274,9 +327,7 @@ devicePair.sides.forEach((side) => {
   loadPressureCalibrationModelInput.multiple = true;
   loadPressureCalibrationModelInput.accept = ".json,.bin";
   loadPressureCalibrationModelInput.addEventListener("change", (event) => {
-    devicePair[side].loadPressureCalibrationModel(
-      loadPressureCalibrationModelInput.files,
-    );
+    getCalibration(side)?.load(loadPressureCalibrationModelInput.files);
   });
   loadPressureCalibrationModelButton.addEventListener("click", async () => {
     loadPressureCalibrationModelInput.click();
@@ -328,9 +379,9 @@ devicePair.addEventListener("deviceIsConnected", async (event) => {
     !device.isConnected;
 
   if (device.isConnected) {
-    console.log(getPressureCalibrationModelIndexeddbKey(device.side));
+    getCalibration(device.side);
     loadPressureCalibratonModelButtons[device.side].disabled =
-      !(await BW.isTensorFlowModelAvailable(
+      !(await PressureCalibration.isModelAvailable(
         getPressureCalibrationModelIndexeddbKey(device.side),
       ));
   } else {
@@ -399,17 +450,6 @@ devicePair.addEventListener("devicePressureAutoRange", (event) => {
   }
 });
 
-devicePair.addEventListener("devicePressureMotionAutoRange", (event) => {
-  const { device, pressureMotionAutoRange } = event.message;
-
-  const toggleMotionAutoRangeButton = toggleMotionAutoRangeButtons[device.side];
-  if (pressureMotionAutoRange) {
-    toggleMotionAutoRangeButton.innerText = "disable motion autoRange";
-  } else {
-    toggleMotionAutoRangeButton.innerText = "enable motion autoRange";
-  }
-});
-
 devicePair.addEventListener("deviceGetSensorConfiguration", (event) => {
   const { device } = event.message;
 
@@ -458,12 +498,8 @@ devicePair.addEventListener("devicePressure", (event) => {
     case "normalizedCenter":
       center = pressure.normalizedCenter;
       break;
-    case "motionCenter":
-      center = pressure.motionCenter;
-      break;
-    case "calibratedCenter":
-      center = pressure.calibratedCenter;
-      break;
+    default:
+      return; // (the calibration's centers: see getCalibration)
   }
   if (!center) {
     return;
@@ -513,55 +549,6 @@ devicePair.addEventListener("pressure", (event) => {
     }
   });
 });
-
-devicePair.addEventListener("deviceCalibratedPressureModel", (event) => {
-  const { device, wasLoaded } = event.message;
-
-  const savePressureCalibrationModelButton =
-    savePressureCalibrationModelButtons[device.side];
-  savePressureCalibrationModelButton.disabled = false;
-  if (wasLoaded) {
-    return;
-  }
-  device.savePressureCalibrationModel(
-    getPressureCalibrationModelIndexeddbKey(device.side),
-  );
-
-  const pressureCalibrationProgress =
-    pressureCalibrationProgresses[device.side];
-  pressureCalibrationProgress.value = 0;
-});
-
-devicePair.addEventListener(
-  "devicePressureCalibrationTrainProgress",
-  (event) => {
-    const { device, pressureCalibrationTrainProgress } = event.message;
-    const pressureCalibrationProgress =
-      pressureCalibrationProgresses[device.side];
-    pressureCalibrationProgress.value = pressureCalibrationTrainProgress;
-  },
-);
-
-devicePair.addEventListener(
-  "deviceIsRecordingPressureCalibrationData",
-  (event) => {
-    const { device, isRecordingPressureCalibrationData } = event.message;
-    const toggleRecordingPressureCalibrationDataButton =
-      toggleRecordingPressureCalibrationDataButtons[device.side];
-    toggleRecordingPressureCalibrationDataButton.innerText =
-      isRecordingPressureCalibrationData ? "stop recording" : "record";
-  },
-);
-
-devicePair.addEventListener(
-  "devicePressureCalibrationDataRecordingProgress",
-  (event) => {
-    const { device, numberOfSamples } = event.message;
-    const clearRecordingPressureCalibrationDataButton =
-      clearRecordingPressureCalibrationDataButtons[device.side];
-    clearRecordingPressureCalibrationDataButton.disabled = numberOfSamples == 0;
-  },
-);
 
 // SERVER
 

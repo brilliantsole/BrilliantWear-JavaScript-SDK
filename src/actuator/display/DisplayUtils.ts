@@ -64,11 +64,11 @@ export function formatRotation(
   }
 
   if (isSigned) {
-    rotation *= (rotation > 0 ? Int16Max - 1 : -Int16Min) - 1;
+    // (the full int16 range each way, as the firmware decodes it: a turn is 32767 one way and -32768 the other)
+    rotation = Math.round(rotation * (rotation > 0 ? Int16Max : -Int16Min));
   } else {
-    rotation *= Uint16Max;
+    rotation = Math.floor(rotation * Uint16Max);
   }
-  rotation = Math.floor(rotation);
   _console.log({ formattedRotation: rotation });
   return rotation;
 }
@@ -80,7 +80,7 @@ export function parseRotation(
   let rotation = formattedRotation;
 
   if (isSigned) {
-    rotation /= Int16Max;
+    rotation /= rotation > 0 ? Int16Max : -Int16Min;
   } else {
     rotation /= Uint16Max;
   }

@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import { sections } from "./cases.js";
 window.BW = BW;
 
@@ -7,7 +7,7 @@ window.BW = BW;
 
 // DISPLAY
 
-const display = new BW.DisplayCanvasHelper();
+const display = new BW.DisplayCanvas();
 display.canvas = document.getElementById("display");
 display.simulatedLatency = "none";
 
@@ -50,9 +50,12 @@ const getOpaqueBounds = (canvas) => {
 
 /**
  * The SVG as the browser draws it at the sprite's size, over the display's black. With a palette (`colors`), as the
- * display would show it: everything drawn in color 1, on color 0. With `fit`, cropped to what's drawn, like the sprite
+ * display would show it: everything drawn in color 1, on color 0. With `fit`, cropped to what's drawn, like the sprite.
+ * Then like the display preview shows it (see DisplayCanvas.snapToPalette): each pixel the color at its center,
+ * snapped to the nearest of `paletteColors` - so the two are compared pixel for pixel, not against the browser's
+ * smoothed edges
  */
-const drawReference = async (svgText, width, height, colors, fit) => {
+const drawReference = async (svgText, width, height, colors, fit, paletteColors) => {
   // a background on the root <svg> (CSS) is the page's, not a shape: the display has its own
   svgText = svgText.replace(/<svg\b[^>]*>/i, (tag) =>
     tag.replace(/(style\s*=\s*["'][^"']*?)background(-color)?\s*:[^;"']*;?/i, "$1"),
@@ -75,25 +78,61 @@ const drawReference = async (svgText, width, height, colors, fit) => {
     source = full;
     sourceBox = getOpaqueBounds(full) ?? { x: 0, y: 0, width: full.width, height: full.height };
   }
+  // drawn this many times larger, so each pixel can take the color at its center
+  const scale = 4;
+  const [sampleWidth, sampleHeight] = [width * scale, height * scale];
   const drawSource = (ctx) =>
-    ctx.drawImage(source, sourceBox.x, sourceBox.y, sourceBox.width, sourceBox.height, 0, 0, width, height);
+    ctx.drawImage(source, sourceBox.x, sourceBox.y, sourceBox.width, sourceBox.height, 0, 0, sampleWidth, sampleHeight);
+
+  const sampleCanvas = document.createElement("canvas");
+  sampleCanvas.width = sampleWidth;
+  sampleCanvas.height = sampleHeight;
+  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+  if (colors) {
+    drawSource(sampleCtx);
+    sampleCtx.globalCompositeOperation = "source-in";
+    sampleCtx.fillStyle = colors[1];
+    sampleCtx.fillRect(0, 0, sampleWidth, sampleHeight);
+    sampleCtx.globalCompositeOperation = "destination-over";
+  }
+  sampleCtx.fillStyle = colors?.[0] ?? "black";
+  sampleCtx.fillRect(0, 0, sampleWidth, sampleHeight);
+  if (!colors) {
+    drawSource(sampleCtx);
+  }
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (colors) {
-    drawSource(ctx);
-    ctx.globalCompositeOperation = "source-in";
-    ctx.fillStyle = colors[1];
-    ctx.fillRect(0, 0, width, height);
-    ctx.globalCompositeOperation = "destination-over";
+  const samples = sampleCtx.getImageData(0, 0, sampleWidth, sampleHeight).data;
+  const imageData = ctx.createImageData(width, height);
+  // (any CSS color, e.g. "white": the canvas gives it as #rrggbb)
+  const palette = (paletteColors ?? []).map((cssColor) => {
+    ctx.fillStyle = cssColor;
+    const value = parseInt(ctx.fillStyle.slice(1, 7), 16);
+    return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+  });
+  // like the display (see DisplayCanvas): pixel x is what's at point x, in sample pixel x * scale
+  const offset = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const s = ((y * scale + offset) * sampleWidth + x * scale + offset) * 4;
+      const sample = [samples[s], samples[s + 1], samples[s + 2]];
+      let color = sample;
+      let closestDistance = Infinity;
+      for (const paletteColor of palette) {
+        const distance = paletteColor.reduce((sum, value, i) => sum + (value - sample[i]) ** 2, 0);
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          color = paletteColor;
+        }
+      }
+      const i = (y * width + x) * 4;
+      imageData.data.set([...color, 255], i);
+    }
   }
-  ctx.fillStyle = colors?.[0] ?? "black";
-  ctx.fillRect(0, 0, width, height);
-  if (!colors) {
-    drawSource(ctx);
-  }
+  ctx.putImageData(imageData, 0, 0);
   return canvas;
 };
 
@@ -156,7 +195,14 @@ const runCase = async (testCase) => {
     displayCrop
       .getContext("2d")
       .drawImage(display.canvas, center.x - width / 2, center.y - height / 2, width, height, 0, 0, width, height);
-    const reference = await drawReference(svgText, width, height, testCase.colors, testCase.options?.fit);
+    const reference = await drawReference(
+      svgText,
+      width,
+      height,
+      testCase.colors,
+      testCase.options?.fit,
+      display.snapToPalette ? spriteSheet.palettes[0].colors : undefined,
+    );
 
     const difference = getDifference(reference, displayCrop);
     const bytes = display.serializeSpriteSheet(spriteSheet).byteLength;

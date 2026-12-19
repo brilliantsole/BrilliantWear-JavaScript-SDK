@@ -31,6 +31,8 @@ const SocketMessageTypes = [
   "batteryLevel",
   "deviceInformation",
   "message",
+  // the OTA channel (see firmware-update-protocol.md): separate from the tx/rx messages in "message"
+  "ota",
 ] as const;
 type SocketMessageType = (typeof SocketMessageTypes)[number];
 
@@ -176,6 +178,15 @@ class UDPConnectionManager extends BaseConnectionManager {
     this.#sendSocketMessage({ type: "message", data });
   }
 
+  // the device answers on the OTA channel if its firmware has one
+  get mayHaveOtaChannel() {
+    return true;
+  }
+  async sendOtaMessage(data: ArrayBuffer) {
+    await super.sendOtaMessage(data);
+    this.#sendSocketMessage({ type: "ota", data });
+  }
+
   // SOCKET EVENTS
   #boundSocketEventListeners: { [eventType: string]: Function } = {
     close: this.#onSocketClose.bind(this),
@@ -312,6 +323,9 @@ class UDPConnectionManager extends BaseConnectionManager {
         break;
       case "message":
         this.parseRxMessage(dataView);
+        break;
+      case "ota":
+        this.onMessageReceived?.("ota", dataView);
         break;
       default:
         _console.error(`uncaught messageType "${messageType}"`);

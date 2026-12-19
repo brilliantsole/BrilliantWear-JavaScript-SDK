@@ -1,0 +1,67 @@
+# Builds the SDK and publishes the examples on GitHub Pages, at
+#   https://brilliantsole.github.io/BrilliantWear-JavaScript-SDK/
+# on every push to main, or by hand (the Actions tab > "GitHub Pages" > "Run workflow").
+#
+# One-time setup: the repository's Settings > Pages > "Build and deployment" > Source: "GitHub Actions".
+#
+# The site is the folder as "npm run dev" serves it (index.html, examples/, build/, assets/, docs/), with a fresh build
+# and fresh docs.
+name: GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# (one deployment at a time: a newer push replaces one in progress)
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      # (--ignore-scripts: the optional Node packages with native code - Bluetooth, images - aren't compiled: the
+      # build doesn't need them)
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      # (docs/: the API reference and guides, which link to the examples)
+      - run: npm run docs
+
+      - name: Gather the site
+        run: |
+          mkdir _site
+          cp -r index.html favicon.ico build examples assets docs _site/
+          # (leftovers, never part of the site)
+          find _site -type d -name _to_delete -prune -exec rm -rf {} +
+          find _site -type d -name node_modules -prune -exec rm -rf {} +
+          du -sh _site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 import * as three from "../utils/three/three.module.min.js";
 /** @type {import("../utils/three/three.module.min")} */

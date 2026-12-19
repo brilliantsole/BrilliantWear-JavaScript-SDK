@@ -6,8 +6,8 @@ import EventDispatcher, {
 } from "../utils/EventDispatcher.ts";
 import { ScannerLike } from "./Scanner.ts";
 import {
-  ConnectionEventTypes,
-  ConnectionStatus,
+  DeviceConnectionEventTypes,
+  DeviceConnectionStatus,
   ConnectionType,
 } from "../connection/BaseConnectionManager.ts";
 import ClientConnectionManager from "../connection/ClientConnectionManager.ts";
@@ -21,7 +21,6 @@ export interface DiscoveredDeviceMetadata {
   deviceType: DeviceType;
   rssi: number;
   ipAddress?: string;
-  isWifiSecure?: boolean;
 }
 export type DiscoveredDeviceMetadataKeys = (keyof DiscoveredDeviceMetadata)[];
 
@@ -31,10 +30,9 @@ export const DiscoveredDeviceEventTypes = [
   "name",
   "deviceType",
   "ipAddress",
-  "isWifiSecure",
   "update",
   "device",
-  ...ConnectionEventTypes,
+  ...DeviceConnectionEventTypes,
 ] as const;
 export type DiscoveredDeviceEventType =
   (typeof DiscoveredDeviceEventTypes)[number];
@@ -45,14 +43,14 @@ export interface DiscoveredDeviceEventMessages {
   name: { name: string };
   deviceType: { deviceType: DeviceType };
   ipAddress: { ipAddress: string };
-  isWifiSecure: { isWifiSecure: boolean };
   device: { device: Device };
   update: { keys: DiscoveredDeviceMetadataKeys };
-  connectionStatus: { connectionStatus: ConnectionStatus; device: Device };
+  connectionStatus: { connectionStatus: DeviceConnectionStatus; device: Device };
   connected: { device: Device };
   notConnected: { device: Device };
   connecting: { device: Device };
   disconnecting: { device: Device };
+  incompatible: { device: Device };
 }
 
 export type DiscoveredDeviceEventDispatcherTypes = EventDispatcherTypes<
@@ -146,19 +144,6 @@ class DiscoveredDevice {
     if (this.ipAddress) {
       this.#dispatchEvent("ipAddress", { ipAddress: this.ipAddress });
     }
-  }
-
-  #_isWifiSecure?: boolean;
-  get isWifiSecure() {
-    return this.#_isWifiSecure;
-  }
-  set #isWifiSecure(newIsWifiSecure: boolean | undefined) {
-    if (this.isWifiSecure == newIsWifiSecure) {
-      return;
-    }
-    this.#_isWifiSecure = newIsWifiSecure;
-    // @ts-ignore
-    this.#dispatchEvent("isWifiSecure", { isWifiSecure: this.isWifiSecure });
   }
 
   #deviceAbortController?: AbortController;
@@ -264,7 +249,6 @@ class DiscoveredDevice {
     this.#bluetoothId = metadata.bluetoothId;
     this.#deviceType = metadata.deviceType;
     this.#ipAddress = metadata.ipAddress;
-    this.#isWifiSecure = metadata.isWifiSecure;
     this.#name = metadata.name;
     this.#rssi = metadata.rssi;
 
@@ -293,15 +277,13 @@ class DiscoveredDevice {
   }
 
   toJSON() {
-    const { bluetoothId, name, deviceType, rssi, ipAddress, isWifiSecure } =
-      this;
+    const { bluetoothId, name, deviceType, rssi, ipAddress } = this;
     return {
       bluetoothId,
       name,
       deviceType,
       rssi,
       ipAddress,
-      isWifiSecure,
     };
   }
 }

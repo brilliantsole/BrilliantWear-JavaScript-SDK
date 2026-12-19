@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 window.BW = BW;
 console.log(BW);
 
@@ -309,7 +314,10 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = currentDevice.cameraConfiguration[cameraConfigurationType];
     span.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      currentDevice,
+      cameraConfigurationType,
+    );
   };
 
   onCurrentDevice((device) => {
@@ -319,9 +327,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
         if (!device.hasCamera) {
           return;
         }
-        const range = device.cameraConfigurationRanges[cameraConfigurationType];
+        const range = getCameraConfigurationRange(
+          device,
+          cameraConfigurationType,
+        );
         input.min = range.min;
         input.max = range.max;
+        input.step = range.step;
 
         updateInput();
       },
@@ -338,9 +350,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      currentDevice,
+      cameraConfigurationType,
+      input.value,
+    );
     // console.log(`updating ${cameraConfigurationType} to ${value}`);
-    currentDevice.setCameraConfiguration({
+    currentDevice.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (takePictureAfterUpdate) {

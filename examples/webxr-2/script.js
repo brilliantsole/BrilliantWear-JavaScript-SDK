@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 let runModelInBrowser = false;
@@ -40,25 +40,10 @@ if (localStorage.getItem(runModelInBrowserKey) != undefined) {
 }
 
 // KICK MODEL
-/** @type {BW.TfliteFileConfiguration} */
-const kickConfiguration = {
-  name: "kick",
-  task: "classification",
-  sensorTypes: ["gyroscope", "linearAcceleration"],
-  sampleRate: 20,
-  captureDelay: 500,
-  threshold: 0.65,
-  classes: ["idle", "kick", "stomp"],
-};
-fetch("./kick2.tflite")
-  .then((response) => response.arrayBuffer())
-  .then((buffer) => {
-    kickConfiguration.file = buffer;
-    console.log("updated kickModelConfiguration", kickConfiguration);
-  })
-  .catch((err) => {
-    console.error("Error loading kick model:", err);
-  });
+// the model's "bw_tflite" metadata has its sensor types, sample interval, classes ("idle" isn't reported), threshold and capture delay
+const kickModel = fetch("./kick2.tflite").then((response) =>
+  response.arrayBuffer(),
+);
 
 // CONNECT
 
@@ -133,7 +118,7 @@ for (let i = 0; i < 2; i++) {
     if (device.type != "generic") {
       return;
     }
-    device.uploadTfliteModel(kickConfiguration);
+    device.uploadTfliteModel(await kickModel);
   });
 
   // FILE TRANSFER
@@ -157,11 +142,11 @@ for (let i = 0; i < 2; i++) {
   // MODEL
   /** @type {HTMLInputElement} */
   const isModelReadyCheckbox = container.querySelector(".isModelReady");
-  device.addEventListener("getTfliteInferencingEnabled", () => {
+  device.addEventListener("getTfliteConfiguration", () => {
     isModelReadyCheckbox.checked = device.tfliteInferencingEnabled;
   });
 
-  device.addEventListener("tfliteIsReady", () => {
+  device.addEventListener("tfliteStatus", () => {
     console.log("tfliteIsReady?", device.tfliteIsReady, device.type);
     if (device.type != "generic") {
       return;

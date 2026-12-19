@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import { Kokoro } from "./kokoro.js";
 
 window.BW = BW;
@@ -446,7 +446,7 @@ onRingDeviceConnected((device) => {
   blinkRingLed(device, 2).catch((error) => console.warn("blink failed", error));
 
   // 16kHz is what Moonshine wants; 4-bit keeps the BLE stream small
-  device.setMicrophoneConfiguration({ sampleRate: "16000", bitDepth: "4" });
+  device.setMicrophoneConfiguration({ sampleRate: 16000, compression: "adpcm" });
 
   // trackpad touch events need the trackpad touch sensor running
   if (device.hasSensorType("trackpadTouches")) {
@@ -2141,7 +2141,7 @@ const createDrawingDisplay = (bubble, size) => {
  * @param {HTMLElement} bubble
  */
 const watchDrawing = async (device, signal, bubble) => {
-  const size = device.trackpadsInformation?.[0]?.actualSize ?? {
+  const size = device.sensorSizes.get("trackpadTouches")?.[0] ?? {
     width: 20,
     height: 12,
   };
@@ -2467,7 +2467,7 @@ const describeGestures = (events, size) => {
  * @param {HTMLElement} bubble
  */
 const watchGestures = async (device, signal, bubble) => {
-  const size = device.trackpadsInformation?.[0]?.actualSize ?? {
+  const size = device.sensorSizes.get("trackpadTouches")?.[0] ?? {
     width: 20,
     height: 12,
   };

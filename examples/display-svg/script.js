@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -36,7 +36,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (client.isScanning) {
       client.stopScan();
     }
-    displayCanvasHelper.device = clientDevice;
+    displayCanvas.device = clientDevice;
   } else {
     console.log("display not available");
     // event.message.device.disconnect();
@@ -45,18 +45,18 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -68,7 +68,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -79,7 +79,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -97,12 +97,12 @@ const setupColors = () => {
   }
 };
 setupColors();
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
-displayCanvasHelper.setColor(1, "white", true);
+displayCanvas.setColor(1, "white", true);
 
 // IMAGE PREVIEW
 
@@ -284,11 +284,11 @@ numberOfColorsSelect.addEventListener("input", () => {
   setNumberOfColors(Number(numberOfColorsSelect.value));
 });
 const updateNumberOfColorsSelect = () => {
-  for (let i = 2; i < displayCanvasHelper.numberOfColors; i++) {
+  for (let i = 2; i < displayCanvas.numberOfColors; i++) {
     numberOfColorsOptgroup.appendChild(new Option(i));
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => {
+displayCanvas.addEventListener("numberOfColors", () => {
   updateNumberOfColorsSelect();
 });
 updateNumberOfColorsSelect();
@@ -310,28 +310,28 @@ const createSvgSpriteSheet = async () => {
     paletteName: "svg",
     overridePalette: overrideColors,
     height: inputHeight,
-    displayManager: displayCanvasHelper,
+    displayManager: displayCanvas,
     includeText: true,
   });
   checkSpriteSheetSize();
   console.log("sprite", sprite);
-  await displayCanvasHelper.resetSpriteColors();
+  await displayCanvas.resetSpriteColors();
   /** @type {BW.DisplaySpriteColorPair[]} */
   const spriteColorPairs = [];
   for (let i = 0; i < numberOfColors; i++) {
     spriteColorPairs.push({ colorIndex: i, spriteColorIndex: i });
   }
-  await displayCanvasHelper.selectSpriteColors(spriteColorPairs);
+  await displayCanvas.selectSpriteColors(spriteColorPairs);
 
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet("mySpriteSheet");
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet("mySpriteSheet");
 
-  for (let i = 0; i < displayCanvasHelper.numberOfColors; i++) {
+  for (let i = 0; i < displayCanvas.numberOfColors; i++) {
     if (i >= numberOfColors) {
-      await displayCanvasHelper.setColor(i, "black");
+      await displayCanvas.setColor(i, "black");
     }
   }
-  await displayCanvasHelper.selectSpriteSheetPalette("svg");
+  await displayCanvas.selectSpriteSheetPalette("svg");
 
   await draw();
 };
@@ -346,11 +346,11 @@ const spriteSheet = {
     {
       name: "svg",
       numberOfColors,
-      colors: displayCanvasHelper.colors.slice(),
+      colors: displayCanvas.colors.slice(),
     },
   ],
 };
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("color", (event) => {
   const { colorIndex, colorHex } = event.message;
   spriteSheet.palettes[0].colors[colorIndex] = colorHex;
 });
@@ -358,10 +358,10 @@ window.spriteSheet = spriteSheet;
 let drawWhenReady = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -379,21 +379,21 @@ const draw = async () => {
     drawWhenReady = true;
     return;
   }
-  if (!displayCanvasHelper.spriteSheets["mySpriteSheet"]) {
+  if (!displayCanvas.spriteSheets["mySpriteSheet"]) {
     return;
   }
   isDrawing = true;
 
   //console.log("drawing...");
 
-  await displayCanvasHelper.setSpriteScaleX(drawScaleX);
-  await displayCanvasHelper.setSpriteScaleY(drawScaleY);
-  await displayCanvasHelper.setRotation(drawRotation, false);
-  await displayCanvasHelper.drawSprite(drawX, drawY, "svg");
-  await displayCanvasHelper.show();
+  await displayCanvas.setSpriteScaleX(drawScaleX);
+  await displayCanvas.setSpriteScaleY(drawScaleY);
+  await displayCanvas.setRotation(drawRotation, false);
+  await displayCanvas.drawSprite(drawX, drawY, "svg");
+  await displayCanvas.show();
 };
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   //console.log("ready");
   isDrawing = false;
   if (drawWhenReady) {
@@ -407,14 +407,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -427,13 +427,13 @@ const checkSpriteSheetSizeButton = document.getElementById(
   "checkSpriteSheetSize",
 );
 const checkSpriteSheetSize = () => {
-  const arrayBuffer = displayCanvasHelper.serializeSpriteSheet(spriteSheet);
+  const arrayBuffer = displayCanvas.serializeSpriteSheet(spriteSheet);
   checkSpriteSheetSizeButton.innerText = `size: ${(
     arrayBuffer.byteLength / 1024
   ).toFixed(2)}kb`;
-  if (displayCanvasHelper.device?.isConnected) {
+  if (displayCanvas.device?.isConnected) {
     checkSpriteSheetSizeButton.innerText += ` (max ${(
-      displayCanvasHelper.device.maxFileLength / 1024
+      displayCanvas.device.maxFileLength / 1024
     ).toFixed(2)}kb)`;
   }
 };
@@ -650,9 +650,9 @@ const selectFont = async (newFontName) => {
   const spriteSheet = fontSpriteSheets[newFontName];
   fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.setSpritesLineHeight(spritesLineHeight);
   await draw();
 };
 

@@ -1,0 +1,139 @@
+{
+  "name": "brilliantwear",
+  "version": "0.0.11",
+  "description": "JavaScript SDK for Brilliant Wear Devices",
+  "main": "./build/brilliantwear.module.js",
+  "module": "./build/brilliantwear.module.js",
+  "browser": "./build/brilliantwear.module.js",
+  "types": "./build/brilliantwear.module.d.ts",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./build/brilliantwear.module.d.ts",
+      "default": "./build/brilliantwear.module.js"
+    },
+    "./browser": {
+      "types": "./build/brilliantwear.module.d.ts",
+      "default": "./build/brilliantwear.module.js"
+    },
+    "./node": {
+      "import": {
+        "types": "./build/brilliantwear.node.module.d.ts",
+        "default": "./build/brilliantwear.node.module.js"
+      },
+      "require": {
+        "types": "./build/brilliantwear.d.cts",
+        "default": "./build/brilliantwear.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "imports": {
+    "#platform/*": {
+      "node": "./src/platform/node/*.ts",
+      "default": "./src/platform/browser/*.ts"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('fs').rmSync('build',{recursive:true,force:true})\" && tsdown && node -e \"require('fs').copyFileSync('build/brilliantwear.node.module.d.ts','build/brilliantwear.d.cts')\"",
+    "dev": "node scripts/dev.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
+    "server": "node server.js",
+    "simple-server": "node simple-server.js",
+    "docs": "typedoc"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/brilliantwear/BrilliantWear-JavaScript-SDK.git"
+  },
+  "homepage": "https://github.com/brilliantwear/BrilliantWear-JavaScript-SDK/",
+  "author": "Zack Qattan <zack@brilliantwear.com>",
+  "license": "MIT",
+  "devDependencies": {
+    "@capacitor-community/bluetooth-le": "^8.3.0",
+    "@capacitor/core": "^8.5.2",
+    "@capgo/capacitor-bluetooth-low-energy": "^8.2.1",
+    "@huggingface/transformers": "^4.2.0",
+    "@lit-labs/router": "^0.1.4",
+    "@lit-labs/signals": "^0.3.0",
+    "@lit/context": "^1.1.6",
+    "@sparkjsdev/spark": "^0.1.10",
+    "@stoprocent/noble": "^2.4.0",
+    "@types/dom-chromium-ai": "^0.0.16",
+    "@types/node": "^25.0.0",
+    "@types/opentype.js": "1.3.4",
+    "@types/three": "^0.183.1",
+    "@types/web-bluetooth": "^0.0.21",
+    "@types/ws": "^8.5.10",
+    "abcjs": "^6.5.2",
+    "bonjour": "^3.5.0",
+    "cors": "^2.8.5",
+    "dotenv": "^17.2.3",
+    "express": "^4.18.3",
+    "harfbuzzjs": "1.6.4",
+    "lit": "^3.3.3",
+    "magic-string": "^0.30.5",
+    "nocache": "^4.0.0",
+    "osc": "^2.4.5",
+    "pitchy": "^4.1.0",
+    "qrcode": "^1.5.4",
+    "sharp": "^0.35.6",
+    "tone": "^15.1.22",
+    "tsdown": "^0.23.11",
+    "typedoc": "^0.23.25",
+    "typedoc-plugin-missing-exports": "^1.0.0",
+    "typescript": "^5.5.3",
+    "webbluetooth": "^3.7.0",
+    "webmidi": "^3.1.14"
+  },
+  "overrides": {
+    "osc": {
+      "ws": "$ws"
+    },
+    "cmake-js": {
+      "tar": "^8.1.3"
+    }
+  },
+  "dependencies": {
+    "alawmulaw": "^6.0.0",
+    "auto-bind": "^5.0.1",
+    "clipper2-ts": "^3.0.1",
+    "fflate": "^0.8.2",
+    "fit-curve": "^0.2.0",
+    "opentype.js": "1.3.4",
+    "svg-pathdata": "^8.0.0",
+    "svgson": "^5.3.1",
+    "woff2-encoder": "^2.0.0",
+    "ws": "^8.23.4"
+  },
+  "files": [
+    "package.json",
+    "README.md",
+    "LICENSE",
+    "build"
+  ],
+  "peerDependencies": {
+    "@napi-rs/canvas": ">=0.1.50",
+    "@stoprocent/noble": "^2.4.0",
+    "harfbuzzjs": "1.6.4",
+    "sharp": "^0.34.5 || ^0.35.0",
+    "webbluetooth": "^3.2.1"
+  },
+  "peerDependenciesMeta": {
+    "@napi-rs/canvas": {
+      "optional": true
+    },
+    "@stoprocent/noble": {
+      "optional": true
+    },
+    "harfbuzzjs": {
+      "optional": true
+    },
+    "sharp": {
+      "optional": true
+    },
+    "webbluetooth": {
+      "optional": true
+    }
+  }
+}

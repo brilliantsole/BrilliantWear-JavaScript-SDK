@@ -1,10 +1,26 @@
 {
-    "entryPoints": ["src/index.ts"],
-    "out": "docs",
-    "tsconfig": "tsconfig.json",
-    "compilerOptions": {
-       "skipLibCheck": true,
-    "skipDefaultLibCheck": true
-    },
-    "excludeExternals": false,
+  // npm run docs: the API reference and guides, into docs/ (published with the examples: .github/workflows/pages.yml)
+  "$schema": "https://typedoc.org/schema.json",
+  "name": "Brilliant Wear JavaScript SDK",
+  "includeVersion": true,
+  // (both builds: what only one has is labelled "Browser Only" / "Node Only")
+  "entryPoints": ["src/index.docs.ts"],
+  // (everything at the top, as BW.<name>: TypeDoc otherwise adds an "index.docs" level once there are guides)
+  "alwaysCreateEntryPointModule": false,
+  "out": "docs",
+  "readme": "README.md",
+  "projectDocuments": ["guides/getting-started.md", "guides/development.md"],
+  "tsconfig": "tsconfig.json",
+  // (type errors are "npm run typecheck"'s job)
+  "skipErrorChecking": true,
+  // (not the types of other packages, e.g. ws's and Node's)
+  "excludeExternals": true,
+  "plugin": ["typedoc-plugin-missing-exports", "./scripts/typedoc-plugin.js"],
+  // typedoc-plugin-missing-exports: the classes behind the singletons (BW.DeviceManager is a DeviceManager), and the
+  // types used in the API but not exported, documented with the rest
+  "placeInternalsInOwningModule": true,
+  "navigationLinks": {
+    "GitHub": "https://github.com/brilliantsole/BrilliantWear-JavaScript-SDK",
+    "npm": "https://www.npmjs.com/package/brilliantwear"
+  }
 }

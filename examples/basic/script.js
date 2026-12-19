@@ -1,4 +1,13 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
+import {
+  parseMicrophoneConfigurationValue,
+  setMicrophoneConfigurationOptions,
+} from "../utils/microphone-configuration.js";
 window.BW = BW;
 // (saved under "BS.inferenceClasses" before the rename to BrilliantWear: moved to the new key once)
 if (localStorage.getItem("BW.inferenceClasses") == null && localStorage.getItem("BS.inferenceClasses") != null) {
@@ -16,7 +25,7 @@ if (localStorage.getItem("BW.inferenceClasses") == null && localStorage.getItem(
 
 // BW.setConsoleLevelFlagsForType("Device", { log: false });
 // BW.setConsoleLevelFlagsForType("DisplayManager", { log: false });
-// BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: false });
 // BW.setConsoleLevelFlagsForType("BaseServer", { log: false });
@@ -283,6 +292,25 @@ onCurrentDevice(() => {
   );
 });
 
+// AUTHENTICATED (an unauthenticated device can be read, but ignores commands and settings - its id is what a build for
+// it needs)
+const isAuthenticatedSpan = document.getElementById("isAuthenticated");
+onCurrentDevice(() => {
+  const updateIsAuthenticatedSpan = () => {
+    isAuthenticatedSpan.innerText = currentDevice.isConnected
+      ? currentDevice.isAuthenticated
+        ? "yes"
+        : "no (send the id above to get a build for this device)"
+      : "";
+  };
+  currentDevice.addEventListener("isAuthenticated", updateIsAuthenticatedSpan, {
+    immediate: true,
+  });
+  currentDevice.addEventListener("isConnected", updateIsAuthenticatedSpan, {
+    immediate: true,
+  });
+});
+
 // BATTERY LEVEL
 
 /** @type {HTMLSpanElement} */
@@ -309,38 +337,6 @@ onCurrentDevice(() => {
     },
     { immediate: true },
   );
-});
-
-/** @type {HTMLSpanElement} */
-const batteryCurrentSpan = document.getElementById("batteryCurrent");
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getBatteryCurrent",
-    () => {
-      console.log(
-        `batteryCurrent updated to ${currentDevice.batteryCurrent}mAh`,
-      );
-      batteryCurrentSpan.innerText = `${currentDevice.batteryCurrent}mAh`;
-    },
-    { immediate: true },
-  );
-});
-
-/** @type {HTMLButtonElement} */
-const updateBatteryCurrentButton = document.getElementById(
-  "updateBatteryCurrent",
-);
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      updateBatteryCurrentButton.disabled = !currentDevice.isConnected;
-    },
-    { immediate: true },
-  );
-});
-updateBatteryCurrentButton.addEventListener("click", () => {
-  currentDevice.getBatteryCurrent();
 });
 
 // NAME
@@ -941,12 +937,6 @@ fileTransferTypesSelect.addEventListener("input", () => {
     case "tflite":
       fileInput.accept = ".tflite";
       break;
-    case "wifiServerCert":
-      fileInput.accept = ".crt";
-      break;
-    case "wifiServerKey":
-      fileInput.accept = ".key";
-      break;
   }
 });
 /** @type {HTMLOptGroupElement} */
@@ -1002,9 +992,13 @@ toggleFileTransferButton.addEventListener("click", async () => {
   if (currentDevice.fileTransferStatus == "idle") {
     if (fileTransferDirection == "send") {
       if (fileType == "tflite") {
-        currentDevice.setTfliteName(file.name.replaceAll(".tflite", ""), false);
+        // (checks the model against what the device supports, and waits for the device to load it)
+        currentDevice
+          .uploadTfliteModel(file)
+          .catch((error) => console.error("couldn't upload the model", error));
+      } else {
+        currentDevice.sendFile(fileType, file);
       }
-      currentDevice.sendFile(fileType, file);
     } else {
       currentDevice.receiveFile(fileType);
     }
@@ -1097,375 +1091,120 @@ onCurrentDevice(() => {
 
 // TFLITE
 
-/** @type {HTMLSpanElement} */
-const tfliteNameSpan = document.getElementById("tfliteName");
 /** @type {HTMLInputElement} */
-const setTfliteNameInput = document.getElementById("setTfliteNameInput");
+const tfliteModelFileInput = document.getElementById("tfliteModelFile");
 /** @type {HTMLButtonElement} */
-const setTfliteNameButton = document.getElementById("setTfliteNameButton");
+const uploadTfliteModelButton = document.getElementById("uploadTfliteModel");
+/** @type {HTMLSpanElement} */
+const tfliteModelIssuesSpan = document.getElementById("tfliteModelIssues");
+/** @type {ArrayBuffer | undefined} */
+let tfliteModelFile;
 
-function updateSetTfliteNameButton() {
-  const enabled =
-    currentDevice.isConnected && setTfliteNameInput.value.length > 0;
-  setTfliteNameButton.disabled = !enabled;
-}
-
+const updateUploadTfliteModelButton = () => {
+  uploadTfliteModelButton.disabled =
+    !tfliteModelFile ||
+    !currentDevice?.isConnected ||
+    currentDevice.fileTransferStatus != "idle";
+};
+// checks the model against what the device supports before it's uploaded
+const checkTfliteModel = () => {
+  tfliteModelIssuesSpan.innerText = "";
+  if (!tfliteModelFile || !currentDevice) {
+    return;
+  }
+  const { status, issues } = currentDevice.validateTfliteModel(tfliteModelFile);
+  tfliteModelIssuesSpan.innerText =
+    status == "ready"
+      ? issues.map((issue) => `⚠️ ${issue.message}`).join("\n")
+      : `❌ ${status}: ${issues
+          .filter((issue) => issue.level == "error")
+          .map((issue) => issue.message)
+          .join("; ")}`;
+};
+tfliteModelFileInput.addEventListener("input", async () => {
+  const file = tfliteModelFileInput.files[0];
+  tfliteModelFile = file ? await file.arrayBuffer() : undefined;
+  checkTfliteModel();
+  updateUploadTfliteModelButton();
+});
+uploadTfliteModelButton.addEventListener("click", async () => {
+  uploadTfliteModelButton.disabled = true;
+  try {
+    await currentDevice.uploadTfliteModel(tfliteModelFile);
+  } catch (error) {
+    console.error(error);
+    tfliteModelIssuesSpan.innerText = `❌ ${error.message}`;
+  }
+  updateUploadTfliteModelButton();
+});
 onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      const disabled = !currentDevice.isConnected;
-      setTfliteNameInput.disabled = disabled;
-      updateSetTfliteNameButton();
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteNameInput.addEventListener("input", () => {
-  updateSetTfliteNameButton();
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteName",
-    () => {
-      tfliteNameSpan.innerText = currentDevice.tfliteName;
-
-      setTfliteNameButton.innerText = "set name";
-      setTfliteNameButton.disabled = !currentDevice.isConnected;
-
-      setTfliteNameInput.value = "";
-      setTfliteNameInput.disabled = false;
-      updateSetTfliteNameButton();
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteNameButton.addEventListener("click", () => {
-  currentDevice.setTfliteName(setTfliteNameInput.value);
-
-  setTfliteNameInput.disabled = true;
-
-  setTfliteNameButton.innerText = "setting name...";
-  setTfliteNameButton.disabled = true;
+  ["isConnected", "fileTransferStatus"].forEach((eventType) => {
+    currentDevice.addEventListener(eventType, updateUploadTfliteModelButton, {
+      immediate: true,
+    });
+  });
+  currentDevice.addEventListener("getTfliteInformation", checkTfliteModel, {
+    immediate: true,
+  });
 });
 
 /** @type {HTMLSpanElement} */
-const tfliteTaskSpan = document.getElementById("tfliteTask");
-/** @type {HTMLSelectElement} */
-const setTfliteTaskSelect = document.getElementById("setTfliteTaskSelect");
-/** @type {HTMLOptGroupElement} */
-const setTfliteTaskOptgroup = setTfliteTaskSelect.querySelector("optgroup");
-/** @type {HTMLButtonElement} */
-const setTfliteTaskButton = document.getElementById("setTfliteTaskButton");
-
+const tfliteStatusSpan = document.getElementById("tfliteStatus");
+/** @type {HTMLPreElement} */
+const tfliteModelPre = document.getElementById("tfliteModel");
+/** @type {HTMLPreElement} */
+const tfliteInformationPre = document.getElementById("tfliteInformation");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "isConnected",
+    "tfliteStatus",
     () => {
-      const disabled = !currentDevice.isConnected;
-      setTfliteTaskSelect.disabled = disabled;
-      setTfliteTaskButton.disabled = disabled;
+      tfliteStatusSpan.innerText = currentDevice.tfliteStatus;
+    },
+    { immediate: true },
+  );
+  currentDevice.addEventListener(
+    "getTfliteModel",
+    () => {
+      tfliteModelPre.textContent = JSON.stringify(
+        currentDevice.tfliteModel ?? null,
+        null,
+        2,
+      );
+    },
+    { immediate: true },
+  );
+  currentDevice.addEventListener(
+    "getTfliteInformation",
+    () => {
+      tfliteInformationPre.textContent = JSON.stringify(
+        currentDevice.tfliteInformation ?? null,
+        null,
+        2,
+      );
     },
     { immediate: true },
   );
 });
 
-BW.TfliteTasks.forEach((task) => {
-  setTfliteTaskOptgroup.appendChild(new Option(task));
-});
+// TFLITE CONFIGURATION
 
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteTask",
-    () => {
-      const task = currentDevice.tfliteTask;
-      setTfliteTaskSelect.value = task;
-      tfliteTaskSpan.innerText = task;
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteTaskButton.addEventListener("click", () => {
-  currentDevice.setTfliteTask(setTfliteTaskSelect.value);
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteInferencingEnabled",
-    () => {
-      setTfliteTaskButton.disabled = currentDevice.tfliteInferencingEnabled;
-    },
-    { immediate: true },
-  );
-});
-
-/** @type {HTMLSpanElement} */
-const tfliteSampleRateSpan = document.getElementById("tfliteSampleRate");
-/** @type {HTMLInputElement} */
-const setTfliteSampleRateInput = document.getElementById(
-  "setTfliteSampleRateInput",
-);
-/** @type {HTMLButtonElement} */
-const setTfliteSampleRateButton = document.getElementById(
-  "setTfliteSampleRateButton",
-);
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      const disabled = !currentDevice.isConnected;
-      setTfliteSampleRateInput.disabled = disabled;
-      setTfliteSampleRateButton.disabled = disabled;
-    },
-    { immediate: true },
-  );
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteSampleRate",
-    () => {
-      tfliteSampleRateSpan.innerText = currentDevice.tfliteSampleRate;
-
-      setTfliteSampleRateInput.value = "";
-      setTfliteSampleRateInput.disabled = false;
-
-      setTfliteSampleRateButton.disabled = false;
-      setTfliteSampleRateButton.innerText = "set sample rate";
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteSampleRateButton.addEventListener("click", () => {
-  currentDevice.setTfliteSampleRate(Number(setTfliteSampleRateInput.value));
-
-  setTfliteSampleRateInput.disabled = true;
-
-  setTfliteSampleRateButton.disabled = true;
-  setTfliteSampleRateButton.innerText = "setting sample rate...";
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteInferencingEnabled",
-    () => {
-      setTfliteSampleRateButton.disabled =
-        currentDevice.tfliteInferencingEnabled;
-    },
-    { immediate: true },
-  );
-});
-
-const tfliteSensorTypesContainer = document.getElementById("tfliteSensorTypes");
-/** @type {HTMLTemplateElement} */
-const tfliteSensorTypeTemplate = document.getElementById(
-  "tfliteSensorTypeTemplate",
-);
-/** @type {Object.<string, HTMLElement>} */
-const tfliteSensorTypeContainers = {};
-/** @type {BW.SensorType[]} */
-let tfliteSensorTypes = [];
-/** @type {HTMLButtonElement} */
-const setTfliteSensorTypesButton = document.getElementById(
-  "setTfliteSensorTypes",
-);
-
-BW.TfliteSensorTypes.forEach((sensorType) => {
-  const sensorTypeContainer = tfliteSensorTypeTemplate.content
-    .cloneNode(true)
-    .querySelector(".sensorType");
-  sensorTypeContainer.querySelector(".name").innerText = sensorType;
-
-  /** @type {HTMLInputElement} */
-  const isSensorEnabledInput = sensorTypeContainer.querySelector(".enabled");
-  isSensorEnabledInput.addEventListener("input", () => {
-    if (isSensorEnabledInput.checked) {
-      tfliteSensorTypes.push(sensorType);
-    } else {
-      tfliteSensorTypes.splice(tfliteSensorTypes.indexOf(sensorType), 1);
+/** @type {Record<string, HTMLInputElement>} */
+const tfliteConfigurationInputs = {
+  threshold: document.getElementById("tfliteThreshold"),
+  inferenceInterval: document.getElementById("tfliteInferenceInterval"),
+  captureDelay: document.getElementById("tfliteCaptureDelay"),
+};
+Object.entries(tfliteConfigurationInputs).forEach(([type, input]) => {
+  input.addEventListener("change", async () => {
+    input.disabled = true;
+    try {
+      await currentDevice.setTfliteConfiguration({ [type]: Number(input.value) });
+    } catch (error) {
+      console.error(error);
     }
-    console.log("tfliteSensorTypes", tfliteSensorTypes);
+    input.disabled = false;
+    input.value = currentDevice.tfliteConfiguration[type];
   });
-
-  onCurrentDevice(() => {
-    currentDevice.addEventListener(
-      "connected",
-      () => {
-        const isIncluded =
-          currentDevice.allowedTfliteSensorTypes.includes(sensorType);
-        // console.log({ sensorType, isIncluded });
-        if (isIncluded) {
-          sensorTypeContainer.classList.remove("hidden");
-        } else {
-          sensorTypeContainer.classList.add("hidden");
-        }
-      },
-      { immediate: true },
-    );
-    currentDevice.addEventListener(
-      "getTfliteSensorTypes",
-      () => {
-        isSensorEnabledInput.checked =
-          currentDevice.tfliteSensorTypes.includes(sensorType);
-      },
-      { immediate: true },
-    );
-
-    isSensorEnabledInput.checked =
-      currentDevice.tfliteSensorTypes.includes(sensorType);
-  });
-
-  tfliteSensorTypeContainers[sensorType] = sensorTypeContainer;
-
-  tfliteSensorTypesContainer.appendChild(sensorTypeContainer);
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteSensorTypes",
-    () => {
-      tfliteSensorTypes = currentDevice.tfliteSensorTypes;
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteSensorTypesButton.addEventListener("click", () => {
-  setTfliteSensorTypesButton.disabled = true;
-  setTfliteSensorTypesButton.innerText = "setting sensor types...";
-  currentDevice.setTfliteSensorTypes(tfliteSensorTypes);
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteSensorTypes",
-    () => {
-      setTfliteSensorTypesButton.disabled = false;
-      setTfliteSensorTypesButton.innerText = "set sensor types";
-    },
-    { immediate: true },
-  );
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteInferencingEnabled",
-    () => {
-      setTfliteSensorTypesButton.disabled =
-        currentDevice.tfliteInferencingEnabled;
-    },
-    { immediate: true },
-  );
-});
-
-/** @type {HTMLInputElement} */
-const setTfliteIsReadyInput = document.getElementById("tfliteIsReady");
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "tfliteIsReady",
-    () => {
-      setTfliteIsReadyInput.checked = currentDevice.tfliteIsReady;
-    },
-    { immediate: true },
-  );
-});
-
-/** @type {HTMLSpanElement} */
-const tfliteThresholdSpan = document.getElementById("tfliteThreshold");
-/** @type {HTMLInputElement} */
-const setTfliteThresholdInput = document.getElementById(
-  "setTfliteThresholdInput",
-);
-/** @type {HTMLButtonElement} */
-const setTfliteThresholdButton = document.getElementById(
-  "setTfliteThresholdButton",
-);
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      const disabled = !currentDevice.isConnected;
-      setTfliteThresholdInput.disabled = disabled;
-      setTfliteThresholdButton.disabled = disabled;
-    },
-    { immediate: true },
-  );
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteThreshold",
-    () => {
-      tfliteThresholdSpan.innerText = currentDevice.tfliteThreshold;
-
-      setTfliteThresholdInput.value = "";
-      setTfliteThresholdInput.disabled = false;
-
-      setTfliteThresholdButton.disabled = false;
-      setTfliteThresholdButton.innerText = "set threshold";
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteThresholdButton.addEventListener("click", () => {
-  currentDevice.setTfliteThreshold(Number(setTfliteThresholdInput.value));
-
-  setTfliteThresholdInput.disabled = true;
-
-  setTfliteThresholdButton.disabled = true;
-  setTfliteThresholdButton.innerText = "setting threshold...";
-});
-
-/** @type {HTMLSpanElement} */
-const tfliteCaptureDelaySpan = document.getElementById("tfliteCaptureDelay");
-/** @type {HTMLInputElement} */
-const setTfliteCaptureDelayInput = document.getElementById(
-  "setTfliteCaptureDelayInput",
-);
-/** @type {HTMLButtonElement} */
-const setTfliteCaptureDelayButton = document.getElementById(
-  "setTfliteCaptureDelayButton",
-);
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      const disabled = !currentDevice.isConnected;
-      setTfliteCaptureDelayInput.disabled = disabled;
-      setTfliteCaptureDelayButton.disabled = disabled;
-    },
-    { immediate: true },
-  );
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteCaptureDelay",
-    () => {
-      tfliteCaptureDelaySpan.innerText = currentDevice.tfliteCaptureDelay;
-
-      setTfliteCaptureDelayInput.value = "";
-      setTfliteCaptureDelayInput.disabled = false;
-
-      setTfliteCaptureDelayButton.disabled = false;
-      setTfliteCaptureDelayButton.innerText = "set capture delay";
-    },
-    { immediate: true },
-  );
-});
-
-setTfliteCaptureDelayButton.addEventListener("click", () => {
-  currentDevice.setTfliteCaptureDelay(Number(setTfliteCaptureDelayInput.value));
-
-  setTfliteCaptureDelayInput.disabled = true;
-
-  setTfliteCaptureDelayButton.disabled = true;
-  setTfliteCaptureDelayButton.innerText = "setting capture delay...";
 });
 
 /** @type {HTMLInputElement} */
@@ -1477,61 +1216,33 @@ const toggleTfliteInferencingEnabledButton = document.getElementById(
   "toggleTfliteInferencingEnabled",
 );
 
+const updateTfliteConfigurationInputs = () => {
+  const { tfliteConfiguration, tfliteIsReady, isConnected } = currentDevice;
+  Object.entries(tfliteConfigurationInputs).forEach(([type, input]) => {
+    input.value = tfliteConfiguration[type];
+    input.disabled = !isConnected;
+  });
+  tfliteInferencingEnabledInput.checked = tfliteConfiguration.enabled;
+  toggleTfliteInferencingEnabledButton.innerText = tfliteConfiguration.enabled
+    ? "disable inferencing"
+    : "enable inferencing";
+  toggleTfliteInferencingEnabledButton.disabled =
+    !isConnected || (!tfliteIsReady && !tfliteConfiguration.enabled);
+};
 onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "tfliteIsReady",
-    () => {
-      toggleTfliteInferencingEnabledButton.disabled =
-        !currentDevice.tfliteIsReady;
+  ["getTfliteConfiguration", "tfliteStatus", "isConnected"].forEach(
+    (eventType) => {
+      currentDevice.addEventListener(
+        eventType,
+        updateTfliteConfigurationInputs,
+        { immediate: true },
+      );
     },
-    { immediate: true },
-  );
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getTfliteInferencingEnabled",
-    () => {
-      tfliteInferencingEnabledInput.checked =
-        currentDevice.tfliteInferencingEnabled;
-      toggleTfliteInferencingEnabledButton.innerText =
-        currentDevice.tfliteInferencingEnabled
-          ? "disable inferencing"
-          : "enable inferencing";
-    },
-    { immediate: true },
   );
 });
 
 toggleTfliteInferencingEnabledButton.addEventListener("click", () => {
   currentDevice.toggleTfliteInferencing();
-});
-
-/** @type {String[]} */
-let inferenceClasses = [];
-
-/** @type {HTMLTextAreaElement} */
-const inferenceClassesTextArea = document.getElementById("inferenceClasses");
-inferenceClassesTextArea.addEventListener("input", () => {
-  inferenceClasses = inferenceClassesTextArea.value.split("\n").filter(Boolean);
-  console.log("inferenceClasses", inferenceClasses);
-  currentDevice.setTfliteClasses(inferenceClasses);
-  localStorage.setItem("BW.inferenceClasses", JSON.stringify(inferenceClasses));
-});
-onCurrentDevice(() => {
-  if (localStorage.getItem("BW.inferenceClasses")) {
-    inferenceClasses = JSON.parse(localStorage.getItem("BW.inferenceClasses"));
-    currentDevice.setTfliteClasses(inferenceClasses);
-    inferenceClassesTextArea.value = inferenceClasses.join("\n");
-  }
-});
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "connected",
-    () => {
-      currentDevice.setTfliteClasses(inferenceClasses);
-    },
-    { immediate: true },
-  );
 });
 
 /** @type {HTMLElement} */
@@ -1851,9 +1562,9 @@ onCurrentDevice(() => {
 const wifiSSIDSpan = document.getElementById("wifiSSID");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiSSID",
+    "getWifiConfiguration",
     (event) => {
-      wifiSSIDSpan.innerText = event.message.wifiSSID;
+      wifiSSIDSpan.innerText = event.message.wifiConfiguration.ssid;
     },
     { immediate: true },
   );
@@ -1883,22 +1594,25 @@ setWifiSSIDButton.addEventListener("click", async () => {
 const wifiPasswordSpan = document.getElementById("wifiPassword");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiPassword",
+    "getWifiConfiguration",
     (event) => {
-      wifiPasswordSpan.innerText = event.message.wifiPassword;
+      // (the device never sends the password back - only whether one is set)
+      wifiPasswordSpan.innerText = event.message.wifiConfiguration.hasPassword
+        ? "set"
+        : "not set";
     },
     { immediate: true },
   );
 });
 /** @type {HTMLInputElement} */
 const setWifiPasswordInput = document.getElementById("setWifiPasswordInput");
-setWifiPasswordInput.min = BW.MinWifiPasswordLength;
-setWifiPasswordInput.max = BW.MaxWifiPasswordLength;
+setWifiPasswordInput.minLength = BW.MinWifiPasswordLength;
+setWifiPasswordInput.maxLength = BW.MaxWifiPasswordLength;
 setWifiPasswordInput.addEventListener("input", () => {
   const length = setWifiPasswordInput.value.length;
   setWifiPasswordButton.disabled = !(
     length == 0 ||
-    (length > BW.MinWifiPasswordLength && length < BW.MaxWifiPasswordLength)
+    (length >= BW.MinWifiPasswordLength && length <= BW.MaxWifiPasswordLength)
   );
 });
 /** @type {HTMLButtonElement} */
@@ -1912,12 +1626,11 @@ setWifiPasswordButton.addEventListener("click", async () => {
   setWifiPasswordButton.innerText = "set wifi password";
 });
 
+// (the ssid, password and mode can change while the connection is enabled: the device rejoins right away)
 const updateWifiInputs = () => {
-  const enabled =
-    currentDevice.isConnected &&
-    currentDevice.isWifiAvailable &&
-    !currentDevice.wifiConnectionEnabled;
+  const enabled = currentDevice.isConnected && currentDevice.isWifiAvailable;
   const disabled = !enabled;
+  wifiModeSelect.disabled = disabled;
 
   setWifiPasswordInput.disabled = disabled;
   setWifiPasswordButton.disabled = disabled;
@@ -1940,7 +1653,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConnectionEnabled",
+    "getWifiConfiguration",
     () => {
       updateWifiInputs();
     },
@@ -1954,9 +1667,39 @@ const wifiConnectionEnabledSpan = document.getElementById(
 );
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConnectionEnabled",
+    "getWifiConfiguration",
     (event) => {
-      wifiConnectionEnabledSpan.innerText = event.message.wifiConnectionEnabled;
+      wifiConnectionEnabledSpan.innerText =
+        event.message.wifiConfiguration.enabled;
+    },
+    { immediate: true },
+  );
+});
+
+/** @type {HTMLSelectElement} */
+const wifiModeSelect = document.getElementById("wifiMode");
+wifiModeSelect.addEventListener("input", async () => {
+  wifiModeSelect.disabled = true;
+  await currentDevice.setWifiMode(wifiModeSelect.value);
+  updateWifiInputs();
+});
+onCurrentDevice(() => {
+  currentDevice.addEventListener(
+    "getWifiConfiguration",
+    () => {
+      wifiModeSelect.value = currentDevice.wifiMode;
+    },
+    { immediate: true },
+  );
+});
+
+/** @type {HTMLSpanElement} */
+const wifiStatusSpan = document.getElementById("wifiStatus");
+onCurrentDevice(() => {
+  currentDevice.addEventListener(
+    "wifiStatus",
+    () => {
+      wifiStatusSpan.innerText = currentDevice.wifiStatus;
     },
     { immediate: true },
   );
@@ -1997,9 +1740,10 @@ toggleWifiConnectionButton.addEventListener("click", async () => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConnectionEnabled",
+    "getWifiConfiguration",
     (event) => {
-      toggleWifiConnectionButton.innerText = event.message.wifiConnectionEnabled
+      toggleWifiConnectionButton.innerText = event.message.wifiConfiguration
+        .enabled
         ? "disable wifi connection"
         : "enable wifi connection";
     },
@@ -2175,7 +1919,11 @@ onCurrentDevice(() => {
   );
 });
 const updateSleepCameraButton = () => {
-  let disabled = !currentDevice.isConnected || !currentDevice.hasCamera;
+  // (some cameras can't sleep, e.g. boards without a camera power-down pin)
+  const canSleep = Boolean(currentDevice.cameraInformation?.sleep);
+  sleepCameraButton.title = canSleep ? "" : "this camera can't sleep";
+  let disabled =
+    !currentDevice.isConnected || !currentDevice.hasCamera || !canSleep;
   switch (currentDevice.cameraStatus) {
     case "asleep":
       sleepCameraButton.innerText = "wake camera";
@@ -2189,6 +1937,11 @@ const updateSleepCameraButton = () => {
   }
   sleepCameraButton.disabled = disabled;
 };
+onCurrentDevice(() => {
+  currentDevice.addEventListener("getCameraInformation", () =>
+    updateSleepCameraButton(),
+  );
+});
 onCurrentDevice(() => {
   currentDevice.addEventListener(
     "cameraStatus",
@@ -2323,7 +2076,10 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = currentDevice.cameraConfiguration[cameraConfigurationType];
     span.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      currentDevice,
+      cameraConfigurationType,
+    );
   };
 
   onCurrentDevice(() => {
@@ -2333,10 +2089,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
         if (!currentDevice.hasCamera) {
           return;
         }
-        const range =
-          currentDevice.cameraConfigurationRanges[cameraConfigurationType];
+        const range = getCameraConfigurationRange(
+          currentDevice,
+          cameraConfigurationType,
+        );
         input.min = range.min;
         input.max = range.max;
+        input.step = range.step;
 
         updateInput();
       },
@@ -2353,9 +2112,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      currentDevice,
+      cameraConfigurationType,
+      input.value,
+    );
     // console.log(`updating ${cameraConfigurationType} to ${value}`);
-    currentDevice.setCameraConfiguration({
+    currentDevice.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (takePictureAfterUpdate) {
@@ -2388,7 +2151,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
       return;
     }
 
-    currentDevice.setCameraConfiguration(config);
+    currentDevice.setNormalizedCameraConfiguration(config);
 
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
@@ -2408,11 +2171,7 @@ cameraWhiteBalanceInput.addEventListener("input", () => {
     .replace("#", "")
     .match(/.{1,2}/g)
     .map((value) => Number(`0x${value}`))
-    .map((value) => value / 255)
-    .map(
-      (value) => value * currentDevice.cameraConfigurationRanges.blueGain.max,
-    )
-    .map((value) => Math.round(value));
+    .map((value) => value / 255);
 
   updateWhiteBalance({ redGain, greenGain, blueGain });
 });
@@ -2425,9 +2184,13 @@ const updateCameraWhiteBalanceInput = () => {
     !currentDevice.hasCamera ||
     currentDevice.cameraStatus != "idle";
 
-  const { redGain, blueGain, greenGain } = currentDevice.cameraConfiguration;
-  const cameraWhiteBalanceHex = `#${[redGain, blueGain, greenGain]
-    .map((value) => value / currentDevice.cameraConfigurationRanges.redGain.max)
+  const { redGain, blueGain, greenGain } = currentDevice.normalizedCameraConfiguration;
+  if ([redGain, greenGain, blueGain].some((value) => value == undefined)) {
+    // (a camera without white balance gains)
+    cameraWhiteBalanceInput.disabled = true;
+    return;
+  }
+  const cameraWhiteBalanceHex = `#${[redGain, greenGain, blueGain]
     .map((value) => value * 255)
     .map((value) => Math.round(value))
     .map((value) => value.toString(16).padStart(2, "0"))
@@ -2681,11 +2444,6 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
   const optgroup = select.querySelector("optgroup");
   optgroup.label = microphoneConfigurationType;
 
-  BW.MicrophoneConfigurationValues[microphoneConfigurationType].forEach(
-    (value) => {
-      optgroup.appendChild(new Option(value));
-    },
-  );
 
   /** @type {HTMLSpanElement} */
   const span = microphoneConfigurationTypeContainer.querySelector("span");
@@ -2712,12 +2470,19 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     select.disabled =
       !currentDevice.isConnected ||
       !currentDevice.hasMicrophone ||
-      currentDevice.microphoneStatus != "idle";
+      ({ vadSensitivity: 1, vadHangover: 1 }[microphoneConfigurationType]
+        ? currentDevice.microphoneStatus == "inferencing"
+        : currentDevice.microphoneStatus != "idle");
   };
 
   const updateSelect = () => {
     const value =
       currentDevice.microphoneConfiguration[microphoneConfigurationType];
+    setMicrophoneConfigurationOptions(
+      optgroup,
+      currentDevice,
+      microphoneConfigurationType,
+    );
     span.innerText = value;
     select.value = value;
   };
@@ -2749,7 +2514,10 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     const value = select.value;
     // console.log(`updating ${microphoneConfigurationType} to ${value}`);
     currentDevice.setMicrophoneConfiguration({
-      [microphoneConfigurationType]: value,
+      [microphoneConfigurationType]: parseMicrophoneConfigurationValue(
+        microphoneConfigurationType,
+        value,
+      ),
     });
   });
 });
@@ -2976,16 +2744,18 @@ onCurrentDevice(() => {
   );
 });
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+/** @type {HTMLCanvasElement} */
+const displayCanvasElement = document.getElementById("displayCanvas");
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -3065,7 +2835,7 @@ const updateToggleDisplayButton = () => {
 const displayInformationPre = document.getElementById("displayInformationPre");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "displayInformation",
+    "getDisplayInformation",
     () => {
       displayInformationPre.textContent = JSON.stringify(
         currentDevice.displayInformation,
@@ -3084,32 +2854,42 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-// BW.DisplayBrightnesses.forEach((displayBrightness) => {
-//   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-// });
-
+// (the display's brightnessRange, in steps of 10 - left empty and disabled on displays without brightness, e.g. e-paper)
+const updateDisplayBrightnessSelect = () => {
+  const range =
+    currentDevice.isConnected && currentDevice.isDisplayAvailable
+      ? currentDevice.displayInformation?.brightnessRange
+      : undefined;
+  const values = [];
+  if (range) {
+    for (let brightness = range.min; brightness < range.max; brightness += 10) {
+      values.push(brightness);
+    }
+    values.push(range.max);
+  }
+  if (setDisplayBrightnessSelectOptgroup.dataset.values != values.join()) {
+    setDisplayBrightnessSelectOptgroup.dataset.values = values.join();
+    setDisplayBrightnessSelectOptgroup.replaceChildren(
+      ...values.map((brightness) => new Option(brightness)),
+    );
+  }
+  const brightness = range ? currentDevice.displayConfiguration?.brightness : undefined;
+  if (brightness != undefined && !values.includes(brightness)) {
+    setDisplayBrightnessSelectOptgroup.appendChild(new Option(brightness));
+  }
+  setDisplayBrightnessSelect.disabled = brightness == undefined;
+  if (brightness != undefined) {
+    setDisplayBrightnessSelect.value = brightness;
+  }
+};
 onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      setDisplayBrightnessSelect.disabled = !currentDevice.isConnected;
-    },
-    { immediate: true },
-  );
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getDisplayBrightness",
-    () => {
-      setDisplayBrightnessSelect.value = currentDevice.displayBrightness;
-    },
-    { immediate: true },
+  ["isConnected", "getDisplayInformation", "getDisplayConfiguration"].forEach((eventType) =>
+    currentDevice.addEventListener(eventType, updateDisplayBrightnessSelect, { immediate: true }),
   );
 });
 
 setDisplayBrightnessSelect.addEventListener("input", () => {
-  currentDevice.setDisplayBrightness(setDisplayBrightnessSelect.value);
+  currentDevice.setDisplayConfiguration({ brightness: Number(setDisplayBrightnessSelect.value) });
 });
 
 /** @type {HTMLTemplateElement} */
@@ -4744,3 +4524,48 @@ BW.PubSubManager.subscribe(
   { signal: abortController.signal },
 );
 window.abortController = abortController;
+
+// RESET CAMERA CONFIGURATION
+/** @type {HTMLButtonElement} */
+const resetCameraConfigurationButton = document.getElementById(
+  "resetCameraConfiguration",
+);
+resetCameraConfigurationButton.addEventListener("click", () => {
+  currentDevice.resetCameraConfiguration();
+});
+const updateResetCameraConfigurationButton = () => {
+  resetCameraConfigurationButton.disabled =
+    !currentDevice?.isConnected ||
+    !currentDevice.cameraInformation?.resetConfiguration ||
+    currentDevice.cameraStatus != "idle";
+};
+onCurrentDevice((device = currentDevice) => {
+  ["isConnected", "getCameraInformation", "cameraStatus"].forEach((type) =>
+    device.addEventListener(type, updateResetCameraConfigurationButton, {
+      immediate: true,
+    }),
+  );
+});
+
+// RESET MICROPHONE CONFIGURATION
+/** @type {HTMLButtonElement} */
+const resetMicrophoneConfigurationButton = document.getElementById(
+  "resetMicrophoneConfiguration",
+);
+resetMicrophoneConfigurationButton.addEventListener("click", () => {
+  currentDevice.resetMicrophoneConfiguration();
+});
+const updateResetMicrophoneConfigurationButton = () => {
+  resetMicrophoneConfigurationButton.disabled =
+    !currentDevice?.isConnected ||
+    !currentDevice.microphoneInformation?.resetConfiguration ||
+    currentDevice.microphoneStatus == "inferencing";
+};
+onCurrentDevice((device = currentDevice) => {
+  ["isConnected", "getMicrophoneInformation", "microphoneStatus"].forEach(
+    (type) =>
+      device.addEventListener(type, updateResetMicrophoneConfigurationButton, {
+        immediate: true,
+      }),
+  );
+});

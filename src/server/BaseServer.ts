@@ -12,12 +12,18 @@ import {
   ServerMessageOrMessageType,
   DeviceMessageOrMessageType,
   createMessage,
+  getDeviceMessageIds,
+  protocolMessage,
+  parseProtocolMessage,
+  getOutdatedSide,
+  describeProtocol,
+  describeOwnProtocol,
+  ServerProtocol,
 } from "./ServerUtils.ts";
 import Device, {
   BoundDeviceEventListeners,
   DeviceEventMap,
   DeviceEventType,
-  RequiredInformationConnectionMessages,
 } from "../Device.ts";
 import {
   addEventListeners,
@@ -37,7 +43,7 @@ import {
   ConnectionTypes,
   TxMessage,
   TxRxMessageType,
-  TxRxMessageTypes,
+  TxRxMessageIds,
 } from "../connection/BaseConnectionManager.ts";
 import BaseScanner, {
   BoundScannerEventListeners,
@@ -51,11 +57,10 @@ import DeviceManager, {
   DeviceManagerEventMap,
   BoundDeviceManagerEventListeners,
 } from "../DeviceManager.ts";
-import DisplayCanvasHelperManager, {
-  BoundDisplayCanvasHelperManagerEventListeners,
-  DisplayCanvasHelperManagerEventMap,
-} from "../actuator/display/DisplayCanvasHelperManager.ts";
-import { RequiredWifiMessageTypes } from "../WifiManager.ts";
+import DisplayCanvasManager, {
+  BoundDisplayCanvasManagerEventListeners,
+  DisplayCanvasManagerEventMap,
+} from "../actuator/display/DisplayCanvasManager.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
 import {
   parseSensorConfiguration,
@@ -63,24 +68,17 @@ import {
 } from "../sensor/SensorConfigurationManager.ts";
 import {
   parseSensorData,
-  RequiredPressureMessageTypes,
   SensorType,
   SensorTypes,
 } from "../sensor/SensorDataManager.ts";
 import {
   FileTransferCommands,
   FileTransferStatuses,
-  RequiredFileTransferMessageTypes,
   ExtendedFileConfiguration,
+  serializeFileTransferConfiguration,
   FileTypes,
 } from "../FileTransferManager.ts";
-import { RequiredTfliteMessageTypes } from "../tflite/TfliteManager.ts";
-import { RequiredCameraMessageTypes } from "../sensor/camera/CameraManager.ts";
-import { RequiredMicrophoneMessageTypes } from "../sensor/microphone/MicrophoneManager.ts";
-import {
-  DisplaySpriteSheetFileConfiguration,
-  RequiredDisplayMessageTypes,
-} from "../actuator/display/DisplayManager.ts";
+import { DisplaySpriteSheetFileConfiguration } from "../actuator/display/DisplayManager.ts";
 import {
   DisplayContextCommand,
   parseDisplayContextCommands,
@@ -94,18 +92,12 @@ import {
   VibrationConfiguration,
 } from "../actuator/vibration/VibrationManager.ts";
 import { default as PubSubManager } from "../pubSub/PubSubManager.ts";
+import { MessageIds, parseIdMessages } from "../utils/MessageIds.ts";
 
-const RequiredDeviceInformationMessageTypes: ConnectionMessageType[] = [
+/** what a client gets before a device's required information (see Device._requiredInformationMessageTypes) */
+const DeviceInformationMessageTypes: ConnectionMessageType[] = [
   ...DeviceInformationTypes,
   "batteryLevel",
-  ...RequiredInformationConnectionMessages,
-  ...RequiredPressureMessageTypes,
-  ...RequiredWifiMessageTypes,
-  ...RequiredFileTransferMessageTypes,
-  ...RequiredTfliteMessageTypes,
-  ...RequiredCameraMessageTypes,
-  ...RequiredMicrophoneMessageTypes,
-  ...RequiredDisplayMessageTypes,
 ];
 
 const _console = createConsole("BaseServer", { log: false });
@@ -246,7 +238,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
 
   // CONSTRUCTOR
 
-  // DISPLAY CANVAS HELPER MANAGER
+  // DISPLAY CANVAS MANAGER
   private static OnServer: (server: BaseServer<BaseServerClient>) => void;
 
   constructor() {
@@ -255,8 +247,8 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     addEventListeners(ScannerManager, this.#boundScannerManagerListeners);
     addEventListeners(DeviceManager, this.#boundDeviceManagerListeners);
     addEventListeners(
-      DisplayCanvasHelperManager,
-      this.#boundDisplayCanvasHelperManagerEventListeners,
+      DisplayCanvasManager,
+      this.#boundDisplayCanvasManagerEventListeners,
     );
 
     BaseServer.OnServer(this);
@@ -302,7 +294,14 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     _console.log("_onClientConnected", client);
     this.#requiredMessageTypesSentToClients.set(client, new Set());
   }
+  /** (a transfer the device hasn't started yet - eg a client leaving right after asking - has nothing to cancel) */
+  #cancelFileTransfer(device: Device) {
+    if (device.fileTransferStatus != "idle") {
+      device.cancelFileTransfer();
+    }
+  }
   protected _onClientNotConnected(client: ServerClient) {
+    this.#clientProtocols.delete(client);
     if (this.clients.includes(client)) {
       this.clients.splice(this.clients.indexOf(client), 1);
     }
@@ -310,13 +309,13 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     for (const [device, _client] of [...this.#clientsRequestingSend]) {
       if (_client == client) {
         this.#clientsRequestingSend.delete(device);
-        device.cancelFileTransfer();
+        this.#cancelFileTransfer(device);
       }
     }
     for (const [device, _client] of [...this.#clientsSendingToDevice]) {
       if (_client == client) {
         this.#clientsSendingToDevice.delete(device);
-        device.cancelFileTransfer();
+        this.#cancelFileTransfer(device);
       }
     }
     for (const [device, clients] of [...this.#clientsWaitingToRequestSend]) {
@@ -336,7 +335,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       if (_client == client) {
         this.#clientsSendingToSelf.delete(device);
         _console.log("cancelling fileTransfer because client is gone");
-        device.cancelFileTransfer();
+        this.#cancelFileTransfer(device);
       }
     }
 
@@ -489,11 +488,28 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     });
   }
 
+  // SHARED DEVICES
+  // the devices clients see: connected ones, and incompatible ones (reached, but using another protocol version), so
+  // clients can update their firmware
+  #isSharedDevice(device: Device) {
+    return device.isConnected || device.connectionStatus == "incompatible";
+  }
+  get #sharedDevices() {
+    return DeviceManager.availableDevices.filter((device) =>
+      this.#isSharedDevice(device),
+    );
+  }
+  #findSharedDevice(bluetoothId: string) {
+    return this.#sharedDevices.find(
+      (device) => device.bluetoothId == bluetoothId,
+    );
+  }
+
   get #discoveredDevicesMessage() {
     const serverMessages: ServerMessage[] = this.scanner.discoveredDevicesArray
       .filter((discoveredDevice) => {
-        const existingConnectedDevice = DeviceManager.connectedDevices.find(
-          (device) => device.bluetoothId == discoveredDevice.bluetoothId,
+        const existingConnectedDevice = this.#findSharedDevice(
+          discoveredDevice.bluetoothId,
         );
         return !existingConnectedDevice;
       })
@@ -507,7 +523,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     return createServerMessage({
       type: "connectedDevices",
       data: JSON.stringify({
-        connectedDevices: DeviceManager.connectedDevices.map(
+        connectedDevices: this.#sharedDevices.map(
           (device) => device.bluetoothId,
         ),
       }),
@@ -566,7 +582,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       if (device.fileTransferStatus != "idle") {
         return true;
       }
-      if (device.displayManager.displayCanvasHelper?.isSettingDevice) {
+      if (device.displayManager.displayCanvas?.isSettingDevice) {
         return true;
       }
 
@@ -606,6 +622,18 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           data: dataView ?? device._cameraManager.buildCameraMetaData(),
         };
         break;
+      case "getSensorConfiguration":
+        // (built from the device's current configuration: its "setSensorConfiguration" replies only have the sensors
+        // they were sent, so its last "getSensorConfiguration" message may be out of date)
+        return {
+          type: "getSensorConfiguration",
+          data:
+            dataView ??
+            serializeSensorConfiguration(
+              device.sensorConfiguration,
+              device.sensorTypes,
+            ),
+        };
       case "displayContextCommands":
         return {
           type: "displayContextCommands",
@@ -630,9 +658,9 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
               device.latestConnectionMessages.has(connectionMessageType),
             `device doesn't have dataView for messageType "${messageType}"`,
           );
+          // (settings and information are built from the device's current state: see _getLatestConnectionMessage)
           dataView =
-            dataView ??
-            device.latestConnectionMessages.get(connectionMessageType);
+            dataView ?? device._getLatestConnectionMessage(connectionMessageType);
         }
 
         return {
@@ -649,7 +677,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     const { target: device, message: deviceConnectionMessage } = deviceEvent;
     _console.log("onDeviceConnectionMessage", deviceConnectionMessage);
 
-    if (!device.isConnected) {
+    if (!this.#isSharedDevice(device)) {
       _console.log("device isn't connected");
       return;
     }
@@ -859,7 +887,9 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           }
         }
         break;
-      case "tfliteIsReady":
+      // (the device sends the model's metadata after its status)
+      case "tfliteStatus":
+      case "getTfliteModel":
       case "displaySpriteSheetIndex":
         {
           const fileConfiguration =
@@ -877,14 +907,8 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           }
         }
         break;
-      case "setFileChecksum":
-      case "setFileLength":
-      case "setFileType":
+      case "setFileTransferConfiguration":
       case "setDisplaySpriteSheetName":
-      case "setTfliteSensorTypes":
-      case "setTfliteName":
-      case "setTfliteSampleRate":
-      case "setTfliteTask":
         {
           const clientRequestingSend = this.#clientsRequestingSend.get(device);
           const clientSendingToSelf = this.#clientsSendingToSelf.get(device);
@@ -920,9 +944,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         break;
       case "fileBytesTransferred":
       case "getFileBlock":
-      case "getFileLength":
-      case "getFileChecksum":
-      case "getFileType":
+      case "getFileTransferConfiguration":
         _console.log(`skipping messageType "${messageType}"`);
         return;
         break;
@@ -1040,21 +1062,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     const fileTransferMetaData: DeviceMessage[] = [];
     switch (fileConfiguration.fileType) {
       case "tflite":
-        if (device.latestConnectionMessages.has("setTfliteTask")) {
-          fileTransferMetaData.push(
-            this.#createDeviceMessage(device, "setTfliteTask"),
-          );
-        }
-        if (device.latestConnectionMessages.has("setTfliteSensorTypes")) {
-          fileTransferMetaData.push(
-            this.#createDeviceMessage(device, "setTfliteSensorTypes"),
-          );
-        }
-        if (device.latestConnectionMessages.has("setTfliteName")) {
-          fileTransferMetaData.push(
-            this.#createDeviceMessage(device, "setTfliteName"),
-          );
-        }
+        // the model carries its own metadata
         break;
       case "spriteSheet":
         fileTransferMetaData.push(
@@ -1086,19 +1094,19 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     });
   }
 
-  // STATIC DISPLAY CANVAS HELPER MANAGER LISTENERS
-  #boundDisplayCanvasHelperManagerEventListeners: BoundDisplayCanvasHelperManagerEventListeners =
+  // STATIC DISPLAY CANVAS MANAGER LISTENERS
+  #boundDisplayCanvasManagerEventListeners: BoundDisplayCanvasManagerEventListeners =
     {
-      displayCanvasHelperDeviceConnected:
-        this.#onDisplayCanvasHelperDeviceConnected.bind(this),
+      displayCanvasDeviceConnected:
+        this.#onDisplayCanvasDeviceConnected.bind(this),
     };
-  #onDisplayCanvasHelperDeviceConnected(
-    staticDisplayCanvasHelperEvent: DisplayCanvasHelperManagerEventMap["displayCanvasHelperDeviceConnected"],
+  #onDisplayCanvasDeviceConnected(
+    staticDisplayCanvasEvent: DisplayCanvasManagerEventMap["displayCanvasDeviceConnected"],
   ) {
-    const { device } = staticDisplayCanvasHelperEvent.message;
+    const { device } = staticDisplayCanvasEvent.message;
     _console.log(
-      "#onDisplayCanvasHelperDeviceConnected",
-      staticDisplayCanvasHelperEvent,
+      "#onDisplayCanvasDeviceConnected",
+      staticDisplayCanvasEvent,
     );
     this.#onDoneTransferringFile(device, undefined);
   }
@@ -1123,6 +1131,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   // STATIC DEVICE LISTENERS
   #boundDeviceManagerListeners: BoundDeviceManagerEventListeners = {
     deviceConnected: this.#onDeviceConnected.bind(this),
+    deviceIncompatible: this.#onDeviceIncompatible.bind(this),
     deviceNotConnected: this.#onDeviceNotConnected.bind(this),
     deviceIsConnected: this.#onDeviceIsConnected.bind(this),
   };
@@ -1137,6 +1146,22 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     this.#clientsWaitingToRequestSendMetaData.set(device, new Map());
     this.#clientSentFileConfigurations.set(device, new Map());
     this.#clientFileConfigurationMetaData.set(device, new Map());
+  }
+
+  #onDeviceIncompatible(
+    staticDeviceEvent: DeviceManagerEventMap["deviceIncompatible"],
+  ) {
+    const { device } = staticDeviceEvent.message;
+    _console.log("onDeviceIncompatible", device.bluetoothId);
+    this.#onDeviceConnected({
+      ...staticDeviceEvent,
+      message: { device },
+    } as unknown as DeviceManagerEventMap["deviceConnected"]);
+    // (clients see it as reached, and find out it's incompatible from its device information)
+    this.broadcast(
+      this.#createDeviceIsConnectedMessage(device),
+      this.#allowDeviceToClients(device, "isConnected"),
+    );
   }
 
   #onDeviceNotConnected(
@@ -1164,7 +1189,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
   #createDeviceIsConnectedMessage(device: Device) {
     return this.#createDeviceServerMessage(device, {
       type: "isConnected",
-      data: device.isConnected,
+      data: this.#isSharedDevice(device),
     });
   }
 
@@ -1396,6 +1421,21 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       return;
     }
 
+    if (messageType == "protocol") {
+      this.#onClientProtocol(client, parseProtocolMessage(dataView));
+      responseMessages.push(protocolMessage);
+      return;
+    }
+    if (this.#clientProtocols.get(client) !== true) {
+      if (!this.#clientProtocols.has(client)) {
+        // (an SDK from before the "protocol" message: tell it ours, so it can say which side to update)
+        this.#onClientProtocol(client, undefined);
+        responseMessages.push(protocolMessage);
+      }
+      _console.log(`ignoring "${messageType}" from an incompatible client`);
+      return;
+    }
+
     switch (messageType) {
       case "isScanningAvailable":
         if (this.#allowServerToClient(client, "isScanningAvailable")) {
@@ -1504,9 +1544,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           if (!deviceId) {
             break;
           }
-          const device = DeviceManager.connectedDevices.find(
-            (device) => device.bluetoothId == deviceId,
-          );
+          const device = this.#findSharedDevice(deviceId);
           if (!device) {
             _console.error(`no device found with id ${deviceId}`);
             break;
@@ -1546,9 +1584,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
             _console.log("no string found in message");
             break;
           }
-          const device = DeviceManager.connectedDevices.find(
-            (device) => device.bluetoothId == bluetoothId,
-          );
+          const device = this.#findSharedDevice(bluetoothId);
           if (!device) {
             _console.log(`no device found with id ${bluetoothId}`);
             break;
@@ -1556,7 +1592,10 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
 
           const messages: DeviceMessage[] = [];
 
-          RequiredDeviceInformationMessageTypes.forEach((messageType) => {
+          [
+            ...DeviceInformationMessageTypes,
+            ...device._requiredInformationMessageTypes,
+          ].forEach((messageType) => {
             if (
               device.latestConnectionMessages.has(messageType) &&
               this.#allowDeviceToClient(device, client, messageType)
@@ -1564,6 +1603,16 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
               messages.push(this.#createDeviceMessage(device, messageType));
             }
           });
+
+          // the OTA channel's info, so the client knows it can update the device's firmware (and an incompatible
+          // device's name)
+          const { otaInfoMessage } = device._firmwareManager;
+          if (
+            otaInfoMessage &&
+            this.#allowDeviceToClient(device, client, "ota")
+          ) {
+            messages.push({ type: "ota", data: otaInfoMessage });
+          }
 
           if (device.hasCamera) {
             if (this.#allowDeviceToClient(device, client, "cameraData")) {
@@ -1583,6 +1632,13 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
                 this.#createDeviceMessage(device, "displayContextCommands"),
               );
             }
+          }
+
+          // the end of the required information (the client is connected once it has this and the above)
+          if (device.latestConnectionMessages.has("getRequiredInformation")) {
+            messages.push(
+              this.#createDeviceMessage(device, "getRequiredInformation"),
+            );
           }
 
           for (const [device, map] of [...this.#clientSentFileConfigurations]) {
@@ -1641,6 +1697,33 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     _console.log("responseMessages", responseMessages);
   }
 
+  // PROTOCOL
+  /** whether each client uses the same protocol versions (see ServerProtocolVersion) - nothing else is answered until it does */
+  #clientProtocols: Map<ServerClient, boolean> = new Map();
+  #warnedClientProtocols = new Set<string>();
+  #onClientProtocol(
+    client: ServerClient,
+    protocol: ServerProtocol | undefined,
+  ) {
+    const outdated = getOutdatedSide(protocol);
+    this.#clientProtocols.set(client, !outdated);
+    if (!outdated) {
+      return;
+    }
+    const description = describeProtocol(protocol);
+    if (this.#warnedClientProtocols.has(description)) {
+      return;
+    }
+    this.#warnedClientProtocols.add(description);
+    // (always shown: the client can't do anything until one side is updated)
+    console.warn(
+      `a ${this.type} client uses ${description} and this server uses ${describeOwnProtocol()}: ` +
+        (outdated == "other"
+          ? "update the client's SDK"
+          : "update the server's SDK (brilliantwear)"),
+    );
+  }
+
   #parseClientDeviceMessage(
     client: ServerClient,
     device: Device,
@@ -1659,12 +1742,12 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       client,
     };
 
-    parseMessage(
+    parseIdMessages(
       dataView,
-      ConnectionMessageTypes,
+      // (a client only sends connection messages)
+      getDeviceMessageIds() as MessageIds<ConnectionMessageType>,
       this.#parseClientDeviceMessageCallback.bind(this),
       clientDeviceContext,
-      true,
     );
 
     clientDeviceContext.deviceMessages =
@@ -1760,7 +1843,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         .get(client)!;
       this.#clientsWaitingToRequestSendMetaData.get(device)!.delete(client);
       messages.push({
-        type: "setFileTransferCommand",
+        type: "fileTransferCommand",
         data: enumToDataView(FileTransferCommands, "startSend"),
       });
       _console.log("fileTransfer metadata", messages);
@@ -1951,17 +2034,16 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         break;
       case "tflite":
         {
-          const tfliteIsReadyDeviceMessage = this.#createDeviceMessage(
-            device,
-            "tfliteIsReady",
+          deviceMessages.push(
+            this.#createDeviceMessage(device, "tfliteStatus"),
+            this.#createDeviceMessage(device, "getTfliteModel"),
           );
-          deviceMessages.push(tfliteIsReadyDeviceMessage);
         }
         break;
       case "cameraImage":
         break;
       default:
-        _console.log(`uncaught fileType "${fileConfiguration.fileType}"`);
+        _console.log(`uncaught fileType "${(fileConfiguration as { fileType: string }).fileType}"`);
         break;
     }
 
@@ -1992,7 +2074,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       case "cameraImage":
         break;
       default:
-        _console.log(`not sending fileType "${fileConfiguration.fileType}"`);
+        _console.log(`not sending fileType "${(fileConfiguration as { fileType: string }).fileType}"`);
         return;
     }
 
@@ -2026,17 +2108,6 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
       _console.log("currently busy - will send later");
     } else {
       _console.log("not busy - sending file to client");
-      const fileLengthDeviceMessage = this.#createDeviceMessage(
-        device,
-        "setFileLength",
-        valueToUInt32DataView(fileConfiguration.length, true),
-      );
-      const fileChecksumDeviceMessage = this.#createDeviceMessage(
-        device,
-        "setFileChecksum",
-        valueToUInt32DataView(fileConfiguration.checksum, true),
-      );
-
       const receivingFileTransferStatusDeviceMessage =
         this.#createDeviceMessage(
           device,
@@ -2044,8 +2115,6 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
           enumToDataView(FileTransferStatuses, "receiving"),
         );
       const deviceMessages: DeviceMessage[] = [
-        fileLengthDeviceMessage,
-        fileChecksumDeviceMessage,
         receivingFileTransferStatusDeviceMessage,
       ];
 
@@ -2054,12 +2123,20 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         .get(fileConfiguration)!;
       deviceMessages.unshift(...fileMetaData);
 
-      const fileTypeDeviceMessage = this.#createDeviceMessage(
+      // (the stored file, as is: uncompressed, with its header)
+      const fileTransferConfigurationDeviceMessage = this.#createDeviceMessage(
         device,
-        "setFileType",
-        enumToDataView(FileTypes, fileConfiguration.fileType),
+        "setFileTransferConfiguration",
+        new DataView(
+          serializeFileTransferConfiguration({
+            fileType: fileConfiguration.fileType,
+            compression: "none",
+            length: fileConfiguration.length,
+            checksum: fileConfiguration.checksum,
+          }),
+        ),
       );
-      deviceMessages.unshift(fileTypeDeviceMessage);
+      deviceMessages.unshift(fileTransferConfigurationDeviceMessage);
 
       const _deviceMessages = this.#sendFileBlockToClient(
         device,
@@ -2090,13 +2167,21 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     broadcastDeviceMessages: DeviceMessage[],
   ) {
     const filteredTxMessages: TxMessage[] = [];
-    parseMessage(
+    parseIdMessages(
       dataView,
-      TxRxMessageTypes,
+      TxRxMessageIds,
       (messageType, dataView) => {
         _console.log("filtering txMessage", { messageType, dataView });
 
         let message: DeviceMessage = { type: messageType, data: dataView };
+
+        if (device.connectionStatus == "incompatible") {
+          // (only the OTA channel is used with an incompatible device)
+          _console.log(
+            `not sending "${messageType}" to the incompatible device`,
+          );
+          return;
+        }
 
         switch (message.type) {
           case "setSensorConfiguration":
@@ -2313,14 +2398,8 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
               return;
             }
             break;
-          case "setFileChecksum":
-          case "setFileLength":
-          case "setFileType":
+          case "setFileTransferConfiguration":
           case "setDisplaySpriteSheetName":
-          case "setTfliteSensorTypes":
-          case "setTfliteName":
-          case "setTfliteSampleRate":
-          case "setTfliteTask":
             {
               const map =
                 this.#clientsWaitingToRequestSendMetaData.get(device)!;
@@ -2333,7 +2412,7 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
               return;
             }
             break;
-          case "setFileTransferCommand":
+          case "fileTransferCommand":
             {
               const fileTransferCommandEnum = dataView.getUint8(0);
               const fileTransferCommand =
@@ -2584,9 +2663,10 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
                     switch (fileType) {
                       case "tflite":
                         {
-                          const tfliteIsReadyDeviceMessage =
-                            this.#createDeviceMessage(device, "tfliteIsReady");
-                          deviceMessages.push(tfliteIsReadyDeviceMessage);
+                          deviceMessages.push(
+                            this.#createDeviceMessage(device, "tfliteStatus"),
+                            this.#createDeviceMessage(device, "getTfliteModel"),
+                          );
                         }
                         break;
                       case "spriteSheet":
@@ -2715,7 +2795,6 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
         }
       },
       null,
-      true,
     );
     return filteredTxMessages;
   }
@@ -2739,6 +2818,15 @@ abstract class BaseServer<ServerClient extends BaseServerClient> {
     switch (messageType) {
       case "smp":
         device.connectionManager!.sendSmpMessage(dataView.buffer);
+        break;
+      case "ota":
+        // (the OTA channel: the same for compatible and incompatible devices)
+        device.connectionManager!.sendOtaMessage(
+          dataView.buffer.slice(
+            dataView.byteOffset,
+            dataView.byteOffset + dataView.byteLength,
+          ),
+        );
         break;
       case "tx":
         {

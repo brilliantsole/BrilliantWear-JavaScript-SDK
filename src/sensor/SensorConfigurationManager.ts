@@ -5,7 +5,7 @@ import SensorDataManager, {
 } from "./SensorDataManager.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import Device, { SendMessagesCallback } from "../Device.ts";
-import autoBind from "../../node_modules/auto-bind/index.js";
+import autoBind from "auto-bind";
 
 const _console = createConsole("SensorConfigurationManager", { log: false });
 
@@ -152,6 +152,7 @@ class SensorConfigurationManager {
   }
 
   clear() {
+    this.#availableSensorTypes = [];
     this.#updateConfiguration({});
   }
 
@@ -224,13 +225,19 @@ class SensorConfigurationManager {
     );
   }
 
-  #parse(dataView: DataView<ArrayBuffer>) {
+  #parse(dataView: DataView<ArrayBuffer>, isFull: boolean) {
     const parsedSensorConfiguration = parseSensorConfiguration(dataView);
     _console.log({ parsedSensorConfiguration });
-    this.#availableSensorTypes = Object.keys(
-      parsedSensorConfiguration,
-    ) as SensorType[];
-    _console.log("availableSensorTypes", this.#availableSensorTypes);
+    if (isFull) {
+      const sensorTypes = Object.keys(
+        parsedSensorConfiguration,
+      ) as SensorType[];
+      this.#availableSensorTypes = [
+        ...this.availableSensorTypes,
+        ...sensorTypes.filter((sensorType) => !this.hasSensorType(sensorType)),
+      ];
+      _console.log("availableSensorTypes", this.#availableSensorTypes);
+    }
     return parsedSensorConfiguration;
   }
 
@@ -286,8 +293,12 @@ class SensorConfigurationManager {
     switch (messageType) {
       case "getSensorConfiguration":
       case "setSensorConfiguration":
-        const newSensorConfiguration = this.#parse(dataView);
-        this.#updateConfiguration(newSensorConfiguration);
+        // the device replies to "set" with only the sensors it was sent, and may send "get" in more than one message -
+        // so each reply is merged into the configuration (the sensors in "get" replies are the ones it has)
+        this.#updateConfiguration({
+          ...this.configuration,
+          ...this.#parse(dataView, messageType == "getSensorConfiguration"),
+        });
         break;
       default:
         throw Error(`uncaught messageType ${messageType}`);

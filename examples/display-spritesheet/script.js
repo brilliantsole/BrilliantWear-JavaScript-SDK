@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -36,7 +36,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (client.isScanning) {
       client.stopScan();
     }
-    displayCanvasHelper.device = clientDevice;
+    displayCanvas.device = clientDevice;
   } else {
     console.log("display not available");
     // event.message.device.disconnect();
@@ -45,26 +45,26 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
-displayCanvasHelper.setBrightness("veryHigh");
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
+displayCanvas.setBrightness(100);
 
-displayCanvasHelper.addEventListener("resize", () => {
-  displayCanvasHelper.canvas.style.width = `${displayCanvasHelper.width}px`;
-  displayCanvasHelper.canvas.style.height = `${displayCanvasHelper.height}px`;
+displayCanvas.addEventListener("resize", () => {
+  displayCanvas.canvas.style.width = `${displayCanvas.width}px`;
+  displayCanvas.canvas.style.height = `${displayCanvas.height}px`;
 });
-displayCanvasHelper.canvas.style.width = `${displayCanvasHelper.width}px`;
-displayCanvasHelper.canvas.style.height = `${displayCanvasHelper.height}px`;
+displayCanvas.canvas.style.width = `${displayCanvas.width}px`;
+displayCanvas.canvas.style.height = `${displayCanvas.height}px`;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -75,7 +75,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
     updateBitmapColorInputs();
     updateFillColorInputs();
     updateLineColorInputs();
@@ -87,7 +87,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -104,8 +104,8 @@ const setupColors = () => {
   }
 };
 setupColors();
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorsContainer.querySelectorAll(".displayColor input")[
     colorIndex
@@ -124,7 +124,7 @@ const displayColorOpacitiesContainer = document.getElementById(
 const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
-    displayCanvasHelper.setColorOpacity(colorIndex, opacity, true);
+    displayCanvas.setColorOpacity(colorIndex, opacity, true);
   },
   100,
   true,
@@ -133,7 +133,7 @@ const setupColorOpacities = () => {
   displayColorOpacitiesContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorOpacityContainer = displayColorOpacityTemplate.content
@@ -152,11 +152,11 @@ const setupColorOpacities = () => {
     displayColorOpacitiesContainer.appendChild(displayColorOpacityContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () =>
+displayCanvas.addEventListener("numberOfColors", () =>
   setupColorOpacities(),
 );
 setupColorOpacities();
-displayCanvasHelper.addEventListener("colorOpacity", (event) => {
+displayCanvas.addEventListener("colorOpacity", (event) => {
   const { colorIndex, opacity } = event.message;
   const displayColorOpacityContainer =
     displayColorOpacitiesContainer.querySelectorAll(".displayColorOpacity")[
@@ -174,7 +174,7 @@ const displayOpacityInput = displayOpacityContainer.querySelector("input");
 const setDisplayOpacity = BW.ThrottleUtils.throttle(
   (opacity) => {
     console.log({ opacity });
-    displayCanvasHelper.setOpacity(opacity, true);
+    displayCanvas.setOpacity(opacity, true);
   },
   100,
   true,
@@ -204,7 +204,7 @@ const spriteColorIndicesContainer =
 const setSpriteColorIndex = BW.ThrottleUtils.throttle(
   (spriteColorIndex, colorIndex) => {
     //console.log({ spriteColorIndex, colorIndex });
-    displayCanvasHelper.selectSpriteColor(spriteColorIndex, colorIndex, true);
+    displayCanvas.selectSpriteColor(spriteColorIndex, colorIndex, true);
     updateBitmapColorInputs();
     updateFillColorInputs();
     updateLineColorInputs();
@@ -217,7 +217,7 @@ const setupSpriteColors = () => {
   spriteColorIndicesContainer.innerHTML = "";
   for (
     let spriteColorIndex = 0;
-    spriteColorIndex < displayCanvasHelper.numberOfColors;
+    spriteColorIndex < displayCanvas.numberOfColors;
     spriteColorIndex++
   ) {
     const spriteColorIndexContainer = spriteColorIndexTemplate.content
@@ -231,7 +231,7 @@ const setupSpriteColors = () => {
     const colorIndexOptgroup = colorIndexSelect.querySelector("optgroup");
     for (
       let colorIndex = 0;
-      colorIndex < displayCanvasHelper.numberOfColors;
+      colorIndex < displayCanvas.numberOfColors;
       colorIndex++
     ) {
       colorIndexOptgroup.appendChild(new Option(colorIndex));
@@ -244,24 +244,24 @@ const setupSpriteColors = () => {
   }
 };
 setupSpriteColors();
-displayCanvasHelper.addEventListener("numberOfColors", () =>
+displayCanvas.addEventListener("numberOfColors", () =>
   setupSpriteColors(),
 );
-displayCanvasHelper.addEventListener("contextState", (event) => {
+displayCanvas.addEventListener("contextState", (event) => {
   const { differences } = event.message;
   if (differences.includes("spriteColorIndices")) {
     updateSpriteColorIndices();
   }
 });
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("color", (event) => {
   if (
-    displayCanvasHelper.spriteColorIndices.includes(event.message.colorIndex)
+    displayCanvas.spriteColorIndices.includes(event.message.colorIndex)
   ) {
     updateSpriteColorIndices();
   }
 });
 const updateSpriteColorIndices = () => {
-  displayCanvasHelper.spriteColorIndices.forEach(
+  displayCanvas.spriteColorIndices.forEach(
     (colorIndex, spriteColorIndex) => {
       const spriteColorIndexContainer =
         spriteColorIndicesContainer.querySelectorAll(".spriteColorIndex")[
@@ -269,7 +269,7 @@ const updateSpriteColorIndices = () => {
         ];
       spriteColorIndexContainer.querySelector("select").value = colorIndex;
       spriteColorIndexContainer.querySelector("input").value =
-        displayCanvasHelper.spriteColors[spriteColorIndex];
+        displayCanvas.spriteColors[spriteColorIndex];
     },
   );
 };
@@ -340,7 +340,7 @@ const setPaletteIndex = (paletteIndex) => {
 
   deletePaletteButton.disabled = selectedPalette == undefined;
 
-  displayCanvasHelper.flushContextCommands();
+  displayCanvas.flushContextCommands();
 
   onNumberOfPaletteColorsUpdate();
   draw();
@@ -363,14 +363,14 @@ const updateSelectPaletteSelect = () => {
 };
 updateSelectPaletteSelect();
 
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("color", (event) => {
   if (!selectedPalette) {
     return;
   }
   const { colorIndex, colorHex } = event.message;
   selectedPalette.colors[colorIndex] = colorHex;
 });
-displayCanvasHelper.addEventListener("colorOpacity", (event) => {
+displayCanvas.addEventListener("colorOpacity", (event) => {
   if (!selectedPalette) {
     return;
   }
@@ -423,7 +423,7 @@ const setNumberOfPaletteColors = (numberOfPaletteColors) => {
 const onNumberOfPaletteColorsUpdate = () => {
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const enabled = selectedPalette
@@ -438,7 +438,7 @@ const onNumberOfPaletteColorsUpdate = () => {
   }
   for (
     let spriteColorIndex = 0;
-    spriteColorIndex < displayCanvasHelper.numberOfColors;
+    spriteColorIndex < displayCanvas.numberOfColors;
     spriteColorIndex++
   ) {
     let enabled = selectedPalette
@@ -465,33 +465,33 @@ const onNumberOfPaletteColorsUpdate = () => {
   for (
     let colorIndex = 0;
     colorIndex <
-    (selectedPalette?.numberOfColors ?? displayCanvasHelper.numberOfColors);
+    (selectedPalette?.numberOfColors ?? displayCanvas.numberOfColors);
     colorIndex++
   ) {
-    displayCanvasHelper.setColor(
+    displayCanvas.setColor(
       colorIndex,
       selectedPalette?.colors?.[colorIndex] ?? "#000000",
     );
-    displayCanvasHelper.setColorOpacity(
+    displayCanvas.setColorOpacity(
       colorIndex,
       selectedPalette?.opacities?.[colorIndex] ?? 1,
     );
-    displayCanvasHelper.selectSpriteColor(colorIndex, colorIndex);
+    displayCanvas.selectSpriteColor(colorIndex, colorIndex);
   }
 
   for (
     let spriteColorIndex = 0;
-    spriteColorIndex < displayCanvasHelper.numberOfColors;
+    spriteColorIndex < displayCanvas.numberOfColors;
     spriteColorIndex++
   ) {
     let colorIndex = spriteColorIndex;
     if (selectedPalette && spriteColorIndex >= selectedPalette.numberOfColors) {
       colorIndex = 0;
     }
-    displayCanvasHelper.selectSpriteColor(spriteColorIndex, colorIndex);
+    displayCanvas.selectSpriteColor(spriteColorIndex, colorIndex);
   }
 
-  displayCanvasHelper.flushContextCommands();
+  displayCanvas.flushContextCommands();
 };
 updateSpriteColorIndices();
 
@@ -499,14 +499,14 @@ const updateNumberOfPaletteColorsSelect = () => {
   numberOfPaletteColorsOptgroup.innerHTML = "";
   for (
     let colorIndex = 1;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     numberOfPaletteColorsOptgroup.appendChild(new Option(colorIndex + 1));
   }
 };
 updateNumberOfPaletteColorsSelect();
-displayCanvasHelper.addEventListener("numberOfColors", () => {
+displayCanvas.addEventListener("numberOfColors", () => {
   updateNumberOfPaletteColorsSelect();
 });
 
@@ -663,7 +663,7 @@ toggleDrawAllSpritesCheckbox.addEventListener("input", () => {
 let drawWhenReady = false;
 let lastDrawTime = 0;
 let draw = async () => {
-  if (!displayCanvasHelper.isReady) {
+  if (!displayCanvas.isReady) {
     drawWhenReady = true;
     return;
   }
@@ -696,32 +696,32 @@ let draw = async () => {
     backgroundColorIndex,
   } = drawSpriteParams;
 
-  await displayCanvasHelper.selectBackgroundColor(backgroundColorIndex);
-  await displayCanvasHelper.setFillBackground(backgroundColorIndex != 0);
-  await displayCanvasHelper.setRotation(rotation);
-  await displayCanvasHelper.setSpriteScaleX(scaleX);
-  await displayCanvasHelper.setSpriteScaleY(scaleY);
-  await displayCanvasHelper.setCropTop(cropTop);
-  await displayCanvasHelper.setCropRight(cropRight);
-  await displayCanvasHelper.setCropBottom(cropBottom);
-  await displayCanvasHelper.setCropLeft(cropLeft);
-  await displayCanvasHelper.setRotationCropTop(rotationCropTop);
-  await displayCanvasHelper.setRotationCropRight(rotationCropRight);
-  await displayCanvasHelper.setRotationCropBottom(rotationCropBottom);
-  await displayCanvasHelper.setRotationCropLeft(rotationCropLeft);
-  await displayCanvasHelper.setVerticalAlignment(verticalAlignment);
-  await displayCanvasHelper.setHorizontalAlignment(horizontalAlignment);
+  await displayCanvas.selectBackgroundColor(backgroundColorIndex);
+  await displayCanvas.setFillBackground(backgroundColorIndex != 0);
+  await displayCanvas.setRotation(rotation);
+  await displayCanvas.setSpriteScaleX(scaleX);
+  await displayCanvas.setSpriteScaleY(scaleY);
+  await displayCanvas.setCropTop(cropTop);
+  await displayCanvas.setCropRight(cropRight);
+  await displayCanvas.setCropBottom(cropBottom);
+  await displayCanvas.setCropLeft(cropLeft);
+  await displayCanvas.setRotationCropTop(rotationCropTop);
+  await displayCanvas.setRotationCropRight(rotationCropRight);
+  await displayCanvas.setRotationCropBottom(rotationCropBottom);
+  await displayCanvas.setRotationCropLeft(rotationCropLeft);
+  await displayCanvas.setVerticalAlignment(verticalAlignment);
+  await displayCanvas.setHorizontalAlignment(horizontalAlignment);
 
-  await displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
+  await displayCanvas.setSpritesLineHeight(spritesLineHeight);
 
-  await displayCanvasHelper.setSpritesSpacing(spritesSpacing);
-  await displayCanvasHelper.setSpritesLineSpacing(spritesLineSpacing);
+  await displayCanvas.setSpritesSpacing(spritesSpacing);
+  await displayCanvas.setSpritesLineSpacing(spritesLineSpacing);
 
-  await displayCanvasHelper.setSpritesDirection(spritesDirection);
-  await displayCanvasHelper.setSpritesLineDirection(spritesLineDirection);
+  await displayCanvas.setSpritesDirection(spritesDirection);
+  await displayCanvas.setSpritesLineDirection(spritesLineDirection);
 
-  await displayCanvasHelper.setSpritesAlignment(spritesAlignment);
-  await displayCanvasHelper.setSpritesLineAlignment(spritesLineAlignment);
+  await displayCanvas.setSpritesAlignment(spritesAlignment);
+  await displayCanvas.setSpritesLineAlignment(spritesLineAlignment);
 
   if (shouldDrawAllSprites) {
     if (useUploadedSpriteSheet) {
@@ -744,7 +744,7 @@ const drawSpritesManually = async () => {
 
   for (let i = 0; i < spriteSheet.sprites.length; i++) {
     const sprite = spriteSheet.sprites[i];
-    if (x + sprite.width + xSpacing > displayCanvasHelper.width) {
+    if (x + sprite.width + xSpacing > displayCanvas.width) {
       x = 0;
       y += maxHeight;
       y += ySpacing;
@@ -752,19 +752,19 @@ const drawSpritesManually = async () => {
     }
 
     const spriteWidth = Math.abs(
-      sprite.width * displayCanvasHelper.contextState.spriteScaleX,
+      sprite.width * displayCanvas.contextState.spriteScaleX,
     );
     const spriteHeight = Math.abs(
-      sprite.height * displayCanvasHelper.contextState.spriteScaleY,
+      sprite.height * displayCanvas.contextState.spriteScaleY,
     );
 
     const offsetX = x + spriteWidth / 2;
     const offsetY = y + spriteHeight;
 
     if (useUploadedSpriteSheet) {
-      await displayCanvasHelper.drawSprite(offsetX, offsetY, sprite.name);
+      await displayCanvas.drawSprite(offsetX, offsetY, sprite.name);
     } else {
-      displayCanvasHelper.previewSprite(offsetX, offsetY, sprite, spriteSheet);
+      displayCanvas.previewSprite(offsetX, offsetY, sprite, spriteSheet);
     }
 
     x += spriteWidth;
@@ -772,15 +772,15 @@ const drawSpritesManually = async () => {
     maxHeight = Math.max(spriteHeight, maxHeight);
   }
 
-  await displayCanvasHelper.show();
+  await displayCanvas.show();
 };
 
 const drawSprites = async () => {
   const { x, y, drawSpritesMaxNumberOfSprites, numberOfSpritesPerLine } =
     drawSpriteParams;
   if (drawSpritesText.length > 0) {
-    await displayCanvasHelper.drawSpriteText(x, y, drawSpritesText);
-    await displayCanvasHelper.show();
+    await displayCanvas.drawSpriteText(x, y, drawSpritesText);
+    await displayCanvas.show();
   } else {
     let _drawSpritesText = "";
     spriteSheet.sprites.forEach((sprite, index) => {
@@ -796,8 +796,8 @@ const drawSprites = async () => {
       _drawSpritesText += sprite.name;
     });
     console.log("spriteLines", _drawSpritesText);
-    await displayCanvasHelper.drawSpriteText(x, y, _drawSpritesText);
-    await displayCanvasHelper.show();
+    await displayCanvas.drawSpriteText(x, y, _drawSpritesText);
+    await displayCanvas.show();
   }
 };
 const drawSprite = async () => {
@@ -805,16 +805,16 @@ const drawSprite = async () => {
 
   if (selectedSprite) {
     if (useUploadedSpriteSheet) {
-      await displayCanvasHelper.drawSprite(x, y, selectedSprite.name);
+      await displayCanvas.drawSprite(x, y, selectedSprite.name);
     } else {
-      displayCanvasHelper.previewSprite(x, y, selectedSprite, spriteSheet);
+      displayCanvas.previewSprite(x, y, selectedSprite, spriteSheet);
     }
-    await displayCanvasHelper.show();
+    await displayCanvas.show();
   } else {
-    await displayCanvasHelper.clear();
+    await displayCanvas.clear();
   }
 };
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   if (drawWhenReady) {
     drawWhenReady = false;
     draw();
@@ -2619,7 +2619,7 @@ const updateSpriteCommands = () => {
           const canvasHeight = bitmapCanvas.height;
 
           bitmapContext.clearRect(0, 0, canvasWidth, canvasHeight);
-          bitmapContext.fillStyle = displayCanvasHelper.spriteColors[0];
+          bitmapContext.fillStyle = displayCanvas.spriteColors[0];
           bitmapContext.fillRect(0, 0, canvasWidth, canvasHeight);
 
           pixels.forEach((pixel, pixelIndex) => {
@@ -2627,7 +2627,7 @@ const updateSpriteCommands = () => {
             const pixelY = Math.floor(pixelIndex / width);
             const x = pixelX * (pixelLength + 1);
             const y = pixelY * (pixelLength + 1);
-            bitmapContext.fillStyle = displayCanvasHelper.spriteColors[pixel];
+            bitmapContext.fillStyle = displayCanvas.spriteColors[pixel];
             bitmapContext.fillRect(x, y, pixelLength, pixelLength);
           });
 
@@ -2712,12 +2712,12 @@ const updateSpriteCommands = () => {
           bitmapSelectedColorIndexInput.value = selectedBitmapColorIndex;
           bitmapSelectedColorIndexSpan.innerText = selectedBitmapColorIndex;
           bitmapSelectedColorIndexColor.value =
-            displayCanvasHelper.spriteColors[selectedBitmapColorIndex];
+            displayCanvas.spriteColors[selectedBitmapColorIndex];
           bitmapSelectedColorIndexColor.dataset.bitmapColorIndex =
             selectedBitmapColorIndex;
         };
         bitmapSelectedColorIndexColor.value =
-          displayCanvasHelper.spriteColors[selectedBitmapColorIndex];
+          displayCanvas.spriteColors[selectedBitmapColorIndex];
 
         const bitmapNumberOfColorsContainer =
           spriteCommandContainer.querySelector(".bitmapNumberOfColors");
@@ -2789,7 +2789,7 @@ const updateSpriteCommands = () => {
             width: command.bitmap.width,
             height: command.bitmap.height,
             numberOfColors: command.bitmap.numberOfColors,
-            colors: displayCanvasHelper.spriteColors.slice(0, command.bitmap.numberOfColors),
+            colors: displayCanvas.spriteColors.slice(0, command.bitmap.numberOfColors),
           });
 
           command.bitmap.pixels = colorIndices;
@@ -2902,12 +2902,12 @@ const updateSpriteCommands = () => {
           console.log(
             "fillColor",
             command.fillColorIndex,
-            displayCanvasHelper.spriteColors[command.fillColorIndex],
+            displayCanvas.spriteColors[command.fillColorIndex],
             fillColorIndexColor,
           );
           fillColorIndexColor.dataset.colorIndex = command.fillColorIndex;
           fillColorIndexColor.value =
-            displayCanvasHelper.spriteColors[command.fillColorIndex];
+            displayCanvas.spriteColors[command.fillColorIndex];
         };
         updateFillColorIndexColor();
       }
@@ -2936,12 +2936,12 @@ const updateSpriteCommands = () => {
           console.log(
             "lineColor",
             command.lineColorIndex,
-            displayCanvasHelper.spriteColors[command.lineColorIndex],
+            displayCanvas.spriteColors[command.lineColorIndex],
             lineColorIndexColor,
           );
           lineColorIndexColor.dataset.colorIndex = command.lineColorIndex;
           lineColorIndexColor.value =
-            displayCanvasHelper.spriteColors[command.lineColorIndex];
+            displayCanvas.spriteColors[command.lineColorIndex];
         };
         updateLineColorIndexColor();
       }
@@ -2972,13 +2972,13 @@ const updateSpriteCommands = () => {
           console.log(
             "backgroundColor",
             command.backgroundColorIndex,
-            displayCanvasHelper.spriteColors[command.backgroundColorIndex],
+            displayCanvas.spriteColors[command.backgroundColorIndex],
             backgroundColorIndexColor,
           );
           backgroundColorIndexColor.dataset.colorIndex =
             command.backgroundColorIndex;
           backgroundColorIndexColor.value =
-            displayCanvasHelper.spriteColors[command.backgroundColorIndex];
+            displayCanvas.spriteColors[command.backgroundColorIndex];
         };
         updateBackgroundColorIndexColor();
       }
@@ -3074,12 +3074,12 @@ const updateSpriteCommands = () => {
           console.log(
             "bitmapColor",
             command.bitmapColorIndex,
-            displayCanvasHelper.spriteColors[command.colorIndex],
+            displayCanvas.spriteColors[command.colorIndex],
             bitmapColorIndexColor,
           );
           bitmapColorIndexColor.dataset.colorIndex = command.colorIndex;
           bitmapColorIndexColor.value =
-            displayCanvasHelper.spriteColors[command.colorIndex];
+            displayCanvas.spriteColors[command.colorIndex];
         };
         updateBitmapColorIndexColor();
       }
@@ -3179,7 +3179,7 @@ const updateSpriteCommands = () => {
             bitmapColorIndexColor.dataset.colorIndex =
               bitmapColorPair.colorIndex;
             bitmapColorIndexColor.value =
-              displayCanvasHelper.spriteColors[bitmapColorPair.colorIndex];
+              displayCanvas.spriteColors[bitmapColorPair.colorIndex];
           };
           updateBitmapColorIndexColor();
 
@@ -3611,12 +3611,12 @@ const updateSpriteCommands = () => {
           console.log(
             "spriteColor",
             command.spriteColorIndex,
-            displayCanvasHelper.spriteColors[command.colorIndex],
+            displayCanvas.spriteColors[command.colorIndex],
             spriteColorIndexColor,
           );
           spriteColorIndexColor.dataset.colorIndex = command.colorIndex;
           spriteColorIndexColor.value =
-            displayCanvasHelper.spriteColors[command.colorIndex];
+            displayCanvas.spriteColors[command.colorIndex];
         };
         updateSpriteColorIndexColor();
       }
@@ -3716,7 +3716,7 @@ const updateSpriteCommands = () => {
             spriteColorIndexColor.dataset.colorIndex =
               spriteColorPair.colorIndex;
             spriteColorIndexColor.value =
-              displayCanvasHelper.spriteColors[spriteColorPair.colorIndex];
+              displayCanvas.spriteColors[spriteColorPair.colorIndex];
           };
           updateSpriteColorIndexColor();
 
@@ -3750,7 +3750,7 @@ const updateBitmapColorInputs = () => {
     .querySelectorAll(".bitmapSelectedColorIndexColor")
     .forEach((bitmapSelectedColorIndexColor) => {
       bitmapSelectedColorIndexColor.value =
-        displayCanvasHelper.spriteBitmapColors[
+        displayCanvas.spriteBitmapColors[
           bitmapSelectedColorIndexColor.dataset.bitmapColorIndex
         ];
       bitmapSelectedColorIndexColor.updateBitmapPixels?.(true);
@@ -3758,25 +3758,25 @@ const updateBitmapColorInputs = () => {
 
   document.querySelectorAll(".bitmapColor").forEach((bitmapColorIndexColor) => {
     bitmapColorIndexColor.value =
-      displayCanvasHelper.spriteColors[
+      displayCanvas.spriteColors[
         bitmapColorIndexColor.dataset.colorIndex
       ];
   });
   document.querySelectorAll(".spriteColor").forEach((spriteColorIndexColor) => {
     spriteColorIndexColor.value =
-      displayCanvasHelper.colors[spriteColorIndexColor.dataset.colorIndex];
+      displayCanvas.colors[spriteColorIndexColor.dataset.colorIndex];
   });
 };
 const updateFillColorInputs = () => {
   document.querySelectorAll(".fillColor").forEach((fillColorIndexColor) => {
     fillColorIndexColor.value =
-      displayCanvasHelper.spriteColors[fillColorIndexColor.dataset.colorIndex];
+      displayCanvas.spriteColors[fillColorIndexColor.dataset.colorIndex];
   });
 };
 const updateLineColorInputs = () => {
   document.querySelectorAll(".lineColor").forEach((lineColorIndexColor) => {
     lineColorIndexColor.value =
-      displayCanvasHelper.spriteColors[lineColorIndexColor.dataset.colorIndex];
+      displayCanvas.spriteColors[lineColorIndexColor.dataset.colorIndex];
   });
 };
 
@@ -3804,21 +3804,21 @@ window.addEventListener("mouseup", () => {
 });
 
 const uploadSpriteSheetButton = document.getElementById("uploadSpriteSheet");
-displayCanvasHelper.addEventListener("deviceIsConnected", (event) => {
+displayCanvas.addEventListener("deviceIsConnected", (event) => {
   updateUploadSpriteSheetButton();
 });
-displayCanvasHelper.addEventListener("device", (event) => {
+displayCanvas.addEventListener("device", (event) => {
   updateUploadSpriteSheetButton();
 });
 const updateUploadSpriteSheetButton = () => {
   uploadSpriteSheetButton.disabled = !(
-    displayCanvasHelper.device?.isConnected == true
+    displayCanvas.device?.isConnected == true
   );
 };
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   uploadSpriteSheetButton.innerText = "uploading spritesheet";
 });
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
@@ -3828,13 +3828,13 @@ displayCanvasHelper.addEventListener(
     )}%`;
   },
 );
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   uploadSpriteSheetProgress.value = 0;
   uploadSpriteSheetButton.innerText = "upload spritesheet";
-  displayCanvasHelper.selectSpriteSheet(spriteSheet.name, true);
+  displayCanvas.selectSpriteSheet(spriteSheet.name, true);
 });
 uploadSpriteSheetButton.addEventListener("click", () => {
-  displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+  displayCanvas.uploadSpriteSheet(spriteSheet);
   updateToggleUseUploadedSpriteSheetButton();
 });
 const uploadSpriteSheetProgress = document.getElementById(
@@ -3853,22 +3853,22 @@ const toggleUseUploadedSpriteSheetButton = document.getElementById(
 toggleUseUploadedSpriteSheetButton.addEventListener("click", () => {
   setUseUploadedSpriteSheet(toggleUseUploadedSpriteSheetButton.checked);
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   updateToggleUseUploadedSpriteSheetButton();
 });
-displayCanvasHelper.addEventListener("deviceIsConnected", () => {
+displayCanvas.addEventListener("deviceIsConnected", () => {
   updateToggleUseUploadedSpriteSheetButton();
 });
 const updateToggleUseUploadedSpriteSheetButton = () => {
   let enabled = true;
-  if (displayCanvasHelper.device) {
+  if (displayCanvas.device) {
     enabled =
-      !displayCanvasHelper.device.isConnected ||
-      spriteSheet.name in displayCanvasHelper.device.displaySpriteSheets;
+      !displayCanvas.device.isConnected ||
+      spriteSheet.name in displayCanvas.device.displaySpriteSheets;
   }
   toggleUseUploadedSpriteSheetButton.disabled = !enabled;
   if (enabled) {
-    displayCanvasHelper.selectSpriteSheet(spriteSheet.name, true);
+    displayCanvas.selectSpriteSheet(spriteSheet.name, true);
   } else {
     setUseUploadedSpriteSheet(false);
   }
@@ -3893,14 +3893,14 @@ paletteImage.addEventListener("load", async () => {
   const { colors, colorIndices } = await BW.quantizeImage(paletteImage, {
     width: paletteImage.naturalWidth,
     height: paletteImage.naturalHeight,
-    numberOfColors: selectedPalette?.numberOfColors || displayCanvasHelper.numberOfColors,
+    numberOfColors: selectedPalette?.numberOfColors || displayCanvas.numberOfColors,
   });
 
   colors.forEach((color, colorIndex) => {
-    displayCanvasHelper.setColor(colorIndex, color);
-    displayCanvasHelper.selectSpriteColor(colorIndex, colorIndex);
+    displayCanvas.setColor(colorIndex, color);
+    displayCanvas.selectSpriteColor(colorIndex, colorIndex);
   });
-  displayCanvasHelper.flushContextCommands();
+  displayCanvas.flushContextCommands();
 });
 
 /** @type {HTMLInputElement} */
@@ -3973,13 +3973,13 @@ const checkSpriteSheetSizeButton = document.getElementById(
   "checkSpriteSheetSize",
 );
 checkSpriteSheetSizeButton.addEventListener("click", () => {
-  const arrayBuffer = displayCanvasHelper.serializeSpriteSheet(spriteSheet);
+  const arrayBuffer = displayCanvas.serializeSpriteSheet(spriteSheet);
   checkSpriteSheetSizeButton.innerText = `size: ${(
     arrayBuffer.byteLength / 1024
   ).toFixed(2)}kb`;
-  if (displayCanvasHelper.device?.isConnected) {
+  if (displayCanvas.device?.isConnected) {
     checkSpriteSheetSizeButton.innerText += ` (max ${(
-      displayCanvasHelper.device.maxFileLength / 1024
+      displayCanvas.device.maxFileLength / 1024
     ).toFixed(2)}kb)`;
   }
 });

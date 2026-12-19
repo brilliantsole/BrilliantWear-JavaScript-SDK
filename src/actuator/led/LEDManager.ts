@@ -1,3 +1,4 @@
+import { parseTypeLengthValues } from "../../utils/ParseUtils.ts";
 import { createConsole } from "../../utils/Console.ts";
 import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
 import Device, { SendMessagesCallback } from "../../Device.ts";
@@ -29,6 +30,13 @@ export const LedTypes = [
 ] as const;
 
 export type LedType = (typeof LedTypes)[number];
+
+// (on the wire, information is [type u8][length u8][value]..., and unknown types are skipped)
+export const LedInformationTypes = [
+  /** one entry per LED, in order: [LedType u8] then, for single-color LEDs, [max r][max g][max b] */
+  "led",
+] as const;
+export type LedInformationType = (typeof LedInformationTypes)[number];
 
 export const LedValueTypes = ["color", "brightness"] as const;
 export type LedValueType = (typeof LedValueTypes)[number];
@@ -116,59 +124,59 @@ class LedManager {
   }
 
   #isLedTypeAnalog(ledType: LedType) {
-    return ledType.startsWith("analog");
+    return Boolean(ledType?.startsWith("analog"));
   }
   #isLedTypeDigital(ledType: LedType) {
-    return ledType.startsWith("digital");
+    return Boolean(ledType?.startsWith("digital"));
   }
   #isLedTypeSingle(ledType: LedType) {
-    return ledType.endsWith("Single");
+    return Boolean(ledType?.endsWith("Single"));
   }
   #isLedTypeRGB(ledType: LedType) {
-    return ledType.endsWith("RGB");
+    return Boolean(ledType?.endsWith("RGB"));
   }
   #parseLedInformation(dataView: DataView<ArrayBuffer>) {
     _console.log("parseLedInformation", dataView);
 
     const newLeds: Led[] = [];
 
-    let offset = 0;
-    while (offset < dataView.byteLength) {
-      const ledTypeIndex = dataView.getUint8(offset++);
-      const ledType: LedType = LedTypes[ledTypeIndex];
-      _console.log({ ledTypeIndex, ledType });
-      _console.assertEnumWithError(LedTypes, ledType);
-
-      const maxColor: DisplayColorRGB = structuredClone(whiteColor);
-      switch (ledType) {
-        case "digitalSingle":
-        case "analogSingle":
-          maxColor.r = dataView.getUint8(offset++);
-          maxColor.g = dataView.getUint8(offset++);
-          maxColor.b = dataView.getUint8(offset++);
+    // a "led" entry for each LED, in order: [type u8] then, for single-color LEDs, [max r][max g][max b]
+    parseTypeLengthValues(dataView, LedInformationTypes, (type, value) => {
+      switch (type) {
+        case "led": {
+          if (value.byteLength < 1) {
+            return;
+          }
+          const ledType: LedType = LedTypes[value.getUint8(0)];
+          _console.log({ ledType });
+          const maxColor: DisplayColorRGB = structuredClone(whiteColor);
+          if (ledType == undefined) {
+            // (a type this SDK doesn't know: kept in place, so the indices still match the device's)
+            _console.warn(`unknown led type ${value.getUint8(0)}`);
+          } else if (
+            (ledType == "digitalSingle" || ledType == "analogSingle") &&
+            value.byteLength >= 4
+          ) {
+            maxColor.r = value.getUint8(1);
+            maxColor.g = value.getUint8(2);
+            maxColor.b = value.getUint8(3);
+          }
+          const led: Led = {
+            index: newLeds.length,
+            type: ledType,
+            color: structuredClone(blackColor),
+            maxColor,
+            isAnalog: this.#isLedTypeAnalog(ledType),
+            isDigital: this.#isLedTypeDigital(ledType),
+            isSingle: this.#isLedTypeSingle(ledType),
+            isRGB: this.#isLedTypeRGB(ledType),
+          };
+          _console.log("led", led);
+          newLeds.push(led);
           break;
-        case "digitalRGB":
-        case "analogRGB":
-          break;
-        default:
-          _console.error(`uncaught ledType "${ledType}"`);
-          break;
+        }
       }
-      _console.log("maxColor", maxColor);
-
-      const led: Led = {
-        index: newLeds.length,
-        type: ledType,
-        color: structuredClone(blackColor),
-        maxColor,
-        isAnalog: this.#isLedTypeAnalog(ledType),
-        isDigital: this.#isLedTypeDigital(ledType),
-        isSingle: this.#isLedTypeSingle(ledType),
-        isRGB: this.#isLedTypeRGB(ledType),
-      };
-      _console.log("led", led);
-      newLeds.push(led);
-    }
+    });
 
     this.#updateLeds(newLeds);
   }
@@ -231,6 +239,10 @@ class LedManager {
       const { index } = ledConfiguration;
       this.#verifyLedIndex(index);
       const led = this.#leds[index];
+      _console.assertWithError(
+        led.type != undefined,
+        `led #${index} is a type this SDK doesn't know (update the SDK to set it)`,
+      );
 
       let arrayBuffer: ArrayBuffer;
 

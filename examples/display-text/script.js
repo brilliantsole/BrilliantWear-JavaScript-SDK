@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // BW.setConsoleLevelFlagsForType("WindowManagerClient", { log: true });
 // BW.setConsoleLevelFlagsForType("BaseClient", { log: true });
@@ -140,23 +140,23 @@ toggleGlassesConnectionButton.addEventListener("click", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 deviceStores.glasses.addListener((device) => {
-  displayCanvasHelper.device = device;
+  displayCanvas.device = device;
 });
 
 let textColor = "white";
 const textColorIndex = 1;
 let backgroundColor = "black";
 const backgroundColorIndex = 2;
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   switch (colorIndex) {
     case textColorIndex:
@@ -178,7 +178,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -192,7 +192,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -227,8 +227,8 @@ const selectColorIndex = async (newColorIndex) => {
   console.log({ selectedColorIndex });
   draw();
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -247,10 +247,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -268,7 +268,7 @@ const draw = async () => {
     //console.log("hasn't loaded yet");
     //return;
   }
-  if (!displayCanvasHelper.spriteSheets["english"]) {
+  if (!displayCanvas.spriteSheets["english"]) {
     console.log("no english loaded");
     return;
   }
@@ -281,14 +281,14 @@ const draw = async () => {
   isDrawing = true;
 
   console.log({ textColor, textColorIndex });
-  displayCanvasHelper.setColor(textColorIndex, textColor);
-  displayCanvasHelper.selectFillColor(textColorIndex);
+  displayCanvas.setColor(textColorIndex, textColor);
+  displayCanvas.selectFillColor(textColorIndex);
 
   console.log({ backgroundColorIndex, backgroundColor });
-  displayCanvasHelper.setColor(backgroundColorIndex, backgroundColor);
-  displayCanvasHelper.selectBackgroundColor(backgroundColorIndex);
-  displayCanvasHelper.setFillBackground(true);
-  displayCanvasHelper.selectSpriteColor(0, 2);
+  displayCanvas.setColor(backgroundColorIndex, backgroundColor);
+  displayCanvas.selectBackgroundColor(backgroundColorIndex);
+  displayCanvas.setFillBackground(true);
+  displayCanvas.selectSpriteColor(0, 2);
 
   const text = textarea.value;
   console.log(`drawing "${text}"`);
@@ -321,7 +321,7 @@ const draw = async () => {
         },
       );
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
-      displayCanvasHelper.uploadSpriteSheet(nonEnglishSpriteSheet);
+      displayCanvas.uploadSpriteSheet(nonEnglishSpriteSheet);
       nonEnglishSpriteSheets[nonEnglishSpriteSheetIndex++] = {
         spriteSheet: nonEnglishSpriteSheet,
         characters: newNonEnglishCharacters,
@@ -346,40 +346,40 @@ const draw = async () => {
     spritesLineAlignment,
   } = drawSpriteParams;
 
-  displayCanvasHelper.setSpritesLineAlignment(spritesLineAlignment);
-  displayCanvasHelper.setSpritesDirection(spritesDirection);
-  displayCanvasHelper.setSpritesLineDirection(spritesLineDirection);
-  displayCanvasHelper.setVerticalAlignment(verticalAlignment);
-  displayCanvasHelper.setHorizontalAlignment(horizontalAlignment);
-  displayCanvasHelper.setSpriteScaleX(scaleX);
-  displayCanvasHelper.setSpriteScaleY(scaleY);
-  displayCanvasHelper.setRotation(rotation);
-  displayCanvasHelper.setSpritesSpacing(spritesSpacing);
-  displayCanvasHelper.setSpritesLineSpacing(spritesLineSpacing);
+  displayCanvas.setSpritesLineAlignment(spritesLineAlignment);
+  displayCanvas.setSpritesDirection(spritesDirection);
+  displayCanvas.setSpritesLineDirection(spritesLineDirection);
+  displayCanvas.setVerticalAlignment(verticalAlignment);
+  displayCanvas.setHorizontalAlignment(horizontalAlignment);
+  displayCanvas.setSpriteScaleX(scaleX);
+  displayCanvas.setSpriteScaleY(scaleY);
+  displayCanvas.setRotation(rotation);
+  displayCanvas.setSpritesSpacing(spritesSpacing);
+  displayCanvas.setSpritesLineSpacing(spritesLineSpacing);
   console.log("spritesLineHeight", spritesLineHeight);
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.selectSpriteColor(1, selectedColorIndex);
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.selectSpriteColor(1, selectedColorIndex);
 
   if (true) {
-    displayCanvasHelper.drawSpriteText(x, y, text, false, drawMaxBreadth);
+    displayCanvas.drawSpriteText(x, y, text, false, drawMaxBreadth);
   } else {
     if (text.length > 0) {
-      displayCanvasHelper.selectSpriteSheet("english");
-      displayCanvasHelper.drawSprite(x, y, text[0]);
+      displayCanvas.selectSpriteSheet("english");
+      displayCanvas.drawSprite(x, y, text[0]);
     }
   }
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   if (isWaitingToRedraw) {
     isWaitingToRedraw = false;
     draw();
   }
 });
-displayCanvasHelper.addEventListener("deviceUpdated", () => {
+displayCanvas.addEventListener("deviceUpdated", () => {
   draw();
 });
 
@@ -917,7 +917,7 @@ const selectFont = async (newFontName) => {
   fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   console.log("fontMetrics", fontMetrics);
   drawSpriteParams.spritesLineHeight = spriteSheet.metrics.lineHeight;
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
   await draw();
   if (wasTranscribing) {
     await startTranscribing();
@@ -1213,7 +1213,7 @@ const startTranscribing = async () => {
                 await stopTranscribing();
                 textarea.value = `[TRANSLATING...]\n\n${formattedTranscription}`;
                 draw(true);
-                await displayCanvasHelper.waitForEvent("ready");
+                await displayCanvas.waitForEvent("ready");
                 await BW.wait(0);
                 const translation = await translate(transcription);
                 let formattedTranslation = translation;

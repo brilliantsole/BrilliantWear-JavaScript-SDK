@@ -1,4 +1,4 @@
-import * as BW from "../../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 AFRAME.registerComponent("bs-vibration", {
   schema: {

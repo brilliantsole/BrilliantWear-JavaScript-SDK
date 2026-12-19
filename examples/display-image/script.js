@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -150,7 +155,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (client.isScanning) {
       client.stopScan();
     }
-    displayCanvasHelper.device = clientDevice;
+    displayCanvas.device = clientDevice;
   } else {
     console.log("display not available");
     // event.message.device.disconnect();
@@ -159,18 +164,18 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-displayCanvasHelper.setBrightness(20);
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+displayCanvas.setBrightness(20);
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -182,7 +187,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -193,7 +198,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -211,8 +216,8 @@ const setupColors = () => {
   }
 };
 setupColors();
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -642,8 +647,8 @@ const draw = async () => {
   const numberOfColors = 2 ** pixelDepth;
 
   if (drawUsingBitmap) {
-    const mtu = displayCanvasHelper.device?.isConnected
-      ? displayCanvasHelper.device.mtu
+    const mtu = displayCanvas.device?.isConnected
+      ? displayCanvas.device.mtu
       : defaultMtu;
 
     const resizedCanvas = BW.resizeImage(
@@ -661,26 +666,26 @@ const draw = async () => {
 
     let offsetX = drawX - outputImageWidth / 2;
     let offsetY = drawY - outputImageHeight / 2;
-    await displayCanvasHelper.setHorizontalAlignment("start");
-    await displayCanvasHelper.setVerticalAlignment("start");
+    await displayCanvas.setHorizontalAlignment("start");
+    await displayCanvas.setVerticalAlignment("start");
     for (let bitmapRowIndex in bitmapRows) {
       const bitmapRow = bitmapRows[bitmapRowIndex];
       offsetX = drawX - outputImageWidth / 2;
       for (let bitmapIndex in bitmapRow) {
         const bitmap = bitmapRow[bitmapIndex];
         //console.log("drawing bitmap", { offsetX, offsetY }, bitmap);
-        await displayCanvasHelper.drawBitmap(offsetX, offsetY, bitmap);
+        await displayCanvas.drawBitmap(offsetX, offsetY, bitmap);
         offsetX += bitmap.width;
       }
       offsetY += bitmapRow[0].height;
     }
     for (let colorIndex in colors) {
-      await displayCanvasHelper.setColor(colorIndex, colors[colorIndex]);
-      await displayCanvasHelper.selectBitmapColor(colorIndex, colorIndex);
+      await displayCanvas.setColor(colorIndex, colors[colorIndex]);
+      await displayCanvas.selectBitmapColor(colorIndex, colorIndex);
     }
   } else {
-    const maxFileLength = displayCanvasHelper.device?.isConnected
-      ? displayCanvasHelper.device.maxFileLength
+    const maxFileLength = displayCanvas.device?.isConnected
+      ? displayCanvas.device.maxFileLength
       : defaultMaxFileLength;
 
     spriteSheet = await BW.canvasToSpriteSheet(
@@ -694,14 +699,14 @@ const draw = async () => {
     checkSpriteSheetSize();
     console.log("spriteSheet", spriteSheet);
 
-    await displayCanvasHelper.setSpriteScale(spriteScale);
-    await displayCanvasHelper.resetSpriteColors();
+    await displayCanvas.setSpriteScale(spriteScale);
+    await displayCanvas.resetSpriteColors();
     /** @type {BW.DisplaySpriteColorPair[]} */
     const spriteColorPairs = [];
     for (let i = 0; i < numberOfColors; i++) {
       spriteColorPairs.push({ colorIndex: i, spriteColorIndex: i });
     }
-    await displayCanvasHelper.selectSpriteColors(spriteColorPairs);
+    await displayCanvas.selectSpriteColors(spriteColorPairs);
 
     const offsetX = drawX;
     let offsetYTop = drawY - outputImageHeight / 2;
@@ -719,7 +724,7 @@ const draw = async () => {
         offsetX,
         offsetY,
       });
-      await displayCanvasHelper.drawSpriteFromSpriteSheet(
+      await displayCanvas.drawSpriteFromSpriteSheet(
         offsetX,
         offsetY,
         sprite.name,
@@ -731,15 +736,15 @@ const draw = async () => {
     }
     drawProgress.value = 0;
 
-    for (let i = 0; i < displayCanvasHelper.numberOfColors; i++) {
+    for (let i = 0; i < displayCanvas.numberOfColors; i++) {
       if (i >= numberOfColors) {
-        await displayCanvasHelper.setColor(i, "black");
+        await displayCanvas.setColor(i, "black");
       }
     }
-    await displayCanvasHelper.selectSpriteSheetPalette("image");
+    await displayCanvas.selectSpriteSheetPalette("image");
   }
 
-  await displayCanvasHelper.show();
+  await displayCanvas.show();
 
   canvas.setAttribute("hidden", "");
   if (cameraVideo.srcObject) {
@@ -747,7 +752,7 @@ const draw = async () => {
   }
 };
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   if (drawWhenReady) {
     drawWhenReady = false;
@@ -764,14 +769,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -923,16 +928,20 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = device.cameraConfiguration[cameraConfigurationType];
     span.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      device,
+      cameraConfigurationType,
+    );
   };
 
   device.addEventListener("connected", () => {
     if (!device.hasCamera) {
       return;
     }
-    const range = device.cameraConfigurationRanges[cameraConfigurationType];
+    const range = getCameraConfigurationRange(device, cameraConfigurationType);
     input.min = range.min;
     input.max = range.max;
+    input.step = range.step;
 
     updateInput();
   });
@@ -942,9 +951,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      device,
+      cameraConfigurationType,
+      input.value,
+    );
     // console.log(`updating ${cameraConfigurationType} to ${value}`);
-    device.setCameraConfiguration({
+    device.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (takePictureAfterUpdate) {
@@ -977,7 +990,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
       return;
     }
 
-    device.setCameraConfiguration(config);
+    device.setNormalizedCameraConfiguration(config);
 
     if (takePictureAfterUpdate) {
       device.addEventListener(
@@ -997,9 +1010,7 @@ cameraWhiteBalanceInput.addEventListener("input", () => {
     .replace("#", "")
     .match(/.{1,2}/g)
     .map((value) => Number(`0x${value}`))
-    .map((value) => value / 255)
-    .map((value) => value * device.cameraConfigurationRanges.blueGain.max)
-    .map((value) => Math.round(value));
+    .map((value) => value / 255);
 
   updateWhiteBalance({ redGain, greenGain, blueGain });
 });
@@ -1010,13 +1021,12 @@ const updateCameraWhiteBalanceInput = () => {
   cameraWhiteBalanceInput.disabled =
     !device.isConnected || !device.hasCamera || device.cameraStatus != "idle";
 
-  const { redGain, blueGain, greenGain } = device.cameraConfiguration;
+  const { redGain, blueGain, greenGain } = device.normalizedCameraConfiguration;
 
-  cameraWhiteBalanceInput.value = `#${[redGain, blueGain, greenGain]
-    .map((value) => value / device.cameraConfigurationRanges.redGain.max)
+  cameraWhiteBalanceInput.value = `#${[redGain, greenGain, blueGain]
     .map((value) => value * 255)
     .map((value) => Math.round(value))
-    .map((value) => value.toString(16))
+    .map((value) => value.toString(16).padStart(2, "0"))
     .join("")}`;
 };
 device.addEventListener("connected", () => {
@@ -1093,13 +1103,13 @@ const checkSpriteSheetSize = () => {
   if (!spriteSheet) {
     return;
   }
-  const arrayBuffer = displayCanvasHelper.serializeSpriteSheet(spriteSheet);
+  const arrayBuffer = displayCanvas.serializeSpriteSheet(spriteSheet);
   checkSpriteSheetSizeButton.innerText = `size: ${(
     arrayBuffer.byteLength / 1024
   ).toFixed(2)}kb`;
-  if (displayCanvasHelper.device?.isConnected) {
+  if (displayCanvas.device?.isConnected) {
     checkSpriteSheetSizeButton.innerText += ` (max ${(
-      displayCanvasHelper.device.maxFileLength / 1024
+      displayCanvas.device.maxFileLength / 1024
     ).toFixed(2)}kb)`;
   }
 };

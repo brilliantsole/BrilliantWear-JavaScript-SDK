@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // BW.setConsoleLevelFlagsForType("PubSubManager", { log: true });

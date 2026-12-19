@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 window.BW = BW;
 console.log(BW);
 
@@ -173,7 +178,36 @@ const updateFocusCameraButton = () => {
     !currentDevice.isConnected ||
     currentDevice.sensorConfiguration.camera == 0 ||
     currentDevice.cameraStatus != "idle";
+  updateTapToFocus();
 };
+
+// TAP TO FOCUS
+// (on cameras that can focus on a point: click the picture to focus there, then a picture is taken)
+const canTapToFocus = () =>
+  !focusCameraButton.disabled &&
+  Boolean(currentDevice.cameraInformation?.focusPoint);
+const updateTapToFocus = () => {
+  const cameraImage = document.getElementById("cameraImage");
+  const enabled = canTapToFocus();
+  cameraImage.style.cursor = enabled ? "crosshair" : "";
+  cameraImage.title = enabled ? "click to focus here" : "";
+};
+document.getElementById("cameraImage").addEventListener("click", (event) => {
+  if (!canTapToFocus()) {
+    return;
+  }
+  const image = event.currentTarget;
+  // (offsetX/Y are in the picture's own coordinates, even when it's shown rotated)
+  const point = {
+    x: event.offsetX / image.clientWidth,
+    y: event.offsetY / image.clientHeight,
+  };
+  console.log("focusing at", point);
+  currentDevice.focusCamera(point);
+});
+onCurrentDevice((device) => {
+  device.addEventListener("getCameraInformation", () => updateTapToFocus());
+});
 onCurrentDevice((device) => {
   device.addEventListener(
     "cameraStatus",
@@ -209,7 +243,11 @@ onCurrentDevice((device) => {
   );
 });
 const updateSleepCameraButton = () => {
-  let disabled = !currentDevice.isConnected || !currentDevice.hasCamera;
+  // (some cameras can't sleep, e.g. boards without a camera power-down pin)
+  const canSleep = Boolean(currentDevice.cameraInformation?.sleep);
+  sleepCameraButton.title = canSleep ? "" : "this camera can't sleep";
+  let disabled =
+    !currentDevice.isConnected || !currentDevice.hasCamera || !canSleep;
   switch (currentDevice.cameraStatus) {
     case "asleep":
       sleepCameraButton.innerText = "wake camera";
@@ -223,6 +261,11 @@ const updateSleepCameraButton = () => {
   }
   sleepCameraButton.disabled = disabled;
 };
+onCurrentDevice((device) => {
+  device.addEventListener("getCameraInformation", () =>
+    updateSleepCameraButton(),
+  );
+});
 onCurrentDevice((device) => {
   device.addEventListener(
     "cameraStatus",
@@ -341,7 +384,10 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = currentDevice.cameraConfiguration[cameraConfigurationType];
     span.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      currentDevice,
+      cameraConfigurationType,
+    );
   };
   onCurrentDevice((device) => {
     device.addEventListener(
@@ -350,9 +396,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
         if (!device.hasCamera) {
           return;
         }
-        const range = device.cameraConfigurationRanges[cameraConfigurationType];
+        const range = getCameraConfigurationRange(
+          device,
+          cameraConfigurationType,
+        );
         input.min = range.min;
         input.max = range.max;
+        input.step = range.step;
 
         updateInput();
       },
@@ -369,9 +419,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      currentDevice,
+      cameraConfigurationType,
+      input.value,
+    );
     // console.log(`updating ${cameraConfigurationType} to ${value}`);
-    currentDevice.setCameraConfiguration({
+    currentDevice.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (takePictureAfterUpdate) {
@@ -404,7 +458,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
       return;
     }
 
-    currentDevice.setCameraConfiguration(config);
+    currentDevice.setNormalizedCameraConfiguration(config);
 
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
@@ -424,11 +478,7 @@ cameraWhiteBalanceInput.addEventListener("input", () => {
     .replace("#", "")
     .match(/.{1,2}/g)
     .map((value) => Number(`0x${value}`))
-    .map((value) => value / 255)
-    .map(
-      (value) => value * currentDevice.cameraConfigurationRanges.blueGain.max,
-    )
-    .map((value) => Math.round(value));
+    .map((value) => value / 255);
 
   updateWhiteBalance({ redGain, greenGain, blueGain });
 });
@@ -441,13 +491,12 @@ const updateCameraWhiteBalanceInput = () => {
     !currentDevice.hasCamera ||
     currentDevice.cameraStatus != "idle";
 
-  const { redGain, blueGain, greenGain } = currentDevice.cameraConfiguration;
+  const { redGain, blueGain, greenGain } = currentDevice.normalizedCameraConfiguration;
 
-  cameraWhiteBalanceInput.value = `#${[redGain, blueGain, greenGain]
-    .map((value) => value / currentDevice.cameraConfigurationRanges.redGain.max)
+  cameraWhiteBalanceInput.value = `#${[redGain, greenGain, blueGain]
     .map((value) => value * 255)
     .map((value) => Math.round(value))
-    .map((value) => value.toString(16))
+    .map((value) => value.toString(16).padStart(2, "0"))
     .join("")}`;
 };
 onCurrentDevice((device) => {
@@ -542,4 +591,26 @@ cameraImage.addEventListener("load", () => {
   } else {
     cameraImageParent.style.transform = `rotate(${0}rad)`;
   }
+});
+
+// RESET CAMERA CONFIGURATION
+/** @type {HTMLButtonElement} */
+const resetCameraConfigurationButton = document.getElementById(
+  "resetCameraConfiguration",
+);
+resetCameraConfigurationButton.addEventListener("click", () => {
+  currentDevice.resetCameraConfiguration();
+});
+const updateResetCameraConfigurationButton = () => {
+  resetCameraConfigurationButton.disabled =
+    !currentDevice?.isConnected ||
+    !currentDevice.cameraInformation?.resetConfiguration ||
+    currentDevice.cameraStatus != "idle";
+};
+onCurrentDevice((device = currentDevice) => {
+  ["isConnected", "getCameraInformation", "cameraStatus"].forEach((type) =>
+    device.addEventListener(type, updateResetCameraConfigurationButton, {
+      immediate: true,
+    }),
+  );
 });

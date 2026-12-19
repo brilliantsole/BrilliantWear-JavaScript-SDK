@@ -8,7 +8,12 @@ import { DeviceEventTypes } from "../Device.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
 import { DeviceEventType } from "../Device.ts";
-import { ClientDeviceMessage } from "../server/ServerUtils.ts";
+import {
+  ClientDeviceMessage,
+  DeviceIdMessageType,
+  getDeviceMessageIds,
+} from "../server/ServerUtils.ts";
+import { parseIdMessages } from "../utils/MessageIds.ts";
 import { Client } from "../server/Client.ts";
 import { DiscoveredDevice } from "../index.ts";
 
@@ -120,6 +125,11 @@ class ClientConnectionManager extends BaseConnectionManager {
     this.sendClientMessage({ type: "smp", data });
   }
 
+  async sendOtaMessage(data: ArrayBuffer) {
+    await super.sendOtaMessage(data);
+    this.sendClientMessage({ type: "ota", data });
+  }
+
   async sendTxData(data: ArrayBuffer) {
     super.sendTxData(data);
     if (data.byteLength == 0) {
@@ -143,18 +153,16 @@ class ClientConnectionManager extends BaseConnectionManager {
 
   onClientMessage(dataView: DataView<ArrayBuffer>) {
     _console.log({ dataView });
-    parseMessage(
+    parseIdMessages(
       dataView,
-      DeviceEventTypes,
+      getDeviceMessageIds(),
       this.#onClientMessageCallback.bind(this),
-      null,
-      true,
     );
     this.onMessagesReceived!();
   }
 
   #onClientMessageCallback(
-    messageType: DeviceEventType,
+    messageType: DeviceIdMessageType,
     dataView: DataView<ArrayBuffer>,
   ) {
     let byteOffset = 0;

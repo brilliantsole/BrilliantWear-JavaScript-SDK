@@ -1,10 +1,17 @@
 import { createConsole } from "../utils/Console.ts";
+import type { Client } from "./Client.ts";
 import {
   ServerMessageTypes,
   ClientDeviceMessage,
   createClientDeviceMessage,
   ServerMessageType,
   ServerMessageOrMessageType,
+  protocolServerMessage,
+  parseProtocolMessage,
+  getOutdatedSide,
+  describeProtocol,
+  describeOwnProtocol,
+  ServerProtocol,
 } from "./ServerUtils.ts";
 import { parseMessage, parseStringFromDataView } from "../utils/ParseUtils.ts";
 import EventDispatcher, {
@@ -44,6 +51,8 @@ export const ClientConnectionStatuses = [
   "connecting",
   "connected",
   "disconnecting",
+  /** the server uses another protocol version (see client.outdated): nothing is exchanged */
+  "incompatible",
 ] as const;
 export type ClientConnectionStatus = (typeof ClientConnectionStatuses)[number];
 
@@ -60,6 +69,8 @@ interface ClientConnectionEventMessages {
   connecting: any;
   connected: any;
   disconnecting: any;
+  /** which side to update: "client" (its protocol is older) or "server" (it's newer) */
+  incompatible: { outdated: "client" | "server"; serverProtocol?: ServerProtocol };
   connectionStatus: { connectionStatus: ClientConnectionStatus };
   isConnected: { isConnected: boolean };
 }
@@ -95,7 +106,7 @@ abstract class BaseClient {
     return this.constructor as typeof BaseClient;
   }
 
-  // DISPLAY CANVAS HELPER MANAGER
+  // DISPLAY CANVAS MANAGER
   private static OnClient: (client: BaseClient) => void;
 
   constructor() {
@@ -125,6 +136,8 @@ abstract class BaseClient {
       this.#onExpiredDiscoveredDevice(bluetoothId);
     }
     this.#receivedMessageTypes.length = 0;
+    this.#serverProtocol = undefined;
+    this.#didReceiveServerProtocol = false;
     //this.#devices = {};
   }
 
@@ -242,7 +255,14 @@ abstract class BaseClient {
     this.#dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
     });
-    this.#dispatchEvent(this.connectionStatus, {});
+    if (this.connectionStatus == "incompatible") {
+      this.#dispatchEvent("incompatible", {
+        outdated: this.outdated!,
+        serverProtocol: this.#serverProtocol,
+      });
+    } else {
+      this.#dispatchEvent(this.connectionStatus, {});
+    }
 
     switch (newConnectionStatus) {
       case "connected":
@@ -256,11 +276,57 @@ abstract class BaseClient {
         break;
     }
   }
-  get connectionStatus(): ConnectionStatus {
+  get connectionStatus(): ClientConnectionStatus {
     if (this.isWaitingToReattemptConnection) {
       return "connecting";
     }
+    if (this._connectionStatus == "connecting" && this.isProtocolCompatible === false) {
+      return "incompatible";
+    }
     return this._connectionStatus;
+  }
+
+  // PROTOCOL
+  #serverProtocol?: ServerProtocol;
+  #didReceiveServerProtocol = false;
+  /** what the server said about its protocol versions and SDK version (undefined until connected) */
+  get serverProtocol(): Readonly<ServerProtocol> | undefined {
+    return this.#serverProtocol;
+  }
+  /** whether the server uses the same protocol versions (BW.ServerProtocolVersion, BW.ProtocolVersion), undefined until known */
+  get isProtocolCompatible(): boolean | undefined {
+    if (!this.#didReceiveServerProtocol) {
+      return;
+    }
+    return !getOutdatedSide(this.#serverProtocol);
+  }
+  /** which side to update when the protocol versions differ: "client" (this SDK's are older) or "server" */
+  get outdated(): "client" | "server" | undefined {
+    if (!this.#didReceiveServerProtocol) {
+      return;
+    }
+    const outdated = getOutdatedSide(this.#serverProtocol);
+    if (!outdated) {
+      return;
+    }
+    return outdated == "this" ? "client" : "server";
+  }
+  #onServerProtocol(serverProtocol: ServerProtocol | undefined) {
+    this.#serverProtocol = serverProtocol;
+    this.#didReceiveServerProtocol = true;
+    const { outdated } = this;
+    if (!outdated) {
+      return;
+    }
+    // (always shown: nothing works until one side is updated)
+    console.warn(
+      `the server uses ${describeProtocol(serverProtocol)} and this client uses ${describeOwnProtocol()}: ` +
+        (outdated == "client"
+          ? "update this SDK (brilliantwear)"
+          : "update the server's SDK"),
+    );
+    // (dispatches "incompatible")
+    this._connectionStatus = this._connectionStatus;
   }
 
   static RequiredMessageTypes: ServerMessageOrMessageType[] = [
@@ -273,7 +339,8 @@ abstract class BaseClient {
   }
   protected _sendRequiredMessages() {
     _console.log("sending required messages", this.#requiredMessageTypes);
-    this.sendToServer(...this.#requiredMessageTypes);
+    // (the server only answers once it knows we use the same protocol versions)
+    this.sendToServer(protocolServerMessage, ...this.#requiredMessageTypes);
   }
 
   #receivedMessageTypes: ServerMessageOrMessageType[] = [];
@@ -334,7 +401,15 @@ abstract class BaseClient {
 
     const { responseMessages } = context;
 
+    if (messageType != "protocol" && this.isProtocolCompatible === false) {
+      _console.log(`ignoring "${messageType}" from an incompatible server`);
+      return;
+    }
+
     switch (messageType) {
+      case "protocol":
+        this.#onServerProtocol(parseProtocolMessage(dataView));
+        break;
       case "isScanningAvailable":
         {
           const isScanningAvailable = Boolean(dataView.getUint8(byteOffset++));
@@ -412,8 +487,7 @@ abstract class BaseClient {
         {
           // @ts-expect-error
           const responseMessage = PubSubManager._parsePeerMessage(
-            // @ts-expect-error
-            this,
+            this as unknown as Client,
             dataView,
           );
           if (responseMessage) {
@@ -520,8 +594,7 @@ abstract class BaseClient {
       }
     } else {
       discoveredDevice = new DiscoveredDevice(
-        // @ts-expect-error
-        this,
+        this as unknown as Client,
         discoveredDeviceMetadata,
         this.devices[discoveredDeviceMetadata.bluetoothId],
       );
@@ -599,8 +672,7 @@ abstract class BaseClient {
   #createDevice(bluetoothId: string) {
     const device = new Device();
     const clientConnectionManager = new ClientConnectionManager();
-    // @ts-expect-error
-    clientConnectionManager.client = this;
+    clientConnectionManager.client = this as unknown as Client;
     clientConnectionManager.bluetoothId = bluetoothId;
     clientConnectionManager.sendClientMessage = this.sendDeviceMessage.bind(
       this,

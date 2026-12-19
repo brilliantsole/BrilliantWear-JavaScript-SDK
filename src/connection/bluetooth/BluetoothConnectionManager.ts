@@ -66,6 +66,14 @@ abstract class BluetoothConnectionManager extends BaseConnectionManager {
     await this.writeCharacteristic("smp", data);
   }
 
+  get mayHaveOtaChannel() {
+    return this.hasCharacteristic("ota");
+  }
+  async sendOtaMessage(data: ArrayBuffer) {
+    super.sendOtaMessage(data);
+    await this.writeCharacteristic("ota", data);
+  }
+
   async sendDfuMessage(messageType: DfuMessageType, data: ArrayBuffer) {
     super.sendDfuMessage(messageType, data);
     await this.writeCharacteristic(messageType, data);

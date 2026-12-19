@@ -5,8 +5,9 @@ import type {
   DfuType,
 } from "./DfuTypes.ts";
 import { normalizeBluetoothAddress, wait } from "./DfuUtils.ts";
-import noble from "@stoprocent/noble";
 import type * as Noble from "@stoprocent/noble";
+import type NobleInstance from "@stoprocent/noble";
+import { loadOptionalPackage } from "../../utils/optionalPackages.ts";
 import os from "os";
 
 // noble's uuid filtering is unreliable on linux, but on macOS it's needed (and addresses aren't exposed)
@@ -115,6 +116,10 @@ class NobleDfuTransport implements DfuTransport {
       scanner?.stopScan();
     }
     _console.log("scanning for bootloader...");
+    const noble = loadOptionalPackage<typeof NobleInstance>(
+      "@stoprocent/noble",
+      "Bluetooth",
+    );
     try {
       this.#peripheral = await new Promise<Noble.Peripheral>(
         (resolve, reject) => {

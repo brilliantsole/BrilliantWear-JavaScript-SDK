@@ -1,5 +1,5 @@
 import { createConsole } from "../utils/Console.ts";
-import { Euler, parseTimestamp } from "../utils/MathUtils.ts";
+import { parseTimestamp, Size2 } from "../utils/MathUtils.ts";
 import PressureSensorDataManager, {
   PressureDataEventMessages,
   PressureSensorEventDispatcher,
@@ -82,6 +82,7 @@ import TrackpadSensorDataManager, {
   TrackpadSensorEventMessages,
   TrackpadSensorEventTypes,
   TrackpadSensorTypes,
+  TrackpadSensorType,
 } from "./trackpad/TrackpadSensorDataManager.ts";
 
 const _console = createConsole("SensorDataManager", { log: false });
@@ -122,16 +123,14 @@ export const CountableSensorTypes = [
 export type CountableSensorType = (typeof CountableSensorTypes)[number];
 
 export const SensorDataMessageTypes = [
-  "getPressurePositions",
+  /** each sensor's relative 2d position, from 0 to 1 (only pressure has them, for now) */
+  "getSensorPositions",
   "getSensorScalars",
   "sensorData",
 ] as const;
 export type SensorDataMessageType = (typeof SensorDataMessageTypes)[number];
 
-export const RequiredPressureMessageTypes: SensorDataMessageType[] = [
-  "getPressurePositions",
-] as const;
-
+/** the number of pressure sensors (in the sensor counts), and where they are (none if the device doesn't say) */
 export const SensorDataEventTypes = [
   ...SensorDataMessageTypes,
   ...SensorTypes,
@@ -186,7 +185,6 @@ export type SensorDataEventDispatcher = EventDispatcher<
 
 export type SensorDataParseContext = {
   timestamp: number;
-  euler?: Euler;
   messages: {
     [T in keyof _SensorDataEventMessages]: {
       sensorType: T;
@@ -196,13 +194,13 @@ export type SensorDataParseContext = {
   }[keyof _SensorDataEventMessages][];
 };
 
-export const SensorMetaDataMessageTypes = ["getSensorCounts"] as const;
+export const SensorMetaDataMessageTypes = [
+  "getSensorCounts",
+  /** the size in mm of each instance of a sensor (e.g. all of a device's pressure sensors as one, or each trackpad) */
+  "getSensorSizes",
+] as const;
 export type SensorMetaDataMessageType =
   (typeof SensorMetaDataMessageTypes)[number];
-
-export const RequiredSensorMetaDataMessageTypes: SensorMetaDataMessageType[] = [
-  "getSensorCounts",
-] as const;
 
 export const SensorMetaDataEventTypes = [
   ...SensorMetaDataMessageTypes,
@@ -268,6 +266,14 @@ class SensorDataManager {
   get counts() {
     return this.#counts;
   }
+  #sizes: Map<SensorType, Size2[]> = new Map();
+  /**
+   * the size in mm of each instance of each sensor type that has them, by index (e.g. all the pressure sensors as one,
+   * or each trackpad by its trackpadIndex)
+   */
+  get sizes() {
+    return this.#sizes;
+  }
 
   static AssertValidSensorType(sensorType: SensorType) {
     _console.assertEnumWithError(SensorTypes, sensorType);
@@ -325,8 +331,11 @@ class SensorDataManager {
       case "getSensorScalars":
         this.#parseScalars(dataView);
         break;
-      case "getPressurePositions":
-        this.pressureSensorDataManager.parsePositions(dataView);
+      case "getSensorPositions":
+        this.#parsePositions(dataView);
+        break;
+      case "getSensorSizes":
+        this.#parseSizes(dataView);
         break;
       case "sensorData":
         this.#parseData(dataView);
@@ -334,7 +343,7 @@ class SensorDataManager {
       case "getSensorCounts":
         this.#parseCounts(dataView);
         break;
-      case "trackpadsInformation":
+      case "getTrackpadInformation":
         this.trackpadSensorDataManager.parseInformation(dataView);
         break;
       default:
@@ -360,6 +369,71 @@ class SensorDataManager {
     }
   }
 
+  /** [sensorType u8][count u8] then [x u16][y u16] (0 to 65535 = 0 to 1) for each sensor, for each sensor type */
+  #parsePositions(dataView: DataView<ArrayBuffer>) {
+    for (let byteOffset = 0; byteOffset + 2 <= dataView.byteLength; ) {
+      const sensorTypeIndex = dataView.getUint8(byteOffset);
+      const count = dataView.getUint8(byteOffset + 1);
+      byteOffset += 2;
+      const positionsDataView = new DataView(
+        dataView.buffer,
+        dataView.byteOffset + byteOffset,
+        Math.min(count * 4, dataView.byteLength - byteOffset),
+      );
+      byteOffset += count * 4;
+      const sensorType = SensorTypes[sensorTypeIndex];
+      switch (sensorType) {
+        case "pressure":
+          this.pressureSensorDataManager.parsePositions(positionsDataView);
+          break;
+        default:
+          // (e.g. a sensor type this SDK doesn't know: skipped)
+          _console.warn(
+            `uncaught positions for sensorType "${sensorType ?? sensorTypeIndex}"`,
+          );
+          break;
+      }
+    }
+  }
+
+  /**
+   * [sensorType u8][count u8] then [width u16][height u16] (mm) for each instance (e.g. each trackpad, by trackpad
+   * index), for each sensor type
+   */
+  #parseSizes(dataView: DataView<ArrayBuffer>) {
+    this.#sizes.clear();
+    for (let byteOffset = 0; byteOffset + 2 <= dataView.byteLength; ) {
+      const sensorTypeIndex = dataView.getUint8(byteOffset);
+      const count = dataView.getUint8(byteOffset + 1);
+      byteOffset += 2;
+      const sizes: Size2[] = [];
+      for (
+        let index = 0;
+        index < count && byteOffset + 4 <= dataView.byteLength;
+        index++, byteOffset += 4
+      ) {
+        sizes.push({
+          width: dataView.getUint16(byteOffset, true),
+          height: dataView.getUint16(byteOffset + 2, true),
+        });
+      }
+      const sensorType = SensorTypes[sensorTypeIndex];
+      if (!sensorType) {
+        _console.warn(`unknown sensorType index ${sensorTypeIndex}`);
+        continue;
+      }
+      _console.log({ sensorType, sizes });
+      if (TrackpadSensorTypes.includes(sensorType as TrackpadSensorType)) {
+        // (all the trackpad sensor types are from the same trackpads: their sizes are sent under one of them)
+        TrackpadSensorTypes.forEach((trackpadSensorType) =>
+          this.#sizes.set(trackpadSensorType, sizes),
+        );
+      } else {
+        this.#sizes.set(sensorType, sizes);
+      }
+    }
+  }
+
   #parseCounts(dataView: DataView<ArrayBuffer>) {
     for (
       let byteOffset = 0;
@@ -377,6 +451,9 @@ class SensorDataManager {
       this.#counts.set(sensorType, sensorCount);
 
       switch (sensorType) {
+        case "pressure":
+          this.pressureSensorDataManager.setNumberOfSensors(sensorCount);
+          break;
         case "buttons":
           this.buttonSensorDataManager.numberOfButtons = sensorCount;
           break;
@@ -410,18 +487,14 @@ class SensorDataManager {
       dataView,
       this.#parseDataCallback.bind(this),
     );
-    const { messages, timestamp, euler } = context;
+    const { messages } = context;
 
     messages.forEach(({ sensorType, message, dataView }) => {
       if (sensorType == "pressure") {
-        if (euler) {
-          this.pressureSensorDataManager.onEuler(euler, timestamp);
-        }
         const scalar = this.#scalars.get("pressure") || 1;
         message.pressure = this.pressureSensorDataManager.parseData(
           dataView!,
           scalar,
-          timestamp,
         );
       }
 
@@ -644,7 +717,6 @@ class SensorDataManager {
     }
     if (sensorDataEuler) {
       message[`${sensorType}Euler`] = sensorDataEuler;
-      context.euler = sensorDataEuler;
     }
 
     messages.push({

@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // A minimal image example: reduce an image to a few colors as a sprite sheet, upload it, and draw it in a
@@ -21,9 +21,9 @@ device.addEventListener("connectionStatus", () => {
 });
 
 // DISPLAY
-// The canvas helper previews the display on a <canvas> and forwards everything to the device once connected.
+// The display canvas previews the display on a <canvas> and forwards everything to the device once connected.
 
-const display = new BW.DisplayCanvasHelper();
+const display = new BW.DisplayCanvas();
 display.canvas = document.getElementById("display");
 window.display = display;
 
@@ -617,7 +617,7 @@ const timeUpload = async (kind, sheet, send) => {
     try {
       const { bytes, compressedBytes } = getUploadSizes(sheet, kind);
       // (undefined with an SDK build from before compressFiles was on Device)
-      const isCompressed = "isFileTransferCompressed" in device ? device.isFileTransferCompressed : undefined;
+      const isCompressed = "fileTransferConfiguration" in device ? device.fileTransferConfiguration.compression == "lz4" : undefined;
       uploads.push({ kind, strips: sheet.sprites.length, bytes, compressedBytes, isCompressed, ms: performance.now() - start });
       if (uploads.length > 500) uploads.splice(0, uploads.length - 500);
       renderUploads();
@@ -630,8 +630,8 @@ const timeUpload = async (kind, sheet, send) => {
 
 const renderUploads = () => {
   const device = getConnectedDevice();
-  const canToggleCompression = device && "compressibleFileTypes" in device;
-  const acceptsCompressed = canToggleCompression && device.compressibleFileTypes.includes("spriteSheet");
+  const canToggleCompression = device && "fileTypeCompressions" in device;
+  const acceptsCompressed = canToggleCompression && Boolean(device.fileTypeCompressions.spriteSheet?.includes("lz4"));
   uploadsNote.innerText = !device
     ? "Connect a device to time uploads."
     : !canToggleCompression

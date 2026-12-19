@@ -3,7 +3,15 @@ import https from "https";
 import http from "http";
 const app = express();
 import fs from "fs";
-import ip from "ip";
+import os from "os";
+
+/** this computer's address on its network (IPv4), e.g. "192.168.1.20" */
+function getLocalAddress() {
+  const address = Object.values(os.networkInterfaces())
+    .flat()
+    .find((info) => info && info.family == "IPv4" && !info.internal && !info.address.startsWith("169.254."));
+  return address?.address ?? "127.0.0.1";
+}
 import * as BW from "./build/brilliantwear.node.module.js";
 import { WebSocketServer } from "ws";
 import * as dgram from "dgram";
@@ -60,7 +68,7 @@ app.use(function (req, res, next) {
 app.use((req, res, next) => {
   const host = req.headers.host;
   if (false && host.endsWith(".local")) {
-    return res.redirect(301, `https://${ip.address()}${req.url}`);
+    return res.redirect(301, `https://${getLocalAddress()}${req.url}`);
   }
   if (false && req.protocol !== "https") {
     return res.redirect(301, "https://" + req.headers.host + req.url); // Always redirect to HTTPS
@@ -87,7 +95,7 @@ const httpServer = http.createServer(app);
 httpServer.listen(80);
 const httpsServer = https.createServer(serverOptions, app);
 httpsServer.listen(443, () => {
-  console.log(`server listening on https://${ip.address()}`);
+  console.log(`server listening on https://${getLocalAddress()}`);
 
   const bonjourService = bonjour();
   bonjourService.publish({

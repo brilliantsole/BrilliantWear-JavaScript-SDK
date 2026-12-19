@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -28,22 +28,22 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BW.setConsoleLevelFlagsForType("DisplayCanvasHelper", { log: true });
+BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
 // BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
 // BW.setConsoleLevelFlagsForType("Device", { log: true });
 
@@ -55,7 +55,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -66,7 +66,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -82,12 +82,12 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
-displayCanvasHelper.addEventListener("deviceUpdated", () => {
+displayCanvas.addEventListener("deviceUpdated", () => {
   draw();
 });
 setupColors();
@@ -109,10 +109,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -238,7 +238,7 @@ let draw = async () => {
     isWaitingToRedraw = true;
     return;
   }
-  if (!displayCanvasHelper.isReady) {
+  if (!displayCanvas.isReady) {
     console.log("not ready - skipping drawing");
     isWaitingToRedraw = true;
     return;
@@ -261,42 +261,42 @@ let draw = async () => {
 
   console.log({ spritesLineHeight });
 
-  displayCanvasHelper.setColor(getWhiteKeyColorIndex(), "white");
-  displayCanvasHelper.setColor(getBlackKeyColorIndex(), "black");
-  displayCanvasHelper.setColor(getWhiteKeyDownColorIndex(), "yellow");
-  displayCanvasHelper.setColor(getBlackKeyDownColorIndex(), "#A0A018");
-  displayCanvasHelper.setColor(getCorrectNoteColorIndex(), "green");
-  displayCanvasHelper.setColor(getIncorrectNoteColorIndex(), "red");
-  displayCanvasHelper.setColor(getHighlightedWhiteColorIndex(), "00BFFF");
-  displayCanvasHelper.setColor(getHighlightedBlackColorIndex(), "blue");
-  displayCanvasHelper.setColor(getPitchHighlightedWhiteColorIndex(), "orange");
-  displayCanvasHelper.setColor(getPitchHighlightedBlackColorIndex(), "orange");
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.resetSpriteScale();
+  displayCanvas.setColor(getWhiteKeyColorIndex(), "white");
+  displayCanvas.setColor(getBlackKeyColorIndex(), "black");
+  displayCanvas.setColor(getWhiteKeyDownColorIndex(), "yellow");
+  displayCanvas.setColor(getBlackKeyDownColorIndex(), "#A0A018");
+  displayCanvas.setColor(getCorrectNoteColorIndex(), "green");
+  displayCanvas.setColor(getIncorrectNoteColorIndex(), "red");
+  displayCanvas.setColor(getHighlightedWhiteColorIndex(), "00BFFF");
+  displayCanvas.setColor(getHighlightedBlackColorIndex(), "blue");
+  displayCanvas.setColor(getPitchHighlightedWhiteColorIndex(), "orange");
+  displayCanvas.setColor(getPitchHighlightedBlackColorIndex(), "orange");
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.resetSpriteScale();
 
   if (shouldDrawSheet) {
     const spriteSheet = abcSpriteSheets[currentSystemIndex];
     const sprite = spriteSheet.sprites[0];
-    displayCanvasHelper.selectSpriteColor(1, getAbcColorIndex());
-    displayCanvasHelper.selectSpriteColor(2, getWhiteKeyDownColorIndex());
-    displayCanvasHelper.selectSpriteColor(3, getCorrectNoteColorIndex());
-    displayCanvasHelper.selectSpriteColor(4, getIncorrectNoteColorIndex());
-    displayCanvasHelper.selectSpriteColor(
+    displayCanvas.selectSpriteColor(1, getAbcColorIndex());
+    displayCanvas.selectSpriteColor(2, getWhiteKeyDownColorIndex());
+    displayCanvas.selectSpriteColor(3, getCorrectNoteColorIndex());
+    displayCanvas.selectSpriteColor(4, getIncorrectNoteColorIndex());
+    displayCanvas.selectSpriteColor(
       5,
       getPitchHighlightedWhiteColorIndex(),
     );
 
     const { width, height } = sprite;
-    displayCanvasHelper.setHorizontalAlignment("start");
-    displayCanvasHelper.setVerticalAlignment("start");
-    displayCanvasHelper.startSprite(0, 0, width, height);
-    displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
-    // displayCanvasHelper.selectBackgroundColor(getAbcColorIndex());
-    // displayCanvasHelper.setFillBackground(1);
-    displayCanvasHelper.drawSprite(0, 0, spriteSheet.sprites[0].name);
+    displayCanvas.setHorizontalAlignment("start");
+    displayCanvas.setVerticalAlignment("start");
+    displayCanvas.startSprite(0, 0, width, height);
+    displayCanvas.selectSpriteSheet(spriteSheet.name);
+    // displayCanvas.selectBackgroundColor(getAbcColorIndex());
+    // displayCanvas.setFillBackground(1);
+    displayCanvas.drawSprite(0, 0, spriteSheet.sprites[0].name);
 
     const overlaySpriteSheet = abcSpriteSheets["overlay"];
-    displayCanvasHelper.selectSpriteSheet(overlaySpriteSheet.name);
+    displayCanvas.selectSpriteSheet(overlaySpriteSheet.name);
 
     for (let i = 0; i <= downFrequencies.length; i++) {
       const downFrequency = downFrequencies[i] ?? pitchDetectionFrequency;
@@ -322,16 +322,16 @@ let draw = async () => {
 
       const pitchIndex = frequencyMidis.indexOf(downFrequency.toMidi());
 
-      // displayCanvasHelper.selectFillColor(isCorrect ? 3 : 4);
+      // displayCanvas.selectFillColor(isCorrect ? 3 : 4);
 
       //const hasDash = isOffStaff(downFrequency);
       const hasDash = ["C4", "C#4"].includes(downFrequency.toNote());
       let spriteIndex = hasDash ? 0 : 1;
       if (isPitchDetectionFrequency) {
         spriteIndex = 1;
-        displayCanvasHelper.selectFillColor(5);
+        displayCanvas.selectFillColor(5);
       } else {
-        displayCanvasHelper.selectFillColor(isCorrect ? 3 : 4);
+        displayCanvas.selectFillColor(isCorrect ? 3 : 4);
       }
 
       const sprite = overlaySpriteSheet.sprites[spriteIndex];
@@ -365,7 +365,7 @@ let draw = async () => {
         semitoneDifference = downFrequency.toMidi() - closestFrequency.toMidi();
       }
 
-      displayCanvasHelper.drawSprite(
+      displayCanvas.drawSprite(
         2 * x - width / 2 - 0.037064552307128906,
         2 * y - height / 2 - 15.5494384765625 + yOffset,
         sprite.name,
@@ -376,11 +376,11 @@ let draw = async () => {
         let sharpSprite = overlaySpriteSheet.sprites[2];
 
         if (isPitchDetectionFrequency) {
-          displayCanvasHelper.selectFillColor(5);
+          displayCanvas.selectFillColor(5);
         } else {
-          displayCanvasHelper.selectFillColor(isCorrect ? 3 : 4);
+          displayCanvas.selectFillColor(isCorrect ? 3 : 4);
         }
-        displayCanvasHelper.drawSprite(
+        displayCanvas.drawSprite(
           2 * x - width / 2 - 0.037064552307128906 - 21,
           2 * y - height / 2 - 15.5494384765625 + yOffset,
           sharpSprite.name,
@@ -389,32 +389,32 @@ let draw = async () => {
 
       //console.log({ staffDistance, semitoneDifference });
     }
-    displayCanvasHelper.endSprite();
+    displayCanvas.endSprite();
 
     if (shouldDrawCurrentMarker) {
       const { notePositions } = currentVoiceConfig;
       console.log({ shouldDrawCurrentMarker });
       let { x, y } = notePositions[0];
-      displayCanvasHelper.setRotation(30, false);
-      displayCanvasHelper.selectFillColor(getTextColorIndex());
-      displayCanvasHelper.drawRegularPolygon(
+      displayCanvas.setRotation(30, false);
+      displayCanvas.selectFillColor(getTextColorIndex());
+      displayCanvas.drawRegularPolygon(
         2 * x - 0.037064552307128906,
         sprite.height + 20,
         10,
         3,
       );
-      displayCanvasHelper.clearRotation();
+      displayCanvas.clearRotation();
     }
 
     if (shouldDrawNoteName) {
       const { notePositions, pitches, frequencies } = currentVoiceConfig;
       console.log({ shouldDrawNoteName });
       let { x, y } = notePositions[0];
-      displayCanvasHelper.setHorizontalAlignment("center");
-      displayCanvasHelper.selectSpriteSheet("english");
-      displayCanvasHelper.selectFillColor(getTextColorIndex());
-      // displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-      displayCanvasHelper.drawSpriteText(
+      displayCanvas.setHorizontalAlignment("center");
+      displayCanvas.selectSpriteSheet("english");
+      displayCanvas.selectFillColor(getTextColorIndex());
+      // displayCanvas.setSpritesLineHeight(spritesLineHeight);
+      displayCanvas.drawSpriteText(
         2 * x - 3,
         sprite.height + 20 + 10,
         frequencies[0].toNote().slice(0, -1),
@@ -438,14 +438,14 @@ let draw = async () => {
     const blackKeyWidth = Math.round(whiteKeyWidth / 2 + whiteKeySpacing * 2);
     const blackKeyHeight = Math.round(whiteKeyHeight * 0.6);
 
-    displayCanvasHelper.setHorizontalAlignment("start");
-    displayCanvasHelper.setVerticalAlignment("start");
+    displayCanvas.setHorizontalAlignment("start");
+    displayCanvas.setVerticalAlignment("start");
 
     const { frequencyMidis } = currentVoiceConfig;
 
     let frequency = Tone.Frequency(`C${startOctave}`);
     let xOffset = 0;
-    displayCanvasHelper.selectFillColor(getWhiteKeyColorIndex());
+    displayCanvas.selectFillColor(getWhiteKeyColorIndex());
     for (let i = 0; i < numberOfWhiteKeys; i++) {
       //console.log(`drawing white note ${frequency.toNote()}`);
 
@@ -458,27 +458,27 @@ let draw = async () => {
         pitchDetectionFrequency &&
         pitchDetectionFrequency.toMidi() == frequency.toMidi()
       ) {
-        displayCanvasHelper.selectFillColor(
+        displayCanvas.selectFillColor(
           getPitchHighlightedWhiteColorIndex(),
         );
       } else if (downFrequency) {
         if (isCurrent && shouldCorrectDrawnPianoDownKeys) {
-          displayCanvasHelper.selectFillColor(
+          displayCanvas.selectFillColor(
             isCorrect
               ? getCorrectNoteColorIndex()
               : getIncorrectNoteColorIndex(),
           );
         } else {
-          displayCanvasHelper.selectFillColor(getWhiteKeyDownColorIndex());
+          displayCanvas.selectFillColor(getWhiteKeyDownColorIndex());
         }
       } else {
         if (shouldHighlightCurrentVoiceNotes && isCorrect) {
-          displayCanvasHelper.selectFillColor(getHighlightedWhiteColorIndex());
+          displayCanvas.selectFillColor(getHighlightedWhiteColorIndex());
         } else {
-          displayCanvasHelper.selectFillColor(getWhiteKeyColorIndex());
+          displayCanvas.selectFillColor(getWhiteKeyColorIndex());
         }
       }
-      displayCanvasHelper.drawRect(
+      displayCanvas.drawRect(
         x + xOffset,
         y,
         whiteKeyWidth,
@@ -489,15 +489,15 @@ let draw = async () => {
         frequency = frequency.transpose(1);
       } while (frequency.toNote().length == 3);
       if (downFrequency) {
-        displayCanvasHelper.selectFillColor(getWhiteKeyColorIndex());
+        displayCanvas.selectFillColor(getWhiteKeyColorIndex());
       }
     }
 
     frequency = Tone.Frequency(`C#${startOctave}`);
-    displayCanvasHelper.setHorizontalAlignment("center");
+    displayCanvas.setHorizontalAlignment("center");
     xOffset = Math.round(whiteKeyWidth + whiteKeySpacing / 2);
     const blackKeySpacing = whiteKeyWidth + whiteKeySpacing;
-    displayCanvasHelper.selectFillColor(getBlackKeyColorIndex());
+    displayCanvas.selectFillColor(getBlackKeyColorIndex());
     for (let i = 0; i < numberOfBlackKeys; i++) {
       //console.log(`drawing black note ${frequency.toNote()}`);
       const isCorrect = frequencyMidis.includes(frequency.toMidi());
@@ -509,27 +509,27 @@ let draw = async () => {
         pitchDetectionFrequency &&
         pitchDetectionFrequency.toMidi() == frequency.toMidi()
       ) {
-        displayCanvasHelper.selectFillColor(
+        displayCanvas.selectFillColor(
           getPitchHighlightedBlackColorIndex(),
         );
       } else if (downFrequency) {
         if (isCurrent && shouldCorrectDrawnPianoDownKeys) {
-          displayCanvasHelper.selectFillColor(
+          displayCanvas.selectFillColor(
             isCorrect
               ? getCorrectNoteColorIndex()
               : getIncorrectNoteColorIndex(),
           );
         } else {
-          displayCanvasHelper.selectFillColor(getBlackKeyDownColorIndex());
+          displayCanvas.selectFillColor(getBlackKeyDownColorIndex());
         }
       } else {
         if (shouldHighlightCurrentVoiceNotes && isCorrect) {
-          displayCanvasHelper.selectFillColor(getHighlightedBlackColorIndex());
+          displayCanvas.selectFillColor(getHighlightedBlackColorIndex());
         } else {
-          displayCanvasHelper.selectFillColor(getBlackKeyColorIndex());
+          displayCanvas.selectFillColor(getBlackKeyColorIndex());
         }
       }
-      displayCanvasHelper.drawRect(
+      displayCanvas.drawRect(
         x + xOffset,
         y,
         blackKeyWidth,
@@ -548,7 +548,7 @@ let draw = async () => {
         frequency = frequency.transpose(1);
       } while (frequency.toNote().length == 2);
       if (downFrequency) {
-        displayCanvasHelper.selectFillColor(getBlackKeyColorIndex());
+        displayCanvas.selectFillColor(getBlackKeyColorIndex());
       }
     }
   }
@@ -556,15 +556,15 @@ let draw = async () => {
   latestDrawTime = Date.now();
   isWaitingToRedraw = false;
 
-  displayCanvasHelper.selectFillColor(1);
-  displayCanvasHelper.show();
+  displayCanvas.selectFillColor(1);
+  displayCanvas.show();
 };
 const debouncedDraw = false ? draw : BW.ThrottleUtils.debounce(draw, 40, false);
 window.draw = draw;
 
 let latestDrawTime = 0;
 window.minDrawTime = 120;
-displayCanvasHelper.addEventListener("ready", async () => {
+displayCanvas.addEventListener("ready", async () => {
   console.log("ready!");
   if (false) {
     const now = Date.now();
@@ -590,14 +590,14 @@ displayCanvasHelper.addEventListener("ready", async () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -645,18 +645,18 @@ const checkSpriteSheetSizeButton = document.getElementById(
   "checkSpriteSheetSize",
 );
 const checkSpriteSheetSize = () => {
-  if (!displayCanvasHelper.selectedSpriteSheet) {
+  if (!displayCanvas.selectedSpriteSheet) {
     return;
   }
-  const arrayBuffer = displayCanvasHelper.serializeSpriteSheet(
-    displayCanvasHelper.selectedSpriteSheet,
+  const arrayBuffer = displayCanvas.serializeSpriteSheet(
+    displayCanvas.selectedSpriteSheet,
   );
   checkSpriteSheetSizeButton.innerText = `size: ${(
     arrayBuffer.byteLength / 1024
   ).toFixed(2)}kb`;
-  if (displayCanvasHelper.device?.isConnected) {
+  if (displayCanvas.device?.isConnected) {
     checkSpriteSheetSizeButton.innerText += ` (max ${(
-      displayCanvasHelper.device.maxFileLength / 1024
+      displayCanvas.device.maxFileLength / 1024
     ).toFixed(2)}kb)`;
   }
 };
@@ -876,7 +876,7 @@ const selectFont = async (newFontName) => {
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
   // await BW.wait(1000);
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
   await draw();
 };
 
@@ -1242,7 +1242,7 @@ const abcVisualParams = {
   foregroundColor: "white",
   add_classes: true,
 
-  staffwidth: displayCanvasHelper.width - 20,
+  staffwidth: displayCanvas.width - 20,
 
   scale: abcScale,
 
@@ -1333,8 +1333,8 @@ const svgToSpriteSheet = async (svg, spriteSheetName, spriteName) => {
   systemSvg.remove();
   console.log("spriteSheet", spriteSheet);
   abcSpriteSheets[spriteSheetName] = spriteSheet;
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   checkSpriteSheetSize();
   return spriteSheet;
 };
@@ -1371,8 +1371,8 @@ const renderAbcOverlay = async () => {
 
   await renderAbcOverlaySymbols();
 
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   checkSpriteSheetSize();
 };
 const renderAbcOverlaySymbols = async () => {

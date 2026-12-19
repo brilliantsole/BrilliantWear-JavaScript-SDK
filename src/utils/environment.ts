@@ -1,11 +1,13 @@
 type ENVIRONMENT_FLAG = "__BRILLIANTWEAR__DEV__" | "__BRILLIANTWEAR__PROD__";
-const __BRILLIANTWEAR__ENVIRONMENT__: ENVIRONMENT_FLAG =
-  "__BRILLIANTWEAR__DEV__";
+// Set when the SDK is built (tsdown.config.ts "define"). Running the source directly, it's undefined: dev
+declare const __BRILLIANTWEAR__ENVIRONMENT__: ENVIRONMENT_FLAG | undefined;
 
-const isInProduction =
-  // @ts-expect-error
-  __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__PROD__";
-const isInDev = __BRILLIANTWEAR__ENVIRONMENT__ == "__BRILLIANTWEAR__DEV__";
+const environment: ENVIRONMENT_FLAG =
+  typeof __BRILLIANTWEAR__ENVIRONMENT__ == "string"
+    ? __BRILLIANTWEAR__ENVIRONMENT__
+    : "__BRILLIANTWEAR__DEV__";
+const isInProduction = environment == "__BRILLIANTWEAR__PROD__";
+const isInDev = environment == "__BRILLIANTWEAR__DEV__";
 
 // https://github.com/flexdinesh/browser-or-node/blob/master/src/index.ts
 const isInBrowser =

@@ -2,13 +2,13 @@
  * Firmware update example (browser)
  *
  * Shows every part of the firmware API, and doubles as a test page for it:
- *   - device.firmwareUpdateTypes / firmwareUpdateType   how this device can be updated ("smp", "dfu", "legacyDfu", "fileTransfer")
- *   - device.uploadFirmware(file)                         upload a .bin (smp, or an ESP32 app image for fileTransfer) or .zip (dfu/legacyDfu)
+ *   - device.firmwareUpdateTypes / firmwareUpdateType   how this device can be updated ("smp", "dfu", "legacyDfu", "ota")
+ *   - device.uploadFirmware(file)                         upload a .bin (smp, or an ESP32 app image for ota) or .zip (dfu/legacyDfu)
  *   - device.connectToBootloader()                        browser fallback if the chooser couldn't open (status "waitingForBootloader")
  *   - device.abortFirmwareUpload()                        stop a dfu upload
  *   - device.getFirmwareImages() / testFirmwareImage() / confirmFirmwareImage() / eraseFirmwareImage() / reset()   smp (MCUboot) only
  *   - BW.parseDfuPackage(arrayBuffer)                     inspect a .zip before uploading
- *   - BW.extractEspAppImage(arrayBuffer)                  find the ESP32 app in a .bin or merged image before uploading ("fileTransfer")
+ *   - BW.extractEspAppImage(arrayBuffer)                  find the ESP32 app in a .bin or merged image before uploading ("ota")
  *   - BW.uploadDfuFirmware(file)                          recover a device that's stuck in its bootloader
  *
  * Events: "firmwareStatus", "firmwareUploadProgress", "firmwareUploadComplete", "firmwareImages"
@@ -19,7 +19,7 @@
  *   - legacyDfu (Adafruit nRF52 bootloader, e.g. XIAO nRF52840) is blocklisted by Web Bluetooth - use node.js
  */
 
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // handy for experimenting in the devtools console
 window.BW = BW;
@@ -93,7 +93,7 @@ device.addEventListener("connectionStatus", () => {
   toggleConnectionButton.innerText =
     connectionStatus == "notConnected"
       ? "connect"
-      : connectionStatus == "connected"
+      : connectionStatus == "connected" || connectionStatus == "incompatible"
         ? "disconnect"
         : connectionStatus;
   log(`connection: ${connectionStatus}`);
@@ -105,8 +105,37 @@ const deviceTypeDd = document.getElementById("deviceType");
 const firmwareRevisionDd = document.getElementById("firmwareRevision");
 const firmwareUpdateTypesDd = document.getElementById("firmwareUpdateTypes");
 const updateTypeHint = document.getElementById("updateTypeHint");
+const protocolDd = document.getElementById("protocol");
 
-device.addEventListener("connected", () => {
+/**
+ * whether the firmware can be updated: connected, or "incompatible" - reached, but using another protocol version, so
+ * only firmware updates work (see device.outdated)
+ */
+function isReachable() {
+  return device.isConnected || device.connectionStatus == "incompatible";
+}
+
+device.addEventListener("connected", onDevice);
+device.addEventListener("incompatible", () => {
+  const update =
+    device.outdated == "firmware"
+      ? "update its firmware - only firmware updates work until then"
+      : "it's newer than this SDK: use a newer SDK, or upload older firmware";
+  log(
+    `"${device.name}" uses protocol version ${device.protocolVersion} and this SDK uses ${BW.ProtocolVersion}: ${update}`,
+    "warning",
+  );
+  if (device.firmwareUpdateTypes.length == 0) {
+    // (eg an ESP32 from before protocol 2, which had no OTA channel)
+    log(
+      "this SDK can't update its firmware over this connection: update it another way (e.g. PlatformIO)",
+      "warning",
+    );
+  }
+  onDevice();
+});
+function onDevice() {
+  protocolDd.innerText = `${device.protocolVersion ?? "-"} (this SDK: ${BW.ProtocolVersion})${device.outdated ? ` - incompatible, update the ${device.outdated}` : ""}`;
   deviceNameDd.innerText = device.name;
   deviceTypeDd.innerText = device.type;
   firmwareRevisionDd.innerText =
@@ -123,12 +152,12 @@ device.addEventListener("connected", () => {
       dfu: "dfu: upload an nrfutil .zip. The device reboots into its bootloader - choose \"DfuTarg\" in the Bluetooth chooser.",
       legacyDfu:
         "legacyDfu: upload an adafruit-nrfutil .zip (PlatformIO's firmware.zip). Only works in Node.js.",
-      fileTransfer:
-        "fileTransfer (ESP32): upload .pio/build/<env>/firmware.bin, or a merged image (only its app is sent). The device writes it to its spare OTA partition, verifies it and restarts into it. It keeps the new firmware once it reconnects - if it resets before that, or nothing connects within 5 minutes, it rolls back.",
+      ota:
+        "ota (ESP32): upload .pio/build/<env>/firmware.bin, or a merged image (only its app is sent). The device writes it to its spare OTA partition, verifies it and restarts into it. It keeps the new firmware once it reconnects - if it resets before that, or nothing connects within 5 minutes, it rolls back.",
     }[firmwareUpdateType] ??
     "This device doesn't expose a firmware update service over this connection (legacy DFU is hidden from Web Bluetooth - try node.js).";
   log(
-    `connected to "${device.name}" (${device.type}), firmware "${device.deviceInformation.firmwareRevision}", update types: [${firmwareUpdateTypes.join(", ")}]`,
+    `${device.isConnected ? "connected to" : "reached (incompatible)"} "${device.name}" (${device.type}), firmware "${device.deviceInformation.firmwareRevision}", update types: [${firmwareUpdateTypes.join(", ")}]`,
     "success",
   );
 
@@ -138,7 +167,7 @@ device.addEventListener("connected", () => {
   checkUpdateResult();
   updateCompatibility();
   updateUI();
-});
+}
 
 device.addEventListener("firmwareRevision", (event) => {
   firmwareRevisionDd.innerText = event.message.firmwareRevision;
@@ -217,12 +246,12 @@ async function setFirmwareFile(file) {
         format = "invalid .zip";
       }
     } else if (BW.extractEspAppImage(arrayBuffer)) {
-      // an ESP32 app image, or a merged image (only its app is sent) - sent as a "firmware" file
+      // an ESP32 app image, or a merged image (only its app is sent) - sent over the OTA channel
       const { info, image, offset, isMerged } = BW.extractEspAppImage(arrayBuffer);
-      fileUpdateType = "fileTransfer";
+      fileUpdateType = "ota";
       format = isMerged
-        ? "ESP32 merged image (fileTransfer)"
-        : "ESP32 app image (fileTransfer)";
+        ? "ESP32 merged image (ota)"
+        : "ESP32 app image (ota)";
       images = `${info.chip} app, ${image.byteLength.toLocaleString()} bytes, ESP-IDF ${info.idfVersion}`;
       if (isMerged) {
         images += `\n(the app at 0x${offset.toString(16)} is sent - its bootloader and partition table are ignored)`;
@@ -252,7 +281,7 @@ function getCompatibility() {
   if (fileError) {
     return { ok: false, message: fileError, level: "error" };
   }
-  if (!device.isConnected) {
+  if (!isReachable()) {
     return { ok: false, message: "connect to a device to check compatibility" };
   }
   const { firmwareUpdateTypes } = device;
@@ -547,7 +576,8 @@ recoverButton.addEventListener("click", async () => {
 // ============================================================================
 
 function updateUI() {
-  const { firmwareStatus, isConnected } = device;
+  const { firmwareStatus } = device;
+  const isConnected = isReachable();
   const isDfuBusy = device.isUpdatingFirmwareViaDfu;
   const isBusy =
     isDfuBusy || firmwareStatus == "uploading" || firmwareStatus == "erasing";

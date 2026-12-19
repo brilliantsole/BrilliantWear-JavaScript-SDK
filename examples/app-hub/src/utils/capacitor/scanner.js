@@ -6,14 +6,15 @@ import { Capacitor } from "@capacitor/core";
 const isWeb = Capacitor.getPlatform() == "web";
 document.documentElement.toggleAttribute("data-web", isWeb);
 
-import { BluetoothLowEnergyScanner } from "./BluetoothLowEnergyScanner.js";
-import { BleClientScanner } from "./BleClientScanner.js";
+// In the native app, Bluetooth goes through a Capacitor plugin (the SDK's adapter for it: see BW.useBluetoothAdapter).
+// On the web, the SDK uses Web Bluetooth itself
+import { BleClient } from "@capacitor-community/bluetooth-le";
+// import { BluetoothLowEnergy } from "@capgo/capacitor-bluetooth-low-energy";
 
 let scanner;
-if (false) {
-  scanner = new BluetoothLowEnergyScanner();
-} else {
-  scanner = new BleClientScanner();
+if (!isWeb) {
+  scanner = BW.useBluetoothAdapter(BW.capacitorCommunityAdapter(BleClient));
+  // scanner = BW.useBluetoothAdapter(BW.capgoAdapter(BluetoothLowEnergy));
 }
 console.log("scanner", scanner);
 

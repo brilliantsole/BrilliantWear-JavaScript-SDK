@@ -7,7 +7,6 @@ import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
 import Device, { SendMessagesCallback } from "../../Device.ts";
 import autoBind from "auto-bind";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
-import { getSetBitIndices } from "../../utils/MathUtils.ts";
 
 const _console = createConsole("VibrationManager", { log: false });
 
@@ -95,20 +94,14 @@ function verifyWaveformEffect(waveformEffect: VibrationWaveformEffect) {
   _console.assertEnumWithError(VibrationWaveformEffects, waveformEffect);
 }
 
+/** [numberOfLocations, ...locations] (each an index of VibrationLocations) */
 function serializeVibrationLocations(locations: VibrationLocation[]) {
   verifyLocations(locations);
-
-  let locationsBitmask = 0;
-  locations.forEach((location) => {
-    const locationIndex = VibrationLocations.indexOf(location);
-    locationsBitmask |= 1 << locationIndex;
-  });
-  _console.log({ locationsBitmask });
-  _console.assertWithError(
-    locationsBitmask > 0,
-    `locationsBitmask must not be zero`,
+  const locationIndices = [...new Set(locations)].map((location) =>
+    VibrationLocations.indexOf(location),
   );
-  return locationsBitmask;
+  _console.log({ locationIndices });
+  return Uint8Array.from([locationIndices.length, ...locationIndices]).buffer;
 }
 
 function verifyWaveformEffectSegmentLoopCount(
@@ -207,12 +200,12 @@ function serializeVibration(
   dataView: DataView,
 ) {
   _console.assertWithError(dataView?.byteLength > 0, "no data received");
-  const locationsBitmask = serializeVibrationLocations(locations);
+  const serializedLocations = serializeVibrationLocations(locations);
   _console.assertEnumWithError(VibrationTypes, vibrationType);
   const vibrationTypeIndex = VibrationTypes.indexOf(vibrationType);
-  _console.log({ locationsBitmask, vibrationTypeIndex, dataView });
+  _console.log({ serializedLocations, vibrationTypeIndex, dataView });
   const data = concatenateArrayBuffers(
-    locationsBitmask,
+    serializedLocations,
     vibrationTypeIndex,
     dataView.byteLength,
     dataView,
@@ -406,7 +399,8 @@ function parseVibrationWaveformEffectSegments(dataView: DataView<ArrayBuffer>) {
       let effect: VibrationWaveformEffect | undefined;
       let delay: number | undefined;
       if (isDelay) {
-        delay = rawValue * 10;
+        // (the lower 7 bits: the top one marks a delay)
+        delay = (rawValue & 0x7f) * 10;
       } else {
         effect = VibrationWaveformEffects[rawValue];
         _console.assertEnumWithError(VibrationWaveformEffects, effect);
@@ -486,12 +480,19 @@ export function parseVibrationConfigurations(dataView: DataView<ArrayBuffer>) {
 
   const parsedVibrationConfigurations: VibrationConfiguration[] = [];
 
-  // ...[locationBitmask, vibrationType, payload, [payload]]
+  // ...[numberOfLocations, ...locations, vibrationType, payloadLength, ...payload]
 
   let offset = 0;
   while (offset < dataView.byteLength) {
-    const locationBitmask = dataView.getUint8(offset++);
-    const locations = parseVibrationLocationBitmask(locationBitmask);
+    const numberOfLocations = dataView.getUint8(offset++);
+    const locations: VibrationLocation[] = [];
+    for (let i = 0; i < numberOfLocations; i++) {
+      const location = VibrationLocations[dataView.getUint8(offset++)];
+      // (one this SDK doesn't know is skipped)
+      if (location) {
+        locations.push(location);
+      }
+    }
 
     const vibrationTypeEnum = dataView.getUint8(offset++);
     const vibrationType = VibrationTypes[vibrationTypeEnum];
@@ -500,7 +501,7 @@ export function parseVibrationConfigurations(dataView: DataView<ArrayBuffer>) {
     const finalOffset = offset + payload;
 
     _console.log({
-      locationBitmask,
+      numberOfLocations,
       locations,
       vibrationTypeEnum,
       vibrationType,
@@ -514,7 +515,12 @@ export function parseVibrationConfigurations(dataView: DataView<ArrayBuffer>) {
     );
 
     const parsedVibrationConfiguration = parseVibrationConfiguration(
-      new DataView(dataView.buffer.slice(offset, offset + payload)),
+      new DataView(
+        dataView.buffer.slice(
+          dataView.byteOffset + offset,
+          dataView.byteOffset + offset + payload,
+        ),
+      ),
       vibrationType,
     );
     parsedVibrationConfiguration.locations = locations;
@@ -532,18 +538,6 @@ function parseVibrationLocations(dataView: DataView<ArrayBuffer>) {
     .map((index) => VibrationLocations[index])
     .filter(Boolean);
   return vibrationLocations;
-}
-function parseVibrationLocationBitmask(bitmask: number) {
-  _console.log("parseVibrationLocationBitmask", { bitmask });
-  const bitIndices = getSetBitIndices(bitmask);
-  const parsedVibrationLocations = bitIndices.map(
-    (bitIndex) => VibrationLocations[bitIndex],
-  );
-  parsedVibrationLocations.forEach((location) =>
-    _console.assertEnumWithError(VibrationLocations, location),
-  );
-  _console.log({ bitIndices, parsedVibrationLocations });
-  return parsedVibrationLocations;
 }
 
 class VibrationManager {

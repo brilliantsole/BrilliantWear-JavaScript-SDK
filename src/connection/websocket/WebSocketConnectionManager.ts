@@ -34,6 +34,8 @@ const WebSocketMessageTypes = [
   "batteryLevel",
   "deviceInformation",
   "message",
+  // the OTA channel (see firmware-update-protocol.md): separate from the tx/rx messages in "message"
+  "ota",
 ] as const;
 type WebSocketMessageType = (typeof WebSocketMessageTypes)[number];
 
@@ -59,12 +61,10 @@ class WebSocketConnectionManager extends BaseConnectionManager {
 
   constructor(
     ipAddress: string = "192.168.4.1",
-    isSecure: boolean = false,
     bluetoothId?: string,
   ) {
     super();
     this.ipAddress = ipAddress;
-    this.isSecure = isSecure;
     this.mtu = this.defaultMtu;
     this.#bluetoothId = bluetoothId;
   }
@@ -120,24 +120,11 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     _console.log(`updated ipAddress to "${this.ipAddress}"`);
   }
 
-  // IS SECURE
-  #isSecure = false;
-  get isSecure() {
-    return this.#isSecure;
-  }
-  set isSecure(newIsSecure) {
-    this.assertIsNotConnected();
-    if (this.#isSecure == newIsSecure) {
-      _console.log(`redundant isSecure assignment ${newIsSecure}`);
-      return;
-    }
-    this.#isSecure = newIsSecure;
-    _console.log(`updated isSecure to "${this.isSecure}"`);
-  }
-
   // URL
+  // (devices only serve plain WebSockets: from a page served over https, Chrome allows it to local addresses - an IP
+  // address or a ".local" hostname - after asking for local network access; other browsers block it)
   get url() {
-    return `${this.isSecure ? "wss" : "ws"}://${this.ipAddress}/ws`;
+    return `ws://${this.ipAddress}/ws`;
   }
 
   // CONNECTION
@@ -191,6 +178,15 @@ class WebSocketConnectionManager extends BaseConnectionManager {
       return;
     }
     this.#sendWebSocketMessage({ type: "message", data });
+  }
+
+  // the device answers on the OTA channel if its firmware has one
+  get mayHaveOtaChannel() {
+    return true;
+  }
+  async sendOtaMessage(data: ArrayBuffer) {
+    await super.sendOtaMessage(data);
+    this.#sendWebSocketMessage({ type: "ota", data });
   }
 
   // WEBSOCKET MESSAGING
@@ -291,6 +287,9 @@ class WebSocketConnectionManager extends BaseConnectionManager {
         break;
       case "message":
         this.parseRxMessage(dataView);
+        break;
+      case "ota":
+        this.onMessageReceived?.("ota", dataView);
         break;
       default:
         _console.error(`uncaught messageType "${messageType}"`);

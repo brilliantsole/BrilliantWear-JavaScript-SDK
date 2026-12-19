@@ -1,5 +1,6 @@
 import Device, { SendMessagesCallback } from "../../Device.ts";
 import { createConsole } from "../../utils/Console.ts";
+import { parseTypeLengthValues } from "../../utils/ParseUtils.ts";
 import { isInBrowser, isInNode } from "../../utils/environment.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
@@ -12,12 +13,7 @@ import {
   OnParseFileCallback,
 } from "../../FileTransferManager.ts";
 
-/** NODE_START */
-import sharp from "sharp";
-import { spawn } from "child_process";
-import fs from "fs/promises";
-import os from "os";
-/** NODE_END */
+import { encodeCameraRecording } from "#platform/camera";
 
 const _console = createConsole("CameraManager", { log: false });
 
@@ -30,6 +26,8 @@ export const CameraCommands = [
   "stop",
   "sleep",
   "wake",
+  /** every setting back to how it starts (the device replies with them all) */
+  "resetConfiguration",
 ] as const;
 export type CameraCommand = (typeof CameraCommands)[number];
 
@@ -52,25 +50,171 @@ export const CameraDataTypes = [
 ] as const;
 export type CameraDataType = (typeof CameraDataTypes)[number];
 
+// (on the wire, configuration and information are [type u8][length u8][value]..., unknown types are skipped, and either
+// can come in several messages, which are merged)
+/**
+ * The camera's settings. Except width, the values are the sensor's own (register or driver values, not standard units),
+ * so they differ between devices: see cameraConfigurationRanges for what this device takes
+ */
 export const CameraConfigurationTypes = [
-  "resolution",
-  "qualityFactor",
-  "shutter",
+  /** image width in pixels (the height follows from cameraInformation.aspectRatio) */
+  "width",
+  /** JPEG quality (imageFormat "jpeg"): higher is better quality and bigger files */
+  "quality",
+  /** manual exposure (setting it turns autoExposure off) */
+  "exposure",
+  /** manual sensor gain (setting it turns autoGain off) */
   "gain",
+  /** white balance (setting one turns autoWhiteBalance off) */
   "redGain",
   "greenGain",
   "blueGain",
-  "autoWhiteBalanceEnabled",
-  "autoGainEnabled",
-  "exposure",
-  "autoExposureEnabled",
+  "autoWhiteBalance",
+  "autoGain",
+  "autoExposure",
+  /** brighter or darker auto exposure (when autoExposure is on) */
   "autoExposureLevel",
   "brightness",
   "saturation",
   "contrast",
   "sharpness",
+  "horizontalMirror",
+  "verticalFlip",
+  /** fixed white balance for the light ("auto" turns autoWhiteBalance on, the others turn it off) */
+  "whiteBalancePreset",
+  /** the most autoGain (or the Frame's autoExposure) can raise the gain to - lower means less noise in the dark */
+  "maxGain",
+  /** what autoExposure measures: a spot in the middle, the middle weighted more, or the whole picture */
+  "metering",
+  /** 1 is the whole view - more crops into the middle (the most depends on the width: see cameraConfigurationRanges) */
+  "zoom",
+  /** moves the zoomed view: -1 left, 1 right */
+  "pan",
+  /** moves the zoomed view: -1 down, 1 up */
+  "tilt",
+  /** what a picture is encoded as (see cameraConfigurationOptions.imageFormat for this device's - only "jpeg" for now) */
+  "imageFormat",
 ] as const;
 export type CameraConfigurationType = (typeof CameraConfigurationTypes)[number];
+
+/** on/off settings (booleans) - the rest are numbers */
+export const CameraConfigurationBooleanTypes = [
+  "autoWhiteBalance",
+  "autoGain",
+  "autoExposure",
+  "horizontalMirror",
+  "verticalFlip",
+] as const satisfies readonly CameraConfigurationType[];
+export type CameraConfigurationBooleanType =
+  (typeof CameraConfigurationBooleanTypes)[number];
+
+export const CameraWhiteBalancePresets = [
+  "auto",
+  "sunny",
+  "cloudy",
+  "office",
+  "home",
+] as const;
+export type CameraWhiteBalancePreset =
+  (typeof CameraWhiteBalancePresets)[number];
+export const CameraMeteringModes = [
+  "spot",
+  "centerWeighted",
+  "average",
+] as const;
+export type CameraMeteringMode = (typeof CameraMeteringModes)[number];
+export const CameraImageFormats = ["jpeg"] as const;
+export type CameraImageFormat = (typeof CameraImageFormats)[number];
+/** each image format's MIME type (a picture's blob type) */
+export const CameraImageMimeTypes: { [format in CameraImageFormat]: string } = {
+  jpeg: "image/jpeg",
+};
+/** settings that are one of a list of names (see cameraConfigurationOptions for the ones this device has) */
+export const CameraConfigurationOptions = {
+  whiteBalancePreset: CameraWhiteBalancePresets,
+  metering: CameraMeteringModes,
+  imageFormat: CameraImageFormats,
+} as const;
+export type CameraConfigurationOptionType =
+  keyof typeof CameraConfigurationOptions;
+export const CameraConfigurationOptionTypes = Object.keys(
+  CameraConfigurationOptions,
+) as CameraConfigurationOptionType[];
+const isOptionType = (
+  type: CameraConfigurationType,
+): type is CameraConfigurationOptionType => type in CameraConfigurationOptions;
+
+export type CameraConfigurationNumberType = Exclude<
+  CameraConfigurationType,
+  CameraConfigurationBooleanType | CameraConfigurationOptionType
+>;
+/** settings that are normalized from -1 to 1 (0 in the middle of their range) - the other number settings, except width, go from 0 to 1 */
+export const CameraConfigurationCenteredTypes = [
+  "autoExposureLevel",
+  "brightness",
+  "saturation",
+  "contrast",
+  "sharpness",
+  "pan",
+  "tilt",
+] as const satisfies readonly CameraConfigurationNumberType[];
+export type CameraConfigurationCenteredType =
+  (typeof CameraConfigurationCenteredTypes)[number];
+const isCenteredType = (type: CameraConfigurationType) =>
+  (CameraConfigurationCenteredTypes as readonly string[]).includes(type);
+
+/** the automatic mode a manual setting turns off (the first one the device has - the Frame's autoExposure also sets gain) */
+const AutoModes: {
+  [type in CameraConfigurationType]?: CameraConfigurationBooleanType[];
+} = {
+  exposure: ["autoExposure"],
+  gain: ["autoGain", "autoExposure"],
+  redGain: ["autoWhiteBalance"],
+  greenGain: ["autoWhiteBalance"],
+  blueGain: ["autoWhiteBalance"],
+};
+const isBooleanType = (
+  type: CameraConfigurationType,
+): type is CameraConfigurationBooleanType =>
+  (CameraConfigurationBooleanTypes as readonly string[]).includes(type);
+// (signed on the wire)
+const SignedCameraConfigurationTypes: readonly CameraConfigurationType[] = [
+  "autoExposureLevel",
+  "brightness",
+  "saturation",
+  "contrast",
+  "sharpness",
+  "pan",
+  "tilt",
+];
+// (on the wire as whole numbers: zoom in hundredths, pan and tilt in thousandths)
+const WireScales: { [type in CameraConfigurationType]?: number } = {
+  zoom: 100,
+  pan: 1000,
+  tilt: 1000,
+};
+const fromWire = (type: CameraConfigurationType, value: number) =>
+  value / (WireScales[type] ?? 1);
+const toWire = (type: CameraConfigurationType, value: number) =>
+  Math.round(value * (WireScales[type] ?? 1));
+
+export const CameraInformationTypes = [
+  /** [width u16][height u16] */
+  "aspectRatio",
+  /** [type u8][min i16][max i16][step u16] (one entry per setting) */
+  "range",
+  /** [type u8][value i16]... the only values a setting takes (one entry per setting) */
+  "values",
+  /** [u8] whether the focus command is available */
+  "focus",
+  /** [u8] whether the focus command takes a point ([x u16][y u16] in thousandths of the image, from its top-left) */
+  "focusPoint",
+  /** [u8] whether the sleep and wake commands are available */
+  "sleep",
+  /** [u8] whether the resetConfiguration command is available */
+  "resetConfiguration",
+] as const;
+export type CameraInformationType = (typeof CameraInformationTypes)[number];
 
 export const CameraMessageTypes = [
   "cameraStatus",
@@ -78,23 +222,63 @@ export const CameraMessageTypes = [
   "getCameraConfiguration",
   "setCameraConfiguration",
   "cameraData",
+  "getCameraInformation",
 ] as const;
 export type CameraMessageType = (typeof CameraMessageTypes)[number];
 
 export type CameraConfiguration = {
-  [cameraConfigurationType in CameraConfigurationType]?: number;
+  [type in CameraConfigurationNumberType]?: number;
+} & {
+  [type in CameraConfigurationBooleanType]?: boolean;
+} & {
+  whiteBalancePreset?: CameraWhiteBalancePreset;
+  metering?: CameraMeteringMode;
+  imageFormat?: CameraImageFormat;
 };
-export type CameraConfigurationRanges = {
-  [cameraConfigurationType in CameraConfigurationType]: {
-    min: number;
-    max: number;
-  };
+export type CameraConfigurationOptionsOnDevice = {
+  whiteBalancePreset?: CameraWhiteBalancePreset[];
+  metering?: CameraMeteringMode[];
+  imageFormat?: CameraImageFormat[];
 };
 
-export const RequiredCameraMessageTypes: CameraMessageType[] = [
-  "getCameraConfiguration",
-  "cameraStatus",
-] as const;
+/** the values a number setting takes on this device */
+export type CameraConfigurationRange = {
+  min: number;
+  max: number;
+  /** values are min + a multiple of step (if there's no values list) */
+  step: number;
+  /** the only values it takes, if it's a list */
+  values?: number[];
+};
+export type CameraConfigurationRanges = {
+  [type in CameraConfigurationNumberType]?: CameraConfigurationRange;
+};
+
+/** what the device's camera can do (anything it doesn't say is left out) */
+export type CameraInformation = {
+  /** width:height of its images (e.g. 4:3, or 1:1 for square) */
+  aspectRatio?: { width: number; height: number };
+  ranges: CameraConfigurationRanges;
+  /** the names each list setting (whiteBalancePreset, metering, imageFormat) takes on this device */
+  options: CameraConfigurationOptionsOnDevice;
+  /**
+   * whether focusCamera() is available: it moves the lens on autofocus cameras, and settles exposure and white balance
+   * on the Frame
+   */
+  focus?: boolean;
+  /** whether focusCamera() can focus on a point of the image (autofocus cameras that can choose where to focus) */
+  focusPoint?: boolean;
+  /** whether sleepCamera() and wakeCamera() are available (some boards can't power their camera down) */
+  sleep?: boolean;
+  /** whether resetCameraConfiguration() is available */
+  resetConfiguration?: boolean;
+};
+
+/** a point of the image, as it's seen (after zoom, pan, tilt, mirror and flip): x and y from 0 to 1, from the top-left */
+export interface CameraFocusPoint {
+  x: number;
+  y: number;
+}
 
 export const CameraEventTypes = [
   ...CameraMessageTypes,
@@ -130,6 +314,8 @@ export interface CameraImage {
   timestamp: number;
   latency: number;
   isFile?: boolean;
+  /** the camera's configuration when the picture was taken */
+  cameraConfiguration: CameraConfiguration;
 }
 /**
  * A streamed picture that stopped arriving before it was complete. No (corrupt) image is built for it; with
@@ -162,6 +348,7 @@ export interface CameraEventMessages {
     previousCameraStatus: CameraStatus;
   };
   getCameraConfiguration: { cameraConfiguration: CameraConfiguration };
+  getCameraInformation: { cameraInformation: CameraInformation };
   cameraImageProgress: { progress: number; type: CameraDataType };
   cameraImage: CameraImage;
   cameraImageIncomplete: CameraImageIncomplete;
@@ -170,7 +357,8 @@ export interface CameraEventMessages {
   };
   cameraRecording: {
     imageFrames: CameraImageFrame[];
-    configuration: CameraConfiguration;
+    /** the camera's configuration for the recording's first frame (each frame has its own, if it changed while recording) */
+    cameraConfiguration: CameraConfiguration;
     blob: Blob;
     url: string;
     _url?: string;
@@ -217,14 +405,6 @@ class CameraManager {
     return this.eventDispatcher.waitForEvent;
   }
 
-  requestRequiredInformation(sendImmediately?: boolean) {
-    _console.log("requesting required camera information");
-    const messages = RequiredCameraMessageTypes.map((messageType) => ({
-      type: messageType,
-    }));
-    this.sendMessages(messages, sendImmediately);
-  }
-
   // CAMERA STATUS
   #cameraStatus!: CameraStatus;
   get cameraStatus() {
@@ -236,6 +416,7 @@ class CameraManager {
     this.#updateCameraStatus(newCameraStatus);
   }
   #latestTakingPictureTimestamp = 0;
+  #latestTakingPictureConfiguration?: CameraConfiguration;
   #updateCameraStatus(newCameraStatus: CameraStatus) {
     _console.assertEnumWithError(CameraStatuses, newCameraStatus);
     if (newCameraStatus == this.#cameraStatus) {
@@ -252,6 +433,8 @@ class CameraManager {
 
     if (this.cameraStatus == "takingPicture") {
       this.#latestTakingPictureTimestamp = Date.now();
+      // (the device applies new settings between pictures, so this is how this picture is taken)
+      this.#latestTakingPictureConfiguration = { ...this.#cameraConfiguration };
     }
 
     if (
@@ -265,7 +448,11 @@ class CameraManager {
   }
 
   // CAMERA COMMAND
-  async #sendCameraCommand(command: CameraCommand, sendImmediately?: boolean) {
+  async #sendCameraCommand(
+    command: CameraCommand,
+    sendImmediately?: boolean,
+    commandData?: number[],
+  ) {
     _console.assertEnumWithError(CameraCommands, command);
     _console.log(`sending camera command "${command}"`);
 
@@ -276,7 +463,10 @@ class CameraManager {
       [
         {
           type: "cameraCommand",
-          data: enumToArrayBuffer(CameraCommands, command),
+          data: Uint8Array.from([
+            CameraCommands.indexOf(command),
+            ...(commandData ?? []),
+          ]).buffer,
         },
       ],
       sendImmediately,
@@ -302,9 +492,39 @@ class CameraManager {
       `camera is not awake - currently ${this.#cameraStatus}`,
     );
   }
-  async focus(sendImmediately?: boolean) {
+  /**
+   * Focuses the camera (if cameraInformation.focus says it can - else it throws): the status goes to "focusing", then back
+   * to "idle", when this resolves - so a picture can be taken next. Autofocus cameras move the lens; the Frame settles its
+   * exposure and white balance
+   */
+  async focus(point?: CameraFocusPoint, sendImmediately?: boolean) {
     this.#assertIsAwake();
-    await this.#sendCameraCommand("focus", sendImmediately);
+    _console.assertWithError(
+      this.#cameraInformation.focus != false,
+      "this camera can't focus (cameraInformation.focus is false)",
+    );
+    let commandData: number[] | undefined;
+    if (point) {
+      _console.assertWithError(
+        this.#cameraInformation.focusPoint,
+        "this camera can't focus on a point (cameraInformation.focusPoint isn't true) - call focusCamera() without one",
+      );
+      const { x, y } = point;
+      _console.assertWithError(
+        [x, y].every((value) => typeof value == "number" && Number.isFinite(value)),
+        `focus point x and y must be numbers from 0 to 1 (got ${x}, ${y})`,
+      );
+      // (thousandths, clamped to the image)
+      const toWire = (value: number) =>
+        Math.round(Math.min(1, Math.max(0, value)) * 1000);
+      const wireX = toWire(x);
+      const wireY = toWire(y);
+      commandData = [wireX & 0xff, wireX >> 8, wireY & 0xff, wireY >> 8];
+    }
+    await this.#sendCameraCommand("focus", sendImmediately, commandData);
+    while (this.#cameraStatus == "focusing") {
+      await this.waitForEvent("cameraStatus");
+    }
   }
   async takePicture(sendImmediately?: boolean) {
     this.#assertIsAwake();
@@ -315,11 +535,45 @@ class CameraManager {
     this.#assertIsAwake();
     await this.#sendCameraCommand("stop", sendImmediately);
   }
+  /**
+   * Puts every setting back to how it starts (the device's defaults), and resolves with the configuration. The camera
+   * must be idle (not taking a picture, focusing or asleep)
+   */
+  async resetConfiguration(sendImmediately?: boolean) {
+    _console.assertWithError(
+      this.#cameraInformation.resetConfiguration,
+      "this camera can't reset its configuration (cameraInformation.resetConfiguration isn't true)",
+    );
+    _console.assertWithError(
+      this.#cameraStatus == "idle",
+      `camera must be idle to reset its configuration - currently ${this.#cameraStatus}`,
+    );
+    const promise = this.waitForEvent("getCameraConfiguration");
+    this.sendMessages(
+      [
+        {
+          type: "cameraCommand",
+          data: enumToArrayBuffer(CameraCommands, "resetConfiguration"),
+        },
+      ],
+      sendImmediately,
+    );
+    await promise;
+    return this.#cameraConfiguration;
+  }
+  #assertCanSleep() {
+    _console.assertWithError(
+      this.#cameraInformation.sleep,
+      "this camera can't sleep (cameraInformation.sleep isn't true)",
+    );
+  }
   async sleep(sendImmediately?: boolean) {
+    this.#assertCanSleep();
     this.#assertIsAwake();
     await this.#sendCameraCommand("sleep", sendImmediately);
   }
   async wake(sendImmediately?: boolean) {
+    this.#assertCanSleep();
     this.#assertIsAsleep();
     await this.#sendCameraCommand("wake", sendImmediately);
   }
@@ -546,7 +800,13 @@ class CameraManager {
     _console.log({ imageData });
     this.#didBuildImage = true;
 
-    const blob = new Blob([imageData], { type: "image/jpeg" });
+    const cameraConfiguration = this.#latestTakingPictureConfiguration ?? {
+      ...this.#cameraConfiguration,
+    };
+    // (devices without the setting send JPEG)
+    const blob = new Blob([imageData], {
+      type: CameraImageMimeTypes[cameraConfiguration.imageFormat ?? "jpeg"],
+    });
     _console.log("created blob", blob);
 
     const cameraImage: CameraImage = {
@@ -561,6 +821,7 @@ class CameraManager {
       latency: now - timestamp,
       arrayBuffer: imageData,
       isFile,
+      cameraConfiguration,
     };
 
     this.#latestCameraImage = cameraImage;
@@ -626,100 +887,341 @@ class CameraManager {
     return this.#availableCameraConfigurationTypes;
   }
 
-  #cameraConfigurationRanges: CameraConfigurationRanges = {
-    resolution: { min: 96, max: 2560 },
-    qualityFactor: { min: 0, max: 100 },
-
-    shutter: { min: 4, max: 16383 },
-    gain: { min: 0, max: 248 },
-    redGain: { min: 0, max: 2047 },
-    greenGain: { min: 0, max: 2047 },
-    blueGain: { min: 0, max: 2047 },
-
-    autoWhiteBalanceEnabled: { min: 0, max: 1 },
-    autoGainEnabled: { min: 0, max: 1 },
-
-    exposure: { min: 0, max: 1200 },
-    autoExposureEnabled: { min: 0, max: 1 },
-    autoExposureLevel: { min: -4, max: 4 },
-
-    brightness: { min: -3, max: 3 },
-    saturation: { min: -4, max: 4 },
-    contrast: { min: -3, max: 3 },
-    sharpness: { min: -3, max: 3 },
-  };
+  // INFORMATION
+  #cameraInformation: CameraInformation = { ranges: {}, options: {} };
+  /** what the camera can do: aspectRatio and ranges */
+  get cameraInformation() {
+    return this.#cameraInformation;
+  }
+  /** the values each number setting takes on this device (from cameraInformation) */
   get cameraConfigurationRanges() {
-    return this.#cameraConfigurationRanges;
+    return this.#cameraInformation.ranges;
+  }
+  /** the names each list setting (whiteBalancePreset, metering, imageFormat) takes on this device (from cameraInformation) */
+  get cameraConfigurationOptions() {
+    return this.#cameraInformation.options;
+  }
+  /** the image height for the current width (if the device says its aspect ratio) */
+  get height() {
+    const width = this.#cameraConfiguration.width;
+    const aspectRatio = this.#cameraInformation.aspectRatio;
+    if (width == undefined || !aspectRatio) {
+      return undefined;
+    }
+    return Math.round((width * aspectRatio.height) / aspectRatio.width);
+  }
+  /**
+   * the closest value this device takes for a number setting (in its range, on its step, or from its list) - e.g. to
+   * ask for about 720 wide on any device. The value as is if the device doesn't say its range
+   */
+  getClosestCameraConfigurationValue(
+    type: CameraConfigurationNumberType,
+    value: number,
+  ) {
+    const range = this.#cameraInformation.ranges[type];
+    if (!range) {
+      return value;
+    }
+    if (range.values) {
+      return range.values.reduce((closest, candidate) =>
+        Math.abs(candidate - value) < Math.abs(closest - value)
+          ? candidate
+          : closest,
+      );
+    }
+    const clamped = Math.min(Math.max(value, range.min), range.max);
+    let stepped =
+      range.min + Math.round((clamped - range.min) / range.step) * range.step;
+    // (a step past max goes back one)
+    if (stepped > range.max) {
+      stepped -= range.step;
+    }
+    // (no floating point leftovers for fractional steps, e.g. zoom's 0.01)
+    return Number(stepped.toFixed(6));
+  }
+  // NORMALIZED
+  /** a setting's value from 0 to 1 (or -1 to 1 for the centered ones) across this device's range - width stays in pixels */
+  #normalize(type: CameraConfigurationNumberType, value: number) {
+    const range = this.#cameraInformation.ranges[type];
+    if (type == "width" || !range) {
+      return type == "width" ? value : undefined;
+    }
+    const span = range.max - range.min;
+    if (span == 0) {
+      return 0;
+    }
+    const normalized = (value - range.min) / span;
+    return isCenteredType(type) ? normalized * 2 - 1 : normalized;
+  }
+  #denormalize(type: CameraConfigurationNumberType, value: number) {
+    if (type == "width") {
+      return value;
+    }
+    const range = this.#cameraInformation.ranges[type];
+    _console.assertWithError(
+      range,
+      `the device doesn't say the range of camera ${type}, so it can't be normalized`,
+    );
+    const min = isCenteredType(type) ? -1 : 0;
+    const clamped = Math.min(Math.max(value, min), 1);
+    const normalized = isCenteredType(type) ? (clamped + 1) / 2 : clamped;
+    return range!.min + normalized * (range!.max - range!.min);
+  }
+  /**
+   * cameraConfiguration with each number setting from 0 to 1 across this device's range (-1 to 1, 0 in the middle, for
+   * brightness, contrast, saturation, sharpness and autoExposureLevel) - so the same code works on any device. width stays
+   * in pixels, and the on/off settings stay booleans. A setting the device doesn't give a range for is left out
+   */
+  get normalizedCameraConfiguration() {
+    const normalizedCameraConfiguration: CameraConfiguration = {};
+    (
+      Object.keys(this.#cameraConfiguration) as CameraConfigurationType[]
+    ).forEach((type) => {
+      const value = this.#cameraConfiguration[type];
+      if (isBooleanType(type) || isOptionType(type)) {
+        // @ts-expect-error
+        normalizedCameraConfiguration[type] = value;
+        return;
+      }
+      const normalized = this.#normalize(type, value as number);
+      if (normalized != undefined) {
+        normalizedCameraConfiguration[type] = normalized;
+      }
+    });
+    return normalizedCameraConfiguration;
+  }
+  /**
+   * setCameraConfiguration with normalized values (see normalizedCameraConfiguration), resolving with the normalized
+   * configuration the device applied (values are snapped to the device's steps, so they can differ a little)
+   */
+  async setNormalizedCameraConfiguration(
+    newNormalizedCameraConfiguration: CameraConfiguration,
+    sendImmediately?: boolean,
+  ) {
+    const cameraConfiguration: CameraConfiguration = {};
+    (
+      Object.keys(newNormalizedCameraConfiguration) as CameraConfigurationType[]
+    ).forEach((type) => {
+      const value = newNormalizedCameraConfiguration[type];
+      if (isBooleanType(type) || isOptionType(type)) {
+        // @ts-expect-error
+        cameraConfiguration[type] = value;
+        return;
+      }
+      _console.assertWithError(
+        typeof value == "number" && Number.isFinite(value),
+        `camera ${type} must be a number (got ${value})`,
+      );
+      cameraConfiguration[type] = this.#denormalize(type, value as number);
+    });
+    await this.setCameraConfiguration(cameraConfiguration, sendImmediately);
+    return this.normalizedCameraConfiguration;
+  }
+
+  #parseCameraInformation(dataView: DataView<ArrayBuffer>) {
+    // (merged: the information can come in several messages)
+    const cameraInformation = this.#cameraInformation;
+    parseTypeLengthValues(dataView, CameraInformationTypes, (type, value) => {
+      switch (type) {
+        case "aspectRatio":
+          if (value.byteLength == 4) {
+            cameraInformation.aspectRatio = {
+              width: value.getUint16(0, true),
+              height: value.getUint16(2, true),
+            };
+          }
+          break;
+        case "range":
+          {
+            if (value.byteLength != 7) {
+              break;
+            }
+            const configurationType =
+              CameraConfigurationTypes[value.getUint8(0)];
+            if (
+              !configurationType ||
+              isBooleanType(configurationType) ||
+              isOptionType(configurationType)
+            ) {
+              break;
+            }
+            cameraInformation.ranges[configurationType] = {
+              min: fromWire(configurationType, value.getInt16(1, true)),
+              max: fromWire(configurationType, value.getInt16(3, true)),
+              step: fromWire(configurationType, value.getUint16(5, true) || 1),
+            };
+          }
+          break;
+        case "focus":
+          if (value.byteLength == 1) {
+            cameraInformation.focus = value.getUint8(0) != 0;
+          }
+          break;
+        case "focusPoint":
+          if (value.byteLength == 1) {
+            cameraInformation.focusPoint = value.getUint8(0) != 0;
+          }
+          break;
+        case "sleep":
+          if (value.byteLength == 1) {
+            cameraInformation.sleep = value.getUint8(0) != 0;
+          }
+          break;
+        case "resetConfiguration":
+          if (value.byteLength == 1) {
+            cameraInformation.resetConfiguration = value.getUint8(0) != 0;
+          }
+          break;
+        case "values":
+          {
+            if (value.byteLength < 3) {
+              break;
+            }
+            const configurationType =
+              CameraConfigurationTypes[value.getUint8(0)];
+            if (!configurationType || isBooleanType(configurationType)) {
+              break;
+            }
+            if (isOptionType(configurationType)) {
+              const names = CameraConfigurationOptions[configurationType];
+              const options: string[] = [];
+              for (let i = 1; i + 2 <= value.byteLength; i += 2) {
+                const name = names[value.getInt16(i, true)];
+                if (name) {
+                  options.push(name);
+                }
+              }
+              // @ts-expect-error
+              cameraInformation.options[configurationType] = options;
+              break;
+            }
+            const values: number[] = [];
+            for (let i = 1; i + 2 <= value.byteLength; i += 2) {
+              values.push(fromWire(configurationType, value.getInt16(i, true)));
+            }
+            values.sort((a, b) => a - b);
+            cameraInformation.ranges[configurationType] = {
+              min: values[0],
+              max: values[values.length - 1],
+              step: 1,
+              values,
+            };
+          }
+          break;
+      }
+    });
+    _console.log({ cameraInformation });
+    this.#dispatchEvent("getCameraInformation", { cameraInformation });
   }
 
   #parseCameraConfiguration(dataView: DataView<ArrayBuffer>) {
     const parsedCameraConfiguration: CameraConfiguration = {};
 
-    let byteOffset = 0;
-    const size = 2;
-    while (byteOffset < dataView.byteLength) {
-      const cameraConfigurationTypeIndex = dataView.getUint8(byteOffset++);
-      const cameraConfigurationType =
-        CameraConfigurationTypes[cameraConfigurationTypeIndex];
-      _console.assertWithError(
-        cameraConfigurationType,
-        `invalid cameraConfigurationTypeIndex ${cameraConfigurationTypeIndex}`,
-      );
-
-      _console.log({ cameraConfigurationType });
-
-      let value: number | undefined;
-      switch (cameraConfigurationType) {
-        // FILL
-        case "autoExposureLevel":
-        case "brightness":
-        case "saturation":
-        case "contrast":
-        case "sharpness":
-          value = dataView.getInt16(byteOffset, true);
-          break;
-        default:
-          value = dataView.getUint16(byteOffset, true);
-          break;
+    parseTypeLengthValues(dataView, CameraConfigurationTypes, (type, value) => {
+      if (isBooleanType(type)) {
+        if (value.byteLength == 1) {
+          parsedCameraConfiguration[type] = value.getUint8(0) != 0;
+        }
+      } else if (isOptionType(type)) {
+        const name = CameraConfigurationOptions[type][value.getUint8(0)];
+        if (value.byteLength == 1 && name) {
+          // @ts-expect-error
+          parsedCameraConfiguration[type] = name;
+        }
+      } else if (value.byteLength == 2) {
+        parsedCameraConfiguration[type] = fromWire(
+          type,
+          SignedCameraConfigurationTypes.includes(type)
+            ? value.getInt16(0, true)
+            : value.getUint16(0, true),
+        );
       }
-
-      _console.log({ [cameraConfigurationType]: value });
-      _console.assertTypeWithError(value, "number");
-      parsedCameraConfiguration[cameraConfigurationType] = value;
-      byteOffset += size;
-    }
+    });
 
     _console.log({ parsedCameraConfiguration });
+    // (merged: a configuration can come in several messages, and a "set" reply only has what was set)
+    Object.assign(this.#cameraConfiguration, parsedCameraConfiguration);
     this.#availableCameraConfigurationTypes = Object.keys(
-      parsedCameraConfiguration,
+      this.#cameraConfiguration,
     ) as CameraConfigurationType[];
-    this.#cameraConfiguration = parsedCameraConfiguration;
     this.#dispatchEvent("getCameraConfiguration", {
       cameraConfiguration: this.#cameraConfiguration,
     });
   }
 
-  #isCameraConfigurationRedundant(cameraConfiguration: CameraConfiguration) {
-    let cameraConfigurationTypes = Object.keys(
-      cameraConfiguration,
-    ) as CameraConfigurationType[];
-    return cameraConfigurationTypes.every((cameraConfigurationType) => {
-      return (
-        this.cameraConfiguration[cameraConfigurationType] ==
-        cameraConfiguration[cameraConfigurationType]
-      );
-    });
-  }
+  /**
+   * Changes some of the camera's settings, and resolves with the camera's configuration once the device has applied them.
+   * - numbers are snapped to the closest value the device takes (see cameraConfigurationRanges)
+   * - setting exposure, gain or a white balance gain turns its automatic mode off (unless it's set in the same call)
+   * - throws for a setting the device doesn't have, or a value of the wrong type
+   */
   async setCameraConfiguration(
     newCameraConfiguration: CameraConfiguration,
     sendImmediately?: boolean,
   ) {
     _console.log({ newCameraConfiguration });
-    if (this.#isCameraConfigurationRedundant(newCameraConfiguration)) {
+    const cameraConfiguration: CameraConfiguration = {};
+    (Object.keys(newCameraConfiguration) as CameraConfigurationType[]).forEach(
+      (type) => {
+        this.#assertAvailableCameraConfigurationType(type);
+        const value = newCameraConfiguration[type];
+        if (isBooleanType(type)) {
+          _console.assertTypeWithError(value, "boolean");
+          cameraConfiguration[type] = value as boolean;
+          return;
+        }
+        if (isOptionType(type)) {
+          const options: readonly string[] =
+            this.#cameraInformation.options[type] ??
+            CameraConfigurationOptions[type];
+          _console.assertWithError(
+            options.includes(value as string),
+            `camera ${type} must be one of ${options.join(", ")} (got ${value})`,
+          );
+          // @ts-expect-error
+          cameraConfiguration[type] = value;
+          return;
+        }
+        _console.assertWithError(
+          typeof value == "number" && Number.isFinite(value),
+          `camera ${type} must be a number (got ${value})`,
+        );
+        const closest = this.getClosestCameraConfigurationValue(
+          type,
+          value as number,
+        );
+        if (closest != value) {
+          _console.log(`camera ${type} ${value} -> ${closest}`);
+        }
+        cameraConfiguration[type] = closest;
+
+        const autoMode = AutoModes[type]?.find(
+          (autoMode) => autoMode in this.#cameraConfiguration,
+        );
+        if (
+          autoMode &&
+          !(autoMode in newCameraConfiguration) &&
+          this.#cameraConfiguration[autoMode] == true
+        ) {
+          cameraConfiguration[autoMode] = false;
+        }
+      },
+    );
+
+    // (only what changes)
+    (Object.keys(cameraConfiguration) as CameraConfigurationType[]).forEach(
+      (type) => {
+        if (this.#cameraConfiguration[type] == cameraConfiguration[type]) {
+          delete cameraConfiguration[type];
+        }
+      },
+    );
+    if (Object.keys(cameraConfiguration).length == 0) {
       _console.log("redundant camera configuration");
-      return;
+      return this.#cameraConfiguration;
     }
-    const setCameraConfigurationData = this.#createData(newCameraConfiguration);
+
+    const setCameraConfigurationData = this.#createData(cameraConfiguration);
     _console.log({ setCameraConfigurationData });
 
     const promise = this.waitForEvent("getCameraConfiguration");
@@ -733,6 +1235,18 @@ class CameraManager {
       sendImmediately,
     );
     await promise;
+
+    // (the device may still adjust a value - e.g. a width the sensor can't do exactly - or not apply it)
+    (Object.keys(cameraConfiguration) as CameraConfigurationType[]).forEach(
+      (type) => {
+        const sent = cameraConfiguration[type];
+        const actual = this.#cameraConfiguration[type];
+        if (sent != actual) {
+          _console.warn(`camera ${type} is ${actual} (asked for ${sent})`);
+        }
+      },
+    );
+    return this.#cameraConfiguration;
   }
 
   #assertAvailableCameraConfigurationType(
@@ -771,39 +1285,101 @@ class CameraManager {
     );
   }
 
-  #createData(cameraConfiguration: CameraConfiguration) {
-    let cameraConfigurationTypes = Object.keys(
-      cameraConfiguration,
-    ) as CameraConfigurationType[];
-    cameraConfigurationTypes = cameraConfigurationTypes.filter(
-      (cameraConfigurationType) =>
-        this.#assertAvailableCameraConfigurationType(cameraConfigurationType),
-    );
-
-    const dataView = new DataView(
-      new ArrayBuffer(cameraConfigurationTypes.length * 3),
-    );
-    cameraConfigurationTypes.forEach((cameraConfigurationType, index) => {
-      CameraManager.AssertValidCameraConfigurationType(cameraConfigurationType);
-      const cameraConfigurationTypeEnum = CameraConfigurationTypes.indexOf(
-        cameraConfigurationType,
-      );
-      dataView.setUint8(index * 3, cameraConfigurationTypeEnum);
-
-      const value = cameraConfiguration[cameraConfigurationType]!;
-      //this.#assertValidCameraConfigurationValue(cameraConfigurationType, value);
-      const offset = index * 3 + 1;
-      switch (cameraConfigurationType) {
-        // FILL
-        case "autoExposureLevel":
-          dataView.setInt16(offset, value, true);
-          break;
-        default:
-          dataView.setUint16(offset, value, true);
-          break;
+  /** the whole current configuration as one "getCameraConfiguration" message (e.g. for a server's new client) */
+  serializeCameraConfiguration() {
+    return this.#createData(this.#cameraConfiguration);
+  }
+  /** the whole camera information as one "getCameraInformation" message (e.g. for a server's new client) */
+  serializeCameraInformation() {
+    const {
+      aspectRatio,
+      ranges,
+      options,
+      focus,
+      focusPoint,
+      sleep,
+      resetConfiguration,
+    } = this.#cameraInformation;
+    const bytes: number[] = [];
+    const add = (
+      type: (typeof CameraInformationTypes)[number],
+      value: number[],
+    ) => bytes.push(CameraInformationTypes.indexOf(type), value.length, ...value);
+    const u16 = (value: number) => [value & 0xff, (value >> 8) & 0xff];
+    if (aspectRatio) {
+      add("aspectRatio", [...u16(aspectRatio.width), ...u16(aspectRatio.height)]);
+    }
+    (Object.keys(ranges ?? {}) as CameraConfigurationType[]).forEach((type) => {
+      const range = ranges[type as keyof typeof ranges]!;
+      const typeEnum = CameraConfigurationTypes.indexOf(type);
+      if (range.values) {
+        add("values", [
+          typeEnum,
+          ...range.values.flatMap((value) => u16(toWire(type, value))),
+        ]);
+      } else {
+        add("range", [
+          typeEnum,
+          ...u16(toWire(type, range.min)),
+          ...u16(toWire(type, range.max)),
+          ...u16(toWire(type, range.step)),
+        ]);
       }
     });
-    _console.log({ sensorConfigurationData: dataView });
+    (Object.keys(options ?? {}) as CameraConfigurationType[]).forEach((type) => {
+      const names = CameraConfigurationOptions[
+        type as keyof typeof CameraConfigurationOptions
+      ] as readonly string[];
+      const values = (options[type as keyof typeof options] as string[]) ?? [];
+      add("values", [
+        CameraConfigurationTypes.indexOf(type),
+        ...values.flatMap((name) => u16(names.indexOf(name))),
+      ]);
+    });
+    if (focus != undefined) {
+      add("focus", [focus ? 1 : 0]);
+    }
+    if (focusPoint != undefined) {
+      add("focusPoint", [focusPoint ? 1 : 0]);
+    }
+    if (sleep != undefined) {
+      add("sleep", [sleep ? 1 : 0]);
+    }
+    if (resetConfiguration != undefined) {
+      add("resetConfiguration", [resetConfiguration ? 1 : 0]);
+    }
+    return new DataView(Uint8Array.from(bytes).buffer);
+  }
+
+  #createData(cameraConfiguration: CameraConfiguration) {
+    const cameraConfigurationTypes = Object.keys(
+      cameraConfiguration,
+    ) as CameraConfigurationType[];
+
+    const bytes: number[] = [];
+    cameraConfigurationTypes.forEach((cameraConfigurationType) => {
+      CameraManager.AssertValidCameraConfigurationType(cameraConfigurationType);
+      const value = cameraConfiguration[cameraConfigurationType];
+      bytes.push(CameraConfigurationTypes.indexOf(cameraConfigurationType));
+      if (isBooleanType(cameraConfigurationType)) {
+        bytes.push(1, value ? 1 : 0);
+      } else if (isOptionType(cameraConfigurationType)) {
+        bytes.push(
+          1,
+          (
+            CameraConfigurationOptions[
+              cameraConfigurationType
+            ] as readonly string[]
+          ).indexOf(value as string),
+        );
+      } else {
+        const number = toWire(cameraConfigurationType, value as number);
+        // (little-endian; negative numbers as two's complement)
+        bytes.push(2, number & 0xff, (number >> 8) & 0xff);
+      }
+    });
+    const dataView = new DataView(Uint8Array.from(bytes).buffer);
+    _console.log({ cameraConfigurationData: dataView });
     return dataView;
   }
 
@@ -953,8 +1529,8 @@ class CameraManager {
     try {
       if (isInBrowser) {
         blob = await this.#finishBrowserRecording();
-      } else if (isInNode && imageFrames.length > 0) {
-        blob = await this.#encodeNodeRecording(imageFrames);
+      } else if (encodeCameraRecording && imageFrames.length > 0) {
+        blob = await encodeCameraRecording(imageFrames);
       }
     } catch (error) {
       _console.error("camera recording failed", error);
@@ -963,7 +1539,7 @@ class CameraManager {
     if (blob && imageFrames.length > 0) {
       this.#dispatchEvent("cameraRecording", {
         imageFrames,
-        configuration: structuredClone(this.cameraConfiguration),
+        cameraConfiguration: imageFrames[0].cameraConfiguration,
         blob,
         get url() {
           if (!this._url) {
@@ -1001,103 +1577,6 @@ class CameraManager {
     this.#stopRecordingMedia();
     this.#recordingChunks = undefined;
     return blob;
-  }
-  /** Node: an mp4 made with ffmpeg (which has to be installed), each picture shown for as long as it was current */
-  async #encodeNodeRecording(imageFrames: CameraImageFrame[]) {
-    const metadata = await sharp(imageFrames[0].arrayBuffer).metadata();
-    const { width, height } = metadata;
-    const fps = 30;
-    const filename = `${os.tmpdir()}/camera-recording-${Date.now()}-${Math.random().toString(36).slice(2)}.mp4`;
-    const ffmpeg = spawn("ffmpeg", [
-      "-loglevel",
-      "error",
-      "-f",
-      "rawvideo",
-      "-pix_fmt",
-      "rgba",
-      "-s",
-      `${width}x${height}`,
-      "-r",
-      `${fps}`,
-      "-i",
-      "-",
-      "-c:v",
-      "libx264",
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      "-y",
-      filename,
-    ]);
-    let hasEnded = false;
-    const finished = new Promise<void>((resolve, reject) => {
-      ffmpeg.on("close", (code) => {
-        hasEnded = true;
-        if (code === 0) resolve();
-        else reject(new Error(`ffmpeg exited with ${code}`));
-      });
-      ffmpeg.on("error", (error) => {
-        // (eg ffmpeg isn't installed)
-        hasEnded = true;
-        reject(error);
-      });
-    });
-    // (awaited below, after the frames are written: this keeps an early failure from being an unhandled rejection)
-    finished.catch(() => {});
-    // (a write error, eg ffmpeg exited, is reported by "close"/"error" above)
-    ffmpeg.stdin.on("error", () => {});
-    const write = async (data: Buffer) => {
-      if (!ffmpeg.stdin.write(data)) {
-        // wait until ffmpeg has caught up, instead of queueing every frame in memory
-        await new Promise<void>((resolve) => {
-          const done = () => {
-            ffmpeg.stdin.off("drain", done);
-            ffmpeg.off("close", done);
-            ffmpeg.off("error", done);
-            resolve();
-          };
-          ffmpeg.stdin.once("drain", done);
-          ffmpeg.once("close", done);
-          ffmpeg.once("error", done);
-        });
-      }
-    };
-
-    try {
-      for (let i = 0; i < imageFrames.length; i++) {
-        if (hasEnded) {
-          break;
-        }
-        const imageFrame = imageFrames[i];
-        const rawRGBA = await sharp(imageFrame.arrayBuffer, {
-          failOn: "none",
-        })
-          .resize(width, height)
-          .ensureAlpha()
-          .raw()
-          .toBuffer();
-
-        // (the last picture is shown as long as the one before it)
-        const duration =
-          i == imageFrames.length - 1 && i > 0
-            ? imageFrames[i - 1].duration
-            : imageFrame.duration;
-        const frames = Math.max(
-          1,
-          Math.round(Math.max(0, duration) / (1000 / fps)),
-        );
-        for (let j = 0; j < frames && !hasEnded; j++) {
-          await write(rawRGBA);
-        }
-      }
-      ffmpeg.stdin.end();
-      await finished;
-      const videoData = await fs.readFile(filename);
-      return new Blob([videoData], { type: "video/mp4" });
-    } finally {
-      await fs.unlink(filename).catch(() => {});
-    }
   }
   toggleRecording(audioStream?: MediaStream) {
     if (this.isRecording) {
@@ -1137,6 +1616,9 @@ class CameraManager {
       case "setCameraConfiguration":
         this.#parseCameraConfiguration(dataView);
         break;
+      case "getCameraInformation":
+        this.#parseCameraInformation(dataView);
+        break;
       case "cameraData":
         this.#parseCameraData(dataView);
         break;
@@ -1151,6 +1633,8 @@ class CameraManager {
     // @ts-ignore
     this.#cameraStatus = undefined;
     this.#cameraConfiguration = {};
+    this.#cameraInformation = { ranges: {}, options: {} };
+    this.#latestTakingPictureConfiguration = undefined;
     this.#headerSize = 0;
     this.#headerData = undefined;
     this.#headerProgress = 0;

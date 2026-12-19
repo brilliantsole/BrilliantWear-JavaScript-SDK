@@ -2,7 +2,7 @@
   <head>
     <title>8thWall | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
     <script src="../utils/misc/cameraSelect.js"></script>
     <script src="../utils/misc/deviceMotion-patch.js"></script>
     <script src="../utils/misc/getUserMedia-patch.js"></script>
@@ -18,6 +18,14 @@
       data-screen-width="200"
       data-inner-width="200"
     ></script>
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/brilliantwear.module.js"
+        }
+      }
+    </script>
     <script type="module" src="./script.js"></script>
 
     <script>

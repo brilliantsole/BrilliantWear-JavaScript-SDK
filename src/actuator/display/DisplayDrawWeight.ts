@@ -12,7 +12,7 @@ import type { DisplayContextState } from "./DisplayContextState.ts";
  *
  * Shapes that the device draws as several pieces (connected segments, curves, wireframes) pay the setup per piece,
  * rotated shapes cover a bigger bounding box, and anything bigger than the device's working buffer is drawn in
- * several pieces. This is a general idea, not a measurement: tune DisplayCanvasHelper.simulatedLatency against a
+ * several pieces. This is a general idea, not a measurement: tune DisplayCanvas.simulatedLatency against a
  * real device.
  */
 
@@ -21,8 +21,11 @@ export type DisplayDrawWeightInput =
   | { type: "roundRect"; width: number; height: number }
   | { type: "ellipse"; width: number; height: number; isArc?: boolean }
   | { type: "polygon"; width: number; height: number; numberOfEdges: number }
-  /** connected or separate segments, each drawn as its own piece */
-  | { type: "segments"; lengths: number[] }
+  /**
+   * connected or separate segments, each drawn as its own piece (connected ones have round joints between them, so
+   * every piece but the ends costs like a round-capped one)
+   */
+  | { type: "segments"; lengths: number[]; isConnected?: boolean }
   /** bezier curves: flattened into segments (open) or filled as a polygon (closed) */
   | {
       type: "curves";
@@ -156,12 +159,18 @@ export function getDrawWeight(
     case "polygon":
       // every row of the shape is tested against every edge
       return piece(input.width, input.height, 1 + 0.08 * input.numberOfEdges);
-    case "segments":
+    case "segments": {
+      const pieceState: DisplayContextState =
+        input.isConnected && input.lengths.length > 1
+          ? { ...state, segmentStartCap: "round", segmentEndCap: "round" }
+          : state;
       return input.lengths.reduce(
         (weight, length) =>
-          weight + segmentPieceWeight(length, state, displaySize, isInsideSprite),
+          weight +
+          segmentPieceWeight(length, pieceState, displaySize, isInsideSprite),
         0,
       );
+    }
     case "curves": {
       const numberOfSegments = input.curveLengths.reduce(
         (sum, length) => sum + curveSegments(length),

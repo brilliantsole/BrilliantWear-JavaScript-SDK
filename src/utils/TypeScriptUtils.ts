@@ -37,7 +37,6 @@ export type OneOrMany<T> = T | T[];
 
 export function Singleton<T extends abstract new (...args: any[]) => any>(
   target: T,
-  context: ClassDecoratorContext,
 ) {
   let shared: InstanceType<T> | undefined;
 

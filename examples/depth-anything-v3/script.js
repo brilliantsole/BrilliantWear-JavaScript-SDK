@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 window.BW = BW;
 
 // DEVICE
@@ -70,7 +70,10 @@ const {} = setupLocalStorage(
 device.addEventListener("connected", async () => {
   if (device.hasCamera) {
     await device.setCameraConfiguration(
-      { resolution: 320, qualityFactor: 100 },
+      {
+        width: 320,
+        quality: 100,
+      },
       false,
     );
     await device.setSensorConfiguration({ camera: 20 });
@@ -180,26 +183,30 @@ device.addEventListener("getSensorConfiguration", (event) => {
 /** @type {HTMLInputElement} */
 const cameraResolutionInput = document.getElementById("cameraResolution");
 cameraResolutionInput.addEventListener("focusout", () => {
-  device.setCameraConfiguration({ resolution: +cameraResolutionInput.value });
+  device.setCameraConfiguration({
+    width: +cameraResolutionInput.value,
+  });
 });
 device.addEventListener("isConnected", () => {
   cameraResolutionInput.disabled = !device.isConnected;
 });
 device.addEventListener("getCameraConfiguration", () => {
-  cameraResolutionInput.value = device.cameraConfiguration.resolution;
+  cameraResolutionInput.value = device.cameraConfiguration.width;
 });
 
 // CAMERA QUALITY
 /** @type {HTMLInputElement} */
 const cameraQualityInput = document.getElementById("cameraQuality");
 cameraQualityInput.addEventListener("focusout", () => {
-  device.setCameraConfiguration({ qualityFactor: +cameraQualityInput.value });
+  device.setCameraConfiguration({
+    quality: +cameraQualityInput.value,
+  });
 });
 device.addEventListener("isConnected", () => {
   cameraQualityInput.disabled = !device.isConnected;
 });
 device.addEventListener("getCameraConfiguration", () => {
-  cameraQualityInput.value = device.cameraConfiguration.qualityFactor;
+  cameraQualityInput.value = device.cameraConfiguration.quality;
 });
 
 // WEBCAM

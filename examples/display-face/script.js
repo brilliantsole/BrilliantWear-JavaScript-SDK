@@ -1,4 +1,9 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
+import {
+  getCameraConfigurationInputValue,
+  getCameraConfigurationRange,
+  parseCameraConfigurationValue,
+} from "../utils/camera-configuration.js";
 
 import * as three from "../utils/three/three.module.min.js";
 
@@ -34,17 +39,17 @@ device.addEventListener("connectionStatus", () => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 device.addEventListener("connected", async () => {
   if (device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   } else {
     console.error("device doesn't have a display");
     device.disconnect();
@@ -53,7 +58,7 @@ device.addEventListener("connected", async () => {
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -65,7 +70,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     //console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -76,7 +81,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -92,8 +97,8 @@ const setupColors = () => {
     displayColorsContainer.appendChild(displayColorContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -104,10 +109,10 @@ let isDrawing = false;
 let isWaitingToRedraw = false;
 
 let isUploading = false;
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadStart", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadStart", () => {
   isUploading = true;
 });
-displayCanvasHelper.addEventListener("deviceSpriteSheetUploadComplete", () => {
+displayCanvas.addEventListener("deviceSpriteSheetUploadComplete", () => {
   isUploading = false;
 });
 
@@ -201,7 +206,7 @@ const updateYPositions = () => {
   const profileImageHeight = profileHeight + imagePadding + imageHeight;
   const scanningHeight = spritesLineHeight + textPadding;
 
-  const { height } = displayCanvasHelper;
+  const { height } = displayCanvas;
 
   yPositions.profile.start =
     height + profileHeight - textPadding + imageHeight + imagePadding;
@@ -224,7 +229,7 @@ const updateYPositions = () => {
   console.log("yPositions", yPositions);
   console.log("startYPositons", startYPositons);
 };
-displayCanvasHelper.addEventListener("resize", () => {
+displayCanvas.addEventListener("resize", () => {
   updateYPositions();
 });
 let paddingX = 10;
@@ -237,7 +242,7 @@ const draw = async () => {
     return;
   }
 
-  if (!displayCanvasHelper.spriteSheets[selectedProfile.id]) {
+  if (!displayCanvas.spriteSheets[selectedProfile.id]) {
     console.log("no spriteSheet defined for profile");
     return;
   }
@@ -249,11 +254,11 @@ const draw = async () => {
   }
   isDrawing = true;
 
-  displayCanvasHelper.setSpritesLineHeight(spritesLineHeight);
-  displayCanvasHelper.setColor(displayCanvasHelper.numberOfColors - 1, "white");
-  displayCanvasHelper.selectSpriteColor(
-    displayCanvasHelper.numberOfColors - 1,
-    displayCanvasHelper.numberOfColors - 1,
+  displayCanvas.setSpritesLineHeight(spritesLineHeight);
+  displayCanvas.setColor(displayCanvas.numberOfColors - 1, "white");
+  displayCanvas.selectSpriteColor(
+    displayCanvas.numberOfColors - 1,
+    displayCanvas.numberOfColors - 1,
   );
 
   let didFinishAnimating = false;
@@ -274,7 +279,7 @@ const draw = async () => {
 
     //console.log({ interpolation });
 
-    displayCanvasHelper.setVerticalAlignment("end");
+    displayCanvas.setVerticalAlignment("end");
 
     const isDrawingProfile = [state, previousState].includes("profile");
     if (isDrawingProfile) {
@@ -317,12 +322,12 @@ const draw = async () => {
 
       // console.log({ profileY, profileImageY });
 
-      displayCanvasHelper.setHorizontalAlignment("start");
+      displayCanvas.setHorizontalAlignment("start");
 
-      displayCanvasHelper.selectSpriteSheet("english");
-      displayCanvasHelper.selectSpriteColor(
+      displayCanvas.selectSpriteSheet("english");
+      displayCanvas.selectSpriteColor(
         1,
-        displayCanvasHelper.numberOfColors - 1,
+        displayCanvas.numberOfColors - 1,
       );
       const string = [
         `${profile.name} - ${profile.title}`,
@@ -330,14 +335,14 @@ const draw = async () => {
       ]
         .slice(0, useInterests ? 2 : 1)
         .join("\n");
-      displayCanvasHelper.setSpriteScale(fontScale);
-      displayCanvasHelper.drawSpriteText(paddingX, profileY, string);
+      displayCanvas.setSpriteScale(fontScale);
+      displayCanvas.drawSpriteText(paddingX, profileY, string);
 
-      displayCanvasHelper.setSpriteScale(1);
-      displayCanvasHelper.selectSpriteSheet(profile.id);
-      displayCanvasHelper.selectSpriteSheetPalette(profile.id, 0, true);
-      displayCanvasHelper.drawSprite(paddingX, profileImageY, profile.id);
-      displayCanvasHelper.selectSpriteSheetPalette(profile.id, 0);
+      displayCanvas.setSpriteScale(1);
+      displayCanvas.selectSpriteSheet(profile.id);
+      displayCanvas.selectSpriteSheetPalette(profile.id, 0, true);
+      displayCanvas.drawSprite(paddingX, profileImageY, profile.id);
+      displayCanvas.selectSpriteSheetPalette(profile.id, 0);
 
       latestYPositions.profile = profileY;
       latestYPositions.profileImage = profileImageY;
@@ -347,7 +352,7 @@ const draw = async () => {
       const isMovingIn = state == "scanning";
       const easedInterpolation = ease(interpolation, "circle");
 
-      displayCanvasHelper.setHorizontalAlignment("end");
+      displayCanvas.setHorizontalAlignment("end");
 
       const endScanningY = isMovingIn
         ? yPositions.scanning.end
@@ -361,14 +366,14 @@ const draw = async () => {
         easedInterpolation,
       );
 
-      displayCanvasHelper.selectSpriteSheet("english");
-      displayCanvasHelper.selectSpriteColor(
+      displayCanvas.selectSpriteSheet("english");
+      displayCanvas.selectSpriteColor(
         1,
-        displayCanvasHelper.numberOfColors - 1,
+        displayCanvas.numberOfColors - 1,
       );
-      displayCanvasHelper.setSpriteScale(fontScale);
-      displayCanvasHelper.drawSpriteText(
-        displayCanvasHelper.width - paddingX,
+      displayCanvas.setSpriteScale(fontScale);
+      displayCanvas.drawSpriteText(
+        displayCanvas.width - paddingX,
         scanningY,
         "scanning...",
       );
@@ -385,11 +390,11 @@ const draw = async () => {
     nextState = undefined;
   }
 
-  displayCanvasHelper.show();
+  displayCanvas.show();
 };
 window.draw = draw;
 
-displayCanvasHelper.addEventListener("ready", () => {
+displayCanvas.addEventListener("ready", () => {
   isDrawing = false;
   if (isWaitingToRedraw || isAnimatingState) {
     isWaitingToRedraw = false;
@@ -402,14 +407,14 @@ displayCanvasHelper.addEventListener("ready", () => {
 /** @type {HTMLProgressElement} */
 const fileTransferProgress = document.getElementById("fileTransferProgress");
 
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadProgress",
   (event) => {
     const { progress } = event.message;
     fileTransferProgress.value = progress == 1 ? 0 : progress;
   },
 );
-displayCanvasHelper.addEventListener(
+displayCanvas.addEventListener(
   "deviceSpriteSheetUploadComplete",
   (event) => {
     fileTransferProgress.value = 0;
@@ -882,7 +887,9 @@ device.addEventListener("cameraImage", async (event) => {
 device.addEventListener("connected", async () => {
   if (device.hasCamera) {
     console.log("setting camera configuration");
-    await device.setCameraConfiguration({ resolution: 512 });
+    await device.setCameraConfiguration({
+      width: 512,
+    });
   }
 });
 
@@ -1003,16 +1010,20 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   const updateInput = () => {
     const value = device.cameraConfiguration[cameraConfigurationType];
     valueSpan.innerText = value;
-    input.value = value;
+    input.value = getCameraConfigurationInputValue(
+      device,
+      cameraConfigurationType,
+    );
   };
 
   device.addEventListener("connected", () => {
     if (!device.hasCamera) {
       return;
     }
-    const range = device.cameraConfigurationRanges[cameraConfigurationType];
+    const range = getCameraConfigurationRange(device, cameraConfigurationType);
     input.min = range.min;
     input.max = range.max;
+    input.step = range.step;
 
     updateInput();
   });
@@ -1022,9 +1033,13 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
   });
 
   input.addEventListener("change", () => {
-    const value = Number(input.value);
+    const value = parseCameraConfigurationValue(
+      device,
+      cameraConfigurationType,
+      input.value,
+    );
     console.log(`updating ${cameraConfigurationType} to ${value}`);
-    device.setCameraConfiguration({
+    device.setNormalizedCameraConfiguration({
       [cameraConfigurationType]: value,
     });
     if (true) {
@@ -1069,7 +1084,7 @@ const selectProfile = async (selectedProfileId) => {
   if (selectedProfile) {
     const spriteSheet = await createProfileImageSpriteSheet(selectedProfile);
     if (spriteSheet) {
-      await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
+      await displayCanvas.uploadSpriteSheet(spriteSheet);
     }
   } else {
   }
@@ -1660,8 +1675,8 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  await displayCanvasHelper.uploadSpriteSheet(spriteSheet);
-  await displayCanvasHelper.selectSpriteSheet(spriteSheet.name);
+  await displayCanvas.uploadSpriteSheet(spriteSheet);
+  await displayCanvas.selectSpriteSheet(spriteSheet.name);
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight }, selectedFont, fontSize);
   await draw();
@@ -1705,7 +1720,7 @@ const createProfileImageSpriteSheet = async (profile) => {
       roundProfileImage,
       profile.id,
       profile.id,
-      displayCanvasHelper.numberOfColors - 1,
+      displayCanvas.numberOfColors - 1,
       profile.id,
     );
     console.log("spriteSheet", spriteSheet);
@@ -1716,7 +1731,7 @@ const createProfileImageSpriteSheet = async (profile) => {
       profile.id,
       imageHeight * aspectRatio,
       imageHeight,
-      displayCanvasHelper.numberOfColors - 1,
+      displayCanvas.numberOfColors - 1,
       profile.id,
     );
   }

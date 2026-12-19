@@ -1,0 +1,31 @@
+{
+  // Editor support (VS Code IntelliSense) for the examples. "brilliantwear" points at the SDK's source here, so your
+  // changes in src/ show up in the examples right away. (The pages themselves load the build, by their import maps.)
+  // Add "// @ts-check" at the top of an example's script to have it type-checked too.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["web-bluetooth"],
+    "allowImportingTsExtensions": true,
+    "experimentalDecorators": true,
+    "noEmit": true,
+    "strict": true, // (as the SDK: the types read the same here)
+    "checkJs": false,
+    "paths": {
+      "brilliantwear": ["../src/index.browser.ts"],
+      "brilliantwear/node": ["../src/index.node.ts"]
+    }
+  },
+  "include": ["**/*.js", "**/*.mjs"],
+  "exclude": [
+    "**/node_modules",
+    "**/external",
+    "**/_to_delete",
+    "**/*.min.js",
+    "8thwall",
+    "utils/aframe",
+    "display-canvas/aframe.js"
+  ]
+}

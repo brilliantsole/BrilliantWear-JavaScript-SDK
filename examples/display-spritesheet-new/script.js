@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 import {
   createSequenceEditor,
   commandsToBlocks,
@@ -404,7 +404,7 @@ const renderSpriteList = () => {
 };
 spriteFilterInput.addEventListener("input", renderSpriteList);
 
-const thumbnailDisplay = new BW.DisplayCanvasHelper();
+const thumbnailDisplay = new BW.DisplayCanvas();
 thumbnailDisplay.canvas = document.createElement("canvas");
 let thumbnailTimeout;
 let isRenderingThumbnails = false;
@@ -510,7 +510,7 @@ const getZoom = (sprite) => {
   return zoom >= 1 ? Math.floor(zoom * 4) / 4 : zoom;
 };
 
-const editorDisplay = new BW.DisplayCanvasHelper();
+const editorDisplay = new BW.DisplayCanvas();
 const undoButton = document.getElementById("undo");
 const redoButton = document.getElementById("redo");
 const editor = createSequenceEditor({
@@ -646,7 +646,7 @@ spriteCombiningInput.addEventListener("input", () => {
 // PREVIEW
 // Text drawn with the sheet (or every sprite), on a display that forwards to the connected device
 
-const preview = new BW.DisplayCanvasHelper();
+const preview = new BW.DisplayCanvas();
 preview.canvas = document.getElementById("preview");
 window.preview = preview;
 

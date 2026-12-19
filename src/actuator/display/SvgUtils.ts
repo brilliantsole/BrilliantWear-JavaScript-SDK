@@ -1,11 +1,18 @@
 import { createConsole } from "../../utils/Console.ts";
+import { textDecoder } from "../../utils/Text.ts";
 import {
   DisplayContextCommand,
   serializeDisplayContextCommands,
   trimContextCommands,
 } from "./DisplayContextCommand.ts";
 import { INode, parseSync, stringify } from "svgson";
-import { SVGPathData } from "svg-pathdata";
+import type { SVGPathData as SVGPathDataClass } from "svg-pathdata";
+
+// svg-pathdata loads the first time an SVG is converted (its own file in the ES module build)
+let SVGPathData: typeof SVGPathDataClass;
+async function loadSvgPathData() {
+  SVGPathData ??= (await import("svg-pathdata")).SVGPathData;
+}
 import { DisplayBezierCurve } from "./DisplayManager.ts";
 import { pointInPolygon, Vector2 } from "../../utils/MathUtils.ts";
 import {
@@ -869,7 +876,8 @@ function transformContour(contour: Contour, t: Transform): Contour {
 
 /** a path's d="" as contours (local coordinates): arcs become cubics, each M (or a Z then more) starts a contour */
 function pathDataToContours(d: string): Contour[] {
-  let pathData: SVGPathData;
+  // (loaded by _svgToDisplayContextCommands)
+  let pathData: SVGPathDataClass;
   try {
     pathData = new SVGPathData(d).toAbs().normalizeHVZ(false).normalizeST().aToC().sanitize();
   } catch (error) {
@@ -1893,6 +1901,7 @@ async function _svgToDisplayContextCommands(
   colors?: string[],
   options?: ParseSvgOptions,
 ) {
+  await loadSvgPathData();
   svgString = await getSvgString(svgString);
 
   _console.assertWithError(numberOfColors > 1, "numberOfColors must be greater than 1");
@@ -2841,7 +2850,7 @@ export function getSvgStringFromDataUrl(string: string) {
   const index = string.indexOf(",");
   const data = string.slice(index + 1);
   if (string.slice(0, index).includes("base64")) {
-    return new TextDecoder().decode(Uint8Array.from(atob(data), (char) => char.charCodeAt(0)));
+    return textDecoder.decode(Uint8Array.from(atob(data), (char) => char.charCodeAt(0)));
   } else {
     return decodeURIComponent(data);
   }

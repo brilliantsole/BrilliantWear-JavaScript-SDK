@@ -94,9 +94,6 @@ export const DisplayContextCommandTypes = [
   "setColorOpacity",
   "setOpacity",
 
-  "saveContext",
-  "restoreContext",
-
   "selectBackgroundColor",
   "selectFillColor",
   "selectLineColor",
@@ -313,8 +310,6 @@ export interface SimpleDisplayCommand extends BaseDisplayContextCommand {
   type:
     | "show"
     | "clear"
-    | "saveContext"
-    | "restoreContext"
     | "clearRotation"
     | "clearCrop"
     | "clearRotationCrop"
@@ -727,8 +722,6 @@ export function serializeDisplayContextCommandData(
   switch (command.type) {
     case "show":
     case "clear":
-    case "saveContext":
-    case "restoreContext":
     case "clearRotation":
     case "clearCrop":
     case "clearRotationCrop":
@@ -1628,8 +1621,6 @@ export function parseDisplayContextCommands(
     switch (type) {
       case "show":
       case "clear":
-      case "saveContext":
-      case "restoreContext":
       case "clearRotation":
       case "clearCrop":
       case "clearRotationCrop":
@@ -2415,9 +2406,6 @@ const StateDisplayContextCommandTypes = [
   "setColorOpacity",
   "setOpacity",
 
-  "saveContext",
-  "restoreContext",
-
   "selectBackgroundColor",
   "selectFillColor",
   "selectLineColor",
@@ -2629,7 +2617,9 @@ export function serializeContextState(
       case "rotation":
         contextCommands.push({
           type: "setRotation",
-          rotation: state[difference],
+          // (the state's rotation is in radians)
+          rotation: state[difference]!,
+          isRadians: true,
         });
         break;
       case "segmentStartCap":

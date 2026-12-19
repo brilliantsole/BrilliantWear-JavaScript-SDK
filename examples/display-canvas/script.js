@@ -1,4 +1,4 @@
-import * as BW from "../../build/brilliantwear.module.js";
+import * as BW from "brilliantwear";
 
 // DEVICE
 const device = new BW.Device();
@@ -150,7 +150,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
     if (client.isScanning) {
       client.stopScan();
     }
-    displayCanvasHelper.device = clientDevice;
+    displayCanvas.device = clientDevice;
   } else {
     console.log("display not available");
     // event.message.device.disconnect();
@@ -159,18 +159,18 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 // CANVAS
 /** @type {HTMLCanvasElement} */
-const displayCanvas = document.getElementById("display");
+const displayCanvasElement = document.getElementById("display");
 
-// DISPLAY CANVAS HELPER
-const displayCanvasHelper = new BW.DisplayCanvasHelper();
-// displayCanvasHelper.setBrightness("veryLow");
-displayCanvasHelper.canvas = displayCanvas;
-window.displayCanvasHelper = displayCanvasHelper;
+// DISPLAY CANVAS
+const displayCanvas = new BW.DisplayCanvas();
+// displayCanvas.setBrightness("veryLow");
+displayCanvas.canvas = displayCanvasElement;
+window.displayCanvas = displayCanvas;
 
 BW.DeviceManager.addEventListener("deviceConnected", (event) => {
   const { device } = event.message;
   if (device.isGlasses && device.isDisplayAvailable) {
-    displayCanvasHelper.device = device;
+    displayCanvas.device = device;
   }
 });
 
@@ -182,14 +182,15 @@ const setDisplayBrightnessSelect = document.getElementById(
 /** @type {HTMLOptGroupElement} */
 const setDisplayBrightnessSelectOptgroup =
   setDisplayBrightnessSelect.querySelector("optgroup");
-BW.DisplayBrightnesses.forEach((displayBrightness) => {
+// (brightness is 0-100)
+for (let displayBrightness = 0; displayBrightness <= 100; displayBrightness += 10) {
   setDisplayBrightnessSelectOptgroup.appendChild(new Option(displayBrightness));
-});
+}
 setDisplayBrightnessSelect.addEventListener("input", () => {
-  displayCanvasHelper.setBrightness(setDisplayBrightnessSelect.value);
+  displayCanvas.setBrightness(Number(setDisplayBrightnessSelect.value));
 });
 
-setDisplayBrightnessSelect.value = displayCanvasHelper.brightness;
+setDisplayBrightnessSelect.value = displayCanvas.brightness;
 
 // COLORS
 
@@ -199,7 +200,7 @@ const displayColorsContainer = document.getElementById("displayColors");
 const setDisplayColor = BW.ThrottleUtils.throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
-    displayCanvasHelper.setColor(colorIndex, colorString, true);
+    displayCanvas.setColor(colorIndex, colorString, true);
   },
   100,
   true,
@@ -210,7 +211,7 @@ const setupColors = () => {
   displayColorsContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorContainer = displayColorTemplate.content
@@ -228,8 +229,8 @@ const setupColors = () => {
   }
 };
 setupColors();
-displayCanvasHelper.addEventListener("numberOfColors", () => setupColors());
-displayCanvasHelper.addEventListener("color", (event) => {
+displayCanvas.addEventListener("numberOfColors", () => setupColors());
+displayCanvas.addEventListener("color", (event) => {
   const { colorHex, colorIndex } = event.message;
   displayColorInputs[colorIndex].value = colorHex;
 });
@@ -246,7 +247,7 @@ const displayColorOpacitiesContainer = document.getElementById(
 const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
-    displayCanvasHelper.setColorOpacity(colorIndex, opacity, true);
+    displayCanvas.setColorOpacity(colorIndex, opacity, true);
   },
   100,
   true,
@@ -255,7 +256,7 @@ const setupColorOpacities = () => {
   displayColorOpacitiesContainer.innerHTML = "";
   for (
     let colorIndex = 0;
-    colorIndex < displayCanvasHelper.numberOfColors;
+    colorIndex < displayCanvas.numberOfColors;
     colorIndex++
   ) {
     const displayColorOpacityContainer = displayColorOpacityTemplate.content
@@ -277,7 +278,7 @@ const setupColorOpacities = () => {
     displayColorOpacitiesContainer.appendChild(displayColorOpacityContainer);
   }
 };
-displayCanvasHelper.addEventListener("numberOfColors", () =>
+displayCanvas.addEventListener("numberOfColors", () =>
   setupColorOpacities(),
 );
 setupColorOpacities();
@@ -289,7 +290,7 @@ const displayOpacityInput = displayOpacityContainer.querySelector("input");
 const setDisplayOpacity = BW.ThrottleUtils.throttle(
   (opacity) => {
     console.log({ opacity });
-    displayCanvasHelper.setOpacity(opacity, true);
+    displayCanvas.setOpacity(opacity, true);
   },
   100,
   true,
@@ -460,16 +461,16 @@ const redrawDisplayPlaneEntity = () => {
 const resizeDisplayPlaneEntity = () => {
   displayPlaneEntity.setAttribute(
     "width",
-    displayPlaneEntityHeight * displayCanvasHelper.aspectRatio,
+    displayPlaneEntityHeight * displayCanvas.aspectRatio,
   );
   displayPlaneEntity.setAttribute("height", displayPlaneEntityHeight);
 };
 let displayPlaneEntityHeight = 0.2;
 displayPlaneEntity.addEventListener("loaded", () => {
-  displayCanvasHelper.addEventListener("update", () => {
+  displayCanvas.addEventListener("update", () => {
     redrawDisplayPlaneEntity();
   });
-  displayCanvasHelper.addEventListener("resize", () => {
+  displayCanvas.addEventListener("resize", () => {
     resizeDisplayPlaneEntity();
   });
 });
@@ -524,7 +525,7 @@ let showCanvas = true;
 const setShowCanvas = (newShowCanvas) => {
   showCanvas = newShowCanvas;
   console.log({ showCanvas });
-  displayCanvas.style.display = showCanvas ? "" : "none";
+  displayCanvasElement.style.display = showCanvas ? "" : "none";
   toggleCanvasButton.innerText = showCanvas ? "hide canvas" : "show canvas";
 };
 toggleCanvasButton.addEventListener("click", () => {
@@ -611,10 +612,10 @@ const setPreviewMode = (newPreviewMode) => {
 
   if (previewMode == "vr" || previewMode == "ar") {
     sceneEntity.style.visibility = "visible";
-    displayCanvas.style.display = "none";
+    displayCanvasElement.style.display = "none";
   } else {
     sceneEntity.style.visibility = "hidden";
-    displayCanvas.style.display = "";
+    displayCanvasElement.style.display = "";
   }
 
   switch (previewMode) {
@@ -637,54 +638,54 @@ const setPreviewMode = (newPreviewMode) => {
     stopCameraStream();
   }
 
-  displayCanvasHelper.applyTransparency = previewMode != "none";
+  displayCanvas.applyTransparency = previewMode != "none";
 };
 setPreviewMode("none");
 
 // TEST
 
 window.test = (offsetX, offsetY, width, height) => {
-  displayCanvasHelper.setLineWidth(0);
-  displayCanvasHelper.setColor(0, "black");
-  displayCanvasHelper.setColor(1, "red");
-  displayCanvasHelper.setColor(2, "blue");
-  displayCanvasHelper.selectLineColor(2);
-  //displayCanvasHelper.setRotation(45);
-  //displayCanvasHelper.setCropTop(80);
-  //displayCanvasHelper.setRotationCropTop(50);
-  //displayCanvasHelper.drawRect(200, 200, 50, 50);
-  displayCanvasHelper.setColor(3, "yellow");
-  displayCanvasHelper.selectLineColor(3);
-  displayCanvasHelper.setCropTop(0);
-  displayCanvasHelper.setRotationCropTop(0);
-  displayCanvasHelper.setLineWidth(5);
-  displayCanvasHelper.setSegmentStartRadius(30);
-  displayCanvasHelper.setSegmentEndRadius(10);
-  displayCanvasHelper.setSegmentStartCap("round");
-  displayCanvasHelper.setSegmentEndCap("round");
-  displayCanvasHelper.setRotation(30);
-  //displayCanvasHelper.drawCircle(offsetX, offsetY, 50);
-  //displayCanvasHelper.drawSegment(50, 50, 75, 100);
-  displayCanvasHelper.drawSegment(50, 50, 300, 50);
-  //displayCanvasHelper.drawSegment(offsetX, offsetY, 300, 300);
-  displayCanvasHelper.show();
+  displayCanvas.setLineWidth(0);
+  displayCanvas.setColor(0, "black");
+  displayCanvas.setColor(1, "red");
+  displayCanvas.setColor(2, "blue");
+  displayCanvas.selectLineColor(2);
+  //displayCanvas.setRotation(45);
+  //displayCanvas.setCropTop(80);
+  //displayCanvas.setRotationCropTop(50);
+  //displayCanvas.drawRect(200, 200, 50, 50);
+  displayCanvas.setColor(3, "yellow");
+  displayCanvas.selectLineColor(3);
+  displayCanvas.setCropTop(0);
+  displayCanvas.setRotationCropTop(0);
+  displayCanvas.setLineWidth(5);
+  displayCanvas.setSegmentStartRadius(30);
+  displayCanvas.setSegmentEndRadius(10);
+  displayCanvas.setSegmentStartCap("round");
+  displayCanvas.setSegmentEndCap("round");
+  displayCanvas.setRotation(30);
+  //displayCanvas.drawCircle(offsetX, offsetY, 50);
+  //displayCanvas.drawSegment(50, 50, 75, 100);
+  displayCanvas.drawSegment(50, 50, 300, 50);
+  //displayCanvas.drawSegment(offsetX, offsetY, 300, 300);
+  displayCanvas.show();
 };
 
 // SAMPLE ANIMATION LOOP
 let baseColorIndex = 0;
 const backgroundColorIndex = baseColorIndex++;
 const whiteColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(whiteColorIndex, "white");
+displayCanvas.setColor(whiteColorIndex, "white");
 const pupilColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(pupilColorIndex, "#cc9a04");
+displayCanvas.setColor(pupilColorIndex, "#cc9a04");
 const pupilOutlineColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(pupilOutlineColorIndex, "#00f008");
+displayCanvas.setColor(pupilOutlineColorIndex, "#00f008");
 const hairColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(hairColorIndex, "#bd6e00");
+displayCanvas.setColor(hairColorIndex, "#bd6e00");
 const hairOutlineColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(hairOutlineColorIndex, "#803e00");
+displayCanvas.setColor(hairOutlineColorIndex, "#803e00");
 const skinColorIndex = baseColorIndex++;
-displayCanvasHelper.setColor(skinColorIndex, "#f2bb45");
+displayCanvas.setColor(skinColorIndex, "#f2bb45");
 
 /** @type {import("../utils/three/three.module.min")} */
 const THREE = window.THREE;
@@ -965,7 +966,7 @@ faceZInput.addEventListener("input", () => {
 /** @typedef {"left" | "right"} Side */
 
 let lastDrawTime = 0;
-const ctx = displayCanvasHelper;
+const ctx = displayCanvas;
 
 /**
  * @param {Side} side
@@ -1278,7 +1279,7 @@ const draw = async () => {
   }
 
   if (false) {
-    await displayCanvasHelper.drawSegments(
+    await displayCanvas.drawSegments(
       generateSineSegments(
         90,
         5,
@@ -1770,7 +1771,7 @@ const tickAndDraw = () => {
   tick();
   draw();
 };
-displayCanvasHelper.addEventListener("ready", async () => {
+displayCanvas.addEventListener("ready", async () => {
   console.log("ready");
   if (!isDrawing) {
     return;
@@ -1780,7 +1781,7 @@ displayCanvasHelper.addEventListener("ready", async () => {
 let isDrawing = false;
 const startDrawing = () => {
   isDrawing = true;
-  if (displayCanvasHelper.isReady) {
+  if (displayCanvas.isReady) {
     tickAndDraw();
   }
 };
@@ -2237,32 +2238,32 @@ function getIrisOffsetXy(
 // setShowFaceTracking(false);
 // setShowCanvas(false);
 
-displayCanvasHelper.selectBitmapColor(1, 1);
-displayCanvasHelper.selectBitmapColor(2, 2);
-displayCanvasHelper.setBitmapScale(10);
-displayCanvasHelper.setRotation(0);
-displayCanvasHelper.setLineWidth(10);
-displayCanvasHelper.setIgnoreFill(false);
-displayCanvasHelper.setIgnoreLine(false);
-// displayCanvasHelper.setFillBackground(false);
-// displayCanvasHelper.selectBackgroundColor(3);
-displayCanvasHelper.selectFillColor(1);
-displayCanvasHelper.selectLineColor(2);
-//displayCanvasHelper.setRotationCropTop(10);
-//displayCanvasHelper.setCropTop(10);
-// displayCanvasHelper.setVerticalAlignment("start");
-displayCanvasHelper.setHorizontalAlignment("center");
-// displayCanvasHelper.drawRoundRect(100, 100, 100, 100, 20);
-displayCanvasHelper.setSegmentStartCap("round");
-displayCanvasHelper.setSegmentStartRadius(2);
-displayCanvasHelper.setSegmentEndRadius(2);
-displayCanvasHelper.drawPolygon([
+displayCanvas.selectBitmapColor(1, 1);
+displayCanvas.selectBitmapColor(2, 2);
+displayCanvas.setBitmapScale(10);
+displayCanvas.setRotation(0);
+displayCanvas.setLineWidth(10);
+displayCanvas.setIgnoreFill(false);
+displayCanvas.setIgnoreLine(false);
+// displayCanvas.setFillBackground(false);
+// displayCanvas.selectBackgroundColor(3);
+displayCanvas.selectFillColor(1);
+displayCanvas.selectLineColor(2);
+//displayCanvas.setRotationCropTop(10);
+//displayCanvas.setCropTop(10);
+// displayCanvas.setVerticalAlignment("start");
+displayCanvas.setHorizontalAlignment("center");
+// displayCanvas.drawRoundRect(100, 100, 100, 100, 20);
+displayCanvas.setSegmentStartCap("round");
+displayCanvas.setSegmentStartRadius(2);
+displayCanvas.setSegmentEndRadius(2);
+displayCanvas.drawPolygon([
   { x: 100, y: 100 },
   { x: 200, y: 100 },
   { x: 200, y: 200 },
   { x: 100, y: 200 },
 ]);
-// displayCanvasHelper.drawWireframe({
+// displayCanvas.drawWireframe({
 //   points: [
 //     { x: 100, y: 100 },
 //     { x: 150, y: 100 },
@@ -2280,18 +2281,18 @@ displayCanvasHelper.drawPolygon([
 //     { startIndex: 4, endIndex: 1 },
 //   ],
 // });
-// displayCanvasHelper.drawRegularPolygon(100, 100, 50, 5);
-// displayCanvasHelper.drawSegment(100, 100, 120, 200);
-// displayCanvasHelper.drawSegments([
+// displayCanvas.drawRegularPolygon(100, 100, 50, 5);
+// displayCanvas.drawSegment(100, 100, 120, 200);
+// displayCanvas.drawSegments([
 //   { x: 100, y: 100 },
 //   { x: 120, y: 200 },
 //   { x: 100, y: 200 },
 // ]);
-// displayCanvasHelper.drawArc(100, 100, 50, 0, 360);
-// displayCanvasHelper.drawEllipse(100, 100, 100, 50);
-// displayCanvasHelper.drawCircle(100, 100, 50);
-//displayCanvasHelper.drawRect(100, 100, 100, 100);
-// displayCanvasHelper.drawBitmap(100, 100, {
+// displayCanvas.drawArc(100, 100, 50, 0, 360);
+// displayCanvas.drawEllipse(100, 100, 100, 50);
+// displayCanvas.drawCircle(100, 100, 50);
+//displayCanvas.drawRect(100, 100, 100, 100);
+// displayCanvas.drawBitmap(100, 100, {
 //   pixels: [
 //     ...new Array((10 * 10) / 2).fill(1),
 //     ...new Array((10 * 10) / 2).fill(2),
@@ -2300,11 +2301,11 @@ displayCanvasHelper.drawPolygon([
 //   height: 10,
 //   numberOfColors: 3,
 // });
-// displayCanvasHelper.drawSegments([
+// displayCanvas.drawSegments([
 //   { x: 100, y: 100 },
 //   { x: 200, y: 100 },
 //   { x: 200, y: 200 },
 //   { x: 100, y: 200 },
 //   { x: 100, y: 100 },
 // ]);
-displayCanvasHelper.show();
+displayCanvas.show();
