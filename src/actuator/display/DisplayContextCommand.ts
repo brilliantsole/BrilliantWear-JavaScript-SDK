@@ -19,6 +19,18 @@ import {
 import { stringToRGB } from "../../utils/ColorUtils.ts";
 import { createConsole } from "../../utils/Console.ts";
 import {
+  assertWireframePointRadii,
+  type DisplayPoint,
+  type DisplayPointRadiiFormat,
+  getCurvesOnLineIndices,
+  getPointFormat,
+  hasPointRadii,
+  assertNoPointRadii,
+  parsePointFormat,
+  parsePointRadii,
+  serializePointRadii,
+} from "./DisplayPointRadii.ts";
+import {
   drawBitmapHeaderLength,
   getBitmapData,
   parseBitmap,
@@ -74,6 +86,7 @@ import {
   parseSegmentRadius,
   assertValidPolygonNumberOfPoints,
   maxNumberOfDisplaySegmentsPoints,
+  displayCurveTypeToNumberOfControlPoints,
 } from "./DisplayUtils.ts";
 import {
   clamp,
@@ -713,6 +726,45 @@ export type DisplayContextCommand =
   | SelectDisplayFillBackgroundCommand
   | StartDisplaySpriteCommand;
 
+/** the radii to send with a line's points (at onLineIndices; default: every point), or undefined if it has none */
+function getRadiiToSend(points: readonly DisplayPoint[], onLineIndices?: number[]) {
+  if (!hasPointRadii(points)) {
+    return;
+  }
+  const indices = onLineIndices ?? points.map((_, index) => index);
+  return indices.map((index) => {
+    const { radius } = points[index];
+    _console.assertWithError(
+      radius !== undefined,
+      `point #${index} has no radius (the SDK fills them in before sending)`,
+    );
+    return radius!;
+  });
+}
+/** reads the radii that follow a line's points (if any) onto its points (at onLineIndices; default: every point) */
+function parseRadiiInto(
+  dataView: DataView,
+  offset: number,
+  points: DisplayPoint[],
+  radiiFormat?: DisplayPointRadiiFormat,
+  onLineIndices?: number[],
+) {
+  if (!radiiFormat?.hasRadii) {
+    return offset;
+  }
+  const indices = onLineIndices ?? points.map((_, index) => index);
+  const { radii, offset: newOffset } = parsePointRadii(
+    dataView,
+    offset,
+    indices.length,
+    radiiFormat.radiusSize,
+  );
+  indices.forEach((index, i) => {
+    points[index].radius = radii[i];
+  });
+  return newOffset;
+}
+
 export function serializeDisplayContextCommandData(
   displayManager: DisplayManagerInterface,
   command: DisplayContextCommand,
@@ -1238,6 +1290,7 @@ export function serializeDisplayContextCommandData(
       {
         const { points } = command;
         assertValidPolygonNumberOfPoints(points.length);
+        assertNoPointRadii(points, "polygon");
         dataView = serializePoints(points);
       }
       break;
@@ -1249,8 +1302,14 @@ export function serializeDisplayContextCommandData(
           return;
         }
         assertValidWireframe(wireframe);
-        // [pointDataType, numberOfPoints, ...points, numberOfEdges, ...edges]
-        const pointsDataView = serializePoints(points);
+        assertWireframePointRadii(points);
+        // [pointFormat, numberOfPoints, ...points, ...radii, numberOfEdges, ...edges]
+        const pointsDataView = serializePoints(
+          points,
+          undefined,
+          false,
+          getRadiiToSend(points),
+        );
 
         const edgesDataView = new DataView(
           new ArrayBuffer(1 + 2 * edges.length),
@@ -1291,7 +1350,19 @@ export function serializeDisplayContextCommandData(
         const curveType: DisplayBezierCurveType =
           command.type == "drawCubicBezierCurves" ? "cubic" : "quadratic";
         assertValidPathNumberOfControlPoints(curveType, controlPoints);
-        dataView = serializePoints(controlPoints);
+        // (radii: each curve's start and end, not its control handles)
+        dataView = serializePoints(
+          controlPoints,
+          undefined,
+          false,
+          getRadiiToSend(
+            controlPoints,
+            getCurvesOnLineIndices(
+              controlPoints.length,
+              displayCurveTypeToNumberOfControlPoints[curveType],
+            ),
+          ),
+        );
       }
       break;
     case "drawPath":
@@ -1306,12 +1377,19 @@ export function serializeDisplayContextCommandData(
         _console.log({ numberOfCurves: curves.length, typesDataView });
         const controlPointsDataViews: DataView[] = [];
 
-        // [pointDataType, numberOfCurves, numberOfPoints, ...curveTypes, ...points]
+        // [pointFormat, numberOfCurves, numberOfPoints, ...curveTypes, ...points, ...radii]
 
-        const allControlPoints: Vector2[] = [];
+        const allControlPoints: DisplayPoint[] = [];
+        /** the points the line passes through (the start, and each curve's end): the ones with radii */
+        const onLineIndices: number[] = [0];
         curves.forEach((curve) => {
           allControlPoints.push(...curve.controlPoints);
+          onLineIndices.push(allControlPoints.length - 1);
         });
+        if (command.type != "drawPath") {
+          assertNoPointRadii(allControlPoints, "closed path");
+        }
+        const radii = getRadiiToSend(allControlPoints, onLineIndices);
         const pointDataType = getPointDataType(allControlPoints);
         const allControlPointsLength = allControlPoints.length;
         _console.log({ pointDataType, allControlPointsLength });
@@ -1340,7 +1418,7 @@ export function serializeDisplayContextCommandData(
         const headerDataView = new DataView(new ArrayBuffer(3));
         headerDataView.setUint8(
           0,
-          DisplayPointDataTypes.indexOf(pointDataType),
+          getPointFormat(DisplayPointDataTypes.indexOf(pointDataType), radii),
         );
         headerDataView.setUint8(1, curves.length);
         headerDataView.setUint8(2, allControlPointsLength);
@@ -1350,6 +1428,7 @@ export function serializeDisplayContextCommandData(
             headerDataView,
             typesDataView,
             controlPointsBuffer,
+            radii ? serializePointRadii(radii) : undefined,
           ),
         );
       }
@@ -1368,7 +1447,7 @@ export function serializeDisplayContextCommandData(
       {
         const { points } = command;
         _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
-        dataView = serializePoints(points);
+        dataView = serializePoints(points, undefined, false, getRadiiToSend(points));
       }
       break;
     case "drawArc":
@@ -2048,8 +2127,9 @@ export function parseDisplayContextCommands(
         break;
       case "drawWireframe":
         {
-          const { points, offset: newOffset } = parsePoints(dataView, offset);
+          const { points, offset: newOffset, radiiFormat } = parsePoints(dataView, offset);
           offset = newOffset;
+          offset = parseRadiiInto(dataView, offset, points, radiiFormat);
 
           const numberOfEdges = dataView.getUint8(offset++);
           _console.assertWithError(
@@ -2087,11 +2167,24 @@ export function parseDisplayContextCommands(
       case "drawQuadraticBezierCurves":
       case "drawCubicBezierCurves":
         {
-          const { points: controlPoints, offset: newOffset } = parsePoints(
+          const {
+            points: controlPoints,
+            offset: newOffset,
+            radiiFormat,
+          } = parsePoints(dataView, offset);
+          offset = newOffset;
+          offset = parseRadiiInto(
             dataView,
             offset,
+            controlPoints,
+            radiiFormat,
+            getCurvesOnLineIndices(
+              controlPoints.length,
+              displayCurveTypeToNumberOfControlPoints[
+                type == "drawCubicBezierCurves" ? "cubic" : "quadratic"
+              ],
+            ),
           );
-          offset = newOffset;
           command = { type, controlPoints };
         }
         break;
@@ -2099,8 +2192,9 @@ export function parseDisplayContextCommands(
       case "drawClosedPath":
         {
           const curves: DisplayBezierCurve[] = [];
+          const pointFormat = parsePointFormat(dataView.getUint8(offset++));
           const pointDataType =
-            DisplayPointDataTypes[dataView.getUint8(offset++)];
+            DisplayPointDataTypes[pointFormat.pointDataTypeIndex];
           _console.log({ pointDataType });
           _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
           const numberOfCurves = dataView.getUint8(offset++);
@@ -2156,6 +2250,12 @@ export function parseDisplayContextCommands(
             _console.log({ type, curveIndex }, controlPoints);
             curves.push({ type, controlPoints });
           }
+          // radii: the start, and each curve's end
+          const onLinePoints = [
+            curves[0]?.controlPoints[0],
+            ...curves.map((curve) => curve.controlPoints.at(-1)),
+          ].filter((point) => point != undefined);
+          offset = parseRadiiInto(dataView, offset, onLinePoints, pointFormat);
 
           command = { type, curves };
         }
@@ -2175,8 +2275,9 @@ export function parseDisplayContextCommands(
         break;
       case "drawSegments":
         {
-          const { points, offset: newOffset } = parsePoints(dataView, offset);
+          const { points, offset: newOffset, radiiFormat } = parsePoints(dataView, offset);
           offset = newOffset;
+          offset = parseRadiiInto(dataView, offset, points, radiiFormat);
           command = { type, points };
         }
         break;

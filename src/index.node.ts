@@ -1,4 +1,4 @@
-// The Node build's entry (build/brilliantwear.node.module.js and build/brilliantwear.cjs): everything both builds have
+// The Node build's entry (build/node/brilliantwear.js and build/node/brilliantwear.cjs): everything both builds have
 // (index.ts), plus what only Node has
 export * from "./index.ts";
 

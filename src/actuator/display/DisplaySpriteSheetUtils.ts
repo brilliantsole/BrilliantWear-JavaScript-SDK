@@ -45,6 +45,14 @@ import {
 } from "./DisplayContextState.ts";
 import { classifySubpath, doCurvesCrossThemselves } from "./SvgUtils.ts";
 import { removePathOverlaps } from "./DisplayOverlaps.ts";
+import {
+  getDefaultSingleLineWidth,
+  getSingleLineGlyphCommands,
+  getSingleLineMaxRadius,
+  isSingleLineFont,
+  isSvgFontData,
+  parseSvgFont,
+} from "./SingleLineFontUtils.ts";
 import { removeRedundantCharacters, removeSubstrings } from "../../utils/stringUtils.ts";
 import { textDecoder, textEncoder } from "../../utils/Text.ts";
 
@@ -775,10 +783,28 @@ export type FontToSpriteSheetOptions = {
    * In the text, a zero-width non-joiner (U+200C) keeps two letters apart, a zero-width joiner (U+200D) connects them
    */
   joining?: boolean;
-  /** like ctx.fillText / ctx.strokeText (default "fill") */
+  /** like ctx.fillText / ctx.strokeText (default "fill"). Single-line fonts (SVG fonts) are always lines */
   style?: "fill" | "stroke";
-  /** outline width for style "stroke", like ctx.lineWidth (default 1) */
+  /**
+   * outline width for style "stroke", like ctx.lineWidth (default 1). For single-line fonts (SVG fonts), the lines'
+   * width (default fontSize / 16, at least 1: about a regular weight) - their widest with taper or nibAngle. Lines
+   * thinner than 3px (without taper or nibAngle) get flat ends and no round joints, which look the same at that width
+   * and draw about twice as fast
+   */
   lineWidth?: number;
+  /**
+   * single-line fonts (SVG fonts): 0 to 1, how much thinner each stroke gets toward its ends, like a brush pen
+   * (1: to a point). Default 0. Adds about 1 byte per point to the sheet (not to drawing text with it).
+   * render "vector" only
+   */
+  taper?: number;
+  /**
+   * single-line fonts (SVG fonts): a broad-nib (calligraphy) pen held at this angle, in degrees counterclockwise
+   * from horizontal (eg 30): strokes across the nib are lineWidth wide, strokes along it a quarter of that.
+   * Default: none (a round pen). Adds about 1 byte per point to the sheet (not to drawing text with it).
+   * render "vector" only
+   */
+  nibAngle?: number;
   /**
    * How tall the sprites are (all sprites in a sheet share a height and baseline):
    * "font" (default): the font's own ascent and descent (the largest of its listed fonts), like canvas
@@ -840,6 +866,10 @@ type ResolvedFontToSpriteSheetOptions = {
   render: "vector" | "bitmap";
   style: "fill" | "stroke";
   lineWidth: number;
+  /** (single-line fonts default to a width by font size) */
+  isLineWidthSet: boolean;
+  taper: number;
+  nibAngle?: number;
   ascent?: number;
   descent?: number;
   maxSpriteHeight?: number;
@@ -899,6 +929,9 @@ function resolveFontToSpriteSheetOptions(
     lineWidth:
       pick(o.lineWidth, "strokeWidth", "lineWidth", () => o.strokeWidth) ??
       d.lineWidth!,
+    isLineWidthSet: o.lineWidth != undefined || o.strokeWidth != undefined,
+    taper: o.taper ?? 0,
+    nibAngle: o.nibAngle,
     ascent: pick(o.ascent, "maxSpriteY", "ascent", () => o.maxSpriteY),
     descent: pick(o.descent, "minSpriteY", "descent", () =>
       o.minSpriteY == undefined ? undefined : -o.minSpriteY,
@@ -951,7 +984,7 @@ async function fontSourceToArrayBuffer(source: FontSource): Promise<ArrayBuffer>
       throw new Error(`couldn't load the font at ${url}: ${response.status} ${response.statusText}`);
     }
     const arrayBuffer = await response.arrayBuffer();
-    if (!fontSignatures.includes(getFontSignature(arrayBuffer))) {
+    if (!fontSignatures.includes(getFontSignature(arrayBuffer)) && !isSvgFontData(arrayBuffer)) {
       const contentType = response.headers.get("content-type") ?? "";
       throw new Error(
         `${url} isn't a font file${contentType ? ` (it's ${contentType})` : ""}` +
@@ -964,13 +997,20 @@ async function fontSourceToArrayBuffer(source: FontSource): Promise<ArrayBuffer>
 }
 
 /**
- * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet.
+ * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet. Also single-line (stroke) fonts as SVG fonts, like the
+ * Hershey and EMS fonts or Relief SingleLine: their glyphs become lines instead of filled shapes (see lineWidth,
+ * taper and nibAngle in fontToSpriteSheet)
  * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
+ * @example await parseFont("fonts/HersheyScript1.svg") // a single-line SVG font
  * @example await parseFont(fileInput.files[0]) // a File or Blob
  * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
  */
 export async function parseFont(source: FontSource) {
   let arrayBuffer = await fontSourceToArrayBuffer(source);
+  if (isSvgFontData(arrayBuffer)) {
+    const [opentype, { SVGPathData }] = await Promise.all([loadOpentype(), import("svg-pathdata")]);
+    return parseSvgFont(new TextDecoder().decode(arrayBuffer), opentype, SVGPathData);
+  }
   if (isWoff2(arrayBuffer)) {
     const result = await decompressWoff2(arrayBuffer);
     // @ts-expect-error
@@ -1583,8 +1623,6 @@ export function getFontMetrics(
   let minSpriteY = Infinity;
   let maxSpriteY = -Infinity;
 
-  const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
-
   let string = options.characters;
   if (string) {
     string = removeRedundantCharacters(string);
@@ -1593,6 +1631,7 @@ export function getFontMetrics(
       string = getDecomposedCharacters(fonts, string).characters;
     }
   }
+  const strokeWidth = getSheetStrokeWidth(fonts, options, fontSize, string);
 
   if (options.verticalMetrics == "font") {
     // the fonts' own line metrics (like canvas fontBoundingBoxAscent/Descent): the same for any characters, and
@@ -1688,6 +1727,54 @@ function getGlyphSpriteBox(
   return { bbox, hasInk, fontBoxLeft, width };
 }
 
+/** a single-line font's line options at this size */
+function getSingleLineOptions(options: ResolvedFontToSpriteSheetOptions, fontSize: number) {
+  return {
+    lineWidth: options.isLineWidthSet ? options.lineWidth : getDefaultSingleLineWidth(fontSize),
+    taper: options.render == "vector" ? options.taper : 0,
+    nibAngle: options.render == "vector" ? options.nibAngle : undefined,
+    fontSize,
+  };
+}
+/** px the font's glyphs' ink reaches past their outlines on each side, times 2: an outline's or a line's width */
+function getFontStrokeWidth(font: Font, options: ResolvedFontToSpriteSheetOptions, fontSize: number) {
+  if (isSingleLineFont(font)) {
+    return getSingleLineMaxRadius(getSingleLineOptions(options, fontSize)) * 2;
+  }
+  return options.style == "stroke" ? options.lineWidth || 1 : 0;
+}
+
+/**
+ * the line width a sheet's sprites make room for (an outline's, or a single-line font's lines): the widest among the
+ * fonts its glyphs come from, the same for every sprite so baselines line up. A fallback font that supplies none (eg a
+ * pen font listed after a font that has every character) doesn't change it
+ */
+function getSheetStrokeWidth(
+  fonts: Font[],
+  options: ResolvedFontToSpriteSheetOptions,
+  fontSize: number,
+  characters?: string,
+) {
+  if (characters == undefined) {
+    // (no characters given: every font supplies glyphs)
+    return Math.max(0, ...fonts.map((font) => getFontStrokeWidth(font, options, fontSize)));
+  }
+  let strokeWidth = 0;
+  let remaining: string = characters;
+  for (const font of fonts) {
+    const { glyphCharacters, foundCharacters } = getFontGlyphCharacters(font, options, remaining);
+    if (glyphCharacters.length > 0) {
+      strokeWidth = Math.max(strokeWidth, getFontStrokeWidth(font, options, fontSize));
+    }
+    // fallback fonts only cover what the fonts before them didn't
+    remaining = removeSubstrings(remaining, foundCharacters);
+    if (remaining.length == 0) {
+      break;
+    }
+  }
+  return strokeWidth;
+}
+
 /** px: filled contours this small (dots) are drawn as their bounding box, so they don't shrink or vanish */
 const maxDotSize = 5;
 /** above this many sprites, kerning isn't looked up (every pair is checked) */
@@ -1780,7 +1867,6 @@ export async function fontToSpriteSheet(
     lineHeight: Math.ceil(maxSpriteHeight), // the sprites' height
   };
   // _console.log({ maxSpriteHeight, maxSpriteY, minSpriteY });
-  const strokeWidth = options.style == "stroke" ? options.lineWidth || 1 : 0;
 
   let string = options.characters;
   if (string) {
@@ -1809,6 +1895,7 @@ export async function fontToSpriteSheet(
     }
     _console.log("decomposed string", string, markVariants);
   }
+  const strokeWidth = getSheetStrokeWidth(fonts, options, fontSize, string);
   // the glyph each sprite was made from, for kerning
   const kerningGlyphs = new Map<string, { font: Font; glyph: Glyph }>();
 
@@ -1930,7 +2017,13 @@ export async function fontToSpriteSheet(
           bbox.y2 * fontScale,
           fontSize,
         );
-        if (options.style == "stroke") {
+        const isSingleLine = isSingleLineFont(font);
+        if (isSingleLine) {
+          // (bitmaps: drawn as round-capped lines)
+          path.fill = null;
+          path.stroke = "white";
+          path.strokeWidth = getSingleLineOptions(options, fontSize).lineWidth;
+        } else if (options.style == "stroke") {
           // (outlined, a glyph built from overlapping contours, like a variable font's, would show their edges
           // inside it: merged into one outline first)
           path.commands = await removePathOverlaps(path.commands);
@@ -1946,7 +2039,16 @@ export async function fontToSpriteSheet(
         // ink's center offset from the sprite's center
         const bitmapX = inkLeft + bitmapWidth / 2 - spriteWidth / 2;
         const bitmapY = inkTop + bitmapHeight / 2 - spriteHeight / 2;
-        if (options.render == "vector") {
+        if (options.render == "vector" && isSingleLine) {
+          // lines, not filled shapes: each stroke of the glyph, from its ink's top-left corner
+          commands.push(
+            ...getSingleLineGlyphCommands(
+              path.commands,
+              { x: -bitmapWidth / 2 + bitmapX, y: -bitmapHeight / 2 + bitmapY },
+              getSingleLineOptions(options, fontSize),
+            ),
+          );
+        } else if (options.render == "vector") {
           // the path's ink starts at (0, 0)
           const pathOffset: Vector2 = {
             x: -bitmapWidth / 2 + bitmapX,
@@ -2140,7 +2242,12 @@ export async function fontToSpriteSheet(
             ctx!.fillStyle = "black";
             ctx!.fillRect(0, 0, canvas.width, canvas.height);
 
+            // (the ink starts strokeWidth / 2 in, so an outline's or a line's outer half fits)
+            ctx!.setTransform(1, 0, 0, 1, strokeWidth / 2, strokeWidth / 2);
+            ctx!.lineCap = isSingleLine ? "round" : "butt";
+            ctx!.lineJoin = isSingleLine ? "round" : "miter";
             path.draw(ctx!);
+            ctx!.setTransform(1, 0, 0, 1, 0, 0);
             // white glyph on black: each pixel is whichever of the two it's closer to (what quantizing to a
             // black/white palette gives, without a color quantizer's histograms - several times faster)
             const { data } = ctx!.getImageData(0, 0, _bitmapWidth, _bitmapHeight);
@@ -2179,8 +2286,8 @@ export async function fontToSpriteSheet(
 
             commands.push({
               type: "drawBitmap",
-              offsetX: bitmapX,
-              offsetY: bitmapY,
+              offsetX: bitmapX - strokeWidth / 2,
+              offsetY: bitmapY - strokeWidth / 2,
               bitmap,
             });
           }

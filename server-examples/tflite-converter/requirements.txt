@@ -1,0 +1,2 @@
+tensorflow==2.22.0
+tf_keras==2.22.0

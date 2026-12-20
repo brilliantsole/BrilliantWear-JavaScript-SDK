@@ -1,0 +1,69 @@
+<html>
+  <head>
+    <title>Display Brush | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    #display {
+      background-color: black;
+      max-width: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .verticalLabel {
+      display: inline-flex;
+      flex-direction: column;
+      max-width: fit-content;
+      margin-right: 1em;
+    }
+  </style>
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Display Brush | BrilliantWear JavaScript SDK</h1>
+    <p>
+      Draw on the canvas with a pen, a finger or the mouse. The stroke's width follows the pen's pressure (with a mouse:
+      its speed, thinner when faster), using a radius at each point of the line. Connect glasses to draw on them too.
+    </p>
+
+    <button id="toggleConnection">connect</button>
+    <button id="undo">undo</button>
+    <button id="clear">clear</button>
+
+    <br />
+    <br />
+
+    <label class="verticalLabel">
+      <span>thinnest (radius <span id="minRadiusValue"></span>)</span>
+      <input id="minRadius" type="range" min="0.5" max="10" step="0.5" value="1" />
+    </label>
+    <label class="verticalLabel">
+      <span>thickest (radius <span id="maxRadiusValue"></span>)</span>
+      <input id="maxRadius" type="range" min="1" max="40" step="0.5" value="10" />
+    </label>
+    <label class="verticalLabel">
+      <span>color</span>
+      <input id="color" type="color" value="#ffffff" />
+    </label>
+    <label class="verticalLabel">
+      <span>width from</span>
+      <span id="widthSource">-</span>
+    </label>
+
+    <p id="stats"></p>
+
+    <canvas id="display" width="640" height="400"></canvas>
+  </body>
+</html>

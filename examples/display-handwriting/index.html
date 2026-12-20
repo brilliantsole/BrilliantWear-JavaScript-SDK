@@ -1,0 +1,88 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Display Handwriting | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    #display {
+      background-color: black;
+      max-width: 100%;
+    }
+    .verticalLabel {
+      display: inline-flex;
+      flex-direction: column;
+      max-width: fit-content;
+      margin-right: 1em;
+      vertical-align: top;
+    }
+  </style>
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Display Handwriting | BrilliantWear JavaScript SDK</h1>
+    <p>
+      Writes a word stroke by stroke, like a pen, using a single-line (pen) font: each glyph's strokes, drawn a little
+      further every frame as lines with a radius at each point, so the ink tapers in and out. The strokes are drawn in one
+      sprite (startSprite ... endSprite), where shapes layer: outside one, a stroke crossing earlier ink would erase some
+      of it. Connect glasses to see it written on them too.
+    </p>
+
+    <button id="toggleConnection">connect</button>
+    <button id="write">write</button>
+
+    <br />
+    <br />
+
+    <label class="verticalLabel">
+      <span>text</span>
+      <input id="text" value="hello" />
+    </label>
+    <label class="verticalLabel">
+      <span>pen font</span>
+      <select id="font">
+        <option value="EMS/EMSAllure.svg">EMS Allure</option>
+        <option value="EMS/EMSCasualHand.svg">EMS Casual Hand</option>
+        <option value="EMS/EMSSociety.svg">EMS Society</option>
+        <option value="Hershey/HersheyScriptMed.svg">Hershey Script</option>
+        <option value="Relief/ReliefSingleLine-Regular.svg">Relief SingleLine</option>
+      </select>
+    </label>
+    <label class="verticalLabel">
+      <span>size (<span id="fontSizeValue"></span>px)</span>
+      <input id="fontSize" type="range" min="40" max="300" step="10" value="200" />
+    </label>
+    <label class="verticalLabel">
+      <span>pen speed (<span id="speedValue"></span>px/s)</span>
+      <input id="speed" type="range" min="100" max="2000" step="50" value="600" />
+    </label>
+    <label class="verticalLabel">
+      <span>line width (<span id="lineWidthValue"></span>px)</span>
+      <input id="lineWidth" type="range" min="2" max="16" step="1" value="8" />
+    </label>
+    <label class="verticalLabel">
+      <span>taper (<span id="taperValue"></span>)</span>
+      <input id="taper" type="range" min="0" max="1" step="0.05" value="0.7" />
+    </label>
+    <label class="verticalLabel">
+      <span>color</span>
+      <input id="color" type="color" value="#ffffff" />
+    </label>
+
+    <p id="stats"></p>
+
+    <canvas id="display" width="640" height="400"></canvas>
+  </body>
+</html>

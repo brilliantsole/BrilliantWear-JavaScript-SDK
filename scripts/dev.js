@@ -10,7 +10,7 @@
 // (the options also work without the "--": npm hands them over as its own settings, which are read too)
 //
 // What it does:
-// - Rebuilds build/brilliantwear.module.js (what the examples load) and build/brilliantwear.node.module.js as
+// - Rebuilds build/browser/brilliantwear.js (what the examples load) and build/node/brilliantwear.js as
 //   development builds (more logging) whenever src/ changes. The other build files are made by "npm run build" only.
 // - Open pages reload themselves when the SDK is rebuilt, or when a file in examples/ changes.
 // - The device hub: the WebSocket server that BW.WebSocketClient (in the 3d, iframe, locomotion and display-canvas
@@ -38,9 +38,9 @@ import express from "express";
 import { WebSocketServer } from "ws";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const buildFolder = path.join(root, "build");
-const browserModulePath = path.join(buildFolder, "brilliantwear.module.js");
-const nodeModulePath = path.join(buildFolder, "brilliantwear.node.module.js");
+const browserBuildFolder = path.join(root, "build", "browser");
+const browserModulePath = path.join(browserBuildFolder, "brilliantwear.js");
+const nodeModulePath = path.join(root, "build", "node", "brilliantwear.js");
 
 const { values: options, positionals } = parseArgs({
   options: {
@@ -221,9 +221,9 @@ function reloadPages(reason) {
 }
 
 let warnedHubIsStale = false;
-fs.watch(buildFolder, (_, fileName) => {
-  // (the browser's files: brilliantwear.module.js and its chunks, not the Node files or source maps)
-  if (!fileName || !/^brilliantwear[\w.-]*\.js$/.test(fileName) || fileName.includes(".node.")) return;
+fs.watch(browserBuildFolder, (_, fileName) => {
+  // (the browser's files: brilliantwear.js and its chunks, not the source maps)
+  if (!fileName || !/^brilliantwear[\w.-]*\.js$/.test(fileName)) return;
   reloadPages("SDK rebuilt");
   if (useHub && hub && !warnedHubIsStale) {
     warnedHubIsStale = true;

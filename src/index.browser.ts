@@ -1,4 +1,4 @@
-// The browser build's entry (build/brilliantwear.module.js and the UMD build): everything both builds have (index.ts),
+// The browser build's entry (build/browser/brilliantwear.js and the UMD build, build/umd/brilliantwear.js): everything both builds have (index.ts),
 // plus what only browsers have
 export * from "./index.ts";
 

@@ -9,6 +9,7 @@ import DisplayManager, {
   DisplayWireframe,
 } from "./DisplayManager.ts";
 import { createConsole } from "../../utils/Console.ts";
+import type { DisplayPoint } from "./DisplayPointRadii.ts";
 import DisplayCanvas from "./DisplayCanvas.ts";
 import { DisplayContextCommand } from "./DisplayContextCommand.ts";
 import {
@@ -454,30 +455,30 @@ export interface DisplayManagerInterface {
 
   drawCurve(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
   drawCurves(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
 
   drawQuadraticBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
   drawQuadraticBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
 
   drawCubicBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
   drawCubicBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
 
@@ -503,7 +504,7 @@ export interface DisplayManagerInterface {
     sendImmediately?: boolean,
   ): Promise<void>;
   drawSegments(
-    points: Vector2[],
+    points: DisplayPoint[],
     sendImmediately?: boolean,
   ): Promise<void>;
 
@@ -1247,7 +1248,7 @@ export async function runDisplayContextCommand(
         await callDisplayInternal(
           { isSending },
           displayManager.drawSegments,
-          points.map(({ x, y }) => ({ x: x, y: y })),
+          points,
           sendImmediately,
         );
       }

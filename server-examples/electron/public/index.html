@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brilliant Wear</title>
+    <link rel="stylesheet" href="/shared/style.css" />
+    <style>
+      fieldset {
+        border: 1px solid #8884;
+        border-radius: 6px;
+        margin-bottom: 0.75rem;
+      }
+      fieldset label {
+        margin-right: 1rem;
+      }
+      fieldset input[type="number"] {
+        width: 6em;
+      }
+      .status {
+        opacity: 0.7;
+        margin: 0.5rem 0 0;
+      }
+      .address {
+        display: inline-block;
+        text-align: center;
+        margin: 0 1rem 1rem 0;
+      }
+      .address svg {
+        width: 140px;
+        height: 140px;
+        display: block;
+        background: white;
+      }
+    </style>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <h1>Brilliant Wear</h1>
+    <p>
+      This app connects to your devices, and shares them with web pages and apps through its servers. Pages use them
+      with <code>BW.WebSocketClient</code>, as if they were their own.
+    </p>
+    <p id="remote" hidden>You're viewing this from another device: settings can only be changed in the app.</p>
+
+    <section id="devices"></section>
+
+    <h2>Servers</h2>
+    <form id="servers">
+      <fieldset>
+        <legend>WebSocket (web pages)</legend>
+        <label>port <input name="webSocket.port" type="number" min="1" max="65535" /></label>
+        <label><input name="webSocket.network" type="checkbox" /> other devices on the network can connect</label>
+        <p class="status" data-status="webSocket"></p>
+        <p id="restart" hidden>
+          These take effect when the app restarts (devices reconnect after it).
+          <button type="button" id="restartButton">restart</button>
+        </p>
+      </fieldset>
+      <fieldset>
+        <legend>UDP (apps with the SDK's UDP protocol)</legend>
+        <label><input name="udp.enabled" type="checkbox" /> on</label>
+        <label>port <input name="udp.port" type="number" min="1" max="65535" /></label>
+        <p class="status" data-status="udp"></p>
+      </fieldset>
+      <fieldset>
+        <legend>OSC (Max, Pure Data, TouchDesigner...)</legend>
+        <label><input name="osc.enabled" type="checkbox" /> on</label>
+        <label>send to <input name="osc.sendHost" size="14" /> : <input name="osc.sendPort" type="number" /></label>
+        <label>receive on <input name="osc.receivePort" type="number" /></label>
+        <p class="status" data-status="osc"></p>
+      </fieldset>
+    </form>
+
+    <h2>Other devices</h2>
+    <div id="network"></div>
+    <p>
+      In your own pages: <code id="snippet"></code>. A page on <code>https://</code> (eg GitHub Pages) can only reach
+      <code>ws://localhost</code> on this computer: from other devices, open the page on <code>http://</code>, or use a
+      tunnel for <code>wss://</code> (see README.md).
+    </p>
+
+    <h2>Connected pages and apps</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>server</th>
+          <th>address</th>
+        </tr>
+      </thead>
+      <tbody id="clients"></tbody>
+    </table>
+
+    <p><button type="button" id="showSettingsFile">show the settings file</button></p>
+  </body>
+</html>

@@ -1,0 +1,64 @@
+# Makes a GitHub release when a version tag is pushed, with the build attached:
+#   brilliantwear-v1.2.3.zip      build/ (browser, umd and node), README.md, LICENSE and package.json
+#   brilliantwear-v1.2.3.js       the <script> build (UMD), for one versioned file
+#   brilliantwear-v1.2.3.min.js   the same, minified
+#
+# To release: npm version patch (or minor, major: it updates package.json and makes the tag "v1.2.3"), then
+#   git push --follow-tags
+# The tag has to match package.json's version (the release stops if it doesn't). A tag with a "-" (eg v1.2.3-beta.1)
+# makes a pre-release. To redo a release: delete it and its tag on GitHub, then push the tag again.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Check the tag matches package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag $GITHUB_REF_NAME doesn't match package.json's version ($version): tag v$version instead"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      # (--ignore-scripts: the optional Node packages with native code - Bluetooth, images - aren't compiled: the
+      # build doesn't need them)
+      - run: npm ci --ignore-scripts
+
+      - run: npm run build
+
+      - name: Package the build
+        run: |
+          name="brilliantwear-$GITHUB_REF_NAME"
+          mkdir -p "release/$name"
+          cp -r build README.md LICENSE package.json "release/$name/"
+          (cd release && zip -qr "$name.zip" "$name")
+          # (without a link to a source map: the single file doesn't come with one)
+          sed '/^\/\/# sourceMappingURL=/d' build/umd/brilliantwear.js > "release/$name.js"
+          cp build/umd/brilliantwear.min.js "release/$name.min.js"
+          ls -la release
+
+      - name: Make the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="brilliantwear-$GITHUB_REF_NAME"
+          prerelease=""
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then prerelease="--prerelease"; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease \
+            --title "$GITHUB_REF_NAME" \
+            "release/$name.zip" "release/$name.js" "release/$name.min.js"

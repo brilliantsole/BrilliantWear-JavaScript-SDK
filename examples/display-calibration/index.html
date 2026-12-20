@@ -1,0 +1,140 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Display Calibration | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+    }
+    #display {
+      background-color: black;
+      max-width: 100%;
+    }
+    #chart {
+      max-width: 100%;
+      border: 1px solid #ccc;
+    }
+    table {
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    th,
+    td {
+      padding: 0.25em 0.6em;
+      border-bottom: 1px solid #ddd;
+      text-align: right;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    .off {
+      background: #ffe3c2;
+    }
+    .veryOff {
+      background: #ffc2c2;
+    }
+    pre {
+      background: #f4f4f4;
+      padding: 0.75em;
+      overflow-x: auto;
+    }
+    .verticalLabel {
+      display: inline-flex;
+      flex-direction: column;
+      max-width: fit-content;
+      margin-right: 1em;
+    }
+  </style>
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Display Calibration | BrilliantWear JavaScript SDK</h1>
+    <p>
+      Draws each kind of display command several times and times how long the glasses take to show each frame (from
+      <code>show()</code> to their "ready" reply). From that it works out what each command costs, how well the SDK's
+      draw weights (<code>DisplayDrawWeight.ts</code>) predict it, and a <code>simulatedLatency</code> preset you can
+      use when no glasses are connected (or put in <code>DisplaySimulatedLatencyPresets</code>). Without glasses it
+      times the simulated latency instead, which is a way to check the page.
+    </p>
+
+    <button id="toggleConnection">connect</button>
+    <span id="deviceName">no glasses: simulated</span>
+
+    <br />
+    <br />
+
+    <label class="verticalLabel">
+      <span>frames per count</span>
+      <input id="trials" type="number" min="1" max="10" value="3" />
+    </label>
+    <label class="verticalLabel">
+      <span>display refresh rate (Hz)</span>
+      <input id="refreshRate" type="number" min="0" max="240" value="60" />
+    </label>
+    <label class="verticalLabel">
+      <span>simulated latency (without glasses)</span>
+      <select id="simulatedPreset"></select>
+    </label>
+
+    <br />
+    <br />
+
+    <button id="run">run calibration</button>
+    <button id="stop" disabled>stop</button>
+    <button id="download" disabled>download results (JSON)</button>
+    <span id="status"></span>
+
+    <h2>Frames</h2>
+    <canvas id="display" width="640" height="400"></canvas>
+
+    <h2>Draw time vs. draw weight</h2>
+    <p>Each dot is one frame; the line is the fitted preset (<code>baseMs + perDrawMs × weight</code>).</p>
+    <canvas id="chart" width="900" height="400"></canvas>
+
+    <h2>Preset</h2>
+    <p id="fitSummary">Run the calibration to fit one.</p>
+    <pre id="preset"></pre>
+    <button id="applyPreset" disabled>use it for the simulated latency</button>
+    <button id="copyPreset" disabled>copy</button>
+
+    <h2>Commands</h2>
+    <p>
+      <b>ms per command</b>: what one more of it adds to a frame (fitted over the counts drawn, ± its standard error;
+      rows within two of zero aren't flagged).
+      <b>weight</b>: the SDK's draw weight for one. <b>ms per weight</b> next to the preset's perDrawMs shows where the
+      weights are off: <span class="off">over 1.5× or under 0.67×</span>,
+      <span class="veryOff">over 3× or under 0.33×</span> (worth tuning in DisplayDrawWeight.ts).
+      <b>suggested weight</b>: the weight that would match this command's time (its ms per command / perDrawMs) - what
+      to aim for when tuning DisplayDrawWeight.ts.
+    </p>
+    <table id="results">
+      <thead>
+        <tr>
+          <th>command</th>
+          <th>counts</th>
+          <th>ms per command</th>
+          <th>weight</th>
+          <th>ms per weight</th>
+          <th>× perDrawMs</th>
+          <th>suggested weight</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </body>
+</html>

@@ -23,7 +23,7 @@ A device exposes one (or more) firmware update services. `device.firmwareUpdateT
 ### Browser
 
 ```js
-import * as BW from "brilliantwear"; // or "../../build/brilliantwear.module.js"
+import * as BW from "brilliantwear"; // or "../../build/browser/brilliantwear.js"
 
 const device = new BW.Device();
 device.reconnectOnDisconnection = true; // the device reboots during an update

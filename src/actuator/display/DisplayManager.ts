@@ -3,6 +3,17 @@ import {
   runWithDisplayInternalCall,
   takeDisplayInternalCall,
 } from "./DisplayInternalCall.ts";
+import {
+  assertWireframePointRadii,
+  roundWireframePointRadii,
+  type DisplayPoint,
+  fillPathPointRadii,
+  fillPointRadii,
+  getCurvesOnLineIndices,
+  getMaxPointRadius,
+  hasPointRadii,
+  assertNoPointRadii,
+} from "./DisplayPointRadii.ts";
 import { parseTypeLengthValues } from "../../utils/ParseUtils.ts";
 import {
   DisplayLinePiece,
@@ -66,6 +77,7 @@ import {
   assertValidPolygonNumberOfPoints,
   maxNumberOfDisplaySegmentsPoints,
   maxNumberOfDisplayCurvePoints,
+  displayCurveTypeToNumberOfControlPoints,
 } from "./DisplayUtils.ts";
 import {
   assertValidBitmapPixels,
@@ -236,7 +248,8 @@ export type DisplaySegment = {
   end: Vector2;
 };
 export type DisplayWireframe = {
-  points: Vector2[];
+  /** (with a radius at each, or none: see DisplayPoint) */
+  points: DisplayPoint[];
   edges: DisplayWireframeEdge[];
 };
 
@@ -248,7 +261,8 @@ export const DisplayBezierCurveTypes = [
 export type DisplayBezierCurveType = (typeof DisplayBezierCurveTypes)[number];
 export type DisplayBezierCurve = {
   type: DisplayBezierCurveType;
-  controlPoints: Vector2[];
+  /** (a radius only at the points the line passes through, not control handles: see DisplayPoint) */
+  controlPoints: DisplayPoint[];
 };
 
 export const displayCurveTypeBitWidth = 2;
@@ -825,19 +839,22 @@ class DisplayManager implements DisplayManagerInterface {
    * the pieces don't erase each other, and the settings are put back after. (displayCanvas isn't involved: the
    * preview already drew the whole line)
    * @param points the whole line's points (for its box)
+   * @param maxPointRadius the line's largest point radius, if its points have radii (then the pieces carry them)
    */
   async #sendSplitLine(
     pieces: DisplayLinePiece[],
     points: Vector2[],
     sendImmediately?: boolean,
     isSending?: boolean,
+    maxPointRadius?: number,
   ) {
     const contextState = this.#getContextState(isSending);
+    const hasPointRadii = maxPointRadius !== undefined;
     let commands: DisplayContextCommand[];
-    const box = getLineBox(points, contextState);
+    const box = getLineBox(points, contextState, maxPointRadius);
     if (this.#isDrawingBlankSprite) {
       // (already in a sprite, which is written once: the pieces don't erase each other)
-      commands = getSplitLineCommands(pieces, contextState);
+      commands = getSplitLineCommands(pieces, contextState, contextState, true, hasPointRadii);
     } else if (
       doesLineBoxFit(box, contextState, this.width, this.height)
     ) {
@@ -847,12 +864,13 @@ class DisplayManager implements DisplayManagerInterface {
         box,
         contextState,
         this.numberOfColors,
+        hasPointRadii,
       );
     } else {
       _console.warn(
         `a line this big (${box.width}x${box.height}) is drawn in pieces, which can erase a little of each other where they meet: draw it as shorter lines to avoid it`,
       );
-      commands = getSplitLineCommands(pieces, contextState);
+      commands = getSplitLineCommands(pieces, contextState, contextState, true, hasPointRadii);
     }
     _console.log("sending a line in pieces", { pieces, commands });
     // all queued before awaiting any, so calls made right after this one (without await, eg in a draw callback) are
@@ -3366,6 +3384,7 @@ class DisplayManager implements DisplayManagerInterface {
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPolygonNumberOfPoints(points.length);
+    assertNoPointRadii(points, "polygon");
     await this.#sendContextCommand(
       { type: "drawPolygon", points },
       sendImmediately,
@@ -3383,9 +3402,15 @@ class DisplayManager implements DisplayManagerInterface {
       return;
     }
     assertValidWireframe(wireframe);
+    assertWireframePointRadii(wireframe.points);
+    wireframe = {
+      ...wireframe,
+      points: roundWireframePointRadii(wireframe.points),
+    };
     const contextStateHelper = this.#getContextStateHelper(isSending);
 
-    if (contextStateHelper.isSegmentUniform) {
+    // (with radii, each edge tapers between its points: not one line, so not drawn as one)
+    if (contextStateHelper.isSegmentUniform && !hasPointRadii(wireframe.points)) {
       const polygon = isWireframePolygon(wireframe);
       if (polygon) {
         return this.drawSegments(polygon, sendImmediately);
@@ -3413,11 +3438,21 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async drawCurve(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidNumberOfControlPoints(curveType, controlPoints);
+    if (hasPointRadii(controlPoints)) {
+      // (with radii, it's sent as curves: one curve - only those carry radii)
+      return callDisplayInternal(
+        { isSending, displayCanvas },
+        this.drawCurves,
+        curveType,
+        controlPoints,
+        sendImmediately,
+      );
+    }
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
         ? "drawCubicBezierCurve"
@@ -3434,11 +3469,22 @@ class DisplayManager implements DisplayManagerInterface {
   @ForwardToHelper
   async drawCurves(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
+    // (a radius at each curve's start and end, if some have one: see DisplayPointRadii)
+    const lineState = this.#getContextState(isSending);
+    controlPoints = fillPointRadii(
+      controlPoints,
+      lineState.segmentStartRadius,
+      lineState.segmentEndRadius,
+      getCurvesOnLineIndices(
+        controlPoints.length,
+        displayCurveTypeToNumberOfControlPoints[curveType],
+      ),
+    );
     const commandType: DisplayContextCommandType =
       curveType == "cubic"
         ? "drawCubicBezierCurves"
@@ -3479,11 +3525,12 @@ class DisplayManager implements DisplayManagerInterface {
       getCurvesPoints(curveType, controlPoints),
       sendImmediately,
       isSending,
+      getMaxPointRadius(controlPoints),
     );
   }
   @ForwardToHelper
   async drawQuadraticBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
@@ -3497,7 +3544,7 @@ class DisplayManager implements DisplayManagerInterface {
   }
   @ForwardToHelper
   async drawQuadraticBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
@@ -3511,7 +3558,7 @@ class DisplayManager implements DisplayManagerInterface {
   }
   @ForwardToHelper
   async drawCubicBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
@@ -3519,7 +3566,7 @@ class DisplayManager implements DisplayManagerInterface {
   }
   @ForwardToHelper
   async drawCubicBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
@@ -3534,6 +3581,15 @@ class DisplayManager implements DisplayManagerInterface {
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
     assertValidPath(curves);
+    if (!isClosed) {
+      // (a radius at the start and each curve's end, if some have one: see DisplayPointRadii)
+      const lineState = this.#getContextState(isSending);
+      curves = fillPathPointRadii(
+        curves,
+        lineState.segmentStartRadius,
+        lineState.segmentEndRadius,
+      );
+    }
 
     const commandType: DisplayContextCommandType = isClosed
       ? "drawClosedPath"
@@ -3578,6 +3634,7 @@ class DisplayManager implements DisplayManagerInterface {
       getPathPoints(curves),
       sendImmediately,
       isSending,
+      getMaxPointRadius(curves.flatMap((curve) => curve.controlPoints)),
     );
   }
   async drawPath(
@@ -3617,11 +3674,18 @@ class DisplayManager implements DisplayManagerInterface {
   }
   @ForwardToHelper
   async drawSegments(
-    points: Vector2[],
+    points: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending, displayCanvas } = takeDisplayInternalCall();
     _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
+    // (a radius at every point, if some have one: see DisplayPointRadii)
+    const lineState = this.#getContextState(isSending);
+    points = fillPointRadii(
+      points,
+      lineState.segmentStartRadius,
+      lineState.segmentEndRadius,
+    );
     const commandType: DisplayContextCommandType = "drawSegments";
     const dataView = serializeDisplayContextCommandData(this, {
       type: commandType,
@@ -3646,7 +3710,13 @@ class DisplayManager implements DisplayManagerInterface {
         length: getPolylineLength(piece),
       }),
     );
-    await this.#sendSplitLine(pieces, points, sendImmediately, isSending);
+    await this.#sendSplitLine(
+      pieces,
+      points,
+      sendImmediately,
+      isSending,
+      getMaxPointRadius(points),
+    );
   }
   @ForwardToHelper
   async drawArc(

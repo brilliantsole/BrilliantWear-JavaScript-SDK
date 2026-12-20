@@ -1515,7 +1515,8 @@ function downloadBlob(blob, fileName) {
   window.URL.revokeObjectURL(url);
 }
 
-const defaultPythonServerUrl = `${location.origin}:8080`;
+// (server-examples/tflite-converter)
+const defaultPythonServerUrl = "http://localhost:5050";
 /** @type {string} */
 let pythonServerUrl = defaultPythonServerUrl;
 
@@ -1546,8 +1547,6 @@ let trainTestSplit = 0.2;
 let isConvertingModel = false;
 const tfLiteFiles = {
   /** @type {File?} */
-  tfLite_model_cpp: null,
-  /** @type {File?} */
   model_tflite: null,
 };
 
@@ -1574,7 +1573,7 @@ async function convertModelToTflite() {
   neuralNetwork.neuralNetwork.model
     .save(
       ml5.tf.io.browserHTTPRequest(
-        `${pythonServerUrl}/convert?${quantizeModel ? "quantize=true" : ""}`,
+        `${pythonServerUrl}/convert${quantizeModel ? "?quantize=int8" : ""}`,
         {
           fetchFunc: (url, req) => {
             if (quantizeModel) {
@@ -1583,7 +1582,7 @@ async function convertModelToTflite() {
                 1 - trainTestSplit,
               );
               console.log({ test_x });
-              req.body.append("quantize_data", JSON.stringify(test_x));
+              req.body.append("representativeData", new Blob([JSON.stringify(test_x)]));
             }
 
             console.log({ url, req });
@@ -1596,34 +1595,22 @@ async function convertModelToTflite() {
     .then((result) => {
       console.log({ result });
       const res = result.responses[0];
-      res
-        .arrayBuffer() // Download gzipped tar file and get ArrayBuffer
-        .then(pako.inflate) // Decompress gzip using pako
-        .then((arr) => arr.buffer) // Get ArrayBuffer from the Uint8Array pako returns
-        .then(untar) // Untar
-        .then((files) => {
-          // js-untar returns a list of files (See https://github.com/InvokIT/js-untar#file-object for details)
-          console.log("received files", files);
-          const tfLite_model_cpp = files.find(
-            (file) => file.name === "tfLite_model.cpp",
-          );
-          const model_tflite = files.find(
-            (file) => file.name === "model.tflite",
-          );
-          console.log({ tfLite_model_cpp, model_tflite });
-          isConvertingModel = false;
-          Object.assign(tfLiteFiles, { tfLite_model_cpp, model_tflite });
-          window.dispatchEvent(
-            new CustomEvent("convertModelToTflite", {
-              detail: { tfLiteFiles, files },
-            }),
-          );
-          window.dispatchEvent(
-            new CustomEvent("tflite", {
-              detail: { tfliteModel: model_tflite },
-            }),
-          );
-        });
+      // (the converter replies with the .tflite model)
+      res.arrayBuffer().then((arrayBuffer) => {
+        const model_tflite = new File([arrayBuffer], "model.tflite");
+        isConvertingModel = false;
+        Object.assign(tfLiteFiles, { model_tflite });
+        window.dispatchEvent(
+          new CustomEvent("convertModelToTflite", {
+            detail: { tfLiteFiles },
+          }),
+        );
+        window.dispatchEvent(
+          new CustomEvent("tflite", {
+            detail: { tfliteModel: model_tflite },
+          }),
+        );
+      });
     })
     .catch((error) => {
       console.log(error);
@@ -1637,8 +1624,7 @@ async function convertModelToTflite() {
 /** @type {HTMLButtonElement} */
 const downloadTfliteButton = document.getElementById("downloadTflite");
 downloadTfliteButton.addEventListener("click", () => {
-  downloadBlob(tfLiteFiles.model_tflite.blob, "model.tflite");
-  downloadBlob(tfLiteFiles.tfLite_model_cpp.blob, "tflite_model.cpp");
+  downloadBlob(tfLiteFiles.model_tflite, "model.tflite");
 });
 window.addEventListener("convertModelToTflite", () => {
   downloadTfliteButton.disabled = false;

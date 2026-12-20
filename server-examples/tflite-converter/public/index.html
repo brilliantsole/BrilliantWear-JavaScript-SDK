@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TensorFlow Lite converter</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        max-width: 760px;
+        margin: 1rem auto;
+        padding: 0 1rem;
+      }
+      label {
+        display: block;
+        margin: 0.5rem 0;
+      }
+      code {
+        font-family: ui-monospace, monospace;
+        font-size: 0.9em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>TensorFlow Lite converter</h1>
+    <p>
+      Converts a TensorFlow.js layers model (<code>model.json</code> and its weights, as <code>model.save()</code> makes
+      them) to a <code>.tflite</code> model. Pages can also send models straight to <code id="convertUrl"></code>: see
+      <code>server.py</code>.
+    </p>
+    <form id="form">
+      <label>model.json and weights (<code>.bin</code>) <input type="file" name="files" multiple required /></label>
+      <label>
+        <input type="checkbox" name="int8" /> int8 (smaller and faster on devices: needs sample inputs, a JSON array of
+        arrays)
+        <input type="file" name="representativeData" accept=".json" />
+      </label>
+      <button>convert</button> <span id="status"></span>
+    </form>
+    <script type="module">
+      const convertUrl = `${location.origin}/convert`;
+      document.getElementById("convertUrl").innerText = convertUrl;
+      const form = document.getElementById("form");
+      const status = document.getElementById("status");
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const formData = new FormData();
+        for (const file of form.files.files) {
+          // (named as model.save() names them)
+          formData.append(file.name.endsWith(".json") ? "model.json" : file.name, file, file.name);
+        }
+        const isInt8 = form.int8.checked;
+        if (isInt8 && form.representativeData.files[0]) {
+          formData.append("representativeData", form.representativeData.files[0]);
+        }
+        status.innerText = "converting...";
+        const response = await fetch(`${convertUrl}${isInt8 ? "?quantize=int8" : ""}`, {
+          method: "POST",
+          body: formData,
+        });
+        if (!response.ok) {
+          status.innerText = (await response.json()).error;
+          return;
+        }
+        const blob = await response.blob();
+        status.innerText = `${blob.size} bytes`;
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = "model.tflite";
+        link.click();
+      });
+    </script>
+  </body>
+</html>

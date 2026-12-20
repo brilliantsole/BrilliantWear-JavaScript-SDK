@@ -7,7 +7,7 @@
     Cross-Origin-Opener-Policy: same-origin
     Cross-Origin-Embedder-Policy: credentialless (or require-corp)
 
-  If the server already sends those headers (server.js does for this folder)
+  If the server already sends those headers (the dev server, npm run dev, does for this folder)
   this file does nothing. Otherwise it registers itself as a service worker that
   adds the headers to every response, then reloads the page once.
 

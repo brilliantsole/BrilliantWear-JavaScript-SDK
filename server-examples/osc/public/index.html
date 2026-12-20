@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brilliant Wear: OSC</title>
+    <link rel="stylesheet" href="/shared/style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <h1>Brilliant Wear over OSC</h1>
+    <p>
+      For Max, Pure Data and other OSC apps: Node sends the devices' sensor data to port <b class="send-port"></b> and
+      takes commands on port <b class="receive-port"></b>. Scan and connect here or from a patch (see
+      <code>max/</code> and <code>puredata/</code>), and rename a device to change its addresses.
+    </p>
+    <section id="devices"></section>
+    <h2>Sent</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>address</th>
+          <th>values</th>
+        </tr>
+      </thead>
+      <tbody id="sent"></tbody>
+    </table>
+    <h2>Received</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>time</th>
+          <th>address</th>
+          <th>values</th>
+        </tr>
+      </thead>
+      <tbody id="received"></tbody>
+    </table>
+  </body>
+</html>

@@ -1,0 +1,116 @@
+<html>
+  <head>
+    <title>TFLite Training | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <!-- TensorFlow.js, for training (as the global "tf") -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <script type="module" src="./script.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 900px;
+        margin: 1rem auto;
+        padding: 0 1rem;
+      }
+      section {
+        border-top: 1px solid #8884;
+        padding: 0.25rem 0 0.75rem;
+      }
+      .class {
+        margin: 0.25rem 0;
+      }
+      .class b {
+        display: inline-block;
+        min-width: 8em;
+      }
+      .note {
+        opacity: 0.7;
+      }
+      pre {
+        font-size: 0.85em;
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>TFLite Training | BrilliantWear JavaScript SDK</h1>
+    <p class="note">
+      Record motion or pressure, train a model in this page, convert it to TensorFlow Lite, and run it on your device -
+      all on your computer. Converting needs the TFLite converter running: see
+      <code>server-examples/tflite-converter/</code>.
+    </p>
+
+    <section>
+      <h2>1. Device</h2>
+      <button id="toggleConnection">connect</button>
+      <p>
+        sensors:
+        <span id="sensorTypes" class="note">(connect a device)</span>
+      </p>
+      <label>
+        every
+        <select id="sampleInterval">
+          <option value="10">10 ms</option>
+          <option value="20" selected>20 ms</option>
+          <option value="40">40 ms</option>
+        </select>
+      </label>
+      <label>for <input id="windowDuration" type="number" min="100" max="5000" step="100" value="1000" /> ms</label>
+      <span class="note" id="settingsNote"></span>
+    </section>
+
+    <section>
+      <h2>2. Record</h2>
+      <p>
+        <input id="className" placeholder="a class, eg wave" /> <button id="addClass">add</button>
+        <span class="note">(at least 2, eg "wave" and "idle")</span>
+      </p>
+      <div id="classes"></div>
+      <p>
+        <button id="downloadData">download the data</button>
+        <label>load data <input id="loadData" type="file" accept=".json" /></label>
+        <button id="clearData">clear all</button>
+      </p>
+    </section>
+
+    <section>
+      <h2>3. Train</h2>
+      <label>epochs <input id="epochs" type="number" min="1" max="500" value="50" /></label>
+      <button id="train" disabled>train</button>
+      <span id="trainStatus" class="note"></span>
+      <p>in this page: <b id="browserPrediction" class="note">(train first)</b></p>
+    </section>
+
+    <section>
+      <h2>4. Convert and upload</h2>
+      <label>converter <input id="converterUrl" size="28" value="http://localhost:5050" /></label>
+      <a id="converterLink" target="_blank">open it</a>
+      <label><input id="int8" type="checkbox" checked /> int8 (smaller and faster)</label>
+      <p>
+        <button id="upload" disabled>convert and upload</button>
+        <button id="download" disabled>convert and download</button>
+        <span id="uploadStatus" class="note"></span>
+      </p>
+    </section>
+
+    <section>
+      <h2>5. Run it on the device</h2>
+      <button id="toggleInferencing" disabled>start</button>
+      <b id="devicePrediction"></b>
+      <pre id="deviceInference"></pre>
+    </section>
+  </body>
+</html>

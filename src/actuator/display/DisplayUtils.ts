@@ -11,6 +11,14 @@ import {
   DisplayWireframeEdge,
 } from "./DisplayManager.ts";
 import { createConsole } from "../../utils/Console.ts";
+import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
+import {
+  type DisplayPoint,
+  type DisplayPointRadiiFormat,
+  getPointFormat,
+  parsePointFormat,
+  serializePointRadii,
+} from "./DisplayPointRadii.ts";
 import { DisplayContextCommandType } from "./DisplayContextCommand.ts";
 import {
   DisplayAlignment,
@@ -323,6 +331,13 @@ export const displayCurveTypeToNumberOfControlPoints: Record<
 };
 export const displayCurveTolerance = 2.0;
 export const displayCurveToleranceSquared = displayCurveTolerance ** 2;
+/**
+ * in a sprite drawn smaller, curves are flattened coarser, to stay within displayCurveTolerance px on screen with no
+ * more points than needed (down to minDisplayCurveToleranceScale). In one drawn larger they aren't made finer, for
+ * speed (maxDisplayCurveToleranceScale 1: slightly faceted). See the firmware's DISPLAY_CURVE_MIN/MAX_TOLERANCE_SCALE
+ */
+export const minDisplayCurveToleranceScale = 0.25;
+export const maxDisplayCurveToleranceScale = 1;
 
 // polygons (and closed paths, flattened to polygons): DISPLAY_POLYGON_MAX_NUMBER_OF_POINTS in the firmware
 export const minNumberOfDisplayPolygonPoints = 3;
@@ -605,10 +620,15 @@ export function getPointDataType(points: Vector2[]): DisplayPointDataType {
   _console.log("pointDataType", pointDataType, points);
   return pointDataType!;
 }
+/**
+ * [pointFormat, numberOfPoints, ...points, ...radii] (a path's points: just the points, its header and radii are the
+ * path's). The point format says whether radii follow: see DisplayPointRadii.ts
+ */
 export function serializePoints(
   points: Vector2[],
   pointDataType?: DisplayPointDataType,
   isPath = false,
+  radii?: number[],
 ) {
   pointDataType = pointDataType || getPointDataType(points);
   _console.log("serializePoints", points, { pointDataType, isPath });
@@ -624,7 +644,10 @@ export function serializePoints(
   );
   let offset = 0;
   if (!isPath) {
-    dataView.setUint8(offset++, DisplayPointDataTypes.indexOf(pointDataType));
+    dataView.setUint8(
+      offset++,
+      getPointFormat(DisplayPointDataTypes.indexOf(pointDataType), radii),
+    );
     dataView.setUint8(offset++, points.length);
   }
   points.forEach(({ x, y }) => {
@@ -649,9 +672,16 @@ export function serializePoints(
         break;
     }
   });
+  if (radii && !isPath) {
+    return new DataView(concatenateArrayBuffers(dataView, serializePointRadii(radii)));
+  }
   return dataView;
 }
 
+/**
+ * the points (their radii, if any, follow them: the caller reads them with parsePointRadii, since how many there are
+ * depends on the command - see radiiFormat)
+ */
 export function parsePoints(
   dataView: DataView,
   offset: number,
@@ -665,9 +695,12 @@ export function parsePoints(
     pointDataType,
     numberOfPoints,
   });
-  const points: Vector2[] = [];
+  const points: DisplayPoint[] = [];
+  let radiiFormat: DisplayPointRadiiFormat | undefined;
   if (pointDataType == undefined) {
-    pointDataType = DisplayPointDataTypes[dataView.getUint8(offset++)];
+    const format = parsePointFormat(dataView.getUint8(offset++));
+    pointDataType = DisplayPointDataTypes[format.pointDataTypeIndex];
+    radiiFormat = format;
   }
   _console.log({ pointDataType });
   _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
@@ -702,5 +735,5 @@ export function parsePoints(
   }
 
   _console.log("parsedPoints", points, { offset });
-  return { points, offset };
+  return { points, offset, radiiFormat };
 }

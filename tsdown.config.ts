@@ -1,13 +1,20 @@
 // The SDK's build (tsdown, on Rolldown): `npm run build` makes everything below. `npm run dev` (scripts/dev.js) rebuilds
-// brilliantwear.module.js and brilliantwear.node.module.js on changes, as development builds (see devBuilds).
+// build/browser/brilliantwear.js and build/node/brilliantwear.js on changes, as development builds (see devBuilds).
 //
 // build/
-//   brilliantwear.module.js      browser, ES module (+ .d.ts): the font/SVG/outline libraries are separate files
-//   brilliantwear.module.min.js  the same, minified          (brilliantwear-<library>[.min].js, loaded when needed)
-//   brilliantwear.js             browser, UMD (window.BW): a single file, everything inside
-//   brilliantwear.min.js         the same, minified
-//   brilliantwear.node.module.js Node, ES module (+ .d.ts): its dependencies stay in node_modules
-//   brilliantwear.cjs            Node, CommonJS
+//   browser/  browsers and bundlers, as an ES module - import maps, Vite/webpack, bookmarklets (copy the whole folder)
+//     brilliantwear.js (+ .d.ts)   the font/SVG/outline libraries are separate files, loaded when first used:
+//     brilliantwear.min.js         brilliantwear-<library>[.min].js
+//   umd/      a <script> tag: a single file that sets window.BW, everything inside
+//     brilliantwear.js (+ .d.ts: the global BW, from scripts/finish-build.js)
+//     brilliantwear.min.js
+//   node/     Node (and Bun, Deno): its dependencies stay in node_modules
+//     brilliantwear.js (+ .d.ts)   ES module (import)
+//     brilliantwear.cjs (+ .d.cts) CommonJS (require)
+//
+// package.json's "exports" picks the right one: "brilliantwear" is the Node build in Node, the browser build elsewhere.
+// Source maps only for the ES modules and the Node builds (the minified files are for production, and the UMD file is
+// readable already: they'd make the npm package much bigger).
 //
 // The browser and Node builds differ by their entry (src/index.browser.ts / src/index.node.ts) and by the
 // "#platform/..." files (src/platform/browser|node), picked by package.json "imports" for each platform.
@@ -83,8 +90,7 @@ const chunkFileNames = (suffix: string) => (chunkInfo: PreRenderedChunk) => {
 
 /** what every build shares */
 const common = {
-  outDir: "build",
-  clean: false, // (build/ also has the other builds' files)
+  clean: false, // (each folder has two builds' files: npm run build empties build/ first)
   hash: false,
   sourcemap: true,
   define,
@@ -97,7 +103,8 @@ const common = {
 
 const browser = {
   ...common,
-  entry: { [`${fullName}.module`]: "src/index.browser.ts" },
+  outDir: "build/browser",
+  entry: { [fullName]: "src/index.browser.ts" },
   platform: "browser",
   // (everything bundled: the browser has no node_modules)
   deps: { alwaysBundle: [/.*/], onlyBundle: false },
@@ -106,22 +113,24 @@ const browser = {
 
 const node = {
   ...common,
-  entry: { [`${fullName}.node.module`]: "src/index.node.ts" },
+  outDir: "build/node",
+  entry: { [fullName]: "src/index.node.ts" },
   platform: "node",
   // (dependencies stay in node_modules; the optional ones - noble, sharp, webbluetooth, harfbuzzjs, @napi-rs/canvas -
   // load when first used, see src/utils/optionalPackages.ts)
   deps: {
-    // (their types are copied into the type declarations, so apps don't need @types/ws or @types/opentype.js to
-    // type-check; noble's stay an import - it's an optional package you install to use Bluetooth in Node)
+    // (their types are copied into the type declarations, so apps type-check without @types/ws, @types/opentype.js or
+    // noble - an optional package, installed only to use Bluetooth in Node. Web Bluetooth's types come from
+    // @types/web-bluetooth, a dependency: see scripts/finish-build.js)
     dts: { alwaysBundle: ["ws", "opentype.js"] },
   },
 } satisfies UserConfig;
 
-/** build/brilliantwear.module.js (what the examples load) */
+/** build/browser/brilliantwear.js (what the examples load) */
 const browserModule = {
   ...browser,
   format: "esm",
-  dts: true, // build/brilliantwear.module.d.ts
+  dts: true, // build/browser/brilliantwear.d.ts
   outputOptions: {
     ...common.outputOptions,
     entryFileNames: "[name].js",
@@ -129,17 +138,16 @@ const browserModule = {
   },
 } satisfies UserConfig;
 
-/** build/brilliantwear.node.module.js (what the dev server's device hub loads) */
+/** build/node/brilliantwear.js (what the dev server's device hub loads) */
 const nodeModule = {
   ...node,
   format: "esm",
-  // build/brilliantwear.node.module.d.ts: "#platform/..." resolved to the Node files
+  // build/node/brilliantwear.d.ts: "#platform/..." resolved to the Node files
   dts: { compilerOptions: { customConditions: ["node"] } },
   outputOptions: {
     ...common.outputOptions,
     entryFileNames: "[name].js",
-    // (brilliantwear-runtime.node.js: not the browser build's)
-    chunkFileNames: chunkFileNames(".node.js"),
+    chunkFileNames: chunkFileNames(".js"),
   },
 } satisfies UserConfig;
 
@@ -150,6 +158,7 @@ const builds = [
     ...browser,
     format: "esm",
     minify: true,
+    sourcemap: false,
     outputOptions: {
       ...common.outputOptions,
       entryFileNames: "[name].min.js",
@@ -158,9 +167,11 @@ const builds = [
   },
   {
     ...browser,
-    entry: { [fullName]: "src/index.browser.ts" },
+    outDir: "build/umd",
     format: "umd",
     globalName: name,
+    // (readable already: its source map would be the package's biggest file, for little)
+    sourcemap: false,
     // (import.meta.url, the file's address in src/instance.ts, is "" in a UMD file: as intended)
     suppressWarnings: [/EMPTY_IMPORT_META/],
     // (a single file: the libraries loaded later are in it)
@@ -168,11 +179,12 @@ const builds = [
   },
   {
     ...browser,
-    entry: { [fullName]: "src/index.browser.ts" },
+    outDir: "build/umd",
     format: "umd",
     globalName: name,
     suppressWarnings: [/EMPTY_IMPORT_META/],
     minify: true,
+    sourcemap: false,
     outputOptions: { ...common.outputOptions, entryFileNames: "[name].min.js", codeSplitting: false },
   },
 
@@ -180,10 +192,9 @@ const builds = [
   nodeModule,
   {
     ...node,
-    entry: { [fullName]: "src/index.node.ts" },
     format: "cjs",
     shims: true, // (import.meta.url, used to load the optional packages)
-    // (its types, build/brilliantwear.d.cts, are a copy of the Node ES module's: see the "build" script)
+    // (its types, build/node/brilliantwear.d.cts, are a copy of the Node ES module's: see the "build" script)
     deps: {
       ...node.deps,
       // these are ES modules only, which require() can't load reliably: they go in the file

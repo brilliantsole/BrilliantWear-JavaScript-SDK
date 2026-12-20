@@ -503,6 +503,7 @@ export {
   type DisplayBezierCurveType,
   DisplayBezierCurveTypes,
 };
+export type { DisplayPoint } from "./actuator/display/DisplayPointRadii.ts";
 
 import { DisplayManagerInterface } from "./actuator/display/DisplayManagerInterface.ts";
 export type { DrawSpriteTextOptions, DrawSpritesStringOptions, DisplaySpritesHighlight } from "./actuator/display/DisplayManagerInterface.ts";
@@ -643,6 +644,9 @@ import {
 } from "./actuator/display/DisplaySpriteSheetUtils.ts";
 import { setHarfBuzzUrl } from "./actuator/display/DisplayShaping.ts";
 export { setHarfBuzzUrl };
+import { isSingleLineFont } from "./actuator/display/SingleLineFontUtils.ts";
+/** a font from parseFont is a single-line (SVG) font: its glyphs are lines (see fontToSpriteSheet's lineWidth, taper, nibAngle) */
+export { isSingleLineFont };
 export {
   type DisplaySprite,
   type DisplaySpriteSheet,

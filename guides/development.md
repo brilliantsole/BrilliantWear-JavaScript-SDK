@@ -22,7 +22,7 @@ npm run dev
 
 ## `npm run dev`
 
-Rebuilds `build/brilliantwear.module.js` (what the examples load) and `build/brilliantwear.node.module.js` when
+Rebuilds `build/browser/brilliantwear.js` (what the examples load) and `build/node/brilliantwear.js` when
 `src/` changes, as development builds (more logging), and serves the repository:
 
 - `https://localhost`, and this computer's address on your network, with a QR code to open it on a phone.
@@ -43,14 +43,17 @@ The HTTPS certificate is made for this computer (in `sec/`), so browsers warn ab
 
 ## The builds
 
-| File (in `build/`)             | For                                                                        |
-| ------------------------------ | -------------------------------------------------------------------------- |
-| `brilliantwear.module.js`      | browsers, as an ES module (`import * as BW from "brilliantwear"`)          |
-| `brilliantwear.module.min.js`  | the same, minified                                                         |
-| `brilliantwear.js`, `.min.js`  | browsers, as one file that sets `window.BW`                                |
-| `brilliantwear.node.module.js` | Node, as an ES module (`"brilliantwear/node"`)                             |
-| `brilliantwear.cjs`            | Node, with `require`                                                       |
-| `brilliantwear-<library>.js`   | libraries the ES modules load when needed (fonts, SVG, outlines)           |
+| Folder (in `build/`) | Files                                                    | For                                                     |
+| -------------------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| `browser/`           | `brilliantwear.js` (+ `.d.ts`), `brilliantwear.min.js`   | browsers and bundlers, as an ES module                  |
+|                      | `brilliantwear-<library>[.min].js`                       | libraries it loads when needed (fonts, SVG, outlines)   |
+| `umd/`               | `brilliantwear.js`, `brilliantwear.min.js` (+ `.d.ts`)   | a `<script>` tag: one file that sets `window.BW`        |
+| `node/`              | `brilliantwear.js` (+ `.d.ts`), `brilliantwear.cjs` (+ `.d.cts`) | Node, with `import` and with `require`          |
+
+`package.json`'s `"exports"` picks the build: `"brilliantwear"` is the Node build in Node (and Bun, Deno, and
+server-side rendering), the browser build everywhere else. Source maps are only made for the ES modules and the Node
+builds (not the minified files, nor the UMD file, which is readable already), to keep the npm package small.
+`scripts/finish-build.js` adds the CommonJS and UMD type declarations after tsdown.
 
 The browser and Node builds share `src/index.ts`. What only one of them has is in `src/index.browser.ts` or
 `src/index.node.ts`, and code that differs between them is in `src/platform/` (see its README).
@@ -63,7 +66,7 @@ Each example in `examples/` is a folder with an `index.html`. Its import map giv
 <script type="importmap">
   {
     "imports": {
-      "brilliantwear": "../../build/brilliantwear.module.js"
+      "brilliantwear": "../../build/browser/brilliantwear.js"
     }
   }
 </script>
@@ -81,3 +84,17 @@ A new example shows up on the [Examples page](bwapi:examples) by itself, and eve
 `.github/workflows/pages.yml` builds the SDK and publishes the repository's page (`index.html`), the examples and
 this documentation on GitHub Pages, on every push to `main`. (Once, in the repository's settings: Pages > Source:
 "GitHub Actions".)
+
+## Releases
+
+`.github/workflows/release.yml` makes a GitHub release when a version tag is pushed, with the build attached: a zip
+(`build/`, `README.md`, `LICENSE` and `package.json`) and the `<script>` build as one versioned file
+(`brilliantwear-v1.2.3.js` and `.min.js`). The release notes list the changes since the last release.
+
+```sh
+npm version patch   # or minor, major: updates package.json and makes the tag (eg v1.2.3)
+git push --follow-tags
+```
+
+The tag has to match `package.json`'s version, or the release stops. A tag with a `-` (eg `v1.2.3-beta.1`) makes a
+pre-release. Publishing to npm is separate (`npm publish`).

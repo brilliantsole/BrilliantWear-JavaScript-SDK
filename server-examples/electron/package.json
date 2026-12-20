@@ -1,0 +1,17 @@
+{
+  "name": "brilliantwear-electron",
+  "private": true,
+  "description": "A desktop app for Brilliant Wear devices: a local WebSocket, UDP and OSC server, and a starting point for your own app",
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {
+    "brilliantwear": "file:../..",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}

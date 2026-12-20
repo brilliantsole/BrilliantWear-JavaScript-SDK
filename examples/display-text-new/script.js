@@ -77,7 +77,9 @@ const settings = {
   fontSize: 36,
   render: "vector",
   style: "fill", // "fill" or "stroke" (outlines), like ctx.fillText / ctx.strokeText
-  lineWidth: 1, // px, the outline's width for style "stroke", like ctx.lineWidth
+  lineWidth: 1, // px, the outline's width for style "stroke", like ctx.lineWidth (and single-line fonts' lines)
+  taper: 0, // single-line fonts: 0 to 1, how much thinner strokes get toward their ends
+  nibAngle: "", // single-line fonts: "" (a round pen) or a broad nib's angle in degrees
   spacing: "font",
   monospace: false,
   kerning: false,
@@ -215,7 +217,10 @@ const buildSheet = async (name, characters) => {
     characters, // ...but only these characters
     render: settings.render, // "vector" or "bitmap"
     style: settings.style, // "fill" or "stroke": a sheet is one or the other
-    lineWidth: settings.lineWidth, // (style "stroke") wider outlines make wider sprites
+    lineWidth: settings.lineWidth, // (style "stroke", or single-line fonts) wider lines make wider sprites
+    // single-line (pen) fonts: strokes thinner toward their ends, and/or a calligraphy pen's widths by direction
+    taper: settings.taper,
+    nibAngle: settings.nibAngle === "" ? undefined : Number(settings.nibAngle),
     spacing: settings.spacing, // "font": glyphs spaced like ctx.fillText, "centered": centered in their width
     monospace: settings.monospace, // every character as wide as the widest (clocks, counters)
     // "decomposed" (the default): accented letters as letter + accent sprites, drawn over each other on the device,
@@ -425,10 +430,18 @@ const addFont = async (arrayBuffer, label) => {
   fonts[name] = font;
   fontSelect.value = name;
   settings.fontName = name;
+  if (BW.isSingleLineFont(font) && settings.lineWidth == 1) {
+    // (pen fonts: a line a bit wider than the outline default)
+    settings.lineWidth = 2;
+    document.getElementById("lineWidth").value = 2;
+    document.getElementById("lineWidth").dispatchEvent(new Event("input"));
+  }
+  updateLineWidthInput();
   await rebuildSheets();
 };
 fontSelect.addEventListener("input", () => {
   settings.fontName = fontSelect.value;
+  updateLineWidthInput();
   rebuildSheets();
 });
 document.getElementById("addFont").addEventListener("input", async (event) => {
@@ -453,6 +466,25 @@ document.getElementById("scriptFont").addEventListener("input", async (event) =>
     await addFont(await (await fetch(url)).arrayBuffer(), family);
   } catch (error) {
     setStatus(`couldn't load ${family}: ${error.message}`);
+  }
+});
+
+// single-line (pen) fonts: SVG fonts whose glyphs are lines, from a mirror of Evil Mad Scientist's SVG font collection
+// (the Hershey fonts, EMS fonts made from open-licensed fonts) and Relief SingleLine
+const singleLineFontsUrl =
+  "https://cdn.jsdelivr.net/gh/golanlevin/p5-single-line-font-resources@main/p5_single_line_svg_fonts/single_line_svg_fonts/";
+document.getElementById("singleLineFont").addEventListener("input", async (event) => {
+  const path = event.target.value;
+  const label = event.target.selectedOptions[0].text;
+  event.target.value = "";
+  if (!path) return;
+  setStatus(`loading ${label}`);
+  try {
+    const response = await fetch(singleLineFontsUrl + path);
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    await addFont(await response.arrayBuffer(), label);
+  } catch (error) {
+    setStatus(`couldn't load ${label}: ${error.message}`);
   }
 });
 
@@ -502,9 +534,12 @@ const bindInput = (key, onChange) => {
 };
 
 const redraw = () => display.draw();
-// the line width only applies to outlines
+// the line width applies to outlines, and to single-line (pen) fonts' lines
 const updateLineWidthInput = () => {
-  document.getElementById("lineWidth").disabled = settings.style != "stroke";
+  const isSingleLine = fonts[settings.fontName] && BW.isSingleLineFont(fonts[settings.fontName]);
+  document.getElementById("lineWidth").disabled = settings.style != "stroke" && !isSingleLine;
+  document.getElementById("taper").disabled = !isSingleLine;
+  document.getElementById("nibAngle").disabled = !isSingleLine;
 };
 updateLineWidthInput();
 // typing: draw right away with the sheets there are, and add any new characters to the extra sheet
@@ -520,6 +555,8 @@ bindInput("style", () => {
   rebuildSheets();
 });
 bindInput("lineWidth", scheduleRebuildSheets);
+bindInput("taper", scheduleRebuildSheets);
+bindInput("nibAngle", rebuildSheets);
 bindInput("spacing", rebuildSheets);
 bindInput("monospace", rebuildSheets);
 bindInput("diacritics", rebuildSheets);

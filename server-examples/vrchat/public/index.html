@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Brilliant Wear: VRChat</title>
+    <link rel="stylesheet" href="/shared/style.css" />
+    <script type="module" src="./script.js"></script>
+  </head>
+  <body>
+    <h1>Brilliant Wear in VRChat</h1>
+    <p>
+      Turn on OSC in VRChat (Action Menu &gt; Options &gt; OSC &gt; Enabled), connect your devices, turn on the sensors
+      your mappings use (under each device's "sensors"), and turn on the mappings you want. Changes are saved right away
+      (in <code>vrchat/settings.json</code>).
+    </p>
+    <section id="devices"></section>
+
+    <h2>Mappings: devices to VRChat</h2>
+    <p>
+      Each takes a value from a device, maps it from one range to another, and sends it to VRChat. Inputs
+      (<code>/input/...</code>) go back to 0 when their values stop. Avatar parameters must be on your avatar.
+    </p>
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>on</th>
+            <th>note</th>
+            <th>source</th>
+            <th>value</th>
+            <th>target</th>
+            <th>type</th>
+            <th>from</th>
+            <th>to</th>
+            <th>deadzone</th>
+            <th>smoothing</th>
+            <th>sent</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="mappings"></tbody>
+      </table>
+    </div>
+    <p><button id="addMapping">add a mapping</button></p>
+
+    <h2>Feedback: VRChat to devices</h2>
+    <p>When one of your avatar's parameters turns on (true, or 0.5 and over), devices vibrate or light an LED.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>on</th>
+          <th>avatar parameter</th>
+          <th>device</th>
+          <th>action</th>
+          <th>vibration / LED and color</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="feedback"></tbody>
+    </table>
+    <p><button id="addFeedback">add feedback</button></p>
+
+    <datalist id="targets">
+      <option value="/input/Vertical">walk forward (1) and back (-1)</option>
+      <option value="/input/Horizontal">strafe right (1) and left (-1)</option>
+      <option value="/input/LookHorizontal">turn right (1) and left (-1)</option>
+      <option value="/input/Jump">jump (int: 1 then 0)</option>
+      <option value="/input/Run">run (int)</option>
+      <option value="/avatar/parameters/">an avatar parameter (add its name)</option>
+    </datalist>
+    <datalist id="sources"></datalist>
+    <datalist id="deviceNames"></datalist>
+  </body>
+</html>

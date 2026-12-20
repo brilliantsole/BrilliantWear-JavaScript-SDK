@@ -4,11 +4,11 @@
     <title>Display Text | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
-    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/brilliantwear.module.js" -->
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
     <script type="importmap">
       {
         "imports": {
-          "brilliantwear": "../../build/brilliantwear.module.js"
+          "brilliantwear": "../../build/browser/brilliantwear.js"
         }
       }
     </script>
@@ -94,7 +94,7 @@
       </label>
       <label>
         add font
-        <input id="addFont" type="file" accept=".ttf,.otf,.woff,.woff2" multiple />
+        <input id="addFont" type="file" accept=".ttf,.otf,.woff,.woff2,.svg" multiple />
       </label>
       <label>
         add a script (cursive) font
@@ -104,6 +104,18 @@
           <option>Dancing Script</option>
           <option>Great Vibes</option>
           <option>Sacramento</option>
+        </select>
+      </label>
+      <label>
+        add a single-line (pen) font
+        <select id="singleLineFont">
+          <option value="">from an SVG font...</option>
+          <option value="Hershey/HersheySans1.svg">Hershey Sans</option>
+          <option value="Hershey/HersheyScriptMed.svg">Hershey Script</option>
+          <option value="EMS/EMSAllure.svg">EMS Allure (script)</option>
+          <option value="EMS/EMSReadability.svg">EMS Readability</option>
+          <option value="EMS/EMSCasualHand.svg">EMS Casual Hand</option>
+          <option value="Relief/ReliefSingleLine-Regular.svg">Relief SingleLine</option>
         </select>
       </label>
       <label>
@@ -126,7 +138,21 @@
       </label>
       <label>
         <span>line width (<span id="lineWidthValue"></span>px)</span>
-        <input id="lineWidth" type="range" min="1" max="8" step="1" value="1" />
+        <input id="lineWidth" type="range" min="1" max="8" step="0.5" value="1" />
+      </label>
+      <label>
+        <span>taper (<span id="taperValue"></span>) (pen fonts)</span>
+        <input id="taper" type="range" min="0" max="1" step="0.05" value="0" />
+      </label>
+      <label>
+        pen (pen fonts)
+        <select id="nibAngle">
+          <option value="">round</option>
+          <option value="0">broad nib, 0°</option>
+          <option value="30">broad nib, 30°</option>
+          <option value="45">broad nib, 45°</option>
+          <option value="60">broad nib, 60°</option>
+        </select>
       </label>
       <label>
         glyph spacing

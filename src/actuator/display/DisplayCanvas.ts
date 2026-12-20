@@ -4,6 +4,17 @@ import {
   takeDisplayInternalCall,
   type DisplayInternalCall,
 } from "./DisplayInternalCall.ts";
+import {
+  assertWireframePointRadii,
+  roundWireframePointRadii,
+  type DisplayPoint,
+  fillPathPointRadii,
+  fillPointRadii,
+  getCurvesOnLineIndices,
+  hasPointRadii,
+  assertNoPointRadii,
+  withMaxPointRadius,
+} from "./DisplayPointRadii.ts";
 import Device, {
   BoundDeviceEventListeners,
   DeviceEventMap,
@@ -29,6 +40,7 @@ import { hexToRGB, rgbToHex, stringToRGB } from "../../utils/ColorUtils.ts";
 import { createConsole } from "../../utils/Console.ts";
 import {
   DefaultDisplayContextState,
+  resetContextState,
   DisplayAlignment,
   DisplayAlignmentDirection,
   DisplayAlignmentDirections,
@@ -91,7 +103,9 @@ import {
   displayCurveTypeToNumberOfControlPoints,
   maxNumberOfDisplayCurvePoints,
   assertValidPolygonNumberOfPoints,
-  displayCurveToleranceSquared,
+  displayCurveTolerance,
+  maxDisplayCurveToleranceScale,
+  minDisplayCurveToleranceScale,
   assertValidWireframe,
   isWireframePolygon,
   DisplayColorRGBOrString,
@@ -286,8 +300,8 @@ export type DisplaySimulatedLatency = {
   /** per frame, whatever is drawn: sending the commands, the device parsing them, the "ready" reply */
   baseMs?: number;
   /**
-   * per unit of draw weight at processorSpeed 1: 1 ≈ a 32x32 rectangle with an outline. Bigger and more complex draws
-   * (curves, bitmaps, rotated shapes, many sprites) weigh more (see DisplayDrawWeight.ts)
+   * per unit of draw weight at processorSpeed 1: 1 ≈ a 32x32 filled rectangle. More shapes, bigger ones, outlines,
+   * rotation, bitmaps and long lines weigh more (see DisplayDrawWeight.ts)
    */
   perDrawMs?: number;
   /** divides perDrawMs: 2 = twice as fast a processor, 0.5 = half as fast */
@@ -298,8 +312,9 @@ export type DisplaySimulatedLatency = {
   refreshRate?: number;
 };
 /**
- * Starting points, not measurements: tune them against a real device
- * (time from show() to the "ready" event in the SDK's logs).
+ * Starting points, not measurements: tune them against a real device (time from show() to the "ready" event). The
+ * display-calibration example times each kind of draw command on connected glasses and fits a preset.
+ * @demo display-calibration
  */
 export const DisplaySimulatedLatencyPresets = {
   /** ready immediately */
@@ -326,10 +341,13 @@ export const DisplaySimulatedLatencyPresets = {
     jitterMs: 2,
     refreshRate: 60,
   },
-  /** nRF52 + FPGA over Bluetooth, like Frame */
+  /**
+   * nRF52 + FPGA over Bluetooth, like Frame: measured on Frame with the display-calibration example (405 frames:
+   * ~45 ms for an empty frame, or a refresh later, ~62 ms)
+   */
   frame: {
-    baseMs: 45,
-    perDrawMs: 0.75,
+    baseMs: 39,
+    perDrawMs: 0.52,
     processorSpeed: 1,
     jitterMs: 8,
     refreshRate: 60,
@@ -543,7 +561,13 @@ class DisplayCanvas implements DisplayManagerInterface {
     if (this.device?.isConnected || this.#ignoreDevice) {
       return;
     }
-    this.#frameStartState ??= structuredClone(DefaultDisplayContextState);
+    // (the default context, with a bitmap and sprite color per display color: the default state's are empty, and
+    // restoring empty ones would fail - so the frame couldn't be drawn on a device connected later)
+    if (!this.#frameStartState) {
+      const startState = structuredClone(DefaultDisplayContextState);
+      resetContextState(startState, this.numberOfColors);
+      this.#frameStartState = startState;
+    }
     this.#frameCalls.push([name, args, call]);
   }
   #endRecordedFrame() {
@@ -1277,18 +1301,21 @@ class DisplayCanvas implements DisplayManagerInterface {
   set interval(newInterval) {
     this.simulatedLatency = { baseMs: newInterval };
   }
-  // weight of the draws since the last show() (see DisplayDrawWeight.ts): 1 ≈ a 32x32 rectangle with an outline
+  // weight of the draws since the last show() (see DisplayDrawWeight.ts): 1 ≈ a 32x32 filled rectangle
   #frameDrawWeight = 0;
   #lastFrameDrawWeight = 0;
-  /** the summed weight of the draws in the last frame shown (1 ≈ a 32x32 rectangle with an outline) */
+  /** the summed weight of the draws in the last frame shown (1 ≈ a 32x32 filled rectangle) */
   get lastFrameDrawWeight() {
     return this.#lastFrameDrawWeight;
   }
-  #addDrawWeight(input: DisplayDrawWeightInput) {
+  #addDrawWeight(
+    input: DisplayDrawWeightInput,
+    contextState: DisplayContextState = this.contextState,
+  ) {
     // also computed with a device connected, to compare against its real drawTime when tuning simulatedLatency
     this.#frameDrawWeight += getDrawWeight(
       input,
-      this.contextState,
+      contextState,
       { width: this.width, height: this.height },
       this.#isDrawingSprite || this.#isDrawingBlankSprite,
     );
@@ -4100,6 +4127,7 @@ class DisplayCanvas implements DisplayManagerInterface {
   ) {
     const { isSending } = takeDisplayInternalCall();
     assertValidPolygonNumberOfPoints(points.length);
+    assertNoPointRadii(points, "polygon");
     this.#assertFitsInOneMessage({ type: "drawPolygon", points });
     const contextState = structuredClone(this.contextState);
     this.#addDrawWeight({
@@ -4141,7 +4169,10 @@ class DisplayCanvas implements DisplayManagerInterface {
     this.#updateContext(contextState);
 
     this.#save();
-    const box = this.#getWireframeBoundingBox(wireframe, contextState);
+    const box = this.#getWireframeBoundingBox(
+      wireframe,
+      withMaxPointRadius(contextState, wireframe.points),
+    );
     if (this.#clearBoundingBoxOnDraw) {
       this.#clearBoundingBox(box, contextState);
     }
@@ -4154,12 +4185,21 @@ class DisplayCanvas implements DisplayManagerInterface {
       const startPoint = points[startIndex];
       const endPoint = points[endIndex];
 
+      // (with radii, the edge tapers from its start point's to its end point's)
+      const edgeContextState =
+        startPoint.radius !== undefined && endPoint.radius !== undefined
+          ? {
+              ...contextState,
+              segmentStartRadius: startPoint.radius,
+              segmentEndRadius: endPoint.radius,
+            }
+          : contextState;
       this.#drawSegmentToCanvas(
         startPoint.x,
         startPoint.y,
         endPoint.x,
         endPoint.y,
-        contextState,
+        edgeContextState,
         false,
       );
     });
@@ -4178,7 +4218,16 @@ class DisplayCanvas implements DisplayManagerInterface {
       return;
     }
     assertValidWireframe(wireframe);
-    if (this.#contextStateHelper.isSegmentUniform) {
+    assertWireframePointRadii(wireframe.points);
+    wireframe = {
+      ...wireframe,
+      points: roundWireframePointRadii(wireframe.points),
+    };
+    // (with radii, each edge tapers between its points: not one line, so not drawn as one)
+    if (
+      this.#contextStateHelper.isSegmentUniform &&
+      !hasPointRadii(wireframe.points)
+    ) {
       const polygon = isWireframePolygon(wireframe);
       if (polygon) {
         return this.drawSegments(polygon, sendImmediately);
@@ -4262,7 +4311,7 @@ class DisplayCanvas implements DisplayManagerInterface {
 
       const d2 = getVector2DistanceSquared(p1, mid);
 
-      if (d2 <= displayCurveToleranceSquared) {
+      if (d2 <= this.#curveToleranceSquared) {
         curvePoints.push(p2);
       } else {
         curvePoints.push(...this.#generateQuadraticCurvePoints([p0, p01, mid]));
@@ -4298,8 +4347,8 @@ class DisplayCanvas implements DisplayManagerInterface {
     const d2b = getVector2DistanceSquared(p2, mid);
 
     if (
-      d2a <= displayCurveToleranceSquared &&
-      d2b <= displayCurveToleranceSquared
+      d2a <= this.#curveToleranceSquared &&
+      d2b <= this.#curveToleranceSquared
     ) {
       curvePoints.push(p3);
     } else {
@@ -4353,26 +4402,70 @@ class DisplayCanvas implements DisplayManagerInterface {
     );
     this.#appendCurvePoints(curvePoints, _curvePoints, limit);
   }
+  /**
+   * gives the points a curve just added to a line (from startIndex, its start point) radii by distance along it, from
+   * its start radius to its end radius, like the firmware (when the curve's points have radii)
+   */
+  #setCurvePointRadii(
+    curvePoints: DisplayPoint[],
+    startIndex: number,
+    controlPoints: DisplayPoint[],
+  ) {
+    const startRadius = controlPoints[0].radius;
+    const endRadius = controlPoints.at(-1)!.radius;
+    if (startRadius === undefined || endRadius === undefined) {
+      return;
+    }
+    const lengths: number[] = [];
+    for (let i = startIndex + 1; i < curvePoints.length; i++) {
+      const a = curvePoints[i - 1];
+      const b = curvePoints[i];
+      lengths.push(Math.hypot(b.x - a.x, b.y - a.y));
+    }
+    const totalLength = lengths.reduce((sum, length) => sum + length, 0);
+    let distance = 0;
+    for (let i = startIndex; i < curvePoints.length; i++) {
+      if (i > startIndex) {
+        distance += lengths[i - startIndex - 1];
+      }
+      const t = totalLength > 0 ? distance / totalLength : 0;
+      curvePoints[i] = {
+        ...curvePoints[i],
+        radius: startRadius + (endRadius - startRadius) * t,
+      };
+    }
+  }
   #drawCurveToCanvas(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     contextState: DisplayContextState,
   ) {
-    const curvePoints = this.#generateGenericCurvePoints(
+    const curvePoints: DisplayPoint[] = this.#generateGenericCurvePoints(
       curveType,
       controlPoints,
       true,
     );
+    this.#setCurvePointRadii(curvePoints, 0, controlPoints);
     this.#drawSegmentsToCanvas(curvePoints, contextState);
   }
   @ForwardToDeviceIfClient
   async drawCurve(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
     assertValidNumberOfControlPoints(curveType, controlPoints);
+    if (hasPointRadii(controlPoints)) {
+      // (with radii, it's sent as curves: one curve - only those carry radii)
+      return callDisplayInternal(
+        { isSending },
+        this.drawCurves,
+        curveType,
+        controlPoints,
+        sendImmediately,
+      );
+    }
     this.#assertFitsInOneMessage({
       type:
         curveType == "cubic"
@@ -4422,20 +4515,23 @@ class DisplayCanvas implements DisplayManagerInterface {
       (controlPoints.length - 1) / (numberOfControlPoints - 1);
     //_console.log({ numberOfControlPoints, curvePointsJump, numberOfCurves });
 
-    const curvePoints: Vector2[] = [];
+    const curvePoints: DisplayPoint[] = [];
     let curvePointOffset = 0;
     for (let i = 0; i < numberOfCurves; i++) {
       const isStart = i == 0;
+      const curveControlPoints = controlPoints.slice(
+        curvePointOffset,
+        curvePointOffset + numberOfControlPoints,
+      );
+      const startIndex = isStart ? curvePoints.length : curvePoints.length - 1;
       this.#appendGenericCurvePoints(
         curvePoints,
         curveType,
-        controlPoints.slice(
-          curvePointOffset,
-          curvePointOffset + numberOfControlPoints,
-        ),
+        curveControlPoints,
         isStart,
         false,
       );
+      this.#setCurvePointRadii(curvePoints, startIndex, curveControlPoints);
       curvePointOffset += curvePointsJump;
     }
     // _console.log({ curveType, controlPoints, curvePoints });
@@ -4444,19 +4540,33 @@ class DisplayCanvas implements DisplayManagerInterface {
   @ForwardToDeviceIfClient
   async drawCurves(
     curveType: DisplayBezierCurveType,
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
     assertValidPathNumberOfControlPoints(curveType, controlPoints);
+    // (a radius at each curve's start and end, if some have one: see DisplayPointRadii)
+    controlPoints = fillPointRadii(
+      controlPoints,
+      this.contextState.segmentStartRadius,
+      this.contextState.segmentEndRadius,
+      getCurvesOnLineIndices(
+        controlPoints.length,
+        displayCurveTypeToNumberOfControlPoints[curveType],
+      ),
+    );
     // (too many curves for one message are sent to the device in pieces)
     const contextState = structuredClone(this.contextState);
-    this.#addDrawWeight({
-      type: "curves",
-      ...getPointsSize(controlPoints),
-      curveLengths: splitCurveLength(curveType, controlPoints),
-      isClosed: false,
-    });
+    this.#addDrawWeight(
+      {
+        type: "curves",
+        ...getPointsSize(controlPoints),
+        curveLengths: splitCurveLength(curveType, controlPoints),
+        isClosed: false,
+        hasPointRadii: hasPointRadii(controlPoints),
+      },
+      withMaxPointRadius(this.contextState, controlPoints),
+    );
     this.#rearDrawStack.push(() =>
       this.#drawCurvesToCanvas(curveType, controlPoints, contextState),
     );
@@ -4481,7 +4591,7 @@ class DisplayCanvas implements DisplayManagerInterface {
   }
 
   async drawQuadraticBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
@@ -4494,7 +4604,7 @@ class DisplayCanvas implements DisplayManagerInterface {
     );
   }
   async drawQuadraticBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
@@ -4508,14 +4618,14 @@ class DisplayCanvas implements DisplayManagerInterface {
   }
 
   async drawCubicBezierCurve(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
     await callDisplayInternal({ isSending }, this.drawCurve, "cubic", controlPoints, sendImmediately);
   }
   async drawCubicBezierCurves(
-    controlPoints: Vector2[],
+    controlPoints: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
@@ -4527,8 +4637,8 @@ class DisplayCanvas implements DisplayManagerInterface {
     curves: DisplayBezierCurve[],
     contextState: DisplayContextState,
   ) {
-    const curvePoints: Vector2[] = [];
-    let _controlPoints: Vector2[];
+    const curvePoints: DisplayPoint[] = [];
+    let _controlPoints: DisplayPoint[];
     curves.forEach((curve, index) => {
       const isStart = index == 0;
       const { type, controlPoints } = curve;
@@ -4538,6 +4648,7 @@ class DisplayCanvas implements DisplayManagerInterface {
       } else {
         _controlPoints = [_controlPoints.at(-1)!, ...controlPoints];
       }
+      const startIndex = isStart ? curvePoints.length : curvePoints.length - 1;
       this.#appendGenericCurvePoints(
         curvePoints,
         type,
@@ -4545,6 +4656,9 @@ class DisplayCanvas implements DisplayManagerInterface {
         isStart,
         isClosed,
       );
+      if (!isClosed) {
+        this.#setCurvePointRadii(curvePoints, startIndex, _controlPoints);
+      }
     });
 
     contextState.verticalAlignment = "center";
@@ -4565,17 +4679,34 @@ class DisplayCanvas implements DisplayManagerInterface {
     assertValidPath(curves);
     // (an open path too long for one message is sent to the device in pieces; a closed one is one filled shape)
     if (isClosed) {
+      assertNoPointRadii(
+        curves.flatMap((curve) => curve.controlPoints),
+        "closed path",
+      );
       this.#assertFitsInOneMessage({ type: "drawClosedPath", curves });
+    } else {
+      // (a radius at the start and each curve's end, if some have one: see DisplayPointRadii)
+      curves = fillPathPointRadii(
+        curves,
+        this.contextState.segmentStartRadius,
+        this.contextState.segmentEndRadius,
+      );
     }
     const contextState = structuredClone(this.contextState);
-    this.#addDrawWeight({
-      type: "curves",
-      ...getPointsSize(curves.flatMap((curve) => curve.controlPoints)),
-      curveLengths: curves.map((curve) =>
-        getPolylineLength(curve.controlPoints),
+    this.#addDrawWeight(
+      {
+        type: "curves",
+        ...getPointsSize(curves.flatMap((curve) => curve.controlPoints)),
+        curveLengths: curves.map((curve) =>
+          getPolylineLength(curve.controlPoints),
+        ),
+        isClosed,
+      },
+      withMaxPointRadius(
+        this.contextState,
+        curves.flatMap((curve) => curve.controlPoints),
       ),
-      isClosed,
-    });
+    );
     this.#rearDrawStack.push(() =>
       this.#drawPathToCanvas(isClosed, curves, contextState),
     );
@@ -4720,14 +4851,22 @@ class DisplayCanvas implements DisplayManagerInterface {
     const y0 = 0;
     const y1 = length;
 
-    // like the firmware: the sides a whole number of pixels from the line (to the nearest, but at least 1 for any
-    // radius above 0), and round caps of the radius to the nearest pixel (none under half a pixel)
-    const toSideRadius = (radius: number) =>
-      radius > 0 ? Math.max(1, Math.round(radius)) : 0;
+    // like the firmware: the sides a whole number of units from the line (its outline has whole-unit points) - to the
+    // nearest, but at least 1 for any radius above 0, and in a sprite drawn smaller at least a pixel on screen, so the
+    // line doesn't vanish - and round caps of the radius to the nearest unit (none under half a pixel on screen)
+    const pixelScale = this.#pixelScale;
+    const minRadius = pixelScale < 1 ? Math.ceil(1 / pixelScale) : 1;
+    const toSideRadius = (radius: number) => (radius > 0 ? Math.max(minRadius, Math.round(radius)) : 0);
+    const toCapRadius = (radius: number) =>
+      pixelScale >= 1
+        ? Math.round(radius)
+        : Math.round(radius * pixelScale) == 0
+          ? 0
+          : Math.max(Math.round(radius), minRadius);
     const r0 = toSideRadius(contextState.segmentStartRadius);
     const r1 = toSideRadius(contextState.segmentEndRadius);
-    const capRadius0 = Math.round(contextState.segmentStartRadius);
-    const capRadius1 = Math.round(contextState.segmentEndRadius);
+    const capRadius0 = toCapRadius(contextState.segmentStartRadius);
+    const capRadius1 = toCapRadius(contextState.segmentEndRadius);
 
     if (contextState.segmentStartCap == "round" && capRadius0 > 0) {
       this.context.beginPath();
@@ -4899,11 +5038,14 @@ class DisplayCanvas implements DisplayManagerInterface {
     //_console.log("segmentsBoundingBox", segmentsBoundingBox);
     return segmentsBoundingBox;
   }
-  #drawSegmentsToCanvas(points: Vector2[], contextState: DisplayContextState) {
+  #drawSegmentsToCanvas(points: DisplayPoint[], contextState: DisplayContextState) {
     this.#updateContext(contextState);
 
     this.#save();
-    const box = this.#getSegmentsBoundingBox(points, contextState);
+    const box = this.#getSegmentsBoundingBox(
+      points,
+      withMaxPointRadius(contextState, points),
+    );
     if (this.#clearBoundingBoxOnDraw) {
       this.#clearBoundingBox(box, contextState);
     }
@@ -4919,6 +5061,8 @@ class DisplayCanvas implements DisplayManagerInterface {
       );
     const totalLength = lengths.reduce((sum, length) => sum + length, 0);
     const { segmentStartRadius, segmentEndRadius } = contextState;
+    // (with a radius at each point, each segment tapers from its start point's to its end point's)
+    const hasRadii = points.every((point) => point.radius !== undefined);
     const radiusAt = (distance: number) =>
       totalLength > 0
         ? segmentStartRadius +
@@ -4937,8 +5081,10 @@ class DisplayCanvas implements DisplayManagerInterface {
         const length = lengths[index - 1];
         const segmentContextState: DisplayContextState = {
           ...contextState,
-          segmentStartRadius: radiusAt(distance),
-          segmentEndRadius: radiusAt(distance + length),
+          segmentStartRadius: hasRadii
+            ? previousPoint.radius!
+            : radiusAt(distance),
+          segmentEndRadius: hasRadii ? point.radius! : radiusAt(distance + length),
           segmentStartCap: index == 1 ? contextState.segmentStartCap : "round",
           segmentEndCap:
             index == points.length - 1 ? contextState.segmentEndCap : "round",
@@ -4961,20 +5107,30 @@ class DisplayCanvas implements DisplayManagerInterface {
   }
   @ForwardToDeviceIfClient
   async drawSegments(
-    points: Vector2[],
+    points: DisplayPoint[],
     sendImmediately?: boolean,
   ) {
     const { isSending } = takeDisplayInternalCall();
     _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+    // (a radius at every point, if some have one: see DisplayPointRadii)
+    points = fillPointRadii(
+      points,
+      this.contextState.segmentStartRadius,
+      this.contextState.segmentEndRadius,
+    );
     // _console.log({ points });
     const contextState = structuredClone(this.contextState);
-    this.#addDrawWeight({
-      type: "segments",
-      isConnected: true,
-      lengths: points
-        .slice(1)
-        .map((point, i) => getPolylineLength([points[i], point])),
-    });
+    this.#addDrawWeight(
+      {
+        type: "segments",
+        isConnected: true,
+        hasPointRadii: hasPointRadii(points),
+        lengths: points
+          .slice(1)
+          .map((point, i) => getPolylineLength([points[i], point])),
+      },
+      withMaxPointRadius(this.contextState, points),
+    );
     this.#rearDrawStack.push(() =>
       this.#drawSegmentsToCanvas(points, contextState),
     );
@@ -6279,13 +6435,39 @@ class DisplayCanvas implements DisplayManagerInterface {
 
       this.#correctAlignmentTranslation(localBox, contextState);
       this.#scaleContext(contextState.spriteScaleX, contextState.spriteScaleY);
+      const scaleX = Math.abs(contextState.spriteScaleX);
+      const scaleY = Math.abs(contextState.spriteScaleY);
+      this.#curveScaleStack.push({
+        max: this.#curveScale * Math.max(scaleX, scaleY),
+        min: this.#pixelScale * Math.min(scaleX, scaleY),
+      });
     });
   }
   #resetCanvasContextTransform() {
     this.#rearDrawStack.push(() => {
       //_console.log("reset transform");
       this.#restore();
+      this.#curveScaleStack.pop();
     });
+  }
+  /** how much larger than its own units what's being drawn is (sprites drawn with a sprite scale): most and least */
+  #curveScaleStack: { max: number; min: number }[] = [];
+  get #curveScale() {
+    return this.#curveScaleStack.at(-1)?.max ?? 1;
+  }
+  /** screen pixels per unit of what's being drawn, in its thinnest direction (like the firmware) */
+  get #pixelScale() {
+    const scale = this.#curveScaleStack.at(-1)?.min ?? 1;
+    return scale > 0 ? scale : 1;
+  }
+  /**
+   * curves are flattened in their own units, so in a sprite drawn smaller the tolerance is divided by its scale, to
+   * stay within displayCurveTolerance px on screen with no more points than needed - like the firmware (between
+   * minDisplayCurveToleranceScale and maxDisplayCurveToleranceScale: not finer in sprites drawn larger, for speed)
+   */
+  get #curveToleranceSquared() {
+    const scale = clamp(this.#curveScale, minDisplayCurveToleranceScale, maxDisplayCurveToleranceScale);
+    return (displayCurveTolerance / scale) ** 2;
   }
 
   #_ignoreDevice = false;

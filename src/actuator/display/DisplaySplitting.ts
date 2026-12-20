@@ -51,6 +51,7 @@ export function getSplitLineCommands(
   lineState: DisplayLineState,
   startState: DisplayLineState = lineState,
   restore = true,
+  hasPointRadii = false,
 ): DisplayContextCommand[] {
   const totalLength = pieces.reduce((sum, piece) => sum + piece.length, 0);
   const { segmentStartRadius, segmentEndRadius } = lineState;
@@ -102,8 +103,13 @@ export function getSplitLineCommands(
   let distance = 0;
   pieces.forEach(({ command, length }, index) => {
     setState({
-      segmentStartRadius: radiusAt(distance),
-      segmentEndRadius: radiusAt(distance + length),
+      // (pieces whose points have radii carry them: the radius settings aren't used, so they aren't sent)
+      segmentStartRadius: hasPointRadii
+        ? deviceState.segmentStartRadius
+        : radiusAt(distance),
+      segmentEndRadius: hasPointRadii
+        ? deviceState.segmentEndRadius
+        : radiusAt(distance + length),
       segmentStartCap: index == 0 ? lineState.segmentStartCap : joint,
       segmentEndCap:
         index == pieces.length - 1 ? lineState.segmentEndCap : joint,
@@ -134,9 +140,11 @@ export type DisplayLineBox = {
 export function getLineBox(
   points: Vector2[],
   { segmentStartRadius, segmentEndRadius, lineWidth }: DisplayContextState,
+  /** the largest point radius, if the line's points have radii */
+  maxPointRadius?: number,
 ): DisplayLineBox {
   const padding =
-    Math.ceil(Math.max(segmentStartRadius, segmentEndRadius)) +
+    Math.ceil(maxPointRadius ?? Math.max(segmentStartRadius, segmentEndRadius)) +
     Math.ceil(lineWidth / 2);
   let minX = Infinity;
   let minY = Infinity;
@@ -192,7 +200,12 @@ function moveLineCommand(
   dx: number,
   dy: number,
 ): DisplayContextCommand {
-  const move = ({ x, y }: Vector2) => ({ x: x + dx, y: y + dy });
+  // (keeping the points' radii)
+  const move = <T extends Vector2>(point: T): T => ({
+    ...point,
+    x: point.x + dx,
+    y: point.y + dy,
+  });
   switch (command.type) {
     case "drawSegments":
       return { ...command, points: command.points.map(move) };
@@ -224,6 +237,7 @@ export function getLineSpriteCommands(
   box: DisplayLineBox,
   contextState: DisplayContextState,
   numberOfColors: number,
+  hasPointRadii = false,
 ): DisplayContextCommand[] {
   // (the sprite's colors map the line's colors to themselves, and the rest to 0: as few bits per pixel as the line)
   const lineColorIndices = getLineColorIndices(contextState);
@@ -297,6 +311,7 @@ export function getLineSpriteCommands(
       contextState,
       spriteStartState,
       false,
+      hasPointRadii,
     ),
     { type: "endSprite" },
     ...serializeContextState(displayManager, savedState, numberOfColors, {
