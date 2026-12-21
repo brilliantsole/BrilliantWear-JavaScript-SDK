@@ -23,12 +23,12 @@ device.addEventListener("isConnected", () => {
     : "connect";
 });
 device.addEventListener("connected", () => {
-  device.setSensorConfiguration({ gameRotation: 20, pressure: 20 });
+  device.setSensorConfiguration({ orientation: 20, pressure: 20 });
 });
 const quaternionSpan = document.getElementById("quaternion");
-device.addEventListener("gameRotation", (event) => {
+device.addEventListener("orientation", (event) => {
   quaternionSpan.innerText = JSON.stringify(
-    event.message.gameRotationEuler,
+    event.message.orientation.euler,
     null,
     2,
   );
@@ -37,7 +37,7 @@ device.addEventListener("gameRotation", (event) => {
 const pressureSpan = document.getElementById("pressure");
 device.addEventListener("pressure", (event) => {
   pressureSpan.innerText = JSON.stringify(
-    event.message.pressure.sensors.map((sensor) => sensor.rawValue),
+    event.message.pressure.sensors.map((sensor) => sensor.load.toFixed(3)),
     null,
     2,
   );

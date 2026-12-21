@@ -19,6 +19,13 @@ try {
   isInIframe = true;
 }
 
+// (WKWebView's bridge to the app: not in the standard Window type)
+declare global {
+  interface Window {
+    webkit?: { messageHandlers?: unknown };
+  }
+}
+
 const isInWKWebView =
   typeof window !== "undefined" &&
   typeof window?.webkit?.messageHandlers !== "undefined";

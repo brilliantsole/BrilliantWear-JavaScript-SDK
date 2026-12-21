@@ -1,16 +1,17 @@
-import Device, { SendMessagesCallback } from "./Device.ts";
+import Device from "./Device.ts";
+import { SendMessagesCallback } from "./DeviceMessages.ts";
 import {
   BaseExtendedFileConfiguration,
   BaseFileConfiguration,
 } from "./FileTransferManager.ts";
 import { valueToUInt8ArrayBuffer } from "./utils/ArrayBufferUtils.ts";
-import { createConsole } from "./utils/Console.ts";
+import { createLogger } from "./utils/Logger.ts";
 import { isInNode } from "./utils/environment.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { textDecoder, textEncoder } from "./utils/Text.ts";
 import autoBind from "auto-bind";
 
-const _console = createConsole("WifiManager", { log: false });
+const logger = createLogger("WifiManager", { log: false });
 
 export const MinWifiSSIDLength = 1;
 export const MaxWifiSSIDLength = 32;
@@ -93,12 +94,18 @@ export type WifiConfigurationUpdate = {
   mode?: WifiMode;
 };
 
-export const WifiEventTypes = [...WifiMessageTypes, "isWifiConnected"] as const;
+export const WifiEventTypes = [
+  "isWifiAvailable",
+  "wifiConfiguration",
+  "wifiStatus",
+  "ipAddress",
+  "isWifiConnected",
+] as const;
 export type WifiEventType = (typeof WifiEventTypes)[number];
 
 export interface WifiEventMessages {
   isWifiAvailable: { isWifiAvailable: boolean };
-  getWifiConfiguration: { wifiConfiguration: WifiConfiguration };
+  wifiConfiguration: { wifiConfiguration: WifiConfiguration };
   wifiStatus: { wifiStatus: WifiStatus };
   isWifiConnected: { isWifiConnected: boolean };
   ipAddress: { ipAddress?: string };
@@ -133,16 +140,16 @@ class WifiManager {
     return this.#isWifiAvailable;
   }
   #updateIsWifiAvailable(updatedIsWifiAvailable: boolean) {
-    _console.assertTypeWithError(updatedIsWifiAvailable, "boolean");
+    logger.assertTypeWithError(updatedIsWifiAvailable, "boolean");
     this.#isWifiAvailable = updatedIsWifiAvailable;
-    _console.log({ isWifiAvailable: this.#isWifiAvailable });
+    logger.log({ isWifiAvailable: this.#isWifiAvailable });
     this.#dispatchEvent("isWifiAvailable", {
       isWifiAvailable: this.#isWifiAvailable,
     });
   }
 
   #assertWifiIsAvailable() {
-    _console.assertWithError(this.#isWifiAvailable, "wifi is not available");
+    logger.assertWithError(this.#isWifiAvailable, "wifi is not available");
   }
 
   // WIFI CONFIGURATION
@@ -202,13 +209,13 @@ class WifiManager {
           }
           break;
         default:
-          _console.log("skipping an unknown wifi configuration type");
+          logger.log("skipping an unknown wifi configuration type");
           break;
       }
     }
     this.#wifiConfiguration = wifiConfiguration;
-    _console.log({ wifiConfiguration });
-    this.#dispatchEvent("getWifiConfiguration", { wifiConfiguration });
+    logger.log({ wifiConfiguration });
+    this.#dispatchEvent("wifiConfiguration", { wifiConfiguration });
   }
 
   /**
@@ -226,41 +233,41 @@ class WifiManager {
       bytes.push(WifiConfigurationTypes.indexOf(type), value.length, ...Array.from(value));
     const { ssid, password, enabled, mode } = newWifiConfiguration;
     if (ssid != undefined) {
-      _console.assertTypeWithError(ssid, "string");
+      logger.assertTypeWithError(ssid, "string");
       const encoded = textEncoder.encode(ssid);
       if (encoded.length > 0) {
-        _console.assertRangeWithError("wifiSSID", encoded.length, MinWifiSSIDLength, MaxWifiSSIDLength);
+        logger.assertRangeWithError("wifiSSID", encoded.length, MinWifiSSIDLength, MaxWifiSSIDLength);
       }
       if (ssid != this.#wifiConfiguration.ssid) {
         add("ssid", encoded);
       }
     }
     if (password != undefined) {
-      _console.assertTypeWithError(password, "string");
+      logger.assertTypeWithError(password, "string");
       const encoded = textEncoder.encode(password);
       if (encoded.length > 0) {
-        _console.assertRangeWithError("wifiPassword", encoded.length, MinWifiPasswordLength, MaxWifiPasswordLength);
+        logger.assertRangeWithError("wifiPassword", encoded.length, MinWifiPasswordLength, MaxWifiPasswordLength);
       }
       // (always sent: the device's password can't be compared)
       add("password", encoded);
     }
     if (enabled != undefined) {
-      _console.assertTypeWithError(enabled, "boolean");
+      logger.assertTypeWithError(enabled, "boolean");
       if (enabled != this.#wifiConfiguration.enabled) {
         add("enabled", [enabled ? 1 : 0]);
       }
     }
     if (mode != undefined) {
-      _console.assertEnumWithError(WifiModes, mode);
+      logger.assertEnumWithError(WifiModes, mode);
       if (mode != this.#wifiConfiguration.mode) {
         add("mode", [WifiModes.indexOf(mode)]);
       }
     }
     if (bytes.length == 0) {
-      _console.log("redundant wifi configuration");
+      logger.log("redundant wifi configuration");
       return this.#wifiConfiguration;
     }
-    const promise = this.waitForEvent("getWifiConfiguration");
+    const promise = this.waitForEvent("wifiConfiguration");
     this.sendMessages(
       [{ type: "setWifiConfiguration", data: Uint8Array.from(bytes).buffer }],
       sendImmediately,
@@ -307,7 +314,7 @@ class WifiManager {
   }
   #updateWifiStatus(wifiStatus: WifiStatus) {
     this.#wifiStatus = wifiStatus;
-    _console.log({ wifiStatus });
+    logger.log({ wifiStatus });
     this.#dispatchEvent("wifiStatus", { wifiStatus });
     const isWifiConnected = this.isWifiConnected;
     if (isWifiConnected != this.#wasWifiConnected) {
@@ -331,7 +338,7 @@ class WifiManager {
 
   #updateIpAddress(updatedIpAddress?: string) {
     this.#ipAddress = updatedIpAddress;
-    _console.log({ ipAddress: this.#ipAddress });
+    logger.log({ ipAddress: this.#ipAddress });
     this.#dispatchEvent("ipAddress", {
       ipAddress: this.#ipAddress,
     });
@@ -343,12 +350,12 @@ class WifiManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "isWifiAvailable":
         const isWifiAvailable = Boolean(dataView.getUint8(0));
-        _console.log({ isWifiAvailable });
+        logger.log({ isWifiAvailable });
         this.#updateIsWifiAvailable(isWifiAvailable);
         break;
       case "getWifiConfiguration":
@@ -363,7 +370,7 @@ class WifiManager {
         if (dataView.byteLength == 4) {
           ipAddress = new Uint8Array(dataView.buffer.slice(0, 4)).join(".");
         }
-        _console.log({ ipAddress });
+        logger.log({ ipAddress });
         this.#updateIpAddress(ipAddress);
         break;
       default:

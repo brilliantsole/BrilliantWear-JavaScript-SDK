@@ -1,0 +1,50 @@
+/* Fullscreen-only elements, sliding in on load, and which corner action buttons show */
+
+html:not([data-fullscreen-enabled])
+  :is([data-fullscreen-enabled-only], bw-main-corner-button-toggle-fullscreen) {
+  display: none;
+}
+
+:fullscreen [data-not-fullscreen-only] {
+  display: none;
+}
+:not(:fullscreen) [data-fullscreen-only] {
+  display: none;
+}
+
+:root {
+  --slide-on-enter-y: calc(100% + var(--main-padding-bottom));
+  --slide-on-enter-translate-y: translateY(var(--slide-on-enter-y));
+}
+[data-slide-on-enter] {
+  transition-behavior: allow-discrete;
+  transform: translateY(0);
+  transition-duration: var(--header-hidden-transition-duration);
+  transition-timing-function: ease;
+  transition-property: transform, display;
+  @starting-style {
+    transform: var(--slide-on-enter-translate-y);
+  }
+}
+html:not([data-loaded]) :is([data-slide-on-enter]) {
+  @starting-style {
+    transform: none !important;
+  }
+}
+html:not([data-header-hidden]) [data-header-hidden-only] {
+  display: none;
+  &[data-slide-on-enter] {
+    transform: var(--slide-on-enter-translate-y);
+  }
+}
+html:not([data-flip-action-button]) bw-main-corner-button-flip,
+html:not([data-toggle-fullscreen-action-button])
+  bw-main-corner-button-toggle-fullscreen,
+html:not([data-toggle-theme-action-button]) bw-main-corner-button-toggle-theme,
+html:not([data-toggle-header-hidden-action-button]):not([data-header-hidden])
+  bw-main-corner-button-toggle-header {
+  display: none;
+  &[data-slide-on-enter] {
+    transform: var(--slide-on-enter-translate-y);
+  }
+}

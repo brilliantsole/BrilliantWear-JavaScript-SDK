@@ -91,6 +91,69 @@ export function decodeImaAdpcmFrame(input: FrameInput): Int16Array {
   return samples;
 }
 
+/**
+ * Encodes 16-bit PCM as one IMA ADPCM frame (the format decodeImaAdpcmFrame reads): its header holds the first sample
+ * as the predictor and a step index from the first difference, so the frame is self-contained. An odd last sample is
+ * left out (two per byte).
+ */
+export function encodeImaAdpcmFrame(samples: Int16Array): Uint8Array {
+  const sampleCount = samples.length - (samples.length % 2);
+  const frame = new Uint8Array(IMA_ADPCM_HEADER_SIZE + sampleCount / 2);
+  const view = new DataView(frame.buffer);
+  if (sampleCount == 0) {
+    return frame.subarray(0, IMA_ADPCM_HEADER_SIZE);
+  }
+  let predictor = samples[0];
+  // (a step that fits the first difference)
+  const firstDifference = Math.abs((samples[1] ?? predictor) - predictor);
+  let stepIndex = 0;
+  while (stepIndex < IMA_ADPCM_MAX_STEP_INDEX && STEP_TABLE[stepIndex] < firstDifference) {
+    stepIndex++;
+  }
+  view.setInt16(0, predictor, true);
+  view.setUint8(2, stepIndex);
+
+  const encodeSample = (sample: number): number => {
+    const step = STEP_TABLE[stepIndex];
+    let difference = sample - predictor;
+    let nibble = 0;
+    if (difference < 0) {
+      nibble = 8;
+      difference = -difference;
+    }
+    let delta = step >> 3;
+    if (difference >= step) {
+      nibble |= 4;
+      difference -= step;
+      delta += step;
+    }
+    if (difference >= step >> 1) {
+      nibble |= 2;
+      difference -= step >> 1;
+      delta += step >> 1;
+    }
+    if (difference >= step >> 2) {
+      nibble |= 1;
+      delta += step >> 2;
+    }
+    // (the same state as the decoder's)
+    predictor += nibble & 8 ? -delta : delta;
+    if (predictor > 32767) predictor = 32767;
+    else if (predictor < -32768) predictor = -32768;
+    stepIndex += INDEX_TABLE[nibble];
+    if (stepIndex < 0) stepIndex = 0;
+    else if (stepIndex > IMA_ADPCM_MAX_STEP_INDEX) stepIndex = IMA_ADPCM_MAX_STEP_INDEX;
+    return nibble;
+  };
+
+  for (let i = 0; i < sampleCount; i += 2) {
+    const low = encodeSample(samples[i]);
+    const high = encodeSample(samples[i + 1]);
+    frame[IMA_ADPCM_HEADER_SIZE + (i >> 1)] = low | (high << 4); // low nibble first
+  }
+  return frame;
+}
+
 /** Decodes one upper-4-bit frame (no header) into 16-bit PCM. */
 export function decodeUpper4BitFrame(input: FrameInput): Int16Array {
   const view = toDataView(input);

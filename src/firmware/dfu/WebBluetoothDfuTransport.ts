@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { dfuBluetoothUUIDs } from "../../connection/bluetooth/bluetoothUUIDs.ts";
 import type {
   DfuTransport,
@@ -7,7 +7,7 @@ import type {
 import { wait } from "./DfuUtils.ts";
 import { isInBrowser } from "../../utils/environment.ts";
 
-const _console = createConsole("WebBluetoothDfuTransport", { log: false });
+const logger = createLogger("WebBluetoothDfuTransport", { log: false });
 
 type WebBluetoothLike = {
   requestDevice(options: RequestDeviceOptions): Promise<BluetoothDevice>;
@@ -72,12 +72,12 @@ class WebBluetoothDfuTransport implements DfuTransport {
       ...(this.type == "dfu" ? [{ name: "DfuTarg" }] : [{ name: "AdaDFU" }]),
       ...(this.#filters ?? []),
     ];
-    _console.log("requesting bootloader device", filters);
+    logger.log("requesting bootloader device", filters);
     this.#device = await this.#bluetooth.requestDevice({
       filters,
       optionalServices: [this.#uuids.service],
     });
-    _console.log("got bootloader device", this.#device);
+    logger.log("got bootloader device", this.#device);
   }
 
   #onCharacteristicValueChanged = (event: Event) => {
@@ -87,7 +87,7 @@ class WebBluetoothDfuTransport implements DfuTransport {
     }
   };
   #onGattServerDisconnected = () => {
-    _console.log("bootloader disconnected");
+    logger.log("bootloader disconnected");
     this.#cleanup();
     this.onDisconnect?.();
   };
@@ -113,7 +113,7 @@ class WebBluetoothDfuTransport implements DfuTransport {
     let lastError: any;
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
-        _console.log(`connecting to bootloader (attempt ${attempt + 1})...`);
+        logger.log(`connecting to bootloader (attempt ${attempt + 1})...`);
         const server = await device.gatt!.connect();
         const service = await server.getPrimaryService(this.#uuids.service);
         this.#control = await service.getCharacteristic(this.#uuids.control);
@@ -127,11 +127,11 @@ class WebBluetoothDfuTransport implements DfuTransport {
           this.#onCharacteristicValueChanged,
         );
         await this.#control.startNotifications();
-        _console.log("connected to bootloader");
+        logger.log("connected to bootloader");
         return;
       } catch (error) {
         lastError = error;
-        _console.warn("failed to connect to bootloader", error);
+        logger.warn("failed to connect to bootloader", error);
         this.#cleanup();
         try {
           device.gatt?.disconnect();

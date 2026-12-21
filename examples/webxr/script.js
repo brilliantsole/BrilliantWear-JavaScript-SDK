@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 const client = new BW.WebSocketClient();
 console.log({ client });
@@ -518,7 +518,7 @@ function updateDiscoveredDeviceEntity(discoveredDevice) {
 
   const text = [
     device?.name || discoveredDevice.name,
-    device?.type || discoveredDevice.deviceType,
+    device?.type || discoveredDevice.type,
     `rssi: ${discoveredDevice.rssi}`,
     connectMessage,
   ].join("\n");
@@ -769,9 +769,9 @@ function setPositionMode(newPositionMode) {
 
 // ROTATION MODE
 
-/** @typedef {"none" | "rotation" | "gameRotation" | "gyroscope"} OrientationMode */
+/** @typedef {"none" | "earthOrientation" | "orientation" | "gyroscope"} OrientationMode */
 /** @type {OrientationMode[]} */
-const orientationModes = ["none", "rotation", "gameRotation", "gyroscope"];
+const orientationModes = ["none", "earthOrientation", "orientation", "gyroscope"];
 /** @type {OrientationMode} */
 let orientationMode = "none";
 
@@ -789,8 +789,8 @@ function setOrientationMode(newOrientationMode) {
 
   /** @type {BW.SensorConfiguration} */
   const sensorConfiguration = {
-    gameRotation: 0,
-    rotation: 0,
+    orientation: 0,
+    earthOrientation: 0,
     gyroscope: 0,
   };
   if (orientationMode != "none") {
@@ -849,7 +849,7 @@ const devicePairEntity = scene.querySelector(".devicePair");
 const sensorTypes = [
   "pressure",
   "linearAcceleration",
-  "gameRotation",
+  "orientation",
   "gyroscope",
 ];
 /** @type {HTMLTemplateElement} */
@@ -1064,53 +1064,54 @@ devicePair.sides.forEach((side) => {
   const gyroscopeQuaternion = new THREE.Quaternion();
 
   devicePair.addEventListener("deviceSensorData", (event) => {
-    /** @type {BW.Device} */
-    const device = event.message.device;
+    // (one update: each of its sensor types)
+    event.message.sensorTypes.forEach((sensorType) => {
+      /** @type {BW.Device} */
+      const device = event.message.device;
 
-    if (device.side != side) {
-      return;
-    }
-
-    /** @type {BW.SensorType} */
-    const sensorType = event.message.sensorType;
-
-    if (sensorType == positionMode) {
-      switch (sensorType) {
-        case "acceleration":
-        case "gravity":
-        case "linearAcceleration":
-          {
-            /** @type {BW.Vector3} */
-            const position = event.message[sensorType];
-            updatePosition(position);
-          }
-          break;
+      if (device.side != side) {
+        return;
       }
-    }
 
-    if (sensorType == orientationMode) {
-      switch (sensorType) {
-        case "gyroscope":
-          {
-            const vector = event.message.gyroscope;
-            gyroscopeVector3
-              .copy(vector)
-              .multiplyScalar(Math.PI / 180)
-              .multiplyScalar(gyroscopeScalar);
-            gyroscopeEuler.setFromVector3(gyroscopeVector3);
-            gyroscopeQuaternion.setFromEuler(gyroscopeEuler);
-            updateOrientation(gyroscopeQuaternion, false);
-          }
-          break;
-        case "gameRotation":
-        case "rotation":
-          {
-            const quaternion = event.message[sensorType];
-            updateOrientation(quaternion, true);
-          }
-          break;
+
+      if (sensorType == positionMode) {
+        switch (sensorType) {
+          case "acceleration":
+          case "gravity":
+          case "linearAcceleration":
+            {
+              /** @type {BW.Vector3} */
+              const position = event.message[sensorType];
+              updatePosition(position);
+            }
+            break;
+        }
       }
-    }
+
+      if (sensorType == orientationMode) {
+        switch (sensorType) {
+          case "gyroscope":
+            {
+              const vector = event.message.gyroscope;
+              gyroscopeVector3
+                .copy(vector)
+                .multiplyScalar(Math.PI / 180)
+                .multiplyScalar(gyroscopeScalar);
+              gyroscopeEuler.setFromVector3(gyroscopeVector3);
+              gyroscopeQuaternion.setFromEuler(gyroscopeEuler);
+              updateOrientation(gyroscopeQuaternion, false);
+            }
+            break;
+          case "orientation":
+          case "earthOrientation":
+            {
+              const quaternion = event.message[sensorType].quaternion;
+              updateOrientation(quaternion, true);
+            }
+            break;
+        }
+      }
+    });
   });
 
   desktopEntity.appendChild(insoleMotionEntity);
@@ -1225,7 +1226,7 @@ devicePair.sides.forEach((side) => {
 
     pressure.sensors.forEach((sensor, index) => {
       pressureSensorEntities[index].components["material"].material.opacity =
-        sensor.normalizedValue;
+        sensor.autoRangedLoad;
     });
   });
 
@@ -1236,12 +1237,7 @@ devicePair.sides.forEach((side) => {
 
 const vibrateDevicePairEntity = devicePairEntity.querySelector(".vibrate");
 vibrateDevicePairEntity.addEventListener("click", () => {
-  devicePair.triggerVibration([
-    {
-      type: "waveformEffect",
-      waveformEffect: { segments: [{ effect: "strongBuzz100" }] },
-    },
-  ]);
+  devicePair.playVibrationEffects(["strongBuzz100"]);
 });
 
 function updateVibrateEntity() {

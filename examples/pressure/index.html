@@ -3,7 +3,6 @@
     <title>Pressure | BrilliantWear JavaScript SDK</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
-    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest"></script>
     <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
     <script type="importmap">
       {
@@ -287,34 +286,21 @@
             enable pressure data
           </button>
           <br />
-          <button class="toggleGameRotation" disabled>
-            enable gameRotation
-          </button>
-          <br />
           <button class="resetPressure" disabled>reset pressure</button>
           <br />
+          <!-- the device's calibration: its baselines (zero with the foot lifted) and each sensor's gain -->
+          <button class="zeroPressure" disabled>zero (foot lifted)</button>
+          <button class="resetPressureCalibration" disabled>
+            reset calibration
+          </button>
+          <br />
+          <button class="calibratePressureGains" disabled>
+            calibrate gains (stand and lean around for 20 s)
+          </button>
+          <button class="applyPressureGains" disabled>apply gains</button>
+          <pre class="pressureCalibrationStatus"></pre>
+          <br />
           <button class="toggleAutoRange" disabled>disable autoRange</button>
-          <br />
-          <button class="toggleMotionAutoRange" disabled>
-            enable motion autoRange
-          </button>
-          <br />
-          <button class="toggleRecordingPressureCalibrationData" disabled>
-            record
-          </button>
-          <button class="clearPressureCalibrationModelData" disabled>
-            clear
-          </button>
-          <br />
-          <button class="loadPressureCalibratonModel" disabled>
-            load from cache
-          </button>
-          <br />
-          <button class="trainPressureCalibrationModel" disabled>train</button>
-          <button class="savePressureCalibrationModel" disabled>save</button>
-          <button class="loadPressureCalibrationModel" disabled>load</button>
-          <br />
-          <progress value="0" class="pressureCalibrationProgress"></progress>
         </p>
         <div class="viz">
           <div class="center">

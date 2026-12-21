@@ -1,0 +1,674 @@
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Ring Morse | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --muted: #888;
+        --accent: #e5484d;
+        --dot: #4ea8ff;
+        --dash: #ff9f43;
+        --good: #30a46c;
+        --panel: rgba(127, 127, 127, 0.08);
+        --border: rgba(127, 127, 127, 0.3);
+      }
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 1000px;
+        margin: 0 auto;
+        padding: 0 1rem 3rem;
+      }
+      h1 {
+        margin-bottom: 0.25rem;
+      }
+      .subtitle,
+      .status,
+      .hint {
+        color: var(--muted);
+      }
+      .subtitle {
+        margin-top: 0;
+      }
+      .hint {
+        font-size: 0.85rem;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        padding: 0.9rem 1rem;
+        margin-bottom: 1rem;
+      }
+      .panel h2 {
+        font-size: 1rem;
+        margin: 0 0 0.6rem;
+      }
+      .mono {
+        font-family: ui-monospace, monospace;
+      }
+      .hidden {
+        display: none !important;
+      }
+
+      /* KEYER */
+      .keyer {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 1.25rem;
+        align-items: center;
+      }
+      #keyButton {
+        width: 110px;
+        height: 110px;
+        border-radius: 50%;
+        border: 3px solid var(--border);
+        background: rgba(127, 127, 127, 0.12);
+        font-size: 0.85rem;
+        color: var(--muted);
+        user-select: none;
+        touch-action: none;
+        transition:
+          background 0.05s,
+          border-color 0.05s,
+          transform 0.05s;
+      }
+      #keyButton.down {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+        transform: scale(0.96);
+      }
+      #liveCode {
+        font-size: 2.6rem;
+        letter-spacing: 0.15em;
+        min-height: 1.3em;
+        font-family: ui-monospace, monospace;
+      }
+      #liveCode .pending-dot {
+        color: var(--dot);
+      }
+      #liveCode .pending-dash {
+        color: var(--dash);
+      }
+      #liveLetter {
+        color: var(--muted);
+        font-size: 1.4rem;
+        margin-left: 0.6rem;
+      }
+      .gap-track {
+        height: 6px;
+        background: rgba(127, 127, 127, 0.2);
+        border-radius: 3px;
+        overflow: hidden;
+        margin: 0.3rem 0;
+        max-width: 360px;
+      }
+      #gapBar {
+        height: 100%;
+        width: 0;
+        background: var(--muted);
+      }
+      #timeline {
+        width: 100%;
+        height: 90px;
+        display: block;
+        border-radius: 0.5rem;
+        background: rgba(127, 127, 127, 0.1);
+        margin-top: 0.8rem;
+      }
+      #timingInfo {
+        font-size: 0.8rem;
+      }
+
+      /* TABS */
+      .tabs button {
+        font-size: 1rem;
+        padding: 0.4rem 1rem;
+      }
+      .tabs button.active {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+      }
+
+      /* PRACTICE */
+      .practice {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 1.5rem;
+        align-items: center;
+      }
+      #target {
+        font-size: 6rem;
+        font-weight: 700;
+        line-height: 1;
+        min-width: 1.2em;
+        text-align: center;
+        font-family: ui-monospace, monospace;
+        transition: color 0.15s;
+      }
+      #target .done {
+        color: var(--good);
+      }
+      #target .current {
+        text-decoration: underline;
+        text-decoration-color: var(--accent);
+        text-underline-offset: 0.12em;
+      }
+      #target .todo {
+        opacity: 0.45;
+      }
+      #target.word {
+        font-size: 3.5rem;
+        letter-spacing: 0.08em;
+      }
+      #target.good {
+        color: var(--good);
+      }
+      #target.bad {
+        color: var(--accent);
+      }
+      #targetCode {
+        font-size: 2rem;
+        font-family: ui-monospace, monospace;
+        letter-spacing: 0.15em;
+        min-height: 1.3em;
+      }
+      #feedback {
+        min-height: 1.4em;
+        font-size: 1.05rem;
+      }
+      #feedback.good {
+        color: var(--good);
+      }
+      #feedback.bad {
+        color: var(--accent);
+      }
+      #announce {
+        background: rgba(78, 168, 255, 0.12);
+        border: 1px solid var(--dot);
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.8rem;
+        margin-bottom: 0.8rem;
+        font-size: 1.1rem;
+      }
+
+      /* MNEMONICS */
+      .mnemonic {
+        font-size: 1.5rem;
+        min-height: 1.4em;
+        margin: 0.15rem 0 0.2rem;
+      }
+      .syl {
+        display: inline-block;
+        border-radius: 0.3rem;
+        padding: 0 0.08em;
+        transition:
+          background 0.06s,
+          transform 0.06s;
+      }
+      .syl.dot {
+        color: var(--dot);
+      }
+      .syl.dash {
+        color: var(--dash);
+        font-weight: 800;
+      }
+      .syl.on {
+        color: white;
+        background: var(--accent);
+        transform: scale(1.12);
+      }
+      .memory-hint {
+        font-family: system-ui, sans-serif;
+        font-size: 1rem;
+        letter-spacing: normal;
+        color: var(--muted);
+        border: 1px dashed var(--border);
+        border-radius: 0.4rem;
+        padding: 0.1rem 0.5rem;
+      }
+      .mnemonic .rule {
+        color: var(--muted);
+        font-size: 1.1rem;
+      }
+      .chart-info {
+        min-height: 1.8rem;
+        margin-top: 0.6rem;
+        font-size: 1.3rem;
+        display: flex;
+        gap: 1rem;
+        align-items: baseline;
+        flex-wrap: wrap;
+      }
+      .chart-info .char {
+        font-weight: 700;
+        font-family: ui-monospace, monospace;
+      }
+      .chart-info .code {
+        font-family: ui-monospace, monospace;
+        letter-spacing: 0.1em;
+      }
+
+      /* RECALL */
+      .due {
+        background: rgba(48, 164, 108, 0.12);
+        border: 1px solid var(--good);
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.8rem;
+        margin-bottom: 0.8rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+        align-items: center;
+      }
+      #recallTarget {
+        font-size: 6rem;
+        font-weight: 700;
+        line-height: 1;
+        min-width: 1.2em;
+        text-align: center;
+        font-family: ui-monospace, monospace;
+        letter-spacing: 0.08em;
+      }
+      #recallTarget.word {
+        font-size: 4rem;
+      }
+      #recallTarget .ok {
+        color: var(--good);
+      }
+      #recallTarget .retried {
+        color: var(--dash);
+      }
+      #recallTarget .current.retry {
+        color: var(--dash);
+      }
+      #recallFeedback.retry,
+      #feedback.retry {
+        color: var(--dash);
+      }
+      .recall-chip.retried {
+        border-color: var(--dash);
+        background: rgba(255, 159, 67, 0.1);
+      }
+      #recallTarget .miss {
+        color: var(--accent);
+        text-decoration: line-through;
+      }
+      #recallTarget .current {
+        text-decoration: underline;
+        text-decoration-color: var(--accent);
+        text-underline-offset: 0.12em;
+      }
+      #recallTarget .todo {
+        opacity: 0.45;
+      }
+      #recallFeedback {
+        font-size: 1.2rem;
+        min-height: 1.5em;
+      }
+      #recallFeedback.good {
+        color: var(--good);
+      }
+      #recallFeedback.bad {
+        color: var(--accent);
+      }
+      #recallLetters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0.6rem 0 0.9rem;
+      }
+      .recall-chip {
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        padding: 0.3rem 0.6rem;
+        font-family: ui-monospace, monospace;
+        font-size: 1.1rem;
+      }
+      .recall-chip.miss {
+        border-color: var(--accent);
+        background: rgba(229, 72, 77, 0.1);
+      }
+      .recall-chip small {
+        color: var(--muted);
+        font-family: system-ui, sans-serif;
+        font-size: 0.75rem;
+        margin-left: 0.35rem;
+      }
+      /* no peeking at the chart during a test */
+      body.testing #chart .code {
+        visibility: hidden;
+      }
+
+      /* FREE */
+      #freeText {
+        width: 100%;
+        min-height: 5rem;
+        font-size: 2rem;
+        font-family: ui-monospace, monospace;
+      }
+
+      /* CHART */
+      #chart {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+        gap: 0.35rem;
+      }
+      #chart button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.15rem;
+        padding: 0.35rem 0.2rem 0.3rem;
+        border-radius: 0.5rem;
+        position: relative;
+      }
+      #chart .char {
+        font-size: 1.3rem;
+        font-weight: 700;
+        font-family: ui-monospace, monospace;
+      }
+      #chart .code {
+        font-size: 1.05rem;
+        font-weight: 700;
+        line-height: 1.1;
+        white-space: nowrap;
+      }
+      #chart .accuracy {
+        width: 80%;
+        height: 4px;
+        border-radius: 2px;
+        background: rgba(127, 127, 127, 0.25);
+        overflow: hidden;
+      }
+      #chart .accuracy div {
+        height: 100%;
+      }
+      #chart button.locked {
+        opacity: 0.35;
+      }
+      #chart button.newest {
+        outline: 2px solid var(--dot);
+      }
+
+      /* SETTINGS */
+      .settings {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        gap: 0.5rem 1rem;
+      }
+      .settings label {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+        align-items: center;
+      }
+      .settings input[type="number"] {
+        width: 5rem;
+      }
+      @media (max-width: 640px) {
+        .practice,
+        .keyer {
+          grid-template-columns: 1fr;
+          justify-items: center;
+          text-align: center;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a> · <a href="../ring/">ring</a> ·
+      <a href="../ring-write/">ring write</a>
+    </nav>
+
+    <h1>Ring Morse</h1>
+    <p class="subtitle">
+      Learn Morse code by tapping the ring's trackpad: a short touch is a dot,
+      a long touch is a dash, and a pause ends the letter.
+    </p>
+
+    <div class="panel row">
+      <button id="connect" disabled>connect ring</button>
+      <span id="connectionStatus" class="status">not connected</span>
+      <span class="hint"
+        >No ring? Hold <b>Space</b> or press the circle below as the key.</span
+      >
+    </div>
+
+    <!-- KEYER -->
+    <div class="panel">
+      <div class="keyer">
+        <button id="keyButton">key</button>
+        <div>
+          <div>
+            <span id="liveCode"></span><span id="liveLetter"></span>
+          </div>
+          <div class="gap-track" title="pause timer: the letter ends when this fills">
+            <div id="gapBar"></div>
+          </div>
+          <div id="timingInfo" class="hint"></div>
+        </div>
+      </div>
+      <canvas id="timeline"></canvas>
+    </div>
+
+    <div class="row tabs" style="margin-bottom: 0.8rem">
+      <button id="practiceTab" class="active">practice</button>
+      <button id="recallTab">
+        recall test <span id="recallDueCount"></span>
+      </button>
+      <button id="freeTab">free keying</button>
+    </div>
+
+    <!-- PRACTICE -->
+    <div id="practiceView" class="panel">
+      <div id="dueBanner" class="due hidden">
+        <span id="dueText"></span>
+        <button id="startRecallFromBanner">take the test</button>
+      </div>
+      <div id="announce" class="hidden"></div>
+      <div class="practice">
+        <div id="target">–</div>
+        <div>
+          <div id="targetCode"></div>
+          <div id="mnemonic" class="mnemonic"></div>
+          <div id="feedback"></div>
+          <div class="row" style="margin-top: 0.6rem">
+            <button id="playTarget" title="play the code as sound (and on the ring)">
+              ▶ play
+            </button>
+            <button id="skipTarget">skip</button>
+          </div>
+          <div class="row" style="margin-top: 0.6rem">
+            <span id="lessonInfo" class="status"></span>
+            <button id="lessonDown" title="remove the newest letter">−</button>
+            <button id="lessonUp" title="add the next letter">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RECALL TEST -->
+    <div id="recallView" class="panel hidden">
+      <div id="recallIntro">
+        <h2>Recall test</h2>
+        <p>
+          Letters and letter sequences are shown <b>without their codes</b>:
+          key each one from memory. Letters you recall come back for review
+          less and less often (10 min → 1 h → 1 day → 3 days → 1 week →
+          3 weeks); letters you miss come back in 10 minutes.
+        </p>
+        <p id="recallSchedule" class="status"></p>
+        <div class="row">
+          <label
+            >items
+            <select id="testLength">
+              <option value="8">8</option>
+              <option value="12">12</option>
+              <option value="20">20</option>
+            </select></label
+          >
+          <label
+            >include sequences <input type="checkbox" id="testSequences"
+          /></label>
+          <button id="startRecall">start test</button>
+        </div>
+      </div>
+      <div id="recallRunning" class="hidden">
+        <div class="row" style="justify-content: space-between">
+          <span id="recallProgress" class="status"></span>
+          <button id="endRecall">end test</button>
+        </div>
+        <div class="practice">
+          <div id="recallTarget"></div>
+          <div id="recallFeedback"></div>
+        </div>
+      </div>
+      <div id="recallResults" class="hidden">
+        <h2 id="recallScore"></h2>
+        <div id="recallLetters"></div>
+        <div class="row">
+          <button id="practiceMissed">practice missed letters</button>
+          <button id="recallAgain">test again</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FREE -->
+    <div id="freeView" class="panel hidden">
+      <textarea id="freeText" readonly></textarea>
+      <div class="row">
+        <button id="clearFree">clear</button>
+        <span class="hint"
+          >A longer pause after a letter adds a space between words.</span
+        >
+      </div>
+    </div>
+
+    <!-- CHART -->
+    <div class="panel">
+      <h2>Code chart</h2>
+      <div id="chart"></div>
+      <div id="chartInfo" class="chart-info"></div>
+      <p class="hint">
+        Click a letter to hear it (and feel it on the ring). Faded letters
+        aren't in your lesson yet. The bar under each one shows your recent
+        accuracy.
+      </p>
+    </div>
+
+    <!-- SETTINGS -->
+    <div class="panel">
+      <h2>Settings</h2>
+      <div class="settings">
+        <label
+          >speed (WPM)
+          <input type="number" id="wpm" min="4" max="30" step="1"
+        /></label>
+        <label
+          >adapt to my timing <input type="checkbox" id="adaptive"
+        /></label>
+        <label
+          >letter pause (dot lengths)
+          <input type="number" id="letterGap" min="2" max="10" step="0.5"
+        /></label>
+        <label
+          >practice
+          <select id="practiceKind">
+            <option value="letters">single letters</option>
+            <option value="words">words</option>
+          </select></label
+        >
+        <label
+          >show code
+          <select id="showCode">
+            <option value="adaptive">until you know it</option>
+            <option value="always">always</option>
+            <option value="mistake">after mistakes</option>
+            <option value="never">never</option>
+          </select></label
+        >
+        <label
+          >show the answer after
+          <select id="revealAfter">
+            <option value="1">1 miss</option>
+            <option value="2">2 misses</option>
+            <option value="3">3 misses</option>
+          </select></label
+        >
+        <label class="adaptive-only"
+          >hide code after
+          <select id="hideAfter">
+            <option value="2">2 right in a row</option>
+            <option value="3">3 right in a row</option>
+            <option value="5">5 right in a row</option>
+          </select></label
+        >
+        <label class="adaptive-only"
+          >show it again after
+          <select id="returnAfter">
+            <option value="2">2 misses (of last 5)</option>
+            <option value="3">3 misses (of last 5)</option>
+          </select></label
+        >
+        <label
+          >mnemonics
+          <select id="mnemonics">
+            <option value="auto">until a letter is solid</option>
+            <option value="always">always</option>
+            <option value="never">never</option>
+          </select></label
+        >
+        <label>sound <input type="checkbox" id="sidetone" /></label>
+        <label
+          >tone (Hz)
+          <input type="number" id="toneFrequency" min="300" max="1200" step="10"
+        /></label>
+        <label
+          >volume
+          <input type="range" id="volume" min="0" max="1" step="0.05"
+        /></label>
+        <label>ring vibration <input type="checkbox" id="haptics" /></label>
+        <label
+          >feel each new target
+          <input type="checkbox" id="feelTarget"
+        /></label>
+        <label
+          >touch sample interval
+          <select id="sensorRate">
+            <option value="10">10 ms</option>
+            <option value="20">20 ms</option>
+          </select></label
+        >
+      </div>
+      <p class="hint">
+        At <span id="wpmHint"></span>. With "adapt to my timing" on, the
+        dot/dash split follows how you actually tap.
+      </p>
+      <div class="row">
+        <button id="resetProgress">reset progress</button>
+      </div>
+    </div>
+  </body>
+</html>

@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: false });
+//BW.LogManager.setAllPrintLevels({ log: false });
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Quaternion} TQuaternion */
@@ -59,13 +59,6 @@ function onAvailableDevices(availableDevices) {
     });
   }
 }
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
-}
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
@@ -77,7 +70,7 @@ BW.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 const devicePair = BW.DevicePair.insoles;
@@ -174,23 +167,19 @@ function onIFrameLoaded(insoleContainer) {
   orientationSelect.addEventListener("input", () => {
     /** @type {BW.SensorConfiguration} */
     const configuration = {
-      gameRotation: 0,
-      rotation: 0,
-      gyroscope: 0,
       orientation: 0,
+      earthOrientation: 0,
+      gyroscope: 0,
     };
 
     switch (orientationSelect.value) {
       case "none":
         break;
-      case "gameRotation":
-        configuration.gameRotation = sensorRate;
-        break;
-      case "rotation":
-        configuration.rotation = sensorRate;
-        break;
       case "orientation":
         configuration.orientation = sensorRate;
+        break;
+      case "earthOrientation":
+        configuration.earthOrientation = sensorRate;
         break;
       case "gyroscope":
         configuration.gyroscope = sensorRate;
@@ -263,7 +252,7 @@ function onIFrameLoaded(insoleContainer) {
     positionSelect.disabled = !device.isConnected;
   });
 
-  devicePair.addEventListener("deviceGetSensorConfiguration", (event) => {
+  devicePair.addEventListener("deviceSensorConfiguration", (event) => {
     const device = event.message.device;
     if (device.side != side) {
       return;
@@ -277,9 +266,8 @@ function onIFrameLoaded(insoleContainer) {
       const sensorType = key;
       if (device.sensorConfiguration[sensorType] > 0) {
         switch (sensorType) {
-          case "gameRotation":
-          case "rotation":
           case "orientation":
+          case "earthOrientation":
           case "gyroscope":
             newOrientationSelectValue = sensorType;
             break;
@@ -360,45 +348,25 @@ function onIFrameLoaded(insoleContainer) {
       window.interpolationSmoothing,
     );
   };
-  devicePair.addEventListener("deviceGameRotation", (event) => {
-    const device = event.message.device;
-    if (device.side != side) {
-      return;
-    }
-
-    let gameRotation = event.message.gameRotation;
-    updateQuaternion(gameRotation, true);
-  });
-  devicePair.addEventListener("deviceRotation", (event) => {
-    const device = event.message.device;
-    if (device.side != side) {
-      return;
-    }
-
-    const rotation = event.message.rotation;
-    updateQuaternion(rotation, true);
-  });
-
-  /** @type {TVector3} */
-  const orientationVector3 = new THREE.Vector3();
-  /** @type {TEuler} */
-  const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
-  /** @type {TQuaternion} */
-  const orientationQuaternion = new THREE.Quaternion();
   devicePair.addEventListener("deviceOrientation", (event) => {
     const device = event.message.device;
     if (device.side != side) {
       return;
     }
 
-    const orientation = event.message.orientation;
-    orientationVector3
-      .set(orientation.pitch, orientation.heading, orientation.roll)
-      .multiplyScalar(Math.PI / 180);
-    orientationEuler.setFromVector3(orientationVector3);
-    orientationQuaternion.setFromEuler(orientationEuler);
-    updateQuaternion(orientationQuaternion);
+    let gameRotation = event.message.orientation.quaternion;
+    updateQuaternion(gameRotation, true);
   });
+  devicePair.addEventListener("deviceEarthOrientation", (event) => {
+    const device = event.message.device;
+    if (device.side != side) {
+      return;
+    }
+
+    const rotation = event.message.earthOrientation.quaternion;
+    updateQuaternion(rotation, true);
+  });
+
 
   /** @type {TVector3} */
   const gyroscopeVector3 = new THREE.Vector3();

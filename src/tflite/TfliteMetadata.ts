@@ -1,8 +1,8 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { textDecoder, textEncoder } from "../utils/Text.ts";
-import { SensorType, SensorTypes } from "../sensor/SensorDataManager.ts";
+import { SensorType, readSensorType, serializeSensorType } from "../sensor/SensorDataManager.ts";
 
-const _console = createConsole("TfliteMetadata", { log: false });
+const logger = createLogger("TfliteMetadata", { log: false });
 
 /**
  * Read and write a .tflite model's metadata, including the "bw_tflite" entry that describes how the device runs the
@@ -27,6 +27,9 @@ export type TfliteTask = (typeof TfliteTasks)[number];
 /** Sensor types a model can use (a device may support fewer, see TfliteInformation.sensorTypes) */
 export const TfliteSensorTypes = [
   "pressure",
+  "pressureRaw",
+  "pressureTotal",
+  "pressureCenter",
   "acceleration",
   "linearAcceleration",
   "gyroscope",
@@ -34,8 +37,8 @@ export const TfliteSensorTypes = [
   "microphone",
   "camera",
   "gravity",
-  "tiltCompensatedGameRotatedGyroscope",
-  "tiltCompensatedGameRotatedLinearAcceleration",
+  "levelGyroscope",
+  "levelLinearAcceleration",
 ] as const satisfies readonly SensorType[];
 export type TfliteSensorType = (typeof TfliteSensorTypes)[number];
 
@@ -177,7 +180,7 @@ interface ParsedModel {
   metadata: { tablePos: number; name?: string; bufferIndex: number }[];
 }
 function parseModel(bytes: Uint8Array): ParsedModel {
-  _console.assertWithError(
+  logger.assertWithError(
     bytes.byteLength >= 8 &&
       decodeText(bytes.subarray(4, 8)) == FILE_IDENTIFIER,
     `not a .tflite model (missing "${FILE_IDENTIFIER}" file identifier)`,
@@ -264,7 +267,7 @@ export function setTfliteMetadata(
   minCapacity: number = TfliteMetadataMinCapacity,
 ): ArrayBuffer {
   const payloadBytes = toBytes(payload);
-  _console.assertWithError(
+  logger.assertWithError(
     !payloadBytes.includes(0),
     "metadata payload can't contain zero bytes",
   );
@@ -302,7 +305,7 @@ function writeTfliteMetadata(
         ? data.length == payloadBytes.length
         : data.length >= payloadBytes.length)
     ) {
-      _console.log(`updating "${name}" in place`);
+      logger.log(`updating "${name}" in place`);
       const result = original.slice();
       result.set(payloadBytes, data.pos);
       result.fill(0, data.pos + payloadBytes.length, data.pos + data.length);
@@ -315,7 +318,7 @@ function writeTfliteMetadata(
     index < modelTable.numberOfFields;
     index++
   ) {
-    _console.assertWithError(
+    logger.assertWithError(
       !modelTable.fieldPos(index),
       `unsupported .tflite schema (unknown Model field ${index})`,
     );
@@ -468,7 +471,7 @@ function writeTfliteMetadata(
   const result = new Uint8Array(blockSize + original.byteLength);
   result.set(block.subarray(0, blockSize), 0);
   result.set(original, blockSize);
-  _console.log(`added "${name}" (${blockSize} byte header block)`);
+  logger.log(`added "${name}" (${blockSize} byte header block)`);
   return result.buffer;
 }
 
@@ -678,7 +681,7 @@ export interface TfliteModelMetadata {
   classes?: string[];
   /** index of an output whose inference isn't reported (classification), e.g. an "idle" or "noise" class */
   idleClass?: number;
-  /** the camera or microphone alone, or motion sensor types, or pressure */
+  /** the camera or microphone alone, or motion sensor types, or pressure types (pressure, pressureRaw, pressureTotal, pressureCenter) */
   sensorTypes: TfliteSensorType[];
   /** ms between motion / pressure samples (a multiple of 5) */
   sampleInterval?: number;
@@ -782,17 +785,21 @@ const formatRanges = {
   u32: [0, 4294967295],
 };
 
-function sensorTypeToEnum(sensorType: TfliteSensorType) {
-  _console.assertEnumWithError(TfliteSensorTypes, sensorType);
-  return SensorTypes.indexOf(sensorType);
+const tflitePressureSensorTypes: readonly TfliteSensorType[] = ["pressure", "pressureRaw", "pressureTotal", "pressureCenter"];
+
+/** a sensor type's bytes (its number, see SensorTypeIds) */
+function sensorTypeToBytes(sensorType: TfliteSensorType) {
+  logger.assertEnumWithError(TfliteSensorTypes, sensorType);
+  return serializeSensorType(sensorType);
 }
-function sensorTypeFromEnum(sensorTypeEnum: number) {
-  const sensorType = SensorTypes[sensorTypeEnum] as TfliteSensorType;
-  _console.assertWithError(
-    TfliteSensorTypes.includes(sensorType),
-    `sensor type ${sensorTypeEnum} isn't a model sensor type`,
+/** the sensor type at offset, and where what follows starts */
+function readTfliteSensorType(view: DataView, offset: number) {
+  const { sensorType, id, byteOffset } = readSensorType(view, offset);
+  logger.assertWithError(
+    TfliteSensorTypes.includes(sensorType as TfliteSensorType),
+    `sensor type ${id} isn't a model sensor type`,
   );
-  return sensorType;
+  return { sensorType: sensorType as TfliteSensorType, byteOffset };
 }
 
 /** Writes a type-length-value list ([type, length, value]...) */
@@ -803,7 +810,7 @@ export function serializeTypeLengthValues(
   const bytes = new Uint8Array(length);
   let offset = 0;
   for (const [type, value] of entries) {
-    _console.assertWithError(
+    logger.assertWithError(
       value.length <= 255,
       `entry ${type} is too long (${value.length} bytes, max 255)`,
     );
@@ -819,7 +826,7 @@ export function parseTypeLengthValues(bytes: Uint8Array) {
   const entries: [type: number, value: Uint8Array][] = [];
   let offset = 0;
   while (offset < bytes.length) {
-    _console.assertWithError(
+    logger.assertWithError(
       offset + 2 <= bytes.length && offset + 2 + bytes[offset + 1] <= bytes.length,
       `entry at ${offset} overruns the ${bytes.length} bytes`,
     );
@@ -842,13 +849,13 @@ export function serializeTfliteModelMetadata(
     entries.push([TfliteModelMetadataTypes.indexOf(type), value]);
   const addNumber = (type: TfliteModelMetadataType, value: number) => {
     const format = metadataValueFormats[type]!;
-    _console.assertWithError(
+    logger.assertWithError(
       typeof value == "number" && Number.isFinite(value),
       `${type} must be a number (got ${value})`,
     );
     if (format != "f32") {
       const [min, max] = formatRanges[format];
-      _console.assertWithError(
+      logger.assertWithError(
         Number.isInteger(value) && value >= min && value <= max,
         `${type} must be a whole number from ${min} to ${max} (got ${value})`,
       );
@@ -878,7 +885,7 @@ export function serializeTfliteModelMetadata(
     values: readonly T[],
     value: T,
   ) => {
-    _console.assertWithError(
+    logger.assertWithError(
       values.includes(value),
       `${type} must be one of ${values.join(", ")} (got ${value})`,
     );
@@ -900,7 +907,7 @@ export function serializeTfliteModelMetadata(
       case "classes":
         {
           const classes = value as string[];
-          _console.assertWithError(
+          logger.assertWithError(
             Array.isArray(classes) &&
               classes.every((name) => typeof name == "string" && !name.includes("\0")),
             "classes must be strings (without \\0)",
@@ -912,8 +919,8 @@ export function serializeTfliteModelMetadata(
         add(
           type,
           Uint8Array.from(
-            (value as TfliteSensorType[]).map((sensorType) =>
-              sensorTypeToEnum(sensorType),
+            (value as TfliteSensorType[]).flatMap((sensorType) =>
+              sensorTypeToBytes(sensorType),
             ),
           ),
         );
@@ -923,16 +930,21 @@ export function serializeTfliteModelMetadata(
           const scales = Object.entries(
             value as Partial<Record<TfliteSensorType, number>>,
           ).filter(([, scale]) => scale != undefined);
-          const view = new DataView(new ArrayBuffer(5 * scales.length));
-          scales.forEach(([sensorType, scale], index) => {
-            _console.assertWithError(
+          // [sensorType][scale f32] each
+          const bytes: number[] = [];
+          scales.forEach(([sensorType, scale]) => {
+            logger.assertWithError(
               Number.isFinite(scale),
               `sensorScales.${sensorType} must be a number`,
             );
-            view.setUint8(5 * index, sensorTypeToEnum(sensorType as TfliteSensorType));
-            view.setFloat32(5 * index + 1, scale!, true);
+            const scaleView = new DataView(new ArrayBuffer(4));
+            scaleView.setFloat32(0, scale!, true);
+            bytes.push(
+              ...sensorTypeToBytes(sensorType as TfliteSensorType),
+              ...new Uint8Array(scaleView.buffer),
+            );
           });
-          add(type, new Uint8Array(view.buffer));
+          add(type, Uint8Array.from(bytes));
         }
         break;
       case "preprocessing":
@@ -953,7 +965,7 @@ export function serializeTfliteModelMetadata(
     }
   }
   const values = serializeTypeLengthValues(entries);
-  _console.assertWithError(
+  logger.assertWithError(
     values.length <= TfliteModelMetadataMaxLength,
     `the metadata is ${values.length} bytes (max ${TfliteModelMetadataMaxLength}) - shorten the name or class names`,
   );
@@ -972,7 +984,7 @@ export function parseTfliteModelMetadata(
   hasVersion = true,
 ): TfliteModelMetadata {
   if (hasVersion) {
-    _console.assertWithError(
+    logger.assertWithError(
       bytes.length >= 1 && bytes[0] == TfliteModelMetadataVersion,
       `unsupported ${TfliteModelMetadataName} version ${bytes[0]} (expected ${TfliteModelMetadataVersion})`,
     );
@@ -983,13 +995,13 @@ export function parseTfliteModelMetadata(
   for (const [typeEnum, value] of parseTypeLengthValues(bytes)) {
     const type = TfliteModelMetadataTypes[typeEnum];
     if (!type) {
-      _console.log(`skipping unknown metadata type ${typeEnum}`);
+      logger.log(`skipping unknown metadata type ${typeEnum}`);
       continue;
     }
     const view = new DataView(value.buffer, value.byteOffset, value.byteLength);
     const format = metadataValueFormats[type];
     if (format) {
-      _console.assertWithError(
+      logger.assertWithError(
         value.length == formatSizes[format],
         `${type} has ${value.length} bytes (expected ${formatSizes[format]})`,
       );
@@ -1002,19 +1014,24 @@ export function parseTfliteModelMetadata(
         metadata.classes = textDecoder.decode(value).split("\0");
         break;
       case "sensorTypes":
-        metadata.sensorTypes = Array.from(value).map(sensorTypeFromEnum);
+        metadata.sensorTypes = [];
+        for (let offset = 0; offset < view.byteLength; ) {
+          const { sensorType, byteOffset } = readTfliteSensorType(view, offset);
+          metadata.sensorTypes.push(sensorType);
+          offset = byteOffset;
+        }
         break;
       case "sensorScales":
         {
-          _console.assertWithError(
-            value.length % 5 == 0,
-            "sensorScales must be [sensorType, float32] pairs",
-          );
           const sensorScales: Partial<Record<TfliteSensorType, number>> = {};
-          for (let offset = 0; offset < value.length; offset += 5) {
-            sensorScales[sensorTypeFromEnum(view.getUint8(offset))] = Number(
-              view.getFloat32(offset + 1, true).toPrecision(7),
+          for (let offset = 0; offset < view.byteLength; ) {
+            const { sensorType, byteOffset } = readTfliteSensorType(view, offset);
+            logger.assertWithError(
+              byteOffset + 4 <= view.byteLength,
+              "sensorScales must be [sensorType, float32] pairs",
             );
+            sensorScales[sensorType] = Number(view.getFloat32(byteOffset, true).toPrecision(7));
+            offset = byteOffset + 4;
           }
           metadata.sensorScales = sensorScales;
         }
@@ -1094,14 +1111,14 @@ const motionSensorTypes: TfliteSensorType[] = [
   "gravity",
   "gyroscope",
   "magnetometer",
-  "tiltCompensatedGameRotatedGyroscope",
-  "tiltCompensatedGameRotatedLinearAcceleration",
+  "levelGyroscope",
+  "levelLinearAcceleration",
 ];
 const isPowerOfTwo = (n: number) => n > 0 && (n & (n - 1)) == 0;
 /** the audio feature versions the latest firmware supports (tflite.cpp supportedAudioPreprocessingVersions) */
 const defaultAudioPreprocessingVersions: Partial<
   Record<TflitePreprocessing, [number, number]>
-> = { spectrogram: [3, 4], mfe: [3, 4], mfcc: [4, 4] };
+> = { spectrogram: [4, 4], mfe: [4, 4], mfcc: [4, 4] };
 
 /**
  * The checks the device makes when the model loads (in the same order, so the first error is the status it would
@@ -1225,7 +1242,17 @@ export function validateTfliteModel(
   }
   const isMicrophone = sensorTypes.includes("microphone");
   const isCamera = sensorTypes.includes("camera");
-  const isPressure = sensorTypes.includes("pressure");
+  // pressure types: "pressure" and "pressureRaw" add a value per sensor to each sample, "pressureTotal" 1, "pressureCenter"
+  // 2 (0, 0 while up)
+  const pressureSensorTypes = sensorTypes.filter((sensorType) => tflitePressureSensorTypes.includes(sensorType));
+  const isPressure = pressureSensorTypes.length > 0;
+  const numberOfPerSensorPressureTypes = pressureSensorTypes.filter(
+    (sensorType) => sensorType == "pressure" || sensorType == "pressureRaw",
+  ).length;
+  const pressureValuesPerSample =
+    numberOfPerSensorPressureTypes * (numberOfPressureSensors ?? 0) +
+    (sensorTypes.includes("pressureTotal") ? 1 : 0) +
+    (sensorTypes.includes("pressureCenter") ? 2 : 0);
   const numberOfMotionSensorTypes = sensorTypes.filter((sensorType) =>
     motionSensorTypes.includes(sensorType),
   ).length;
@@ -1263,9 +1290,8 @@ export function validateTfliteModel(
     } else if (metadata.sampleInterval < 5 || metadata.sampleInterval % 5 != 0) {
       error("unsupportedSampleRate", `sampleInterval ${metadata.sampleInterval}ms must be a multiple of 5ms`);
     }
-    const valuesPerSample =
-      3 * numberOfMotionSensorTypes + (isPressure ? (numberOfPressureSensors ?? 0) : 0);
-    if (isPressure && numberOfPressureSensors == undefined) {
+    const valuesPerSample = 3 * numberOfMotionSensorTypes + pressureValuesPerSample;
+    if (numberOfPerSensorPressureTypes > 0 && numberOfPressureSensors == undefined) {
       warning("the number of pressure sensors isn't known, so the input size wasn't checked");
     } else if (numberOfInputs % valuesPerSample != 0) {
       error("inputMismatch", `the model takes ${numberOfInputs} inputs, which isn't a multiple of ${valuesPerSample} values per sample`);

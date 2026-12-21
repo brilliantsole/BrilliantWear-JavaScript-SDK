@@ -54,7 +54,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -121,7 +121,7 @@ takePictureButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateTakePictureButton();
     },
@@ -151,7 +151,7 @@ focusCameraButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateFocusCameraButton();
     },
@@ -220,7 +220,7 @@ onCurrentDevice((device) => {
     { immediate: true },
   );
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     (event) => {
       cameraRateInput.value = device.sensorConfiguration.camera ?? 0;
     },
@@ -245,7 +245,7 @@ onCurrentDevice((device) => {
     { immediate: true },
   );
   device.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       cameraResolutionInput.value = device.cameraConfiguration.width;
     },
@@ -270,7 +270,7 @@ onCurrentDevice((device) => {
     { immediate: true },
   );
   device.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       cameraQualityInput.value = device.cameraConfiguration.quality;
     },

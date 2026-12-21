@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle, rgbToHex, projectColor } from "../utils/helpers.js";
 
 window.BW = BW;
 
@@ -525,7 +526,7 @@ const setMicEntity = (active) =>
 // SENSOR CONTROLS
 // =====================================================================================================
 
-const orientationTypes = ["gameRotation", "orientation", "gyroscope"];
+const orientationTypes = ["orientation", "gyroscope"];
 const positionTypes = ["linearAcceleration", "acceleration", "gravity"];
 
 const chips = Array.from(document.querySelectorAll(".chip[data-sensor]"));
@@ -581,11 +582,10 @@ const eulerSeries = [
   { label: "pitch", color: COLORS.y },
   { label: "roll", color: COLORS.z },
 ];
-// game rotation can be plotted as Euler angles (gameRotationEuler) or as the quaternion
+// the orientation can be plotted as Euler angles or as the quaternion
 let gameRotationView = "euler";
 const isEulerView = (type) =>
-  type == "orientation" ||
-  (type == "gameRotation" && gameRotationView == "euler");
+  type == "orientation" && gameRotationView == "euler";
 const setRotationSeries = (type) => {
   // angles keep a fixed [-180, 180] scale, the gyroscope [-360, 360]; the quaternion view auto-scales
   rotationPlot.fixedRange =
@@ -594,15 +594,13 @@ const setRotationSeries = (type) => {
   rotationPlot.setSeries(rotationSeries(type));
 };
 const rotationSeries = (type) =>
-  type == "gameRotation"
+  type == "orientation"
     ? gameRotationView == "euler"
       ? eulerSeries
       : [...xyz, { label: "w", color: COLORS.w }]
-    : type == "orientation"
-      ? eulerSeries
-      : type == "gyroscope"
-        ? xyz
-        : [];
+    : type == "gyroscope"
+      ? xyz
+      : [];
 const gameRotationViewButtons = Array.from(
   $("gameRotationView").querySelectorAll("button"),
 );
@@ -612,7 +610,7 @@ gameRotationViewButtons.forEach((button) =>
     gameRotationViewButtons.forEach((b) =>
       b.setAttribute("aria-pressed", String(b == button)),
     );
-    if (lastRotationType == "gameRotation") setRotationSeries("gameRotation");
+    if (lastRotationType == "orientation") setRotationSeries("orientation");
   }),
 );
 let lastPositionType = "none";
@@ -655,7 +653,7 @@ const refreshControls = () => {
     updateTargetEuler();
     setHud("rotation", null);
     setRotationSeries(rotationType);
-    $("gameRotationView").hidden = rotationType != "gameRotation";
+    $("gameRotationView").hidden = rotationType != "orientation";
     rotationPlot.container.querySelector(".empty").textContent =
       rotationType == "none" ? "Pick a rotation sensor" : "Waiting for data…";
   }
@@ -830,12 +828,12 @@ const swipeDirections = {
   swipeDown: [0, -1],
 };
 const fmt2 = (v) => (v ?? 0).toFixed(2);
-/** @param {{gesture: string, position?: BW.Vector2, delta?: BW.Vector2}} g */
+/** (in fractions of the pad) @param {{gesture: string, normalizedPosition?: BW.Vector2, normalizedDelta?: BW.Vector2}} g */
 const describeGesture = (g) => {
   const label = gestureLabels[g.gesture] ?? g.gesture;
-  if (g.position)
-    return `${label} at (${fmt2(g.position.x)}, ${fmt2(g.position.y)})`;
-  if (g.delta) return `${label} Δ(${fmt2(g.delta.x)}, ${fmt2(g.delta.y)})`;
+  if (g.normalizedPosition)
+    return `${label} at (${fmt2(g.normalizedPosition.x)}, ${fmt2(g.normalizedPosition.y)})`;
+  if (g.normalizedDelta) return `${label} Δ(${fmt2(g.normalizedDelta.x)}, ${fmt2(g.normalizedDelta.y)})`;
   return label;
 };
 /** "#0 612 · #1 540": one value per touch (trackpad index shown only when there are several trackpads) */
@@ -914,8 +912,8 @@ const handlers = {
   },
 
   // ---- rotation
-  // gameRotationEuler is { heading, pitch, roll } in degrees, alongside the quaternion
-  gameRotation: ({ gameRotation: q, gameRotationEuler }) => {
+  // the euler is { heading, pitch, roll } in degrees, alongside the quaternion
+  orientation: ({ orientation: { quaternion: q, euler: gameRotationEuler } }) => {
     const e = gameRotationEuler && wrapEuler(gameRotationEuler);
     if (gameRotationView == "euler" && e)
       rotationPlot.push([e.heading, e.pitch, e.roll]);
@@ -927,15 +925,6 @@ const handlers = {
       e
         ? `hdg ${e.heading.toFixed(0)}° pitch ${e.pitch.toFixed(0)}° roll ${e.roll.toFixed(0)}°`
         : `q ${q.x.toFixed(2)} ${q.y.toFixed(2)} ${q.z.toFixed(2)} ${q.w.toFixed(2)}`,
-    );
-  },
-  orientation: ({ orientation }) => {
-    const o = wrapEuler(orientation);
-    rotationPlot.push([o.heading, o.pitch, o.roll]);
-    updateTargetEuler(o);
-    setHud(
-      "rotation",
-      `hdg ${o.heading.toFixed(0)}° pitch ${o.pitch.toFixed(0)}° roll ${o.roll.toFixed(0)}°`,
     );
   },
   gyroscope: ({ gyroscope }) => {
@@ -1017,11 +1006,11 @@ const handlers = {
     const down = trackpadTouches.some((t) => !t.trackpadIndex && t.isDown);
     $("touchIndicator").dataset.down = String(down);
   },
-  // each item is {x, y} or {trackpadIndex, touchIndex, position: {x, y}}
+  // [{ trackpadIndex, touchIndex, normalizedPosition, position }]: shown as fractions of the pad
   trackpadTouchPositions: ({ trackpadTouchPositions }) =>
     ($("positionValue").textContent = trackpadTouchPositions
       .map((item, i) => {
-        const p = item.position ?? item;
+        const p = item.normalizedPosition;
         return `#${item.touchIndex ?? i} (${fmt2(p.x)}, ${fmt2(p.y)})`;
       })
       .join(" · ")),
@@ -1047,20 +1036,21 @@ const handlers = {
     trackpad.maxArea = Math.max(trackpad.maxArea, trackpad.area ?? 0);
     trackpad.dirty = true;
   },
-  // [{ trackpadIndex, gesture: "tap", position } | { trackpadIndex, gesture: "swipe…", delta }]
+  // [{ trackpadIndex, gesture: "tap", normalizedPosition, … } | { trackpadIndex, gesture: "swipe…", normalizedDelta, … }]
   trackpadGestures: ({ trackpadGestures }) => {
     if (trackpadGestures.length)
       $("gestureValue").textContent = trackpadGestures
         .map(describeGesture)
         .join(" · ");
   },
-  trackpadTouchPosition: ({ position }) => {
+  // (the drawing is in fractions of the pad)
+  trackpadTouchPosition: ({ normalizedPosition: position }) => {
     trackpad.position = position;
     trackpad.trail.push({ ...position, t: performance.now() });
     if (trackpad.trail.length > 40) trackpad.trail.shift();
     trackpad.dirty = true;
   },
-  trackpadTouchMovement: ({ delta }) => {
+  trackpadTouchMovement: ({ normalizedDelta: delta }) => {
     trackpad.delta = delta;
     trackpad.deltaTime = performance.now();
     trackpad.dirty = true;
@@ -1071,8 +1061,8 @@ const handlers = {
     if ((message.trackpadIndex ?? 0) == 0) {
       trackpad.gestureEffect = {
         gesture: message.gesture,
-        position: message.position,
-        delta: message.delta,
+        position: message.normalizedPosition,
+        delta: message.normalizedDelta,
         t: performance.now(),
       };
       trackpad.dirty = true;
@@ -1340,8 +1330,8 @@ const switchHtml = (cls = "") =>
   `<label class="switch"><input type="checkbox" class="${cls}" /><span></span></label>`;
 
 const paintSwatch = (swatch, led) => {
-  const color = BW.rgbToHex(led.color);
-  const on = BW.projectColor(led.color, led.maxColor) > 0.01;
+  const color = rgbToHex(led.color);
+  const on = projectColor(led.color, led.maxColor) > 0.01;
   swatch.style.background = on ? color : "var(--swatch-off)";
   swatch.style.boxShadow = on ? `0 0 14px ${color}, 0 0 4px ${color}` : "none";
 };
@@ -1378,14 +1368,14 @@ const buildLeds = (source) => {
     ledsContainer.appendChild(item);
 
     const control = { swatch: item.querySelector(".led-swatch") };
-    const throttle = (fn) =>
-      BW.ThrottleUtils.throttle(fn, setLedInterval, true);
+    const throttleLed = (fn) =>
+      throttle(fn, setLedInterval, true);
 
     const range = item.querySelector('input[type="range"]');
     if (range) {
       control.range = range;
-      range.style.accentColor = BW.rgbToHex(led.maxColor);
-      const send = throttle(
+      range.style.accentColor = rgbToHex(led.maxColor);
+      const send = throttleLed(
         () =>
           range.isChanging &&
           source.setLed({ index, brightness: +range.value }),
@@ -1395,7 +1385,7 @@ const buildLeds = (source) => {
     const colorInput = item.querySelector('input[type="color"]');
     if (colorInput) {
       control.colorInput = colorInput;
-      const send = throttle(
+      const send = throttleLed(
         () =>
           colorInput.isChanging &&
           source.setLed({ index, color: colorInput.value }),
@@ -1405,7 +1395,7 @@ const buildLeds = (source) => {
     if (led.type == "digitalSingle") {
       const checkbox = item.querySelector('input[type="checkbox"]');
       control.checkbox = checkbox;
-      const send = throttle(
+      const send = throttleLed(
         () =>
           checkbox.isChanging &&
           source.setLed({ index, brightness: checkbox.checked ? 255 : 0 }),
@@ -1416,7 +1406,7 @@ const buildLeds = (source) => {
       control.rgb = ["r", "g", "b"].map((c) =>
         item.querySelector(`input.${c}`),
       );
-      const send = throttle(() => {
+      const send = throttleLed(() => {
         if (!control.rgb.some((input) => input.isChanging)) return;
         const hex = control.rgb
           .map((input) => (input.checked ? "ff" : "00"))
@@ -1434,17 +1424,17 @@ const buildLeds = (source) => {
 };
 
 const onSetLed = ({ ledIndex, led }) => {
-  updateLedEntity(ledIndex, BW.rgbToHex(led.color));
+  updateLedEntity(ledIndex, rgbToHex(led.color));
   const control = ledControls[ledIndex];
   if (!control) return;
   paintSwatch(control.swatch, led);
-  const level = BW.projectColor(led.color, led.maxColor);
+  const level = projectColor(led.color, led.maxColor);
   if (control.range && !control.range.isChanging)
     control.range.value = level * 255;
   if (control.checkbox && !control.checkbox.isChanging)
     control.checkbox.checked = level > 0;
   if (control.colorInput && !control.colorInput.isChanging)
-    control.colorInput.value = BW.rgbToHex(led.color);
+    control.colorInput.value = rgbToHex(led.color);
   if (control.rgb && !control.rgb.some((input) => input.isChanging)) {
     ["r", "g", "b"].forEach(
       (c, i) => (control.rgb[i].checked = (led.color?.[c] ?? 0) > 0),
@@ -1460,7 +1450,7 @@ const addDeviceButton = $("addDevice");
 const demoButton = $("demoButton");
 let canConnect = false;
 try {
-  canConnect = await BW.Device.CanConnect;
+  canConnect = BW.DeviceManager.canConnectViaBluetooth;
 } catch (error) {
   console.error(error);
 }
@@ -1479,7 +1469,7 @@ addDeviceButton.addEventListener("click", async () => {
   addDeviceButton.disabled = true;
   addDeviceButton.innerText = "Connecting…";
   try {
-    device = await BW.Device.Connect();
+    device = await BW.DeviceManager.connectViaBluetooth();
   } catch (error) {
     console.error(error);
   }
@@ -1610,7 +1600,7 @@ onRingDeviceIsConnected((device, isConnected) => {
     { immediate: true, ...signal },
   );
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => refreshControls(),
     signal,
   );
@@ -1622,7 +1612,7 @@ onRingDeviceIsConnected((device, isConnected) => {
   setTrackpadAspect(device);
   showPpgCounts(device);
   buildLeds(device);
-  device.addEventListener("setLed", (event) => onSetLed(event.message), signal);
+  device.addEventListener("led", (event) => onSetLed(event.message), signal);
   setupMicrophone(device);
   refreshControls();
 });
@@ -1788,7 +1778,7 @@ class Sim {
       ppgGreenPerfusion: 20,
       ppgRedPerfusion: 20,
       ppgIrPerfusion: 20,
-      gameRotation: 20,
+      orientation: 20,
       acceleration: 20,
       temperature: 20,
       trackpadTouches: 20,
@@ -1906,32 +1896,30 @@ class Sim {
     const yaw = 0.6 * Math.sin(t * 0.5) + 0.35 * t,
       pitch = 0.35 * Math.sin(t * 0.8 + 1),
       roll = 0.3 * Math.sin(t * 0.65 + 2);
-    if (this.due("gameRotation")) {
+    if (this.due("orientation")) {
       const cy = Math.cos(yaw / 2),
         sy = Math.sin(yaw / 2),
         cp = Math.cos(pitch / 2),
         sp = Math.sin(pitch / 2),
         cr = Math.cos(roll / 2),
         sr = Math.sin(roll / 2);
-      this.emit("gameRotation", {
-        gameRotation: {
-          w: cy * cp * cr + sy * sp * sr,
-          x: cy * sp * cr + sy * cp * sr,
-          y: sy * cp * cr - cy * sp * sr,
-          z: cy * cp * sr - sy * sp * cr,
-        },
-        gameRotationEuler: {
-          heading: (yaw * 180) / Math.PI,
-          pitch: (pitch * 180) / Math.PI,
-          roll: (roll * 180) / Math.PI,
+      this.emit("orientation", {
+        orientation: {
+          quaternion: {
+            w: cy * cp * cr + sy * sp * sr,
+            x: cy * sp * cr + sy * cp * sr,
+            y: sy * cp * cr - cy * sp * sr,
+            z: cy * cp * sr - sy * sp * cr,
+          },
+          euler: {
+            heading: (yaw * 180) / Math.PI,
+            pitch: (pitch * 180) / Math.PI,
+            roll: (roll * 180) / Math.PI,
+          },
         },
       });
     }
     const deg = (r) => (r * 180) / Math.PI;
-    if (this.due("orientation"))
-      this.emit("orientation", {
-        orientation: { heading: deg(yaw), pitch: deg(pitch), roll: deg(roll) },
-      });
     if (this.due("gyroscope"))
       this.emit("gyroscope", {
         gyroscope: {

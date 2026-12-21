@@ -1,30 +1,38 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import CenterOfPressureHelper from "../sensor/pressure/CenterOfPressureHelper.ts";
-import {
-  PressureData,
-  PressureSensorValue,
-} from "../sensor/pressure/PressureSensorDataManager.ts";
 import { CenterOfPressure } from "../sensor/pressure/CenterOfPressureHelper.ts";
 import { Side, Sides } from "../InformationManager.ts";
-import { DeviceEventMap } from "../Device.ts";
+import { DeviceEventMap } from "../DeviceEvents.ts";
 import RangeHelper from "../utils/RangeHelper.ts";
 
-const _console = createConsole("DevicePairPressureSensorDataManager", {
+const logger = createLogger("DevicePairPressureSensorDataManager", {
   log: false,
 });
 
-export type DevicePairRawPressureData = { [side in Side]: PressureData };
-export type DevicePairPressureTimestamps = { [side in Side]: number };
-
-export interface DevicePairPressureData {
-  sides: { [key in Side]: PressureData };
-  sensors: { [key in Side]: PressureSensorValue[] };
-  scaledSum: number;
-  normalizedSum: number;
-  /** whether both sides are calibrated (see PressureData.isCalibrated) */
-  isCalibrated: boolean;
-  center?: CenterOfPressure;
+/** one side's latest "pressureTotal", and "pressureCenter" while it's down */
+export interface DevicePairSidePressure {
+  total: number;
+  /** the side's center (its `pressureCenter.normalizedPosition`): a fraction of its layout */
   normalizedCenter?: CenterOfPressure;
+}
+
+/**
+ * Both insoles' pressure together, from each side's "pressureTotal" (and "pressureCenter" while it's down): enable
+ * those sensor types on both
+ */
+export interface DevicePairPressureData {
+  sides: { [side in Side]: DevicePairSidePressure };
+  /** both sides' totals averaged (0 to 1) */
+  total: number;
+  /** total relative to the range it's been in (see autoRange) */
+  autoRangedTotal: number;
+  /**
+   * fractions (0 to 1) - x: the right side's share of the total (0: all on the left foot, 1: all on the right). y: the
+   * down sides' centers, weighted by their totals (so standing on one foot gives that foot's center)
+   */
+  normalizedCenter?: CenterOfPressure;
+  /** normalizedCenter relative to the range it's been in (see autoRange) */
+  autoRangedCenter?: CenterOfPressure;
 }
 
 export interface DevicePairPressureDataEventMessage {
@@ -35,12 +43,14 @@ export interface DevicePairPressureDataEventMessages {
   pressure: DevicePairPressureDataEventMessage;
 }
 
-class DevicePairPressureSensorDataManager {
-  #rawPressure: Partial<DevicePairRawPressureData> = {};
-  #pressureTimestamps: Partial<DevicePairPressureTimestamps> = {};
-  #centerOfPressureHelper = new CenterOfPressureHelper();
+/** a side's data older than this doesn't count (ms) */
+const maxAge = 500;
 
-  #normalizedSumRangeHelper = new RangeHelper();
+class DevicePairPressureSensorDataManager {
+  #totals: Partial<Record<Side, { total: number; time: number }>> = {};
+  #centers: Partial<Record<Side, { center: CenterOfPressure; time: number }>> = {};
+  #centerOfPressureHelper = new CenterOfPressureHelper();
+  #totalRangeHelper = new RangeHelper();
 
   constructor() {
     this.resetPressureRange();
@@ -48,85 +58,63 @@ class DevicePairPressureSensorDataManager {
 
   resetPressureRange() {
     this.#centerOfPressureHelper.reset();
-    this.#normalizedSumRangeHelper.reset();
+    this.#totalRangeHelper.reset();
   }
 
-  onDevicePressureData(event: DeviceEventMap["pressure"]) {
-    const { pressure, timestamp } = event.message;
+  /** a side's center, while it's down (the device only sends it then) */
+  onDevicePressureCenter(event: DeviceEventMap["pressureCenter"]) {
     const { side } = event.target;
-    _console.log({ pressure, side });
-    this.#rawPressure[side] = pressure;
-    this.#pressureTimestamps[side] = timestamp;
-    if (this.#hasAllPressureData) {
-      return this.#updatePressureData();
-    } else {
-      _console.log("doesn't have all pressure data yet...");
-    }
+    this.#centers[side] = { center: event.message.pressureCenter.normalizedPosition, time: Date.now() };
   }
-
-  get #hasAllPressureData() {
+  /** a side's foot went up: no center until it's down again */
+  onDevicePressureUp(side: Side) {
+    delete this.#centers[side];
+  }
+  /** a side's total: once both sides have a recent one, the pair's pressure */
+  onDevicePressureTotal(event: DeviceEventMap["pressureTotal"]) {
+    const { side } = event.target;
     const now = Date.now();
-    const hasBothSides = Sides.every((side) => side in this.#rawPressure);
-    const bothSidesAreRecent = Sides.every(
-      (side) => now - this.#pressureTimestamps[side]! < 500,
-    );
-    return hasBothSides && bothSidesAreRecent;
-  }
+    this.#totals[side] = { total: event.message.pressureTotal, time: now };
+    const isRecent = (time?: number) => time != undefined && now - time < maxAge;
+    if (!Sides.every((side) => isRecent(this.#totals[side]?.time))) {
+      logger.log("doesn't have both sides' totals yet...");
+      return;
+    }
 
-  #updatePressureData() {
+    const sides = Object.fromEntries(
+      Sides.map((side) => {
+        const sidePressure: DevicePairSidePressure = { total: this.#totals[side]!.total };
+        const center = this.#centers[side];
+        if (center && isRecent(center.time)) {
+          sidePressure.normalizedCenter = center.center;
+        }
+        return [side, sidePressure];
+      }),
+    ) as Record<Side, DevicePairSidePressure>;
+
+    const sum = sides.left.total + sides.right.total;
     const pressureData: DevicePairPressureData = {
-      scaledSum: 0,
-      normalizedSum: 0,
-      isCalibrated: Sides.every(
-        (side) => this.#rawPressure[side]!.isCalibrated,
-      ),
-      sensors: { left: [], right: [] },
-      sides: { left: this.#rawPressure.left!, right: this.#rawPressure.right! },
+      sides,
+      total: sum / 2,
+      autoRangedTotal: this.#totalRangeHelper.updateAndGetNormalization(sum / 2),
     };
 
-    Sides.forEach((side) => {
-      const sidePressure = this.#rawPressure[side]!;
-      pressureData.sensors[side].push(...sidePressure.sensors);
-    });
-
-    Sides.forEach((side) => {
-      const sidePressure = this.#rawPressure[side]!;
-      pressureData.scaledSum += sidePressure.scaledSum;
-    });
-    pressureData.normalizedSum +=
-      this.#normalizedSumRangeHelper.updateAndGetNormalization(
-        pressureData.scaledSum,
-      );
-
-    // x: the right side's share of the pressure (0: all on the left foot, 1: all on the right). y: the center of each
-    // side that has one, weighted by its pressure (so standing on one foot gives that foot's center)
-    const sidesWithCenter = Sides.filter(
-      (side) => this.#rawPressure[side]!.center,
-    );
-    if (sidesWithCenter.length > 0 && pressureData.scaledSum > 0) {
-      const sidesWithCenterSum = sidesWithCenter.reduce(
-        (sum, side) => sum + this.#rawPressure[side]!.scaledSum,
-        0,
-      );
-      pressureData.center = {
-        x: this.#rawPressure.right!.scaledSum / pressureData.scaledSum,
-        y: 0,
+    const sidesWithCenter = Sides.filter((side) => sides[side].normalizedCenter);
+    const sidesWithCenterSum = sidesWithCenter.reduce((total, side) => total + sides[side].total, 0);
+    if (sidesWithCenter.length > 0 && sum > 0 && sidesWithCenterSum > 0) {
+      pressureData.normalizedCenter = {
+        x: sides.right.total / sum,
+        y: sidesWithCenter.reduce(
+          (y, side) => y + sides[side].normalizedCenter!.y * (sides[side].total / sidesWithCenterSum),
+          0,
+        ),
       };
-      sidesWithCenter.forEach((side) => {
-        const sidePressureData = this.#rawPressure[side]!;
-        pressureData.center!.y +=
-          sidePressureData.center!.y *
-          (sidePressureData.scaledSum / sidesWithCenterSum);
-      });
-
-      pressureData.normalizedCenter =
-        this.#centerOfPressureHelper.updateAndGetNormalization(
-          pressureData.center,
-        );
+      pressureData.autoRangedCenter = this.#centerOfPressureHelper.updateAndGetNormalization(
+        pressureData.normalizedCenter,
+      );
     }
 
-    _console.log({ devicePairPressureData: pressureData });
-
+    logger.log({ devicePairPressureData: pressureData });
     return pressureData;
   }
 }

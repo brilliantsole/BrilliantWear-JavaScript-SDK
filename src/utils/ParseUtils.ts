@@ -1,8 +1,8 @@
 import { sliceDataView, valueToUInt8ArrayBuffer } from "./ArrayBufferUtils.ts";
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 import { textDecoder } from "./Text.ts";
 
-const _console = createConsole("ParseUtils", { log: false });
+const logger = createLogger("ParseUtils", { log: false });
 
 export function parseStringFromDataView(
   dataView: DataView<ArrayBuffer>,
@@ -34,11 +34,8 @@ export function parseMessage<MessageType extends string>(
   let byteOffset = 0;
   while (byteOffset < dataView.byteLength) {
     const messageTypeEnum = dataView.getUint8(byteOffset++);
-    _console.assertWithError(
-      messageTypeEnum in messageTypes,
-      `invalid messageTypeEnum ${messageTypeEnum}`,
-    );
-    const messageType = messageTypes[messageTypeEnum];
+    // (a type this side doesn't know - eg one added in a newer version - is skipped, by its length)
+    const messageType = messageTypes[messageTypeEnum] as MessageType | undefined;
 
     let messageLength: number;
     if (parseMessageLengthAsUint16) {
@@ -48,7 +45,7 @@ export function parseMessage<MessageType extends string>(
       messageLength = dataView.getUint8(byteOffset++);
     }
 
-    _console.log({
+    logger.log({
       messageTypeEnum,
       messageType,
       messageLength,
@@ -57,9 +54,13 @@ export function parseMessage<MessageType extends string>(
     });
 
     const _dataView = sliceDataView(dataView, byteOffset, messageLength);
-    _console.log({ _dataView });
+    logger.log({ _dataView });
 
     byteOffset += messageLength;
+    if (messageType == undefined) {
+      logger.log(`skipping unknown message type ${messageTypeEnum} (${messageLength} bytes)`);
+      continue;
+    }
     const isLast = byteOffset >= dataView.byteLength;
     callback(messageType, _dataView, context, isLast);
   }
@@ -69,7 +70,7 @@ export function enumToArrayBuffer<T extends string | number>(
   enumeration: readonly T[],
   value: T,
 ) {
-  _console.assertEnumWithError(enumeration, value);
+  logger.assertEnumWithError(enumeration, value);
   const valueEnum = enumeration.indexOf(value);
   return valueToUInt8ArrayBuffer(valueEnum);
 }
@@ -86,34 +87,10 @@ export function valueToUInt16DataView(value: number, littleEndian?: boolean) {
   return dataView;
 }
 
-export function valueToUInt16ArrayBuffer(
-  value: number,
-  littleEndian?: boolean,
-) {
-  return valueToUInt16DataView(value, littleEndian).buffer;
-}
-
-export function valueToInt16DataView(value: number, littleEndian?: boolean) {
-  const dataView = new DataView(new ArrayBuffer(2));
-  dataView.setInt16(0, value, littleEndian);
-  return dataView;
-}
-
-export function valueToInt16ArrayBuffer(value: number, littleEndian?: boolean) {
-  return valueToInt16DataView(value, littleEndian).buffer;
-}
-
 export function valueToUInt32DataView(value: number, littleEndian?: boolean) {
   const dataView = new DataView(new ArrayBuffer(4));
   dataView.setUint32(0, value, littleEndian);
   return dataView;
-}
-
-export function valueToUInt32ArrayBuffer(
-  value: number,
-  littleEndian?: boolean,
-) {
-  return valueToUInt32DataView(value, littleEndian).buffer;
 }
 
 /**
@@ -130,7 +107,7 @@ export function parseTypeLengthValues<Type extends string>(
     const typeEnum = dataView.getUint8(byteOffset++);
     const length = dataView.getUint8(byteOffset++);
     if (byteOffset + length > dataView.byteLength) {
-      _console.warn(`value of type ${typeEnum} past the end`);
+      logger.warn(`value of type ${typeEnum} past the end`);
       break;
     }
     const value = new DataView(
@@ -141,7 +118,7 @@ export function parseTypeLengthValues<Type extends string>(
     byteOffset += length;
     const type = typeNames[typeEnum];
     if (type == undefined) {
-      _console.log(`skipping unknown type ${typeEnum}`);
+      logger.log(`skipping unknown type ${typeEnum}`);
       continue;
     }
     callback(type, value);

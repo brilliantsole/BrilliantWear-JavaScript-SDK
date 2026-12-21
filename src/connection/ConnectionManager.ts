@@ -4,13 +4,15 @@ import ClientConnectionManager from "./ClientConnectionManager.ts";
 import WebBluetoothConnectionManager from "./bluetooth/WebBluetoothConnectionManager.ts";
 import WebSocketConnectionManager from "./websocket/WebSocketConnectionManager.ts";
 import BluetoothConnectionManager from "./bluetooth/BluetoothConnectionManager.ts";
+import VirtualConnectionManager from "./virtual/VirtualConnectionManager.ts";
 
 export const ConnectionManagers = [
   BluetoothConnectionManager,
   WebBluetoothConnectionManager,
   WebSocketConnectionManager,
   ClientConnectionManager,
-  // (Node: noble and UDP)
+  VirtualConnectionManager,
+  // (Node: UDP)
   ...platformConnectionManagers,
 ] as const;
 

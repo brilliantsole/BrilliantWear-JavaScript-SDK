@@ -62,7 +62,7 @@
   },
   "homepage": "https://github.com/brilliantwear/BrilliantWear-JavaScript-SDK/",
   "author": "Zack Qattan <zack@brilliantwear.com>",
-  "license": "MIT",
+  "license": "BUSL-1.1",
   "devDependencies": {
     "@capacitor-community/bluetooth-le": "^8.3.0",
     "@capacitor/core": "^8.5.2",
@@ -101,7 +101,6 @@
   },
   "dependencies": {
     "@types/web-bluetooth": "^0.0.21",
-    "alawmulaw": "^6.0.0",
     "auto-bind": "^5.0.1",
     "clipper2-ts": "^3.0.1",
     "fflate": "^0.8.2",

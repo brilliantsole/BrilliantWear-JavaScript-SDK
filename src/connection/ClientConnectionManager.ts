@@ -1,13 +1,11 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import BaseConnectionManager, {
   ConnectionMessageType,
   ClientConnectionType,
   ConnectionManagerConnectOptions,
 } from "./BaseConnectionManager.ts";
-import { DeviceEventTypes } from "../Device.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import { DeviceInformationTypes } from "../DeviceInformationManager.ts";
-import { DeviceEventType } from "../Device.ts";
 import {
   ClientDeviceMessage,
   DeviceIdMessageType,
@@ -15,9 +13,9 @@ import {
 } from "../server/ServerUtils.ts";
 import { parseIdMessages } from "../utils/MessageIds.ts";
 import { Client } from "../server/Client.ts";
-import { DiscoveredDevice } from "../index.ts";
+import DiscoveredDevice from "../scanner/DiscoveredDevice.ts";
 
-const _console = createConsole("ClientConnectionManager", { log: false });
+const logger = createLogger("ClientConnectionManager", { log: false });
 
 export type SendClientMessageCallback = (
   ...messages: ClientDeviceMessage[]
@@ -51,9 +49,9 @@ class ClientConnectionManager extends BaseConnectionManager {
     return this.#bluetoothId!;
   }
   set bluetoothId(newBluetoothId) {
-    _console.assertTypeWithError(newBluetoothId, "string");
+    logger.assertTypeWithError(newBluetoothId, "string");
     if (this.#bluetoothId == newBluetoothId) {
-      _console.log("redundant bluetoothId assignment");
+      logger.log("redundant bluetoothId assignment");
       return;
     }
     this.#bluetoothId = newBluetoothId;
@@ -64,14 +62,14 @@ class ClientConnectionManager extends BaseConnectionManager {
     return this.#isConnected;
   }
   set isConnected(newIsConnected) {
-    _console.assertTypeWithError(newIsConnected, "boolean");
+    logger.assertTypeWithError(newIsConnected, "boolean");
     if (this.#isConnected == newIsConnected) {
-      _console.log("redundant newIsConnected assignment", newIsConnected);
+      logger.log("redundant newIsConnected assignment", newIsConnected);
       // return;
     }
     this.#isConnected = newIsConnected;
 
-    _console.log({ isConnected: this.isConnected });
+    logger.log({ isConnected: this.isConnected });
 
     this.status = this.#isConnected ? "connected" : "notConnected";
 
@@ -140,19 +138,19 @@ class ClientConnectionManager extends BaseConnectionManager {
 
   #didRequestDeviceInformation = false;
   #requestDeviceInformation() {
-    _console.log("requestDeviceInformation");
+    logger.log("requestDeviceInformation");
 
     if (this.#didRequestDeviceInformation == false) {
       //this.sendClientMessage(...ClientDeviceInformationMessageTypes);
       this.sendRequiredDeviceInformationMessage();
       this.#didRequestDeviceInformation = true;
     } else {
-      _console.log("already requested deviceInformation");
+      logger.log("already requested deviceInformation");
     }
   }
 
   onClientMessage(dataView: DataView<ArrayBuffer>) {
-    _console.log({ dataView });
+    logger.log({ dataView });
     parseIdMessages(
       dataView,
       getDeviceMessageIds(),
@@ -167,12 +165,12 @@ class ClientConnectionManager extends BaseConnectionManager {
   ) {
     let byteOffset = 0;
 
-    _console.log({ messageType }, dataView);
+    logger.log({ messageType }, dataView);
 
     switch (messageType) {
       case "isConnected":
         const isConnected = Boolean(dataView.getUint8(byteOffset++));
-        _console.log({ isConnected });
+        logger.log({ isConnected });
         this.isConnected = isConnected;
         break;
 

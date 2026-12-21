@@ -1,9 +1,5 @@
-import EventDispatcher, {
-  EventDispatcherTypes,
-  WildcardEventType,
-  wildcardEventType,
-} from "../utils/EventDispatcher.ts";
-import { createConsole } from "../utils/Console.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes, WildcardEventType, wildcardEventType } from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
 import {
   AddPrefixToInterfaceKeys,
@@ -22,7 +18,7 @@ import BaseClient, {
 import { Client } from "./Client.ts";
 import { capitalizeFirstCharacter } from "../utils/stringUtils.ts";
 
-const _console = createConsole("ClientManager", { log: false });
+const logger = createLogger("ClientManager", { log: false });
 
 interface BaseClientManagerClientEventMessage {
   client: Client;
@@ -95,30 +91,32 @@ export type BoundClientManagerEventListeners =
   ClientManagerEventDisptcherTypes["BoundEventListeners"];
 
 @Singleton
-class ClientManager {
+class ClientManager extends Listenable<ClientManager, ClientManagerEventType, ClientManagerEventMessages> {
   static readonly shared: ClientManager;
 
   constructor() {
+    super(ClientManagerEventTypes);
     // @ts-expect-error
     BaseClient.OnClient = this.#onClient.bind(this);
   }
 
   #clients: Client[] = [];
   get clients() {
-    return this.#clients;
+    // (a copy: changing it doesn't change the SDK's list)
+    return this.#clients.slice();
   }
 
   #boundClientEventListeners: BoundClientEventListeners = {
     [wildcardEventType]: this.#onClientEvent.bind(this),
   };
   #onClient(client: Client) {
-    _console.log("onClient", client);
+    logger.log("onClient", client);
     addEventListeners(client, this.#boundClientEventListeners);
     if (!this.#clients.includes(client)) {
-      _console.log("adding client", client);
+      logger.log("adding client", client);
       this.#clients.push(client);
-      this.#dispatchEvent("client", { client });
-      this.#dispatchEvent("clients", {
+      this.dispatchEvent("client", { client });
+      this.dispatchEvent("clients", {
         clients: this.clients,
       });
     }
@@ -126,9 +124,9 @@ class ClientManager {
   #onClientEvent(clientEvent: ClientEventMap[WildcardEventType]) {
     const { type: clientEventType, target: client, message } = clientEvent;
 
-    _console.log("onClientEvent", clientEvent);
+    logger.log("onClientEvent", clientEvent);
 
-    this.#dispatchEvent(wildcardClientEventType, {
+    this.dispatchEvent(wildcardClientEventType, {
       ...message,
       client: client as Client,
       clientEventType,
@@ -137,7 +135,7 @@ class ClientManager {
     getClientManagerClientEventTypes(
       clientEventType as ClientEventType,
     ).forEach((eventType) => {
-      this.#dispatchEvent(eventType, {
+      this.dispatchEvent(eventType, {
         ...message,
         client: client as Client,
       });
@@ -145,26 +143,7 @@ class ClientManager {
   }
 
   // STATIC EVENTLISTENERS
-  #eventDispatcher: ClientManagerEventDispatcher = new EventDispatcher(
-    this as ClientManager,
-    ClientManagerEventTypes,
-  );
 
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  // removeAllEventListeners() {
-  //   this.#eventDispatcher.removeAllEventListeners();
-  // }
 }
 
 export default ClientManager.shared;

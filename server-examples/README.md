@@ -12,6 +12,7 @@ the example's own settings. Closing it changes nothing.
 | Example                                  | What it does                                                                                       |
 | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | [`websocket/`](#websocket)               | The simplest: pages and apps use Node's devices with the SDK's own clients, as if they were theirs |
+| [`phone/`](#phone)                       | A phone as a device: its motion, orientation, touches and buttons, for the pages you're working on |
 | [`osc/`](#osc-max-and-pure-data)         | Sensor data to Max, Pure Data or any OSC app, and commands back (LEDs, vibration, scanning...)     |
 | [`vrchat/`](#vrchat)                     | Devices as VRChat controllers: sensor values to inputs and avatar parameters, and haptics back     |
 | [`recording/`](#recording)               | Saves camera pictures (`.jpg`) and microphone recordings (`.wav`) to files                         |
@@ -65,6 +66,33 @@ BW.DeviceManager.addEventListener("deviceSensorData", (event) => console.log(eve
 Its page shows the devices' sensor data. When no page is connected, the devices' sensors are turned off (to save
 battery).
 
+## phone
+
+```sh
+node server-examples/phone/server.js [--port 8080] [--http] [--cert <file> --key <file>]
+```
+
+A phone as a device, for the page you're working on: open the `phone:` address it prints on your phone (on the same
+network) and tap Start. The phone's page makes a virtual device (`BW.VirtualConnectionManager`) from the phone's
+sensors and shares it with the server (`client.shareDevices`), which passes it on to every other page - eg
+https://localhost:8080 on your computer, or any page of yours with a `BW.WebSocketClient`, like any other device.
+
+- Motion (`acceleration`, `gravity`, `linearAcceleration`, `gyroscope`) and `orientation`, in the phone's axes: x to
+  the right of the screen, y up it, z out of it (upright, facing you, is no rotation).
+- A touch pad as 12 pressure sensors: the device works out `pressureTotal`, `pressureCenter`, `pressureContactArea`
+  and `pressureContact` from them.
+- The phone's microphone: it opens while an app listens (`device.startMicrophone()`; the computer's page has a
+  "listen" button), and its samples are pushed to the virtual device (`connection.setMicrophoneData`).
+- Two `buttons`, an LED (shown on the page), and vibration (`navigator.vibrate`: not on iPhones).
+- Settings, changed while it's connected (name, type, which sensors it has, battery): the other pages see the changes
+  right away.
+
+Phone browsers only give a page the phone's motion sensors and microphone over HTTPS, so the pages are served over HTTPS
+with a self-signed certificate, made the first time (with `openssl`) and kept in `phone/.certificate/`: each browser
+warns about it once ("not private" / "not secure": continue anyway). For no warning, give a certificate the phone trusts
+with `--cert` and `--key` (eg from [mkcert](https://github.com/FiloSottile/mkcert)); `--http` serves plain HTTP (no
+motion sensors or microphone on the phone, but touches and buttons work). `shared/https.js` has the certificate code.
+
 ## OSC: Max and Pure Data
 
 ```sh
@@ -86,12 +114,13 @@ otherwise its name in lowercase (`frame`). Rename it on the page (eg two left in
 
 | Sent (to port 5000)                         | Values                                                                   |
 | ------------------------------------------- | ------------------------------------------------------------------------ |
-| `/brilliantwear/<device>/gameRotation`      | x y z w (a quaternion; `rotation` too)                                   |
-| `/brilliantwear/<device>/gameRotationEuler` | heading pitch roll, in degrees (`rotationEuler` too)                     |
+| `/brilliantwear/<device>/orientation`       | x y z w (a quaternion; `earthOrientation` too: relative to north)        |
+| `/brilliantwear/<device>/orientation/euler` | heading pitch roll, in degrees (`earthOrientation/euler` too)            |
 | `/brilliantwear/<device>/acceleration`      | x y z (`gravity`, `linearAcceleration`, `gyroscope`, `magnetometer` too) |
-| `/brilliantwear/<device>/pressure`          | each pressure sensor, 0 to 1                                             |
-| `/brilliantwear/<device>/pressure/sum`      | all of them, 0 to 1                                                      |
-| `/brilliantwear/<device>/pressure/center`   | x y, 0 to 1 (while there's pressure)                                     |
+| `/brilliantwear/<device>/pressure`          | each pressure sensor's load, 0 to 1 (relative to its recent peak)        |
+| `/brilliantwear/<device>/pressureTotal`     | the loads averaged, 0 to 1 (`/autoRanged`: relative to its range)        |
+| `/brilliantwear/<device>/pressureCenter`    | x y, 0 to 1, only while the foot is down (`/autoRanged` too)             |
+| `/brilliantwear/<device>/pressureContact`   | 1 (down) or 0 (up), when it changes                                      |
 | `/brilliantwear/<device>/<sensor>`          | other sensors' single values (eg `barometer`)                            |
 | `/brilliantwear/devices`                    | the connected devices' names (on every change)                           |
 | `/brilliantwear/scanning`                   | 1 or 0                                                                   |
@@ -107,7 +136,8 @@ otherwise its name in lowercase (`frame`). Rename it on the page (eg two left in
 | `/brilliantwear[/<device>]/led <index> <brightness>`             | an LED's brightness, 0 to 255                           |
 | `/brilliantwear[/<device>]/led <index> <r> <g> <b>`              | an LED's color, 0 to 255 each                           |
 | `/brilliantwear[/<device>]/vibrate [<effect>]`                   | a vibration effect, eg `buzz100` (the default)          |
-| `/brilliantwear[/<device>]/vibrate <ms> [<amplitude>]`           | a plain vibration, amplitude 0 to 1                     |
+| `/brilliantwear[/<device>]/vibrate <ms> [<intensity>]`           | a plain vibration, intensity 0 to 1 (default 1)         |
+| `/brilliantwear[/<device>]/stopVibration`                        | stops vibrating                                         |
 
 A device's sensors are off when it connects: turn on the ones you want on the page ("sensors"), or from the patch with
 `sensorConfiguration`. The page also shows every address being sent and every message received.
@@ -119,10 +149,11 @@ node server-examples/vrchat/server.js [--name <text>] [--port 8080] [--send-port
 ```
 
 Turn on OSC in VRChat (Action Menu > Options > OSC > Enabled), start the server, connect your devices on the page, and
-turn on the sensors your mappings use (under each device's "sensors": eg `pressure` and `gameRotation`).
+turn on the sensors your mappings use (under each device's "sensors": eg `pressureTotal`, `pressureCenter` and
+`orientation`).
 
 **Mappings** turn a device's value into a VRChat input or avatar parameter. Each takes a source, like
-`leftInsole/pressure/sum`, `leftInsole/pressure/centerY` or `rightInsole/gameRotation/roll` (the page lists the ones
+`leftInsole/pressureTotal/autoRanged`, `leftInsole/pressureCenter/autoRangedY` or `rightInsole/orientation/roll` (the page lists the ones
 your devices send), maps it from one range to another, smooths it, applies a deadzone, and sends it as a float, an int
 or a bool to an address:
 
@@ -180,7 +211,8 @@ What the examples have in common, to copy as it is or as a starting point:
 | File                | What it has                                                                                           |
 | ------------------- | ----------------------------------------------------------------------------------------------------- |
 | `devices.js`        | Node's scanner (`onScanner`), scanning, connecting by name, `autoConnect`, short device names         |
-| `hub.js`            | `startHub`: the page, the SDK's WebSocket server, and a JSON channel for the example's messages       |
+| `hub.js`            | `startHub`: the page (HTTP or HTTPS), the SDK's WebSocket server, and a JSON channel for its messages |
+| `https.js`          | `getCertificate` (yours, or a self-signed one made with openssl) and `getNetworkAddresses`            |
 | `osc.js`            | OSC without dependencies: `createOscPort` sends and receives over UDP                                 |
 | `oscBridge.js`      | `createOscBridge`: devices to OSC and back (the addresses above), used by `osc/` and the Electron app |
 | `settings.js`       | settings in a JSON file                                                                               |

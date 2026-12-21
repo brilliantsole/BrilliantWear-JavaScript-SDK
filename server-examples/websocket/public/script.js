@@ -8,9 +8,9 @@ showDevices(document.getElementById("devices"), {
     element.append(pre);
     /** the latest data of each sensor */
     const latest = {};
+    // (each update: every sensor type the device sent with the same timestamp)
     device.addEventListener("sensorData", (event) => {
-      const { sensorType } = event.message;
-      latest[sensorType] = event.message[sensorType];
+      event.message.sensorTypes.forEach((sensorType) => (latest[sensorType] = event.message[sensorType]));
     });
     const show = () => {
       if (!pre.isConnected) return;

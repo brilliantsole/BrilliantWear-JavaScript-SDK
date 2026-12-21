@@ -65,7 +65,7 @@ const verboseConsoleTypes = [
 document.getElementById("verbose").addEventListener("input", (event) => {
   const enabled = event.target.checked;
   verboseConsoleTypes.forEach((type) =>
-    BW.setConsoleLevelFlagsForType(type, { log: enabled }),
+    BW.LogManager.setPrintLevels(type, { log: enabled }),
   );
   log(`verbose SDK logging ${enabled ? "on" : "off"}`);
 });

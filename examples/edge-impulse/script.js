@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle, wait } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -12,7 +13,7 @@ import {
 window.BW = BW;
 console.log(BW);
 
-BW.setAllConsoleLevelFlags({ log: false });
+BW.LogManager.setAllPrintLevels({ log: false });
 
 // DEVICE
 
@@ -59,13 +60,6 @@ function onAvailableDevices(availableDevices) {
       availableDevicesContainer.appendChild(availableDeviceContainer);
     });
   }
-}
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
 }
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
@@ -138,7 +132,7 @@ device.addEventListener("deviceInformation", () => {
 const sensorConfigurationPre = document.getElementById(
   "sensorConfigurationPre",
 );
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   sensorConfigurationPre.textContent = JSON.stringify(
     device.sensorConfiguration,
     null,
@@ -148,20 +142,20 @@ device.addEventListener("getSensorConfiguration", () => {
 
 /** @type {HTMLSpanElement} */
 const nameSpan = document.getElementById("name");
-device.addEventListener("getName", () => {
+device.addEventListener("name", () => {
   nameSpan.innerText = device.name;
 });
 
 /** @type {HTMLSpanElement} */
 const typeSpan = document.getElementById("type");
-device.addEventListener("getType", () => {
+device.addEventListener("type", () => {
   typeSpan.innerText = device.type;
 });
 
 /** @type {HTMLSpanElement} */
 const batteryLevelSpan = document.getElementById("batteryLevel");
 device.addEventListener("batteryLevel", () => {
-  batteryLevelSpan.innerText = device.batteryLevel;
+  batteryLevelSpan.innerText = device.batteryLevel ?? "";
 });
 
 // SEARCH PARAMS
@@ -839,10 +833,10 @@ device.addEventListener("microphoneStatus", async (event) => {
   switch (microphoneStatus) {
     case "streaming":
       if (microphoneSamplingDetails) {
-        await BW.wait(200);
+        await wait(200);
         setIsSampling(true);
         device.startRecordingMicrophone();
-        await BW.wait(microphoneSamplingDetails.length);
+        await wait(microphoneSamplingDetails.length);
         device.stopRecordingMicrophone();
         microphoneSamplingDetails = undefined;
         await device.stopMicrophone();
@@ -1076,9 +1070,12 @@ async function collectData(sensorTypes, numberOfSamples) {
 
     console.log("deviceData", deviceData);
 
+    // (each update: each of its sensor types)
     const onDeviceSensorData = (event) => {
-      /** @type {BW.TfliteSensorType} */
-      const sensorType = event.message.sensorType;
+      event.message.sensorTypes.forEach((sensorType) => onDeviceSensorType(event, sensorType));
+    };
+    /** @param {BW.TfliteSensorType} sensorType */
+    const onDeviceSensorType = (event, sensorType) => {
 
       if (!(sensorType in deviceData)) {
         return;
@@ -1181,7 +1178,7 @@ async function uploadMotionData(sensorTypes, deviceData) {
             pressureIndex < device.numberOfPressureSensors;
             pressureIndex++
           ) {
-            value.push(sensorSamples[sampleIndex].sensors[pressureIndex].value);
+            value.push(sensorSamples[sampleIndex].sensors[pressureIndex].load);
           }
           break;
         default:
@@ -1379,7 +1376,7 @@ takePictureButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateTakePictureButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateTakePictureButton();
 });
 const updateTakePictureButton = () => {
@@ -1403,7 +1400,7 @@ focusCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateFocusCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateFocusCameraButton();
 });
 const updateFocusCameraButton = () => {
@@ -1434,7 +1431,7 @@ sleepCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateSleepCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateSleepCameraButton();
 });
 const updateSleepCameraButton = () => {
@@ -1485,7 +1482,7 @@ device.addEventListener("autoPicture", () => {
 const cameraConfigurationPre = document.getElementById(
   "cameraConfigurationPre",
 );
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   cameraConfigurationPre.textContent = JSON.stringify(
     device.cameraConfiguration,
     null,
@@ -1559,7 +1556,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     updateInput();
   });
 
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateInput();
   });
 
@@ -1575,7 +1572,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (takePictureAfterUpdate) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -1597,7 +1594,7 @@ takePictureAfterUpdateCheckbox.addEventListener("input", () => {
 
 /** @type {HTMLInputElement} */
 const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-const updateWhiteBalance = BW.ThrottleUtils.throttle(
+const updateWhiteBalance = throttle(
   (config) => {
     if (device.cameraStatus != "idle") {
       return;
@@ -1607,7 +1604,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
 
     if (takePictureAfterUpdate) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -1646,7 +1643,7 @@ const updateCameraWhiteBalanceInput = () => {
 device.addEventListener("connected", () => {
   updateCameraWhiteBalanceInput();
 });
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   updateCameraWhiteBalanceInput();
 });
 
@@ -1678,7 +1675,7 @@ device.addEventListener("microphoneStatus", () => {
 const microphoneConfigurationPre = document.getElementById(
   "microphoneConfigurationPre",
 );
-device.addEventListener("getMicrophoneConfiguration", () => {
+device.addEventListener("microphoneConfiguration", () => {
   microphoneConfigurationPre.textContent = JSON.stringify(
     device.microphoneConfiguration,
     null,
@@ -1749,7 +1746,7 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     updateSelect();
   });
 
-  device.addEventListener("getMicrophoneConfiguration", () => {
+  device.addEventListener("microphoneConfiguration", () => {
     updateSelect();
   });
 
@@ -1773,7 +1770,7 @@ toggleMicrophoneButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateToggleMicrophoneButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateToggleMicrophoneButton();
 });
 const updateToggleMicrophoneButton = () => {
@@ -1829,7 +1826,7 @@ device.addEventListener("microphoneStatus", () => {
 device.addEventListener("connected", () => {
   updateMicrophoneButtons();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateMicrophoneButtons();
 });
 
@@ -1890,7 +1887,7 @@ toggleMicrophoneRecordingButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateToggleMicrophoneRecordingButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateToggleMicrophoneRecordingButton();
 });
 const updateToggleMicrophoneRecordingButton = () => {
@@ -1990,7 +1987,7 @@ edgeImpulseModelFilesInput.addEventListener("input", async () => {
 });
 idleClassSelect.addEventListener("input", updateEdgeImpulseModel);
 device.addEventListener("isConnected", updateEdgeImpulseModel);
-device.addEventListener("getTfliteInformation", updateEdgeImpulseModel);
+device.addEventListener("tfliteInformation", updateEdgeImpulseModel);
 
 uploadEdgeImpulseModelButton.addEventListener("click", async () => {
   uploadEdgeImpulseModelButton.disabled = true;
@@ -2020,7 +2017,7 @@ const updateToggleInferencingButton = () => {
     ? "disable inferencing"
     : "enable inferencing";
 };
-["tfliteStatus", "getTfliteConfiguration", "isConnected"].forEach((eventType) => {
+["tfliteStatus", "tfliteConfiguration", "isConnected"].forEach((eventType) => {
   device.addEventListener(eventType, updateToggleInferencingButton);
 });
 toggleInferencingButton.addEventListener("click", () => {

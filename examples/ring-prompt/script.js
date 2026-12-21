@@ -265,7 +265,7 @@ const onRingDeviceIsConnected = (callback) => {
 
 // CONNECTION
 
-addDeviceButton.disabled = !(await BW.Device.CanConnect);
+addDeviceButton.disabled = !(BW.DeviceManager.canConnectViaBluetooth);
 addDeviceButton.addEventListener("click", async () => {
   let device = getRingDevice();
   if (device) {
@@ -277,7 +277,7 @@ addDeviceButton.addEventListener("click", async () => {
 
   addDeviceButton.disabled = true;
   addDeviceButton.innerText = "adding device...";
-  device = await BW.Device.Connect();
+  device = await BW.DeviceManager.connectViaBluetooth();
   if (device) {
     if (!isDeviceRing(device)) {
       window.alert("device isn't a ring - disconnecting now");
@@ -307,7 +307,7 @@ onRingDeviceConnected((device) => {
   device.addEventListener(
     "batteryLevel",
     () => {
-      batteryLevelSpan.textContent = device.batteryLevel;
+      batteryLevelSpan.textContent = device.batteryLevel ?? "";
     },
     { immediate: true, ...device.connectionAbortSignalObject },
   );
@@ -2203,11 +2203,12 @@ const watchDrawing = async (device, signal, bubble) => {
             "trackpadTouchPosition",
             ({ message }) => {
               if ((message.touchIndex ?? 0) !== 0) return;
-              display.add({
-                x: message.position.x * size.width,
-                y: message.position.y * size.height,
-                t: performance.now() - startedAt,
-              });
+              // (in mm: the device's, or the fallback size's if the device doesn't send its pad's size)
+              const { x, y } = message.position ?? {
+                x: message.normalizedPosition.x * size.width,
+                y: message.normalizedPosition.y * size.height,
+              };
+              display.add({ x, y, t: performance.now() - startedAt });
             },
             options,
           );
@@ -2516,10 +2517,12 @@ const watchGestures = async (device, signal, bubble) => {
               lastGestureAt = performance.now();
               display.add({
                 gesture: message.gesture,
-                ...(message.position && {
-                  x: message.position.x * size.width,
-                  y: message.position.y * size.height,
-                }),
+                // (a tap's position in mm: the device's, or the fallback size's)
+                ...(message.normalizedPosition &&
+                  (message.position ?? {
+                    x: message.normalizedPosition.x * size.width,
+                    y: message.normalizedPosition.y * size.height,
+                  })),
               });
             },
             { signal: listening.signal },
@@ -2955,7 +2958,9 @@ const SENSOR_TOOLS = [
     isAvailable: () => true,
     read: async (device, signal, bubble) => {
       createBatteryDisplay(bubble, device);
-      return `ring battery: ${device.batteryLevel}%${device.isCharging ? ", charging" : ""}`;
+      return device.batteryLevel == undefined
+        ? "ring battery: unknown"
+        : `ring battery: ${device.batteryLevel}%${device.isCharging ? ", charging" : ""}`;
     },
   },
 ];

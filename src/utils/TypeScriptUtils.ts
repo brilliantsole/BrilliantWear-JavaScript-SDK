@@ -1,4 +1,8 @@
 export type ValueOf<T> = T[keyof T];
+/** a union's members as one type with all their properties: A | B -> A & B */
+export type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) extends (i: infer I) => void
+  ? I
+  : never;
 export type KeyOf<T> = keyof T;
 
 export type AddProperty<T, Key extends string, Value> = T & {
@@ -35,7 +39,7 @@ export type IfAny<T, Y, N> = 0 extends 1 & T ? Y : N;
 
 export type OneOrMany<T> = T | T[];
 
-export function Singleton<T extends abstract new (...args: any[]) => any>(
+export function Singleton<T extends new (...args: any[]) => any>(
   target: T,
 ) {
   let shared: InstanceType<T> | undefined;
@@ -54,7 +58,7 @@ export function Singleton<T extends abstract new (...args: any[]) => any>(
 
       super(...args);
 
-      shared = this;
+      shared = this as InstanceType<T>;
     }
   } as T & {
     readonly shared: InstanceType<T>;

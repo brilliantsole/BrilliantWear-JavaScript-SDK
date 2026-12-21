@@ -1,7 +1,7 @@
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 import { textDecoder, textEncoder } from "./Text.ts";
 
-const _console = createConsole("ArrayBufferUtils", { log: false });
+const logger = createLogger("ArrayBufferUtils", { log: false });
 
 export function concatenateArrayBuffers(...arrayBuffers: any[]): ArrayBuffer {
   arrayBuffers = arrayBuffers.filter(
@@ -58,7 +58,7 @@ export function dataToArrayBuffer(data: Buffer) {
   return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
 }
 
-export function stringToArrayBuffer(string: string) {
+function stringToArrayBuffer(string: string) {
   const encoding = textEncoder.encode(string);
   return concatenateArrayBuffers(encoding.byteLength, encoding);
 }
@@ -77,7 +77,7 @@ export function arrayBufferToStrings(arrayBuffer: ArrayBuffer) {
   return strings;
 }
 
-export function objectToArrayBuffer(object: object) {
+function objectToArrayBuffer(object: object) {
   return stringToArrayBuffer(JSON.stringify(object));
 }
 
@@ -90,7 +90,7 @@ export function sliceDataView(
   if (length != undefined) {
     end = dataView.byteOffset + begin + length;
   }
-  _console.log({ dataView, begin, end, length });
+  logger.log({ dataView, begin, end, length });
   return new DataView(dataView.buffer.slice(dataView.byteOffset + begin, end));
 }
 
@@ -140,16 +140,3 @@ export function valueToUInt8ArrayBuffer(value: number) {
   return valueToUInt8DataView(value).buffer;
 }
 
-export function areArrayBuffersEqual(a: ArrayBuffer, b: ArrayBuffer): boolean {
-  if (a === b) return true;
-  if (a.byteLength !== b.byteLength) return false;
-
-  const viewA = new Uint8Array(a);
-  const viewB = new Uint8Array(b);
-
-  for (let i = 0; i < viewA.length; i++) {
-    if (viewA[i] !== viewB[i]) return false;
-  }
-
-  return true;
-}

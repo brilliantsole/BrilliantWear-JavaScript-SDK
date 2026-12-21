@@ -1,17 +1,52 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import CenterOfPressureHelper from "./CenterOfPressureHelper.ts";
-import PressureBaseline from "./PressureBaseline.ts";
 
-const _console = createConsole("PressureSensorDataManager", { log: false });
+const logger = createLogger("PressureSensorDataManager", { log: false });
 
-export const PressureSensorTypes = ["pressure"] as const;
+/**
+ * What a device with pressure sensors sends, each a sensor type with its own rate. The device calibrates them (each
+ * sensor's baseline, learned while it's awake - see device.pressureCalibration), so every app and client gets the same
+ * values:
+ * - "pressure": each sensor's load, its reading above its baseline x its gain, in the event's `unit` (0 to 1 when
+ *   "relative", the default; newtons for a device with calibrated load cells - see PressureLoadUnits)
+ * - "pressureRaw": the readings (0 to 1 of the ADC's range)
+ * - "pressureTotal": "relative": the loads averaged, weighted by each sensor's area (0 to 1); "newton": the total force
+ * - "pressureCenter": where the loads are (0 to 1 of the layout's area), only while down - needs positions
+ * - "pressureContactArea": how many sensors have a load
+ * - "pressureContact": down or up, when it changes (and once when it's turned on)
+ */
+export const PressureSensorTypes = [
+  "pressure",
+  "pressureRaw",
+  "pressureTotal",
+  "pressureCenter",
+  "pressureContactArea",
+  "pressureContact",
+] as const;
 export type PressureSensorType = (typeof PressureSensorTypes)[number];
 
-export const ContinuousPressureSensorTypes = PressureSensorTypes;
+/**
+ * the units of the pressure loads ("pressure" and "pressureTotal"), which depend on the hardware - the device says
+ * which (the first is the default, for a device that doesn't):
+ * - "relative": 0 to 1 of the sensor's full scale (eg an FSR insole's, after its calibration)
+ * - "newton": force (eg a calibrated load cell's)
+ *
+ * New units are added at the end (the device sends their index)
+ */
+export const PressureLoadUnits = ["relative", "newton"] as const;
+export type PressureLoadUnit = (typeof PressureLoadUnits)[number];
+
+export const ContinuousPressureSensorTypes = [
+  "pressure",
+  "pressureRaw",
+  "pressureTotal",
+  "pressureCenter",
+  "pressureContactArea",
+] as const;
 export type ContinuousPressureSensorType =
   (typeof ContinuousPressureSensorTypes)[number];
 
-import { Vector2 } from "../../utils/MathUtils.ts";
+import { Size2, Vector2 } from "../../utils/MathUtils.ts";
 export type PressureSensorPosition = Vector2;
 
 import { CenterOfPressure } from "./CenterOfPressureHelper.ts";
@@ -19,45 +54,73 @@ import Device from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
 
+/*
+ * Positions come in two forms (as on trackpads), with y up and from the layout's bottom left:
+ * - `normalizedPosition`: a fraction of the layout's width (x) and height (y), 0 to 1
+ * - `position`: in mm on the layout (undefined if the device doesn't send the layout's size: `device.sensorSizes`)
+ * and values marked `autoRanged` are relative to the range they've been in so far (see autoRange)
+ */
+
 export interface PressureSensorValue {
-  /** undefined if the device doesn't say where its sensors are */
+  /** the sensor's reading above its baseline, x its gain, in the event's `unit` (0 to 1 when "relative") */
+  load: number;
+  /** the load relative to its recent peak (0 to 1; see autoRange) */
+  autoRangedLoad: number;
+  /** where the sensor is: a fraction of the layout's width and height (undefined if the device doesn't say) */
+  normalizedPosition?: PressureSensorPosition;
+  /** where the sensor is, in mm (undefined if the device doesn't say, or doesn't send the layout's size) */
   position?: PressureSensorPosition;
-  rawValue: number;
-  /** rawValue, scaled by the device's pressure scalar and divided by the number of sensors */
-  scaledValue: number;
-  /** scaledValue above the sensor's baseline (what it reads with no weight on it - see PressureData.isCalibrated) */
-  truncatedScaledValue: number;
-  /** truncatedScaledValue relative to its recent peak (0 to 1) */
-  normalizedValue: number;
-  /** the sensor's share of scaledSum (0 if there's no center) */
-  weightedValue: number;
+}
+
+/** where the load is (the center of pressure) */
+export interface PressureCenter {
+  /** a fraction of the layout's width and height (0 to 1), from its bottom left, y up */
+  normalizedPosition: CenterOfPressure;
+  /** in mm from the layout's bottom left, y up (undefined if the device doesn't send the layout's size) */
+  position?: CenterOfPressure;
+  /** relative to the range the center has been in so far (0 to 1; see autoRange) */
+  autoRangedPosition: CenterOfPressure;
 }
 
 export interface PressureData {
   sensors: PressureSensorValue[];
-  /** the sum of the sensors' truncatedScaledValues */
-  scaledSum: number;
-  /** scaledSum relative to its recent peak (0 to 1) */
-  normalizedSum: number;
-  /**
-   * whether the sensors' baselines have been found (they're learned while the foot is unloaded, e.g. between steps -
-   * until then they're 0, so a tight shoe's pressure counts as load)
-   */
-  isCalibrated: boolean;
-  /** where the pressure is, from the sensors' positions (if the device has them, and there's enough pressure) */
-  center?: CenterOfPressure;
-  /** center, normalized by the range it's been in (see autoRange) */
-  normalizedCenter?: CenterOfPressure;
+}
+
+/** how many of the sensors have a load */
+export interface PressureContactArea {
+  count: number;
+  /** count / the number of sensors (0 to 1) */
+  fraction: number;
 }
 
 export interface PressureDataEventMessages {
-  pressure: { pressure: PressureData };
+  pressure: {
+    pressure: PressureData;
+    /** the loads' unit (undefined: a unit added after this SDK version) */
+    unit?: PressureLoadUnit;
+  };
+  /** each sensor's reading, 0 to 1 of the ADC's range */
+  pressureRaw: { pressureRaw: number[] };
+  /** pressureTotal: in the event's `unit` (0 to 1 when "relative"); autoRangedTotal: relative to its recent peak (see autoRange) */
+  pressureTotal: {
+    pressureTotal: number;
+    autoRangedTotal: number;
+    /** the total's unit (undefined: a unit added after this SDK version) */
+    unit?: PressureLoadUnit;
+  };
+  /** where the load is (only sent while down) */
+  pressureCenter: { pressureCenter: PressureCenter };
+  pressureContactArea: { pressureContactArea: PressureContactArea };
+  pressureContact: { pressureContact: { isDown: boolean } };
 }
 
 export const PressureSensorEventTypes = [
   "pressureAutoRangeEnabled",
   "pressureAutoRangeDisabled",
   "pressureAutoRange",
+  /** the "pressureContact" sensor type's changes, like "buttonDown"/"buttonUp" */
+  "pressureDown",
+  "pressureUp",
 ] as const;
 export type PressureSensorEventType = (typeof PressureSensorEventTypes)[number];
 
@@ -67,6 +130,8 @@ export interface PressureSensorEventMessages {
   pressureAutoRange: {
     pressureAutoRange: boolean;
   };
+  pressureDown: {};
+  pressureUp: {};
 }
 
 export type PressureSensorEventDispatcher = EventDispatcher<
@@ -76,6 +141,33 @@ export type PressureSensorEventDispatcher = EventDispatcher<
 >;
 
 export const DefaultNumberOfPressureSensors = 8;
+
+/** how fast the peaks used for normalizing decay (s) */
+const peakTimeConstant = 60;
+/** the longest gap between samples that counts, so a pause doesn't count as a long time (s) */
+const maxTimeStep = 0.5;
+
+/** a value relative to its recent peak (0 to 1): the peak decays slowly, so it follows what the app sees */
+class PeakNormalizer {
+  #peak = 0;
+  #lastTime?: number;
+  reset() {
+    this.#peak = 0;
+    this.#lastTime = undefined;
+  }
+  update(value: number) {
+    const now = performance.now();
+    const timeStep = Math.min(
+      this.#lastTime == undefined ? 0 : (now - this.#lastTime) / 1000,
+      maxTimeStep,
+    );
+    this.#lastTime = now;
+    this.#peak = Math.max(value, this.#peak * Math.exp(-timeStep / peakTimeConstant));
+  }
+  getNormalization(value: number) {
+    return this.#peak > 0 ? Math.min(1, value / this.#peak) : 0;
+  }
+}
 
 class PressureSensorDataManager {
   constructor() {
@@ -90,7 +182,7 @@ class PressureSensorDataManager {
     if (this.#eventDispatcher == eventDispatcher) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       !this.#eventDispatcher,
       "eventDispatcher already defined",
     );
@@ -117,12 +209,12 @@ class PressureSensorDataManager {
     return this.#numberOfSensors;
   }
   setNumberOfSensors(numberOfSensors: number) {
-    _console.assertTypeWithError(numberOfSensors, "number");
+    logger.assertTypeWithError(numberOfSensors, "number");
     if (this.#numberOfSensors == numberOfSensors) {
       return;
     }
     this.#numberOfSensors = numberOfSensors;
-    _console.log({ numberOfSensors });
+    logger.log({ numberOfSensors });
     this.#onSensorsUpdated();
   }
 
@@ -140,7 +232,7 @@ class PressureSensorDataManager {
       });
     }
 
-    _console.log({ positions });
+    logger.log({ positions });
 
     this.#positions = positions;
     this.#onSensorsUpdated();
@@ -151,25 +243,30 @@ class PressureSensorDataManager {
       this.numberOfSensors > 0 &&
       this.#positions.length != this.numberOfSensors
     ) {
-      _console.warn(
+      logger.warn(
         `${this.#positions.length} pressure sensor positions for ${this.numberOfSensors} sensors - ignoring the positions`,
       );
     }
     this.resetRange();
   }
 
-  #baseline = new PressureBaseline();
+  // NORMALIZATION (per app: the device's values don't change)
+  #loadPeaks: PeakNormalizer[] = [];
+  #totalPeak = new PeakNormalizer();
+  #centerRange = new CenterOfPressureHelper();
 
-  #centerOfPressureHelper = new CenterOfPressureHelper();
-
-  /** forgets the sensors' baselines and peaks, and the center's range */
+  /**
+   * forgets the recent peaks and the center's range that the normalized values are relative to (not the device's
+   * baselines: see device.resetPressureCalibration)
+   */
   resetRange() {
-    this.#baseline.reset(this.numberOfSensors);
-    this.#centerOfPressureHelper.reset();
+    this.#loadPeaks = Array.from({ length: this.numberOfSensors }, () => new PeakNormalizer());
+    this.#totalPeak.reset();
+    this.#centerRange.reset();
   }
 
   #autoRange = true;
-  /** whether the sensors' baselines and peaks, and the center's range, keep being learned */
+  /** whether the recent peaks and the center's range that the normalized values are relative to keep being learned */
   get autoRange() {
     return this.#autoRange;
   }
@@ -178,7 +275,7 @@ class PressureSensorDataManager {
       return;
     }
     this.#autoRange = newAutoRange;
-    _console.log({ autoRange: this.autoRange });
+    logger.log({ autoRange: this.autoRange });
     this.dispatchEvent("pressureAutoRange", {
       pressureAutoRange: this.autoRange,
     });
@@ -192,79 +289,110 @@ class PressureSensorDataManager {
     this.setAutoRange(!this.autoRange);
   }
 
-  #scaledSumThreshold = 0.05;
-  parseData(dataView: DataView<ArrayBuffer>, scalar: number) {
-    const scaledValues: number[] = [];
-    const rawValues: number[] = [];
+  // PARSING
+
+  #parseUint16s(dataView: DataView<ArrayBuffer>, scalar: number) {
+    const values: number[] = [];
     for (
-      let index = 0, byteOffset = 0;
-      byteOffset + 2 <= dataView.byteLength && index < this.numberOfSensors;
-      index++, byteOffset += 2
+      let byteOffset = 0;
+      byteOffset + 2 <= dataView.byteLength && values.length < this.numberOfSensors;
+      byteOffset += 2
     ) {
-      const rawValue = dataView.getUint16(byteOffset, true);
-      rawValues.push(rawValue);
-      scaledValues.push((rawValue * scalar) / this.numberOfSensors);
+      values.push(dataView.getUint16(byteOffset, true) * scalar);
     }
-    // (autoRange: keep learning the baselines and peaks)
-    if (this.autoRange) {
-      this.#baseline.update(scaledValues);
+    return values;
+  }
+
+  /** "pressure": each sensor's load */
+  parseLoads(dataView: DataView<ArrayBuffer>, scalar: number): PressureData {
+    const loads = this.#parseUint16s(dataView, scalar);
+    if (this.#loadPeaks.length != loads.length) {
+      this.#loadPeaks = loads.map(() => new PeakNormalizer());
     }
-
-    const pressureData: PressureData = {
-      sensors: [],
-      scaledSum: 0,
-      normalizedSum: 0,
-      isCalibrated: this.#baseline.isCalibrated,
-    };
-    scaledValues.forEach((scaledValue, index) => {
-      const truncatedScaledValue = this.#baseline.getLoadedValue(
-        scaledValue,
-        index,
-      );
-      pressureData.sensors[index] = {
-        rawValue: rawValues[index],
-        scaledValue,
-        truncatedScaledValue,
-        normalizedValue: this.#baseline.getNormalizedValue(
-          truncatedScaledValue,
-          index,
-        ),
-        position: this.positions[index],
-        weightedValue: 0,
-      };
-      pressureData.scaledSum += truncatedScaledValue;
-    });
-    pressureData.normalizedSum = this.#baseline.getNormalizedSum(
-      pressureData.scaledSum,
-    );
-
-    const isPressureAboveThreshold =
-      pressureData.scaledSum > this.#scaledSumThreshold;
-    // _console.log({
-    //   isPressureAboveThreshold,
-    //   scaledSum: pressureData.scaledSum,
-    //   scaledSumThreshold: this.#scaledSumThreshold,
-    // });
-
-    // (the center needs to know where the sensors are)
-    if (isPressureAboveThreshold && this.hasPositions) {
-      pressureData.center = { x: 0, y: 0 };
-      pressureData.sensors.forEach((sensor) => {
-        sensor.weightedValue =
-          sensor.truncatedScaledValue / pressureData.scaledSum;
-        pressureData.center!.x += sensor.position!.x * sensor.weightedValue;
-        pressureData.center!.y += sensor.position!.y * sensor.weightedValue;
-      });
+    const sensors = loads.map((load, index) => {
+      const peak = this.#loadPeaks[index];
       if (this.autoRange) {
-        this.#centerOfPressureHelper.update(pressureData.center);
+        peak.update(load);
       }
-      pressureData.normalizedCenter =
-        this.#centerOfPressureHelper.getNormalization(pressureData.center);
-      // _console.log(pressureData.center);
+      const sensor: PressureSensorValue = {
+        load,
+        autoRangedLoad: peak.getNormalization(load),
+      };
+      const normalizedPosition = this.positions[index];
+      if (normalizedPosition) {
+        sensor.normalizedPosition = normalizedPosition;
+        sensor.position = this.#toMm(normalizedPosition);
+      }
+      return sensor;
+    });
+    return { sensors };
+  }
+  /** "pressureRaw": the readings */
+  parseRaw(dataView: DataView<ArrayBuffer>, scalar: number) {
+    return this.#parseUint16s(dataView, scalar);
+  }
+  /** "pressureTotal" */
+  parseTotal(dataView: DataView<ArrayBuffer>, scalar: number) {
+    const pressureTotal = dataView.byteLength >= 2 ? dataView.getUint16(0, true) * scalar : 0;
+    if (this.autoRange) {
+      this.#totalPeak.update(pressureTotal);
     }
+    return { pressureTotal, autoRangedTotal: this.#totalPeak.getNormalization(pressureTotal) };
+  }
+  /** "pressureCenter" (only sent while down) */
+  parseCenter(dataView: DataView<ArrayBuffer>, scalar: number): PressureCenter {
+    const normalizedPosition: CenterOfPressure = {
+      x: dataView.getUint16(0, true) * scalar,
+      y: dataView.getUint16(2, true) * scalar,
+    };
+    if (this.autoRange) {
+      this.#centerRange.update(normalizedPosition);
+    }
+    return {
+      normalizedPosition,
+      position: this.#toMm(normalizedPosition),
+      autoRangedPosition: this.#centerRange.getNormalization(normalizedPosition),
+    };
+  }
 
-    //_console.log({ pressureData });
-    return pressureData;
+  /** the layout's size in mm, if the device sent it */
+  getLayoutSize?: () => Size2 | undefined;
+  /** a fraction of the layout in mm (undefined if its size isn't known) */
+  #toMm(normalized: Vector2): Vector2 | undefined {
+    const size = this.getLayoutSize?.();
+    if (!size) {
+      return;
+    }
+    return { x: normalized.x * size.width, y: normalized.y * size.height };
+  }
+  /** "pressureContactArea" */
+  parseContactArea(dataView: DataView<ArrayBuffer>): PressureContactArea {
+    const count = dataView.byteLength >= 1 ? dataView.getUint8(0) : 0;
+    return {
+      count,
+      fraction: this.numberOfSensors > 0 ? count / this.numberOfSensors : 0,
+    };
+  }
+  /** on a disconnection: up (the device sends its state again when "pressureContact" is turned on) */
+  clear() {
+    this.#isDown = false;
+  }
+  /** whether it's down, from the last "pressureContact" (false before one) */
+  #isDown = false;
+  get isDown() {
+    return this.#isDown;
+  }
+  /**
+   * "pressureContact": also dispatches "pressureDown" or "pressureUp" when it changes (the device sends the current
+   * state when "pressureContact" is turned on: a "pressureDown" if it's already down, nothing if it's up)
+   */
+  parseContact(dataView: DataView<ArrayBuffer>) {
+    const isDown = dataView.byteLength >= 1 && dataView.getUint8(0) != 0;
+    if (isDown != this.#isDown) {
+      this.#isDown = isDown;
+      this.dispatchEvent(isDown ? "pressureDown" : "pressureUp", {});
+    }
+    return { isDown };
   }
 }
 

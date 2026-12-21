@@ -1,8 +1,9 @@
 import * as BW from "brilliantwear";
+import { throttle, wait, englishRegex } from "../utils/helpers.js";
 
-// BW.setConsoleLevelFlagsForType("WindowManagerClient", { log: true });
-// BW.setConsoleLevelFlagsForType("BaseClient", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: false });
+// BW.LogManager.setPrintLevels("WindowManagerClient", { log: true });
+// BW.LogManager.setPrintLevels("BaseClient", { log: true });
+// BW.LogManager.setPrintLevels("DisplayManagerInterface", { log: false });
 
 /** @typedef {(device: BW.Device)=>void} DeviceCallback */
 /** @typedef {(device: BW.Device)=>boolean} DeviceFilterCallback */
@@ -92,7 +93,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 BW.DeviceManager.addEventListener("deviceIsConnected", () => {
   addDeviceButton.disabed = hasAllDevices();
@@ -175,7 +176,7 @@ displayCanvas.addEventListener("color", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -294,7 +295,7 @@ const draw = async () => {
   console.log(`drawing "${text}"`);
   const nonEnglishCharacters = Array.from(text)
     //.filter((char) => selectedFont.charToGlyph(char).unicode == undefined)
-    .filter((char) => !BW.englishRegex.test(char))
+    .filter((char) => !englishRegex.test(char))
     .filter((char) => char != `\n`);
   console.log("nonEnglishGlyphCharacters", nonEnglishCharacters);
   if (nonEnglishCharacters.length > 0) {
@@ -307,19 +308,16 @@ const draw = async () => {
     });
     console.log("newNonEnglishCharacters", newNonEnglishCharacters);
     if (newNonEnglishCharacters.length > 0) {
-      const nonEnglishSpriteSheet = await BW.fontToSpriteSheet(
-        selectedFonts,
+      const nonEnglishSpriteSheet = await BW.fontToSpriteSheet(selectedFonts, {
         fontSize,
-        `notEnglish${nonEnglishSpriteSheetIndex}`,
-        {
-          characterSet: "all",
-          characters: newNonEnglishCharacters.join(""),
-          render,
-          // same ascent/descent as the English sheet, so both share a baseline
-          ascent: fontMetrics.ascent,
-          descent: fontMetrics.descent,
-        },
-      );
+        name: `notEnglish${nonEnglishSpriteSheetIndex}`,
+        characterSet: "all",
+        characters: newNonEnglishCharacters.join(""),
+        render,
+        // same ascent/descent as the English sheet, so both share a baseline
+        ascent: fontMetrics.ascent,
+        descent: fontMetrics.descent,
+      });
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
       displayCanvas.uploadSpriteSheet(nonEnglishSpriteSheet);
       nonEnglishSpriteSheets[nonEnglishSpriteSheetIndex++] = {
@@ -361,7 +359,10 @@ const draw = async () => {
   displayCanvas.selectSpriteColor(1, selectedColorIndex);
 
   if (true) {
-    displayCanvas.drawSpriteText(x, y, text, false, drawMaxBreadth);
+    displayCanvas.drawSpriteText(x, y, text, {
+      requireAll: false,
+      maxLineBreadth: drawMaxBreadth,
+    });
   } else {
     if (text.length > 0) {
       displayCanvas.selectSpriteSheet("english");
@@ -1214,7 +1215,7 @@ const startTranscribing = async () => {
                 textarea.value = `[TRANSLATING...]\n\n${formattedTranscription}`;
                 draw(true);
                 await displayCanvas.waitForEvent("ready");
-                await BW.wait(0);
+                await wait(0);
                 const translation = await translate(transcription);
                 let formattedTranslation = translation;
                 textarea.value = `${formattedTranslation}\n\n${formattedTranscription}`;

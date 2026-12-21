@@ -1,11 +1,11 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import {
   createMessage,
   Message,
   MessageOrMessageType,
 } from "../server/ServerUtils.ts";
 
-const _console = createConsole("PubSubManagerUtils", { log: false });
+const logger = createLogger("PubSubManagerUtils", { log: false });
 
 export const PubSubManagerMessageTypes = [
   "subscribe",
@@ -23,6 +23,6 @@ export type PubSubMessageOrMessageType =
 export function createPubSubManagerMessage(
   ...messages: PubSubMessageOrMessageType[]
 ) {
-  _console.log("createPubSubManagerMessage", ...messages);
+  logger.log("createPubSubManagerMessage", ...messages);
   return createMessage(PubSubManagerMessageTypes, true, ...messages);
 }

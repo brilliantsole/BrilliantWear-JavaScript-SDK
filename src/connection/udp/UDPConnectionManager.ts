@@ -4,7 +4,7 @@ import {
   Message,
   MessageLike,
 } from "../../server/ServerUtils.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { isInNode } from "../../utils/environment.ts";
 import {
   addEventListeners,
@@ -18,11 +18,13 @@ import BaseConnectionManager, {
 
 import * as dgram from "dgram";
 
-const _console = createConsole("UDPConnectionManager", { log: false });
+const logger = createLogger("UDPConnectionManager", { log: false });
 
 export const UDPSendPort = 3000;
 
 export const UDPPingInterval = 2_000;
+/** how long a device has to answer before connecting fails (UDP has no connection of its own: nothing else would end it) */
+export const UDPConnectTimeout = 5_000;
 
 const SocketMessageTypes = [
   "ping",
@@ -39,7 +41,7 @@ type SocketMessageType = (typeof SocketMessageTypes)[number];
 type SocketMessage = Message<SocketMessageType>;
 type SocketMessageOrMessageType = SocketMessage | SocketMessageType;
 function createSocketMessage(...messages: SocketMessageOrMessageType[]) {
-  _console.log("createSocketMessage", ...messages);
+  logger.log("createSocketMessage", ...messages);
   return createMessage(SocketMessageTypes, true, ...messages);
 }
 
@@ -73,6 +75,10 @@ class UDPConnectionManager extends BaseConnectionManager {
   static type = "udp" as const;
   readonly type = UDPConnectionManager.type;
 
+  get receivesDeviceInformationAfterConnecting() {
+    return true;
+  }
+
   // IP ADDRESS
   #ipAddress!: string;
   get ipAddress() {
@@ -81,11 +87,11 @@ class UDPConnectionManager extends BaseConnectionManager {
   set ipAddress(newIpAddress) {
     this.assertIsNotConnected();
     if (this.#ipAddress == newIpAddress) {
-      _console.log(`redundnant ipAddress assignment "${newIpAddress}"`);
+      logger.log(`redundnant ipAddress assignment "${newIpAddress}"`);
       return;
     }
     this.#ipAddress = newIpAddress;
-    _console.log(`updated ipAddress to "${this.ipAddress}"`);
+    logger.log(`updated ipAddress to "${this.ipAddress}"`);
   }
 
   // RECEIVE PORT
@@ -96,11 +102,11 @@ class UDPConnectionManager extends BaseConnectionManager {
   set receivePort(newReceivePort) {
     this.assertIsNotConnected();
     if (this.#receivePort == newReceivePort) {
-      _console.log(`redundnant receivePort assignment ${newReceivePort}`);
+      logger.log(`redundnant receivePort assignment ${newReceivePort}`);
       return;
     }
     this.#receivePort = newReceivePort;
-    _console.log(`updated receivePort to ${this.#receivePort}`);
+    logger.log(`updated receivePort to ${this.#receivePort}`);
     if (this.#receivePort) {
       this.#setRemoteReceivePortDataView.setUint16(0, this.#receivePort, true);
     }
@@ -112,7 +118,7 @@ class UDPConnectionManager extends BaseConnectionManager {
   #parseReceivePort(dataView: DataView<ArrayBuffer>) {
     const parsedReceivePort = dataView.getUint16(0, true);
     if (parsedReceivePort != this.receivePort) {
-      _console.error(
+      logger.error(
         `incorrect receivePort (expected ${this.receivePort}, got ${parsedReceivePort})`,
       );
       return;
@@ -127,19 +133,19 @@ class UDPConnectionManager extends BaseConnectionManager {
   }
   set socket(newSocket) {
     if (this.#socket == newSocket) {
-      _console.log("redundant socket assignment");
+      logger.log("redundant socket assignment");
       return;
     }
 
-    _console.log("assigning socket", newSocket);
+    logger.log("assigning socket", newSocket);
 
     if (this.#socket) {
-      _console.log("removing existing socket...");
+      logger.log("removing existing socket...");
       removeEventListeners(this.#socket, this.#boundSocketEventListeners);
       try {
         this.#socket.close();
       } catch (error) {
-        _console.error(error);
+        logger.error(error);
       }
     }
 
@@ -148,13 +154,13 @@ class UDPConnectionManager extends BaseConnectionManager {
     }
     this.#socket = newSocket;
 
-    _console.log("assigned socket");
+    logger.log("assigned socket");
   }
 
   // SOCKET MESSAGING
   #sendMessage(message: MessageLike) {
     // this.assertIsConnected();
-    _console.log("sending socket message", message);
+    logger.log("sending socket message", message);
     const dataView = Buffer.from(message);
     this.#socket!.send(dataView);
     this.#pingTimer.restart();
@@ -167,7 +173,7 @@ class UDPConnectionManager extends BaseConnectionManager {
   // BASE CONNECTION MANAGER
   async sendSmpMessage(data: ArrayBuffer) {
     super.sendSmpMessage(data);
-    _console.error("smp not supported on udp");
+    logger.error("smp not supported on udp");
   }
 
   async sendTxData(data: ArrayBuffer) {
@@ -197,26 +203,26 @@ class UDPConnectionManager extends BaseConnectionManager {
   };
 
   #onSocketClose() {
-    _console.log("socket.close");
+    logger.log("socket.close");
     this.status = "notConnected";
     this.clear();
   }
   #onSocketConnect() {
-    _console.log("socket.connect");
+    logger.log("socket.connect");
     this.#pingTimer.start(true);
   }
   #onSocketError(error: Error) {
-    _console.error("socket.error", error);
+    logger.error("socket.error", error);
   }
   #onSocketListening() {
     const address = this.socket!.address();
-    _console.log(`socket.listening on ${address.address}:${address.port}`);
+    logger.log(`socket.listening on ${address.address}:${address.port}`);
     this.receivePort = address.port;
     this.socket!.connect(UDPSendPort, this.ipAddress);
   }
   #onSocketMessage(message: Buffer, remoteInfo: dgram.RemoteInfo) {
     this.#pongTimeoutTimer.stop();
-    _console.log("socket.message", message.byteLength, remoteInfo);
+    logger.log("socket.message", message.byteLength, remoteInfo);
     const arrayBuffer = message.buffer.slice(
       message.byteOffset,
       message.byteOffset + message.byteLength,
@@ -225,6 +231,7 @@ class UDPConnectionManager extends BaseConnectionManager {
     this.#parseSocketMessage(dataView);
 
     if (this.status == "connecting" && this.#didSetRemoteReceivePort) {
+      this.#connectTimeoutTimer.stop();
       this.status = "connected";
       this.#requestDeviceInformation();
     }
@@ -242,7 +249,7 @@ class UDPConnectionManager extends BaseConnectionManager {
         this.socket.bind();
       }
     } catch (error) {
-      _console.error(error);
+      logger.error(error);
       this.disconnect();
     }
   }
@@ -253,7 +260,8 @@ class UDPConnectionManager extends BaseConnectionManager {
     if (!canContinue) {
       return false;
     }
-    _console.log("connect", options);
+    logger.log("connect", options);
+    this.#connectTimeoutTimer.start();
     this.#setupSocket();
     return true;
   }
@@ -262,13 +270,14 @@ class UDPConnectionManager extends BaseConnectionManager {
     if (!canContinue) {
       return false;
     }
-    _console.log("closing socket");
+    logger.log("closing socket");
+    this.#connectTimeoutTimer.stop();
     this.#pingTimer.stop();
     try {
       this.#socket?.close();
       return true;
     } catch (error) {
-      _console.error(error);
+      logger.error(error);
       return false;
     }
   }
@@ -281,6 +290,7 @@ class UDPConnectionManager extends BaseConnectionManager {
     if (!canContinue) {
       return false;
     }
+    this.#connectTimeoutTimer.start();
     this.#setupSocket();
     return true;
   }
@@ -297,7 +307,7 @@ class UDPConnectionManager extends BaseConnectionManager {
   }
 
   #onMessage(messageType: SocketMessageType, dataView: DataView<ArrayBuffer>) {
-    _console.log(
+    logger.log(
       `received "${messageType}" message (${dataView.byteLength} bytes)`,
     );
     switch (messageType) {
@@ -328,7 +338,7 @@ class UDPConnectionManager extends BaseConnectionManager {
         this.onMessageReceived?.("ota", dataView);
         break;
       default:
-        _console.error(`uncaught messageType "${messageType}"`);
+        logger.error(`uncaught messageType "${messageType}"`);
         break;
     }
   }
@@ -336,7 +346,7 @@ class UDPConnectionManager extends BaseConnectionManager {
   // PING
   #pingTimer = new Timer(this.#ping.bind(this), UDPPingInterval);
   #ping() {
-    _console.log("pinging");
+    logger.log("pinging");
     if (this.#didSetRemoteReceivePort || !this.#receivePort) {
       this.#sendSocketMessage("ping");
     } else {
@@ -350,16 +360,24 @@ class UDPConnectionManager extends BaseConnectionManager {
     }
   }
   #pong() {
-    _console.log("ponging");
+    logger.log("ponging");
     this.#sendSocketMessage("pong");
   }
 
   #pongTimeout() {
     this.#pongTimeoutTimer.stop();
-    _console.log("pong timeout");
+    logger.log("pong timeout");
     this.disconnect();
   }
   #pongTimeoutTimer = new Timer(() => this.#pongTimeout(), 1_000);
+
+  #connectTimeoutTimer = new Timer(() => {
+    this.#connectTimeoutTimer.stop();
+    if (this.status == "connecting") {
+      logger.warn(`no answer from ${this.ipAddress} within ${UDPConnectTimeout} ms`);
+      this.disconnect();
+    }
+  }, UDPConnectTimeout);
 
   // DEVICE INFORMATION
   #requestDeviceInformation() {

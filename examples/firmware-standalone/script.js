@@ -11,7 +11,7 @@ const REQUESTS = { getInfo: 0, start: 1, data: 2, cancel: 3 };
 const RESPONSES = ["info", "status", "progress"];
 const STATUSES = ["idle", "receiving", "restarting"];
 const ERRORS = ["none", "notSupported", "tooBig", "notAnAppImage", "wrongChip", "writeFailed", "invalidImage", "checksumMismatch", "wrongOffset", "notUpdating", "cancelled", "invalidMessage"];
-const DEVICE_TYPES = ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "glasses", "generic", "leftRing", "rightRing"];
+const DEVICE_TYPES = ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "glasses", "generic", "leftRing", "rightRing", "leftWristband", "rightWristband"];
 const CHANNEL_VERSION = 1;
 
 const $ = (id) => document.getElementById(id);

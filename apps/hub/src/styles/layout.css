@@ -1,0 +1,202 @@
+/* The app element, main, and the main overlay (the corner buttons) */
+
+html[data-disable-main-overlay] #mainOverlay {
+  display: none;
+}
+
+bw-app-hub {
+  width: 100%;
+  height: 100dvh;
+  position: fixed;
+
+  container-type: size;
+  container-name: hub;
+}
+
+:root {
+  --header-padding-left-base: 0px;
+  --header-padding-right-base: 0px;
+  --header-padding-top-base: 0px;
+  --header-padding-bottom-base: 0px;
+  --header-padding-left-extra: 0px;
+  --header-padding-right-extra: 0px;
+  --header-padding-top-extra: 0px;
+  --header-padding-bottom-extra: 0px;
+  --header-padding-left-safe: 0px;
+  --header-padding-right-safe: 0px;
+  --header-padding-top-safe: 0px;
+  --header-padding-bottom-safe: 0px;
+
+  --header-padding-left: calc(
+    var(--header-padding-left-base) + var(--header-padding-left-extra)
+  );
+  --header-padding-right: calc(
+    var(--header-padding-right-base) + var(--header-padding-right-extra)
+  );
+  --header-padding-top: calc(
+    var(--header-padding-top-base) + var(--header-padding-top-extra)
+  );
+  --header-padding-bottom: calc(
+    var(--header-padding-bottom-base) + var(--header-padding-bottom-extra)
+  );
+
+  --header-padding-side-vertical: calc(
+    var(--header-padding-top) + var(--header-padding-bottom)
+  );
+  --header-padding-side: calc(
+    var(--header-padding-left) + var(--header-padding-right)
+  );
+
+  --main-padding-left-base: var(--wa-space-s);
+  --main-padding-right-base: var(--wa-space-s);
+  --main-padding-top-base: var(--wa-space-xs);
+  --main-padding-bottom-base: var(--wa-space-xs);
+  --main-padding-left-extra: 0px;
+  --main-padding-right-extra: 0px;
+  --main-padding-top-extra: 0px;
+  --main-padding-bottom-extra: 0px;
+  --main-padding-left-safe: 0px;
+  --main-padding-right-safe: 0px;
+  --main-padding-top-safe: 0px;
+  --main-padding-bottom-safe: 0px;
+
+  --main-padding-left: calc(
+    var(--main-padding-left-base) + var(--main-padding-left-extra)
+  );
+  --main-padding-right: calc(
+    var(--main-padding-right-base) + var(--main-padding-right-extra)
+  );
+  --main-padding-top: calc(
+    var(--main-padding-top-base) + var(--main-padding-top-extra)
+  );
+  --main-padding-bottom: calc(
+    var(--main-padding-bottom-base) + var(--main-padding-bottom-extra)
+  );
+
+  --main-padding-side: calc(
+    var(--main-padding-left) + var(--main-padding-right)
+  );
+  --main-padding-side-base: calc(
+    var(--main-padding-left-base) + var(--main-padding-right-base)
+  );
+
+  --header-length: 0px;
+  --header-old-length: 0px;
+  --main-offset: 0px;
+  --main-offset-opposite: var(--header-old-length);
+
+  --header-length-delta: calc(var(--header-length) - var(--header-old-length));
+  --main-length-delta: calc(var(--main-length) - var(--main-old-length));
+}
+
+@media (orientation: portrait) {
+  :root {
+    --main-length: calc(100dvh - var(--header-length));
+    --main-old-length: calc(100dvh - var(--header-old-length));
+  }
+}
+@media (orientation: landscape) {
+  :root {
+    --main-length: calc(100dvw - var(--header-length));
+    --main-old-length: calc(100dvw - var(--header-old-length));
+  }
+}
+
+main {
+  width: 100%;
+  height: 100%;
+
+
+  display: flex;
+  flex-direction: column;
+}
+
+@media (pointer: coarse) {
+  main {
+    transition-duration: var(--header-hidden-transition-duration);
+    transition-timing-function: var(--header-hidden-transition-timing-function);
+  }
+  @media (orientation: landscape) {
+    main {
+      transition-property: padding;
+    }
+  }
+  @media (orientation: portrait) {
+    main {
+      transition-property: padding;
+    }
+  }
+}
+
+@media (pointer: coarse) and (orientation: portrait) {
+  main {
+    padding-top: calc(
+      var(--main-padding-top) * sign(abs(var(--main-padding-top-extra)))
+    );
+  }
+}
+
+#main {
+  width: 100%;
+  height: 100%;
+  flex: 1;
+  position: relative;
+  display: grid;
+
+  container-type: size;
+  container-name: main;
+}
+
+:root {
+  --tab-breadcrumb-height: 0px;
+  --tab-breadcrumb-height-full: calc(
+    var(--tab-breadcrumb-height) + var(--tab-breadcrumb-padding-top)
+  );
+}
+
+#mainOverlay {
+  z-index: 1;
+  display: grid;
+  position: absolute;
+  pointer-events: none;
+
+  top: var(--tab-breadcrumb-height-full);
+
+  width: calc(
+    100% - calc(var(--main-padding-right) + var(--main-padding-left))
+  );
+  height: calc(
+    100% - calc(var(--main-padding-top) + var(--main-padding-bottom)) -
+      var(--tab-breadcrumb-height-full)
+  );
+
+  margin-left: var(--main-padding-left);
+  margin-right: var(--main-padding-right);
+  margin-top: var(--main-padding-top);
+  margin-bottom: var(--main-padding-bottom);
+}
+
+@media (pointer: coarse) {
+  #mainOverlay {
+    transition-duration: var(--header-hidden-transition-duration);
+    transition-timing-function: var(--header-hidden-transition-timing-function);
+  }
+  @media (orientation: landscape) {
+    #mainOverlay {
+      transition-property: margin, width;
+    }
+  }
+  @media (orientation: portrait) {
+    #mainOverlay {
+      transition-property: margin, height;
+    }
+  }
+}
+
+#mainOverlay > * {
+  pointer-events: auto;
+}
+
+:root {
+  --header-color: var(--wa-color-surface-default);
+}

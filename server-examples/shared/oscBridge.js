@@ -4,12 +4,14 @@
  *
  * SENT (to sendPort), <device>: eg leftInsole, rightInsole, frame (see deviceKey):
  *   /brilliantwear/<device>/<sensor> <values...>
- *     gameRotation, rotation              x y z w            (a quaternion)
- *     gameRotationEuler, rotationEuler    heading pitch roll (degrees)
+ *     orientation, earthOrientation       x y z w            (a quaternion; earthOrientation: relative to north)
+ *     orientation/euler, earthOrientation/euler   heading pitch roll (degrees)
  *     acceleration, gravity, linearAcceleration, gyroscope, magnetometer   x y z
- *     pressure                            each sensor's value, 0 to 1
- *     pressure/sum                        all of them, 0 to 1
- *     pressure/center                     x y, 0 to 1 (while there's pressure)
+ *     pressure                            each sensor's load, 0 to 1 (relative to its recent peak)
+ *     pressureTotal                       the loads averaged, 0 to 1 (pressureTotal/autoRanged: relative to its range)
+ *     pressureCenter                      x y, 0 to 1 of the layout (only while the foot is down; pressureCenter/autoRanged too)
+ *     pressureContact                     1 (down) or 0 (up), when it changes
+ *     pressureContactArea                 count fraction
  *     barometer... (single values)        the value
  *   /brilliantwear/devices <device...>               the connected devices (on each change)
  *   /brilliantwear/scanning <0|1>
@@ -25,7 +27,8 @@
  *   /brilliantwear[/<device>]/led <index> <brightness>       0 to 255
  *   /brilliantwear[/<device>]/led <index> <r> <g> <b>        0 to 255 each
  *   /brilliantwear[/<device>]/vibrate [<effect>]             eg buzz100 (the default), strongClick100
- *   /brilliantwear[/<device>]/vibrate <ms> [<amplitude>]     a plain buzz, amplitude 0 to 1 (default 1)
+ *   /brilliantwear[/<device>]/vibrate <ms> [<intensity>]     a plain buzz, intensity 0 to 1 (default 1)
+ *   /brilliantwear[/<device>]/stopVibration
  */
 
 import * as BW from "brilliantwear";
@@ -70,35 +73,48 @@ export function createOscBridge({
 
   // SENSOR DATA -> OSC
   listen(BW.DeviceManager, "deviceSensorData", (event) => {
-    const { device, sensorType } = event.message;
-    const address = `/brilliantwear/${deviceKey(device)}/${sensorType}`;
-    const value = event.message[sensorType];
+    // (one update: each of its sensor types)
+    event.message.sensorTypes.forEach((sensorType) => {
+      const { device } = event.message;
+      const address = `/brilliantwear/${deviceKey(device)}/${sensorType}`;
+      const value = event.message[sensorType];
 
-    switch (sensorType) {
-      case "gameRotation":
-      case "rotation": {
-        const { x, y, z, w } = value;
-        send(address, x, y, z, w);
-        const { heading, pitch, roll } = event.message[`${sensorType}Euler`];
-        send(`${address}Euler`, heading, pitch, roll);
-        break;
-      }
-      case "pressure":
-        send(address, ...value.sensors.map((sensor) => sensor.normalizedValue));
-        send(`${address}/sum`, value.normalizedSum);
-        if (value.normalizedCenter && value.normalizedSum > 0.01) {
-          send(`${address}/center`, value.normalizedCenter.x, value.normalizedCenter.y);
+      switch (sensorType) {
+        case "orientation":
+        case "earthOrientation": {
+          const { x, y, z, w } = value.quaternion;
+          send(address, x, y, z, w);
+          const { heading, pitch, roll } = value.euler;
+          send(`${address}/euler`, heading, pitch, roll);
+          break;
         }
-        break;
-      default:
-        // (vectors as x y z, single values as they are; others - eg images or audio - aren't sent)
-        if (typeof value == "number") {
+        case "pressure":
+          send(address, ...value.sensors.map((sensor) => sensor.autoRangedLoad));
+          break;
+        case "pressureTotal":
           send(address, value);
-        } else if (value && typeof value.x == "number" && typeof value.y == "number") {
-          send(address, value.x, value.y, ...(typeof value.z == "number" ? [value.z] : []));
-        }
-        break;
-    }
+          send(`${address}/autoRanged`, event.message.autoRangedTotal);
+          break;
+        case "pressureCenter":
+          send(address, value.normalizedPosition.x, value.normalizedPosition.y);
+          send(`${address}/autoRanged`, value.autoRangedPosition.x, value.autoRangedPosition.y);
+          break;
+        case "pressureContactArea":
+          send(address, value.count, value.fraction);
+          break;
+        case "pressureContact":
+          send(address, value.isDown ? 1 : 0);
+          break;
+        default:
+          // (vectors as x y z, single values as they are; others - eg images or audio - aren't sent)
+          if (typeof value == "number") {
+            send(address, value);
+          } else if (value && typeof value.x == "number" && typeof value.y == "number") {
+            send(address, value.x, value.y, ...(typeof value.z == "number" ? [value.z] : []));
+          }
+          break;
+      }
+    });
   });
 
   // DEVICES AND SCANNING -> OSC
@@ -113,7 +129,7 @@ export function createOscBridge({
       "/brilliantwear/discovered",
       discoveredDevice.bluetoothId,
       discoveredDevice.name ?? "",
-      discoveredDevice.deviceType ?? "",
+      discoveredDevice.type ?? "",
     );
   onScanner((newScanner) => {
     if (isClosed) return;
@@ -189,14 +205,21 @@ export function createOscBridge({
         break;
       }
       case "vibrate": {
-        /** @type {BW.VibrationConfiguration} */
-        const vibrationConfiguration =
-          typeof args[0] == "number"
-            ? { type: "waveform", segments: [{ duration: args[0], amplitude: Number(args[1] ?? 1) }] }
-            : { type: "waveformEffect", segments: [{ effect: args[0] ?? "buzz100" }] };
+        // a duration (ms) and intensity (0-1, default 1), or an effect (default "buzz100")
         devices
           .filter((device) => device.hasVibration)
-          .forEach((device) => tryCommand(device, device.triggerVibration(vibrationConfiguration)));
+          .forEach((device) =>
+            tryCommand(
+              device,
+              typeof args[0] == "number"
+                ? device.vibrate([{ duration: args[0], intensity: Number(args[1] ?? 1) }])
+                : device.playVibrationEffects([args[0] ?? "buzz100"]),
+            ),
+          );
+        break;
+      }
+      case "stopVibration": {
+        devices.filter((device) => device.hasVibration).forEach((device) => tryCommand(device, device.stopVibration()));
         break;
       }
       default:

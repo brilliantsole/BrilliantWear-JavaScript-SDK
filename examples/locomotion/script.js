@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
-import { PressureCalibration } from "../utils/pressure-calibration.js";
+import { throttle, wait } from "../utils/helpers.js";
 window.BW = BW;
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 // THREE START
 /** @type {import("three")} */
@@ -115,14 +115,14 @@ client.addEventListener("discoveredDevice", (event) => {
   const { discoveredDevice } = event.message;
   console.log("discoveredDevice", discoveredDevice);
   if (
-    discoveredDevice.deviceType == "leftInsole" &&
+    discoveredDevice.type == "leftInsole" &&
     !devicePair.left?.isConnected
   ) {
     console.log("connecting to left insole");
     client.connectToDevice(discoveredDevice.bluetoothId);
   }
   if (
-    discoveredDevice.deviceType == "rightInsole" &&
+    discoveredDevice.type == "rightInsole" &&
     !devicePair.right?.isConnected
   ) {
     console.log("connecting to right insole");
@@ -183,13 +183,6 @@ function onAvailableDevices(availableDevices) {
     });
   }
 }
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
-}
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
@@ -206,7 +199,7 @@ devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 // CONNECTION END
 
@@ -227,8 +220,12 @@ togglePressureDataButton.addEventListener("click", () => {
   togglePressureDataButton.innerText = isPressureDataEnabled
     ? "disable pressure data"
     : "enable pressure data";
+  // (the total, the center and foot down/up for moving)
+  const rate = isPressureDataEnabled ? sensorRate : 0;
   devicePair.setSensorConfiguration({
-    pressure: isPressureDataEnabled ? sensorRate : 0,
+    pressureTotal: rate,
+    pressureCenter: rate,
+    pressureContact: rate,
   });
 });
 
@@ -257,44 +254,6 @@ togglePressureAutoRangeButton.addEventListener("click", () => {
     : "enable pressure autoRange";
 });
 
-let pressureMotionAutoRange = false;
-/** @type {HTMLButtonElement} */
-const togglePressureMotionAutoRangeButton = document.getElementById(
-  "togglePressureMotionAutoRange",
-);
-devicePair.addEventListener("isConnected", () => {
-  togglePressureMotionAutoRangeButton.disabled =
-    !devicePair.isPartiallyConnected;
-});
-togglePressureMotionAutoRangeButton.addEventListener("click", () => {
-  pressureMotionAutoRange = !pressureMotionAutoRange;
-  devicePair.sides.forEach((side) =>
-    getCalibration(side)?.setMotionAutoRange(pressureMotionAutoRange),
-  );
-  togglePressureMotionAutoRangeButton.innerText = pressureMotionAutoRange
-    ? "disable pressureMotion autoRange"
-    : "enable pressureMotion autoRange";
-});
-// each insole's center of pressure from its orientation, and a model trained on it (see utils/pressure-calibration.js)
-/** @type {Object.<string, PressureCalibration>} */
-const calibrations = {};
-/** the latest centers from each side's calibration */
-const calibrationCenters = {};
-/** the side's calibration, for its current device (made again for a new device) */
-const getCalibration = (side) => {
-  const device = devicePair[side];
-  if (!device) return;
-  if (calibrations[side]?.device != device) {
-    const calibration = new PressureCalibration(device);
-    calibration.setMotionAutoRange(pressureMotionAutoRange);
-    calibration.addEventListener("center", (event) => {
-      const { motionCenter, calibratedCenter } = event.detail;
-      calibrationCenters[side] = { motionCenter, calibratedCenter };
-    });
-    calibrations[side] = calibration;
-  }
-  return calibrations[side];
-};
 // PRESSURE END
 
 // GAME ROTATION START
@@ -308,10 +267,10 @@ devicePair.addEventListener("isConnected", () => {
 toggleGameRotationButton.addEventListener("click", () => {
   isGameRotationDataEnabled = !isGameRotationDataEnabled;
   toggleGameRotationButton.innerText = isGameRotationDataEnabled
-    ? "disable gameRotation"
-    : "enable gameRotation";
+    ? "disable orientation"
+    : "enable orientation";
   devicePair.setSensorConfiguration({
-    gameRotation: isGameRotationDataEnabled ? sensorRate : 0,
+    orientation: isGameRotationDataEnabled ? sensorRate : 0,
   });
 });
 // GAME ROTATION END
@@ -410,7 +369,7 @@ const didStep = {
       const { x, y } = stepOffset;
       applyCameraOffset(x, y);
       stepOffset.multiplyScalar(0.9);
-      await BW.wait(10);
+      await wait(10);
     }
     applyCameraOffset(0, 0);
   },
@@ -559,7 +518,7 @@ const setCenterOfPressureOffset = async () => {
   if (false) {
     for (let i = 3; i > 0; i--) {
       setCenterOfPressureOffsetButton.innerText = i;
-      await BW.wait(1000);
+      await wait(1000);
     }
   }
   setCenterOfPressureOffsetButton.innerText = "set centerOfPressure offset";
@@ -655,7 +614,6 @@ const locomotionParams = {
   turnScalar: 0.8,
   turnScalar2: 0.4,
   stepLength: 0.2,
-  scaledSumThreshold: { left: 0.1, right: 0.1 },
 };
 window.locomotionParams = locomotionParams;
 /**
@@ -755,23 +713,17 @@ const onCenterOfPressure = (centerOfPressure, centersOfPressure) => {
 };
 
 devicePair.addEventListener("pressure", (event) => {
-  const { normalizedCenter, sides } = event.message.pressure;
-  if (!normalizedCenter) {
+  const { autoRangedCenter } = event.message.pressure;
+  if (!autoRangedCenter) {
     return;
   }
 
-  const normalizedCenters = {
-    left: sides.left.normalizedCenter,
-    right: sides.right.normalizedCenter,
-  };
-
+  // (each side's own center while it's down - see sideCenters)
+  const autoRangedCenters = {};
   BW.Sides.forEach((side) => {
-    const { normalizedCenter } = sides[side];
-    const { motionCenter, calibratedCenter } = calibrationCenters[side] ?? {};
-    normalizedCenters[side] =
-      calibratedCenter ?? motionCenter ?? normalizedCenter;
+    autoRangedCenters[side] = sideCenters[side];
   });
-  onCenterOfPressure(normalizedCenter, normalizedCenters);
+  onCenterOfPressure(autoRangedCenter, autoRangedCenters);
 });
 
 let moveRelativeToInsoles = false;
@@ -811,21 +763,30 @@ const pedalsParams = {
   },
 };
 window.pedalsParams = pedalsParams;
-devicePair.addEventListener("devicePressure", (event) => {
-  const { side, pressure } = event.message;
+/** each side's center while its foot is down (the device only sends it then), and whether it's down */
+const sideCenters = {};
+const sideIsDown = {};
+devicePair.addEventListener("devicePressureCenter", (event) => {
+  sideCenters[event.message.side] = event.message.pressureCenter.autoRangedPosition;
+});
+devicePair.addEventListener("devicePressureContact", (event) => {
+  const { side, pressureContact } = event.message;
+  sideIsDown[side] = pressureContact.isDown;
+  if (!pressureContact.isDown) {
+    delete sideCenters[side];
+  }
+});
+devicePair.addEventListener("devicePressureTotal", (event) => {
+  const { side } = event.message;
 
-  const { normalizedCenter } = pressure;
-  const { motionCenter, calibratedCenter } = calibrationCenters[side] ?? {};
-  const center = calibratedCenter ?? motionCenter ?? normalizedCenter;
+  const center = sideCenters[side];
 
   let yaw = 0;
   let x = 0;
   let y = 0;
 
   if (locomotionMode == "pressureStepping") {
-    const isFootDown =
-      pressure.scaledSum > locomotionParams.scaledSumThreshold[side];
-    // console.log("pressure", pressure.scaledSum, { side, isFootDown });
+    const isFootDown = Boolean(sideIsDown[side]);
     didStep.set(isFootDown, side);
   } else if (locomotionMode == "pedals") {
     if (center) {
@@ -855,8 +816,8 @@ devicePair.addEventListener("devicePressure", (event) => {
   applyCameraYaw(yaw, true);
   applyCameraOffset(x, y);
 });
-devicePair.addEventListener("deviceGameRotation", (event) => {
-  const { side, gameRotationEuler } = event.message;
+devicePair.addEventListener("deviceOrientation", (event) => {
+  const { side, orientation: { euler: gameRotationEuler } } = event.message;
 
   didStep.latestYaw[side] = gameRotationEuler.heading;
   didStep.latestPitch[side] = gameRotationEuler.pitch;
@@ -880,8 +841,8 @@ const onSideEuler = (euler, side) => {
   };
 };
 
-devicePair.addEventListener("deviceGameRotation", (event) => {
-  const { side, gameRotationEuler } = event.message;
+devicePair.addEventListener("deviceOrientation", (event) => {
+  const { side, orientation: { euler: gameRotationEuler } } = event.message;
   onSideEuler(gameRotationEuler, side);
 });
 
@@ -1541,7 +1502,7 @@ let onGamepadTick = (event) => {
     onCenterOfPressure(centerOfPressure, centersOfPressure);
   }
 };
-onGamepadTick = BW.ThrottleUtils.throttle(onGamepadTick, sensorRate);
+onGamepadTick = throttle(onGamepadTick, sensorRate);
 window.addEventListener("gamepadtick", onGamepadTick);
 window.addEventListener("gamepadbuttonchange", (event) => {
   const { buttonChange } = event.detail;
@@ -1622,7 +1583,7 @@ vrChat2DInput.addEventListener("input", () => {
 vrChat2DInput.addEventListener("change", () => {
   setVrChat2DInput(0, 0);
 });
-const throttledSetVrChat2DInput = BW.ThrottleUtils.throttle(
+const throttledSetVrChat2DInput = throttle(
   (horizontal, vertical) =>
     sendVrChatMessage({
       type: "set2DInput",
@@ -1661,7 +1622,7 @@ vrChatLookHorizontalInput.addEventListener("input", () => {
 vrChatLookHorizontalInput.addEventListener("change", () => {
   setVrChatLookHorizontal(0);
 });
-const throttledSetVrChatLookHorizontal = BW.ThrottleUtils.throttle(
+const throttledSetVrChatLookHorizontal = throttle(
   (lookHorizontal) =>
     sendVrChatMessage({
       type: "setLookHorizontal",
@@ -1754,51 +1715,3 @@ sendVrChatMessage({
   type: "getLookHorizontal",
 });
 // VRCHAT END
-
-// CALIBRATION MODEL
-const getBasePressureCalibrationModelKey = (side) =>
-  `bs.${side}.centerOfPressure.model`;
-const getPressureCalibrationModelIndexeddbKey = (side) =>
-  `indexeddb://${getBasePressureCalibrationModelKey(side)}`;
-
-devicePair.addEventListener("deviceIsConnected", async (event) => {
-  const { device, side } = event.message;
-
-  if (device.isConnected) {
-    getCalibration(side);
-    const isTensorFlowModelAvailable = await PressureCalibration.isModelAvailable(
-      getPressureCalibrationModelIndexeddbKey(side),
-    );
-    console.log({ isTensorFlowModelAvailable, side });
-    if (isTensorFlowModelAvailable) {
-      loadPressureCalibratonModelButton.disabled = false;
-    }
-  }
-});
-
-const loadPressureCalibratonModelButton = document.getElementById(
-  "loadPressureCalibratonModel",
-);
-loadPressureCalibratonModelButton.addEventListener("click", () => {
-  loadPressureCalibratonModel();
-});
-const loadPressureCalibratonModel = async () => {
-  console.log("loadPressureCalibratonModel");
-  loadPressureCalibratonModelButton.disabled = true;
-  for (const side of devicePair.sides) {
-    console.log({ side }, !devicePair[side]?.isConnected);
-    if (!devicePair[side]?.isConnected) {
-      continue;
-    }
-    const isTensorFlowModelAvailable = await PressureCalibration.isModelAvailable(
-      getPressureCalibrationModelIndexeddbKey(side),
-    );
-    console.log({ isTensorFlowModelAvailable, side });
-    if (isTensorFlowModelAvailable) {
-      const didLoad = await getCalibration(side)?.load(
-        getPressureCalibrationModelIndexeddbKey(side),
-      );
-      console.log({ didLoad, side });
-    }
-  }
-};

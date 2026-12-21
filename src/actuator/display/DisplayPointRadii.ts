@@ -10,7 +10,7 @@
 //   each curve's start and end for curves and paths - not their control handles)
 // - bit 3: the radii are 2 bytes (in 1/16 px, like setSegmentRadius) instead of 1 byte (in 1/4 px, up to 63.75 px)
 
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import type { Vector2 } from "../../utils/MathUtils.ts";
 import type { DisplayContextState } from "./DisplayContextState.ts";
 import type { DisplayBezierCurve } from "./DisplayManager.ts";
@@ -19,7 +19,7 @@ import {
   maxDisplaySegmentRadius,
 } from "./DisplayUtils.ts";
 
-const _console = createConsole("DisplayPointRadii", { log: false });
+const logger = createLogger("DisplayPointRadii", { log: false });
 
 /**
  * A point of a line (drawSegments, curves, open paths, wireframes), with the line's radius there: the line's width
@@ -80,7 +80,7 @@ export function getPointFormat(pointDataTypeIndex: number, radii?: number[]) {
 }
 /** the point data type's index, and whether (and how) radii follow */
 export function parsePointFormat(format: number) {
-  _console.assertWithError(
+  logger.assertWithError(
     (format & ~(displayPointDataTypeMask | displayPointRadiiFlag | displayPointWideRadiiFlag)) == 0,
     `invalid point format ${format}`,
   );
@@ -141,7 +141,7 @@ export function hasPointRadii(points: readonly DisplayPoint[]) {
  */
 export function assertNoPointRadii(points: readonly DisplayPoint[], shape: "polygon" | "closed path") {
   const index = points.findIndex((point) => point.radius !== undefined);
-  _console.assertWithError(
+  logger.assertWithError(
     index == -1,
     `a ${shape} is filled: its points can't have a radius (point #${index} has one) - its outline is lineWidth`,
   );
@@ -157,7 +157,7 @@ export function getMaxPointRadius(points: readonly DisplayPoint[]) {
   return maxRadius;
 }
 function assertValidRadius(radius: number) {
-  _console.assertWithError(
+  logger.assertWithError(
     Number.isFinite(radius) && radius >= 0 && radius <= maxDisplaySegmentRadius,
     `invalid radius ${radius} (expected 0 to ${maxDisplaySegmentRadius})`,
   );
@@ -196,7 +196,7 @@ export function fillPointRadii<T extends DisplayPoint>(
     if (point.radius === undefined) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       isOnLine.has(index),
       `point #${index} is a curve's control handle: only the points the line passes through (each curve's start and end) can have a radius`,
     );
@@ -246,7 +246,7 @@ export function assertWireframePointRadii(points: readonly DisplayPoint[]) {
     return;
   }
   points.forEach((point, index) => {
-    _console.assertWithError(
+    logger.assertWithError(
       point.radius !== undefined,
       `wireframe point #${index} has no radius: when some of a wireframe's points have a radius, they all need one`,
     );

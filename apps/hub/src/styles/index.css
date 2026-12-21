@@ -1,0 +1,20 @@
+/*
+ * The app's styles, in this order (later files override earlier ones). The components render into the page (no
+ * shadow DOM), so these style them too.
+ */
+@import "./base.css";
+@import "./layout.css";
+@import "./header.css";
+@import "./background.css";
+@import "./transitions/tabs.css";
+@import "./transitions/handedness.css";
+@import "./transitions/header-hidden.css";
+@import "./visibility.css";
+@import "./transitions/theme.css";
+@import "./grid.css";
+@import "./tab.css";
+@import "./transitions/elements.css";
+@import "./attributes.css";
+@import "./transitions/cards.css";
+@import "./utilities.css";
+@import "./layers.css";

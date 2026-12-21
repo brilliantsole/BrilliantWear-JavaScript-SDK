@@ -1,0 +1,60 @@
+/* Elements shown by the environment (Bluetooth, web), cards, and [data-hidden] */
+
+html:not([data-bluetooth-available]) [data-bluetooth-available-only] {
+  display: none;
+}
+html[data-bluetooth-available] [data-bluetooth-not-available-only] {
+  display: none;
+}
+
+html:not([data-bluetooth-enabled]) [data-bluetooth-enabled-only] {
+  display: none;
+}
+html[data-bluetooth-enabled] [data-bluetooth-not-enabled-only] {
+  display: none;
+}
+
+html:not([data-bluetooth-scanning-available])
+  [data-bluetooth-scanning-available-only] {
+  display: none;
+}
+html[data-bluetooth-scanning-available]
+  [data-bluetooth-scanning-not-available-only] {
+  display: none;
+}
+
+html:not([data-bluetooth-scanning]) [data-bluetooth-scanning-only] {
+  display: none;
+}
+html[data-bluetooth-scanning] [data-bluetooth-not-scanning-only] {
+  display: none;
+}
+
+html:not([data-web-bluetooth-available]) [data-web-bluetooth-available-only] {
+  display: none;
+}
+html:not([data-add-device-available]) [data-add-device-available-only] {
+  display: none;
+}
+html[data-web-bluetooth-available] [data-web-bluetooth-not-available-only] {
+  display: none;
+}
+
+html:not([data-web]) [data-web-only] {
+  display: none;
+}
+html[data-web] [data-web-only] {
+  display: none;
+}
+
+wa-card {
+  padding: 0;
+  --spacing: var(--wa-space-xs);
+}
+wa-card::part(body) {
+  padding-bottom: var(--wa-space-2xs);
+}
+
+[data-hidden] {
+  display: none;
+}

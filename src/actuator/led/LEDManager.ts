@@ -1,7 +1,8 @@
 import { parseTypeLengthValues } from "../../utils/ParseUtils.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
-import Device, { SendMessagesCallback } from "../../Device.ts";
+import Device from "../../Device.ts";
+import { SendMessagesCallback } from "../../DeviceMessages.ts";
 import autoBind from "auto-bind";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import {
@@ -20,7 +21,7 @@ import {
 } from "../../utils/ColorUtils.ts";
 import { clamp } from "../../utils/MathUtils.ts";
 
-const _console = createConsole("LedManager", { log: false });
+const logger = createLogger("LedManager", { log: false });
 
 export const LedTypes = [
   "digitalSingle",
@@ -50,7 +51,7 @@ export const LedMessageTypes = [
 ] as const;
 export type LedMessageType = (typeof LedMessageTypes)[number];
 
-export const LedEventTypes = [...LedMessageTypes, "setLed"] as const;
+export const LedEventTypes = ["leds", "led"] as const;
 export type LedEventType = (typeof LedEventTypes)[number];
 
 export type Led = {
@@ -66,10 +67,10 @@ export type Led = {
 };
 
 export interface LedEventMessages {
-  getLedInformation: { leds: Led[] };
+  leds: { leds: Led[] };
   // setLeds: {};
   // clearLeds: {};
-  setLed: {
+  led: {
     ledIndex: number;
     led: Led;
   };
@@ -116,11 +117,11 @@ class LedManager {
     return this.#leds;
   }
   #updateLeds(newLeds: Led[]) {
-    _console.log("updateLeds", newLeds);
+    logger.log("updateLeds", newLeds);
     this.#leds = newLeds;
     this.#pendingColors.length = 0;
-    _console.log("leds", this.leds);
-    this.#dispatchEvent("getLedInformation", { leds: this.leds });
+    logger.log("leds", this.leds);
+    this.#dispatchEvent("leds", { leds: this.leds });
   }
 
   #isLedTypeAnalog(ledType: LedType) {
@@ -136,7 +137,7 @@ class LedManager {
     return Boolean(ledType?.endsWith("RGB"));
   }
   #parseLedInformation(dataView: DataView<ArrayBuffer>) {
-    _console.log("parseLedInformation", dataView);
+    logger.log("parseLedInformation", dataView);
 
     const newLeds: Led[] = [];
 
@@ -148,11 +149,11 @@ class LedManager {
             return;
           }
           const ledType: LedType = LedTypes[value.getUint8(0)];
-          _console.log({ ledType });
+          logger.log({ ledType });
           const maxColor: DisplayColorRGB = structuredClone(whiteColor);
           if (ledType == undefined) {
             // (a type this SDK doesn't know: kept in place, so the indices still match the device's)
-            _console.warn(`unknown led type ${value.getUint8(0)}`);
+            logger.warn(`unknown led type ${value.getUint8(0)}`);
           } else if (
             (ledType == "digitalSingle" || ledType == "analogSingle") &&
             value.byteLength >= 4
@@ -171,7 +172,7 @@ class LedManager {
             isSingle: this.#isLedTypeSingle(ledType),
             isRGB: this.#isLedTypeRGB(ledType),
           };
-          _console.log("led", led);
+          logger.log("led", led);
           newLeds.push(led);
           break;
         }
@@ -211,13 +212,13 @@ class LedManager {
         return clampColor(color, maxColor);
         break;
       default:
-        _console.error(`uncaught led #${index} type "${type}"`);
+        logger.error(`uncaught led #${index} type "${type}"`);
         return blackColor;
         break;
     }
   }
   #verifyLedIndex(ledIndex: number) {
-    _console.assertRangeWithError(
+    logger.assertRangeWithError(
       "ledConfiguration.index",
       ledIndex,
       0,
@@ -230,16 +231,16 @@ class LedManager {
     sendImmediately?: boolean,
   ) {
     if (ledConfigurations.length == 0) {
-      _console.log("empty ledConfigurations");
+      logger.log("empty ledConfigurations");
       return;
     }
-    _console.log("setLeds", ledConfigurations, { sendImmediately });
+    logger.log("setLeds", ledConfigurations, { sendImmediately });
     let setLedsData!: ArrayBuffer;
     ledConfigurations.forEach((ledConfiguration) => {
       const { index } = ledConfiguration;
       this.#verifyLedIndex(index);
       const led = this.#leds[index];
-      _console.assertWithError(
+      logger.assertWithError(
         led.type != undefined,
         `led #${index} is a type this SDK doesn't know (update the SDK to set it)`,
       );
@@ -258,7 +259,7 @@ class LedManager {
         let { brightness } = ledConfiguration;
         value = clamp(brightness, 0, 255);
       } else {
-        _console.error(
+        logger.error(
           `ledConfiguration contains neither a "color" nor "brightness"`,
           ledConfiguration,
         );
@@ -286,13 +287,13 @@ class LedManager {
         newColor = scaleColor(led.maxColor, newColor / 255);
       }
 
-      _console.log(`led.index ${led.index} newColor:`, newColor);
+      logger.log(`led.index ${led.index} newColor:`, newColor);
       const isColorRedundant = areColorsEqual(led.color, newColor);
       if (!isColorRedundant) {
         this.#pendingColors[led.index] = newColor;
         setLedsData = concatenateArrayBuffers(setLedsData, arrayBuffer);
       } else {
-        _console.log("redundant color - skipping");
+        logger.log("redundant color - skipping");
       }
     });
 
@@ -302,11 +303,11 @@ class LedManager {
     );
   }
   async setLed(ledConfiguration: LedConfiguration, sendImmediately?: boolean) {
-    _console.log("setLed", ledConfiguration, { sendImmediately });
+    logger.log("setLed", ledConfiguration, { sendImmediately });
     return this.setLeds([ledConfiguration], sendImmediately);
   }
   async clearLeds(sendImmediately?: boolean) {
-    _console.log("clearLeds");
+    logger.log("clearLeds");
     this.#pendingColors = this.#leds.map(() => blackColor);
     await this.sendMessages([{ type: "clearLeds" }], sendImmediately);
   }
@@ -317,7 +318,7 @@ class LedManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "getLedInformation":
@@ -333,16 +334,16 @@ class LedManager {
   }
 
   onSendTxMessages() {
-    _console.log("onSendTxMessages");
+    logger.log("onSendTxMessages");
     this.#flushPendingColors();
   }
   #flushPendingColors() {
-    _console.log("flushPendingColors");
+    logger.log("flushPendingColors");
     this.#pendingColors.forEach((color, ledIndex) => {
       this.#verifyLedIndex(ledIndex);
       const led = this.#leds[ledIndex];
       led.color = color;
-      this.#dispatchEvent("setLed", {
+      this.#dispatchEvent("led", {
         ledIndex,
         led,
       });
@@ -351,7 +352,7 @@ class LedManager {
   }
 
   clear() {
-    // _console.log("clear");
+    // logger.log("clear");
     this.#leds.length = 0;
     this.#pendingColors.length = 0;
   }

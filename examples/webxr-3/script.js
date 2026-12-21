@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -6,7 +7,7 @@ import {
 } from "../utils/camera-configuration.js";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 const client = new BW.WebSocketClient();
 console.log({ client });
@@ -109,7 +110,7 @@ client.addEventListener("isScanning", () => {
 // DEVICE
 const connectToDeviceButton = document.getElementById("connectToDevice");
 connectToDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 // DEVICES
@@ -122,7 +123,7 @@ client.addEventListener("discoveredDevice", (event) => {
     return;
   }
   const { discoveredDevice } = event.message;
-  if (discoveredDevice.deviceType == "glasses") {
+  if (discoveredDevice.type == "glasses") {
     console.log("connecting to discoveredDevice", discoveredDevice);
     device = client.connectToDevice(discoveredDevice.bluetoothId);
   }
@@ -173,7 +174,7 @@ const onDevice = () => {
   device.addEventListener("connected", () => {
     updateTakePictureButton();
   });
-  device.addEventListener("getSensorConfiguration", () => {
+  device.addEventListener("sensorConfiguration", () => {
     updateTakePictureButton();
   });
   const updateTakePictureButton = () => {
@@ -198,7 +199,7 @@ const onDevice = () => {
   device.addEventListener("connected", () => {
     updateFocusCameraButton();
   });
-  device.addEventListener("getSensorConfiguration", () => {
+  device.addEventListener("sensorConfiguration", () => {
     updateFocusCameraButton();
   });
   const updateFocusCameraButton = () => {
@@ -230,7 +231,7 @@ const onDevice = () => {
   device.addEventListener("connected", () => {
     updateSleepCameraButton();
   });
-  device.addEventListener("getSensorConfiguration", () => {
+  device.addEventListener("sensorConfiguration", () => {
     updateSleepCameraButton();
   });
   const updateSleepCameraButton = () => {
@@ -287,7 +288,7 @@ const onDevice = () => {
       2,
     );
   };
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateCameraConfigurationPre();
   });
   updateCameraConfigurationPre();
@@ -372,7 +373,7 @@ const onDevice = () => {
       updateInput();
     });
 
-    device.addEventListener("getCameraConfiguration", () => {
+    device.addEventListener("cameraConfiguration", () => {
       updateInput();
     });
 
@@ -388,7 +389,7 @@ const onDevice = () => {
       });
       if (takePictureAfterUpdate) {
         device.addEventListener(
-          "getCameraConfiguration",
+          "cameraConfiguration",
           () => {
             (setTimeout(() => device.takePicture()), 100);
           },
@@ -410,7 +411,7 @@ const onDevice = () => {
 
   /** @type {HTMLInputElement} */
   const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-  const updateWhiteBalance = BW.ThrottleUtils.throttle(
+  const updateWhiteBalance = throttle(
     (config) => {
       if (device.cameraStatus != "idle") {
         return;
@@ -420,7 +421,7 @@ const onDevice = () => {
 
       if (takePictureAfterUpdate) {
         device.addEventListener(
-          "getCameraConfiguration",
+          "cameraConfiguration",
           () => {
             (setTimeout(() => device.takePicture()), 100);
           },
@@ -458,7 +459,7 @@ const onDevice = () => {
   device.addEventListener("connected", () => {
     updateCameraWhiteBalanceInput();
   });
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateCameraWhiteBalanceInput();
   });
   updateCameraWhiteBalanceInput();

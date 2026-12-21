@@ -1,6 +1,6 @@
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 
-const _console = createConsole("EventUtils", { log: false });
+const logger = createLogger("EventUtils", { log: false });
 
 export type BoundGenericEventListeners = {
   [eventType: string]: Function | Function[];
@@ -16,7 +16,7 @@ export function addEventListeners(
     target.addListener ||
     target.on ||
     target.addEventListener;
-  _console.assertWithError(
+  logger.assertWithError(
     addEventListener,
     "no add listener function found for target",
   );
@@ -39,7 +39,7 @@ export function removeEventListeners(
     target.removeEventListener ||
     target.removeListener ||
     target.removeEventListener;
-  _console.assertWithError(
+  logger.assertWithError(
     removeEventListener,
     "no remove listener function found for target",
   );

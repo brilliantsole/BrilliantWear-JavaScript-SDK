@@ -1,10 +1,11 @@
 import * as BW from "brilliantwear";
+import { throttle, wait } from "../utils/helpers.js";
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
 /** @typedef {import("../utils/three/three.module.min").Quaternion} TQuaternion */
 /** @typedef {import("../utils/three/three.module.min").Euler} TEuler */
 
-BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
+BW.LogManager.setPrintLevels("DisplayBitmapUtils", { log: true });
 
 // DEVICE
 const device = new BW.Device();
@@ -78,7 +79,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -332,7 +333,7 @@ async function captureEntityRotations(
   }
   if (!skipPicture) {
     await waitForFrame();
-    await BW.wait(waitTime);
+    await wait(waitTime);
     const canvas = await captureModelSnapshot();
     captures.push({
       euler: modelEntity.object3D.rotation.clone(),
@@ -365,7 +366,7 @@ async function captureEntityRotations(
 
       // Wait for next frame so rotation is applied
       await waitForFrame();
-      await BW.wait(waitTime);
+      await wait(waitTime);
 
       if (!skipPicture) {
         // Take picture
@@ -387,7 +388,7 @@ async function captureEntityRotations(
   }
   if (!skipPicture) {
     await waitForFrame();
-    await BW.wait(waitTime);
+    await wait(waitTime);
     const canvas = await captureModelSnapshot();
     captures.push({
       euler: modelEntity.object3D.rotation.clone(),
@@ -437,22 +438,21 @@ const generateSpriteSheet = async (numberOfSteps, waitTime) => {
     const height = canvas.height * scalar;
     const width = canvas.width * scalar;
 
-    const resizedCanvas = BW.resizeImage(canvas, width, height);
+    const resizedCanvas = BW.resizeImage(canvas, { width, height });
 
-    const { sprite, blob } = await BW.canvasToSprite(
-      resizedCanvas,
-      i,
-      skipVoidColor
+    const { sprite, blob } = await BW.canvasToSprite(resizedCanvas, {
+      spriteSheet,
+      spriteName: i,
+      numberOfColors: skipVoidColor
         ? Math.min(
             BW.pixelDepthToNumberOfColors(pixelDepth),
             displayCanvas.numberOfColors - 1,
           )
         : BW.pixelDepthToNumberOfColors(pixelDepth),
-      createSinglePalette ? "palette" : i,
-      !createSinglePalette,
-      spriteSheet,
-      skipVoidColor ? 1 : 0,
-    );
+      paletteName: createSinglePalette ? "palette" : i,
+      overridePalette: !createSinglePalette,
+      paletteOffset: skipVoidColor ? 1 : 0,
+    });
     //console.log(sprite, blob);
 
     const previewHeight = canvas.height * previewScalar;
@@ -982,24 +982,26 @@ const draw = async () => {
       const canvas = await captureModelSnapshot(10, false);
       const width = canvas.width * (drawInputHeight / canvas.height);
 
-      const resizedCanvas = BW.resizeImage(canvas, width, drawInputHeight);
+      const resizedCanvas = BW.resizeImage(canvas, {
+        width,
+        height: drawInputHeight,
+      });
       const maxFileLength = displayCanvas.device?.isConnected
         ? displayCanvas.device.maxFileLength
         : defaultMaxFileLength;
 
-      spriteSheet = await BW.canvasToSpriteSheet(
-        resizedCanvas,
-        "model",
-        "model",
-        skipVoidColor
+      spriteSheet = await BW.canvasToSpriteSheet(resizedCanvas, {
+        name: "model",
+        spriteName: "model",
+        numberOfColors: skipVoidColor
           ? Math.min(
               BW.pixelDepthToNumberOfColors(pixelDepth),
               displayCanvas.numberOfColors - 1,
             )
           : BW.pixelDepthToNumberOfColors(pixelDepth),
-        "palette",
+        paletteName: "palette",
         maxFileLength,
-      );
+      });
       checkSpriteSheetSize();
       displayCanvas.drawSpriteFromSpriteSheet(
         drawX,
@@ -1146,7 +1148,7 @@ const updateSensorConfig = () => {
   if (rotationDevice.isConnected) {
     let sensorRate = rotationEnabled ? 20 : 0;
     rotationDevice.setSensorConfiguration({
-      gameRotation: sensorRate,
+      orientation: sensorRate,
       linearAcceleration: sensorRate,
     });
   }
@@ -1171,12 +1173,12 @@ const updateQuaternion = (quaternion, applyOffset = false) => {
     window.interpolationSmoothing,
   );
 };
-rotationDevice.addEventListener("gameRotation", (event) => {
-  let gameRotation = event.message.gameRotation;
+rotationDevice.addEventListener("orientation", (event) => {
+  let gameRotation = event.message.orientation.quaternion;
   updateQuaternion(gameRotation, true);
 });
-rotationDevice.addEventListener("rotation", (event) => {
-  const rotation = event.message.rotation;
+rotationDevice.addEventListener("earthOrientation", (event) => {
+  const rotation = event.message.earthOrientation.quaternion;
   updateQuaternion(rotation, true);
 });
 

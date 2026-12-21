@@ -1,8 +1,8 @@
 import type { BluetoothAdapter, BluetoothAdapterService } from "./BluetoothAdapter.ts";
 import { manufacturerDataToDataView } from "./BluetoothAdapter.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("nativescriptAdapter", { log: false });
+const logger = createLogger("nativescriptAdapter", { log: false });
 
 // An adapter for @nativescript-community/ble. It takes the app's Bluetooth object (the app installs the plugin, so the
 // SDK doesn't depend on it, and the app picks its version), and only calls it: see BluetoothAdapter.
@@ -109,7 +109,7 @@ export function nativescriptAdapter(bluetooth: NativeScriptBluetooth): Bluetooth
             });
           },
         })
-        .catch((error) => _console.error("scanning stopped", error));
+        .catch((error) => logger.error("scanning stopped", error));
     },
     stopScan: () => bluetooth.stopScanning(),
     connect: async (deviceId, onDisconnect) => {

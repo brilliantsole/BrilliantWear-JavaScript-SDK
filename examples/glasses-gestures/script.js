@@ -97,7 +97,7 @@ sensorTypes.forEach((sensorType) => {
     let data = [];
     switch (event.message.sensorType) {
       case "pressure":
-        data = event.message.pressure.sensors.map((sensor) => sensor.rawValue);
+        data = event.message.pressure.sensors.map((sensor) => sensor.load);
         break;
       case "acceleration":
         {
@@ -134,7 +134,7 @@ device.addEventListener("connected", () => {
 });
 
 const sensorScalars = {
-  pressure: 1 / (2 ** 16 - 1),
+  pressure: 1, // (each sensor's load is 0 to 1, like the device gives a model)
   acceleration: 1 / 4,
   linearAcceleration: 1 / 4,
   gyroscope: 1 / 720,

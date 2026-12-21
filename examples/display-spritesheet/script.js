@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -72,7 +73,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -121,7 +122,7 @@ const displayColorOpacityTemplate = document.getElementById(
 const displayColorOpacitiesContainer = document.getElementById(
   "displayColorOpacities",
 );
-const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
+const setDisplayColorOpacity = throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
     displayCanvas.setColorOpacity(colorIndex, opacity, true);
@@ -171,7 +172,7 @@ const displayOpacityContainer = document.getElementById("displayOpacity");
 const displayOpacitySpan = displayOpacityContainer.querySelector("span");
 const displayOpacityInput = displayOpacityContainer.querySelector("input");
 
-const setDisplayOpacity = BW.ThrottleUtils.throttle(
+const setDisplayOpacity = throttle(
   (opacity) => {
     console.log({ opacity });
     displayCanvas.setOpacity(opacity, true);
@@ -201,7 +202,7 @@ const spriteColorIndexTemplate = document.getElementById(
 );
 const spriteColorIndicesContainer =
   document.getElementById("spriteColorIndices");
-const setSpriteColorIndex = BW.ThrottleUtils.throttle(
+const setSpriteColorIndex = throttle(
   (spriteColorIndex, colorIndex) => {
     //console.log({ spriteColorIndex, colorIndex });
     displayCanvas.selectSpriteColor(spriteColorIndex, colorIndex, true);
@@ -733,7 +734,7 @@ let draw = async () => {
     drawSprite();
   }
 };
-draw = BW.ThrottleUtils.throttle(draw, 100, true);
+draw = throttle(draw, 100, true);
 
 let xSpacing = 0;
 let ySpacing = 0;
@@ -3991,17 +3992,13 @@ loadFontInput.addEventListener("input", async () => {
   if (!file) return;
   const arrayBuffer = await file.arrayBuffer();
   const font = await BW.parseFont(arrayBuffer);
-  const fontSpriteSheet = await BW.fontToSpriteSheet(
-    font,
+  const fontSpriteSheet = await BW.fontToSpriteSheet(font, {
     fontSize,
-    undefined,
-    {
-      render: fontUsePath ? "vector" : "bitmap",
-      characterSet: "ascii",
-      style: fontUseStroke ? "stroke" : "fill",
-      lineWidth: fontStrokeWidth,
-    },
-  );
+    render: fontUsePath ? "vector" : "bitmap",
+    characterSet: "ascii",
+    style: fontUseStroke ? "stroke" : "fill",
+    lineWidth: fontStrokeWidth,
+  });
   setSpriteSheetName(fontSpriteSheet.name);
   // the sheet's line height: lines touch without their sprites overlapping
   setSpritesLineHeight(fontSpriteSheet.metrics.lineHeight);

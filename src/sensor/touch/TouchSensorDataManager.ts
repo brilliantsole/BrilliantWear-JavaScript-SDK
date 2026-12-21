@@ -1,5 +1,5 @@
 import autoBind from "auto-bind";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import Device from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 
@@ -41,7 +41,7 @@ export type TouchSensorEventDispatcher = EventDispatcher<
   TouchSensorEventMessages
 >;
 
-const _console = createConsole("TouchSensorDataManager", { log: false });
+const logger = createLogger("TouchSensorDataManager", { log: false });
 
 class TouchSensorDataManager {
   constructor() {
@@ -56,7 +56,7 @@ class TouchSensorDataManager {
     if (this.#eventDispatcher == eventDispatcher) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       !this.#eventDispatcher,
       "eventDispatcher already defined",
     );
@@ -74,12 +74,12 @@ class TouchSensorDataManager {
       const value = dataView.getUint8(offset++);
       const isDown = value > 0;
       const touch: Touch = { index, isDown, value };
-      _console.log("touch", touch);
+      logger.log("touch", touch);
       touches.push(touch);
     }
 
     touches.forEach((touch) => {
-      _console.assertRangeWithError(
+      logger.assertRangeWithError(
         "touch.index",
         touch.index,
         0,
@@ -110,7 +110,7 @@ class TouchSensorDataManager {
   }
   set numberOfTouches(newNumberOfTouches) {
     this.#numberOfTouches = newNumberOfTouches;
-    _console.log({ numberOfTouches: this.numberOfTouches });
+    logger.log({ numberOfTouches: this.numberOfTouches });
     this.#touches = Array.from(
       { length: this.numberOfTouches },
       (_, index) => ({
@@ -130,7 +130,7 @@ class TouchSensorDataManager {
   }
 
   clear() {
-    _console.log("clear");
+    logger.log("clear");
   }
 }
 

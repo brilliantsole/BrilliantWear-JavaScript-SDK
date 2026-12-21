@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { textDecoder } from "../../utils/Text.ts";
 import {
   DisplayContextCommand,
@@ -15,22 +15,18 @@ async function loadSvgPathData() {
 }
 import { DisplayBezierCurve } from "./DisplayManager.ts";
 import { pointInPolygon, Vector2 } from "../../utils/MathUtils.ts";
-import {
-  contourArea,
-  DisplaySprite,
-  DisplaySpriteSheet,
-} from "./DisplaySpriteSheetUtils.ts";
-import { simplifyCurves, simplifyPoints } from "./PathUtils.ts";
+import { DisplaySprite, DisplaySpriteSheet } from "./DisplaySpriteSheet.ts";
+import { contourArea, simplifyCurves, simplifyPoints } from "./PathUtils.ts";
 import {
   displayCurveToleranceSquared,
   maxNumberOfDisplayPolygonPoints,
   maxNumberOfDisplaySegmentsPoints,
 } from "./DisplayUtils.ts";
-import { quantizeRgba, RGB, DitherMode } from "../../utils/ColorQuantization.ts";
+import { quantizeRgba, RGB, DitherMode } from "./ColorQuantization.ts";
 import { DefaultDisplayContextState } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 
-const _console = createConsole("SvgUtils", { log: false });
+const logger = createLogger("SvgUtils", { log: false });
 
 /*
  * SVG -> display commands, in 4 stages:
@@ -134,7 +130,7 @@ function parseTransform(transformString: string | undefined): Transform {
         m = { ...identity, b: Math.tan(((args[0] ?? 0) * Math.PI) / 180) };
         break;
       default:
-        _console.warn(`unknown transform "${name}"`);
+        logger.warn(`unknown transform "${name}"`);
         break;
     }
     matrix = multiply(matrix, m);
@@ -473,7 +469,7 @@ function parseCss(css: string, rules: CssRule[] = []) {
     for (const selectorString of prelude.split(",")) {
       const selector = parseComplexSelector(selectorString);
       if (!selector) {
-        _console.log(`unsupported css selector "${selectorString.trim()}"`);
+        logger.log(`unsupported css selector "${selectorString.trim()}"`);
         continue;
       }
       rules.push({ selector, specificity: getSpecificity(selector), order: rules.length, declarations, important });
@@ -675,7 +671,7 @@ function resolvePaint(
       } else if (paint.fallback) {
         return resolvePaint(paint.fallback, style, paintOpacity, document);
       } else {
-        _console.warn(`unsupported paint url(#${paint.id})`);
+        logger.warn(`unsupported paint url(#${paint.id})`);
         return undefined;
       }
       break;
@@ -881,7 +877,7 @@ function pathDataToContours(d: string): Contour[] {
   try {
     pathData = new SVGPathData(d).toAbs().normalizeHVZ(false).normalizeST().aToC().sanitize();
   } catch (error) {
-    _console.warn("invalid path data", d, error);
+    logger.warn("invalid path data", d, error);
     return [];
   }
   const contours: Contour[] = [];
@@ -936,7 +932,7 @@ function pathDataToContours(d: string): Contour[] {
         cursor = { ...subpathStart };
         break;
       default:
-        _console.warn("uncaught path command", command);
+        logger.warn("uncaught path command", command);
         break;
     }
   }
@@ -1138,7 +1134,7 @@ function svgJsonToShapes(svgJson: INode, rootTransform: Transform): Shape[] {
         const href = (node.attributes.href ?? node.attributes["xlink:href"])?.trim();
         const target = href?.startsWith("#") ? idMap.get(href.slice(1)) : undefined;
         if (!target || useDepth >= maxUseDepth) {
-          if (!target) _console.warn(`<use> target "${href}" not found`);
+          if (!target) logger.warn(`<use> target "${href}" not found`);
           return;
         }
         // drawn like a <g> at (x, y) holding the target, which inherits the <use>'s style
@@ -1171,7 +1167,7 @@ function svgJsonToShapes(svgJson: INode, rootTransform: Transform): Shape[] {
       case "switch":
         break;
       default:
-        _console.log(`unsupported element <${node.name}>`);
+        logger.log(`unsupported element <${node.name}>`);
         break;
     }
 
@@ -1862,15 +1858,6 @@ async function loadSvg(pathOrUrl: string): Promise<string> {
   return response.text();
 }
 
-const warnedDeprecatedSignatures = new Set<string>();
-function warnDeprecatedSignature(name: string, example: string) {
-  if (warnedDeprecatedSignatures.has(name)) return;
-  warnedDeprecatedSignatures.add(name);
-  _console.warn(`${name}(...) with positional arguments is deprecated: use ${example}`);
-}
-const isOptionsObject = (value: unknown): value is object =>
-  typeof value == "object" && value != null && !Array.isArray(value);
-
 /** the SVG's size in px (its own, scaled to options.width/height), and the scale */
 function getSvgSize(svgJson: INode, options: ParseSvgOptions) {
   const viewport = getSvgJsonViewport(svgJson);
@@ -1904,9 +1891,9 @@ async function _svgToDisplayContextCommands(
   await loadSvgPathData();
   svgString = await getSvgString(svgString);
 
-  _console.assertWithError(numberOfColors > 1, "numberOfColors must be greater than 1");
+  logger.assertWithError(numberOfColors > 1, "numberOfColors must be greater than 1");
   options = { ...defaultParseSvgOptions, ...options };
-  _console.log("options", options);
+  logger.log("options", options);
 
   const svgJson = parseSync(svgString);
 
@@ -1916,7 +1903,7 @@ async function _svgToDisplayContextCommands(
   // SHAPES, in px
   const rootTransform = multiply({ ...identity, a: scaleX, d: scaleY }, getSvgTransformToPixels(svgJson));
   let shapes = svgJsonToShapes(svgJson, rootTransform);
-  _console.log("shapes", shapes);
+  logger.log("shapes", shapes);
 
   // TEXT: each <text> as the browser renders it (its own fonts, transforms and anchoring), as a bitmap
   if (options.includeText !== false && canRasterizeSvg() && shapes.some((shape) => shape.type == "text")) {
@@ -1971,7 +1958,7 @@ async function _svgToDisplayContextCommands(
       { type: "setHorizontalAlignment", horizontalAlignment: alignment },
       { type: "setVerticalAlignment", verticalAlignment: alignment },
     );
-  _console.log("palette", palette);
+  logger.log("palette", palette);
 
   // COMMANDS
   let displayCommands: DisplayContextCommand[] = [];
@@ -2150,7 +2137,7 @@ async function _svgToDisplayContextCommands(
               region.holes.every((hole) => fitsExactly(loopToCurves(hole.loop)));
             if (!canPaintHoles && drawClosed(cut)) continue;
             // the outline, then its holes in the background color
-            _console.log("painting a path's holes in the background color");
+            logger.log("painting a path's holes in the background color");
             if (!drawClosed(loopToCurves(region.outline))) {
               approximations.add("simplified");
               push({ type: "drawPolygon", points: limitPolygonPoints(region.outlinePolygon, Infinity)! });
@@ -2223,8 +2210,8 @@ async function _svgToDisplayContextCommands(
 
   displayCommands = trimContextCommands(displayCommands);
 
-  _console.log("displayCommands", displayCommands);
-  _console.log("colors", palette.colors);
+  logger.log("displayCommands", displayCommands);
+  logger.log("colors", palette.colors);
   return { commands: displayCommands, colors: palette.colors, width, height, approximations };
 }
 
@@ -2339,7 +2326,7 @@ async function renderSvgText(
     const svgText = renderer.getSvgText(shape.node);
     rgba = await rasterizeSvg(prepareSvgForImage(svgText, renderer.viewport.width, renderer.viewport.height), width, height);
   } catch (error) {
-    _console.warn("couldn't render text", shape.text, error);
+    logger.warn("couldn't render text", shape.text, error);
     return undefined;
   }
   let [minX, minY, maxX, maxY] = [Infinity, Infinity, -1, -1];
@@ -2609,7 +2596,7 @@ async function convertSvg(
     const vectorLength = getCommandsLength(vector!.commands, options.displayManager);
     const bitmapLength = parts.reduce((sum, part) => sum + getCommandsLength(part.commands, options.displayManager), 0);
     const useBitmap = vector!.approximations.size > 0 || bitmapLength < vectorLength;
-    _console.log("render auto", { vectorLength, bitmapLength, approximations: [...vector!.approximations], useBitmap });
+    logger.log("render auto", { vectorLength, bitmapLength, approximations: [...vector!.approximations], useBitmap });
     if (!useBitmap) return vectorResult();
   }
   return { parts, colors: bitmap.colors, render: "bitmap" as const };
@@ -2628,7 +2615,7 @@ async function addSvgSprites(
   renderOptions: SvgRenderOptions & { maxFileLength?: number } = {},
 ) {
   options = { ...defaultParseSvgOptions, ...options };
-  _console.log("options", options, { overridePalette, renderOptions });
+  logger.log("options", options, { overridePalette, renderOptions });
 
   let palette = spriteSheet.palettes?.find((palette) => palette.name == paletteName);
   if (!palette) {
@@ -2642,7 +2629,7 @@ async function addSvgSprites(
     spriteSheet.palettes = spriteSheet.palettes || [];
     spriteSheet.palettes.push(palette);
   }
-  _console.log("palette", palette);
+  logger.log("palette", palette);
 
   const { parts, colors } = await convertSvg(
     svgString,
@@ -2653,7 +2640,7 @@ async function addSvgSprites(
     renderOptions,
   );
   if (overridePalette) {
-    _console.log("overriding palette", colors);
+    logger.log("overriding palette", colors);
     colors.forEach((color, index) => {
       palette.colors[index + paletteOffset] = color;
     });
@@ -2670,7 +2657,7 @@ async function addSvgSprites(
     if (spriteIndex == -1) {
       spriteSheet.sprites.push(sprite);
     } else {
-      _console.log(`overwriting spriteIndex ${spriteIndex}`);
+      logger.log(`overwriting spriteIndex ${spriteIndex}`);
       spriteSheet.sprites[spriteIndex] = sprite;
     }
   }
@@ -2721,80 +2708,37 @@ async function _svgToSpriteSheet(
   return spriteSheet;
 }
 
-// PUBLIC API: an options object, or (deprecated) the original positional arguments
+// PUBLIC API: each function takes an options object
 
 /**
  * An SVG as display commands (eg a sprite's), with the colors they use (index 0 is the background)
  * @example const { commands, colors, width, height } = await svgToDisplayContextCommands(svg, { numberOfColors: 4, height: 100 });
  */
-export async function svgToDisplayContextCommands(
-  svg: string | SVGSVGElement,
-  options: SvgToDisplayContextCommandsOptions,
-): ReturnType<typeof _svgToDisplayContextCommands>;
-/** @deprecated use svgToDisplayContextCommands(svg, { numberOfColors, paletteOffset, colors, ...options }) */
-export async function svgToDisplayContextCommands(
-  svg: string | SVGSVGElement,
-  numberOfColors: number,
-  paletteOffset: number,
-  colors?: string[],
-  options?: ParseSvgOptions,
-): ReturnType<typeof _svgToDisplayContextCommands>;
-export async function svgToDisplayContextCommands(svg: string | SVGSVGElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { numberOfColors, paletteOffset = 0, colors, ...options } = args[0] as SvgToDisplayContextCommandsOptions;
-    return _svgToDisplayContextCommands(svg, numberOfColors, paletteOffset, colors, options);
-  }
-  warnDeprecatedSignature(
-    "svgToDisplayContextCommands",
-    "svgToDisplayContextCommands(svg, { numberOfColors, paletteOffset, colors })",
-  );
-  const [numberOfColors, paletteOffset, colors, options] = args;
-  return _svgToDisplayContextCommands(svg, numberOfColors, paletteOffset, colors, options);
+export async function svgToDisplayContextCommands(svg: string | SVGSVGElement, options: SvgToDisplayContextCommandsOptions) {
+  const { numberOfColors, paletteOffset = 0, colors, ...otherOptions } = options;
+  return _svgToDisplayContextCommands(svg, numberOfColors, paletteOffset, colors, otherOptions);
 }
 
 /**
  * Adds an SVG to a sprite sheet as a sprite (its colors in the sheet's palette, unless overridePalette is false)
  * @example await svgToSprite(svg, { spriteSheet, spriteName: "icon", numberOfColors: 4, height: 50 });
  */
-export async function svgToSprite(
-  svg: string | SVGSVGElement,
-  options: SvgToSpriteOptions,
-): ReturnType<typeof _svgToSprite>;
-/** @deprecated use svgToSprite(svg, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette }) */
-export async function svgToSprite(
-  svg: string | SVGSVGElement,
-  spriteName: string,
-  numberOfColors: number,
-  paletteName: string,
-  overridePalette: boolean,
-  spriteSheet: DisplaySpriteSheet,
-  paletteOffset?: number,
-  options?: ParseSvgOptions,
-): ReturnType<typeof _svgToSprite>;
-export async function svgToSprite(svg: string | SVGSVGElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      spriteSheet,
-      spriteName,
-      numberOfColors,
-      paletteName = spriteSheet.name,
-      overridePalette = true,
-      paletteOffset = 0,
-      render,
-      dither,
-      ...options
-    } = args[0] as SvgToSpriteOptions;
-    return _svgToSprite(svg, spriteName, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, options, {
-      render,
-      dither,
-    });
-  }
-  warnDeprecatedSignature(
-    "svgToSprite",
-    "svgToSprite(svg, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette })",
-  );
-  const [spriteName, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, options] = args;
-  return _svgToSprite(svg, spriteName, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, options);
+export async function svgToSprite(svg: string | SVGSVGElement, options: SvgToSpriteOptions) {
+  const {
+    spriteSheet,
+    spriteName,
+    numberOfColors,
+    paletteName = spriteSheet.name,
+    overridePalette = true,
+    paletteOffset = 0,
+    render,
+    dither,
+    ...otherOptions
+  } = options;
+  return _svgToSprite(svg, spriteName, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, otherOptions, {
+    render,
+    dither,
+  });
 }
 
 /**
@@ -2803,44 +2747,23 @@ export async function svgToSprite(svg: string | SVGSVGElement, ...args: any[]) {
  * @example // white on the display's black, whatever the SVG's colors
  * const spriteSheet = await svgToSpriteSheet(svg, { name: "music", numberOfColors: 2, colors: ["black", "white"] });
  */
-export async function svgToSpriteSheet(
-  svg: string | SVGSVGElement,
-  options: SvgToSpriteSheetOptions,
-): ReturnType<typeof _svgToSpriteSheet>;
-/** @deprecated use svgToSpriteSheet(svg, { name, spriteName, numberOfColors, paletteName, ...options }) */
-export async function svgToSpriteSheet(
-  svg: string | SVGSVGElement,
-  spriteSheetName: string,
-  spriteName: string,
-  numberOfColors: number,
-  paletteName: string,
-  options?: ParseSvgOptions,
-): ReturnType<typeof _svgToSpriteSheet>;
-export async function svgToSpriteSheet(svg: string | SVGSVGElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      name,
-      spriteName = "svg",
-      numberOfColors,
-      paletteName = name,
-      colors,
-      render,
-      dither,
-      maxFileLength,
-      ...options
-    } = args[0] as SvgToSpriteSheetOptions;
-    return _svgToSpriteSheet(svg, name, spriteName, numberOfColors, paletteName, options, colors, {
-      render,
-      dither,
-      maxFileLength,
-    });
-  }
-  warnDeprecatedSignature(
-    "svgToSpriteSheet",
-    "svgToSpriteSheet(svg, { name, spriteName, numberOfColors, paletteName })",
-  );
-  const [spriteSheetName, spriteName, numberOfColors, paletteName, options] = args;
-  return _svgToSpriteSheet(svg, spriteSheetName, spriteName, numberOfColors, paletteName, options);
+export async function svgToSpriteSheet(svg: string | SVGSVGElement, options: SvgToSpriteSheetOptions) {
+  const {
+    name,
+    spriteName = "svg",
+    numberOfColors,
+    paletteName = name,
+    colors,
+    render,
+    dither,
+    maxFileLength,
+    ...otherOptions
+  } = options;
+  return _svgToSpriteSheet(svg, name, spriteName, numberOfColors, paletteName, otherOptions, colors, {
+    render,
+    dither,
+    maxFileLength,
+  });
 }
 
 export function getSvgStringFromDataUrl(string: string) {

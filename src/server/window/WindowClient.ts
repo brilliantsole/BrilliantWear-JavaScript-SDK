@@ -1,18 +1,13 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { addEventListeners } from "../../utils/EventUtils.ts";
 import BaseClient, { ClientEventMap } from "../BaseClient.ts";
-import {
-  createServerMessage,
-  ServerMessageOrMessageType,
-} from "../ServerUtils.ts";
-
 import {
   default as WindowManagerClient,
   WindowManagerClientEventMap,
 } from "../../window/WindowManagerClient.ts";
 import { Singleton } from "../../utils/TypeScriptUtils.ts";
 
-const _console = createConsole("WindowClient", { log: false });
+const logger = createLogger("WindowClient", { log: false });
 
 @Singleton
 class WindowClient extends BaseClient {
@@ -49,12 +44,13 @@ class WindowClient extends BaseClient {
   } = {
     connectionStatus: this.#onWindowManagerClientConnectionStatus.bind(this),
     serverMessage: this.#onWindowManagerClientServerMessage.bind(this),
+    sharedDevicesMessage: (event) => this._onSharedDevicesMessage(event.message.dataView),
   };
   #onWindowManagerClientConnectionStatus(
     event: WindowManagerClientEventMap["connectionStatus"],
   ) {
     const { connectionStatus } = event.message;
-    _console.log("onWindowManagerClientConnectionStatus", { connectionStatus });
+    logger.log("onWindowManagerClientConnectionStatus", { connectionStatus });
     switch (connectionStatus) {
       case "connected":
         this._sendRequiredMessages();
@@ -64,7 +60,7 @@ class WindowClient extends BaseClient {
   #onWindowManagerClientServerMessage(
     event: WindowManagerClientEventMap["serverMessage"],
   ) {
-    _console.log("onWindowManagerClientServerMessage", event.message.dataView);
+    logger.log("onWindowManagerClientServerMessage", event.message.dataView);
     this.parseMessage(event.message.dataView);
   }
 
@@ -92,13 +88,9 @@ class WindowClient extends BaseClient {
     throw new Error("WindowClient connection is automatic");
   }
 
-  // MESSAGING
-  sendToServer(...messages: ServerMessageOrMessageType[]) {
-    _console.log("sendToServer", messages);
-    WindowManagerClient.sendMessage({
-      type: "serverMessage",
-      data: createServerMessage(...messages),
-    });
+  // TRANSPORT
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer) {
+    WindowManagerClient.send(arrayBuffer);
   }
 }
 

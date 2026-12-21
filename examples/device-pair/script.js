@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 // GET DEVICES
 
@@ -55,13 +55,6 @@ function onAvailableDevices(availableDevices) {
     });
   }
 }
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
-}
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const { availableDevices } = event.message;
@@ -77,7 +70,7 @@ devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 // PRESSURE
@@ -94,8 +87,12 @@ togglePressureButton.addEventListener("click", () => {
   togglePressureButton.innerText = isPressureDataEnabled
     ? "disable pressure"
     : "enable pressure";
+  // (the pair's pressure comes from each side's total and center; contact clears a lifted foot's center right away)
+  const sensorRate = isPressureDataEnabled ? 20 : 0;
   devicePair.setSensorConfiguration({
-    pressure: isPressureDataEnabled ? 20 : 0,
+    pressureTotal: sensorRate,
+    pressureCenter: sensorRate,
+    pressureContact: sensorRate,
   });
 });
 
@@ -135,10 +132,10 @@ devicePair.addEventListener("isConnected", () => {
 toggleGameRotationButton.addEventListener("click", () => {
   isGameRotationDataEnabled = !isGameRotationDataEnabled;
   toggleGameRotationButton.innerText = isGameRotationDataEnabled
-    ? "disable gameRotation"
-    : "enable gameRotation";
+    ? "disable orientation"
+    : "enable orientation";
   devicePair.setSensorConfiguration({
-    gameRotation: isGameRotationDataEnabled ? 20 : 0,
+    orientation: isGameRotationDataEnabled ? 20 : 0,
   });
 });
 
@@ -203,24 +200,26 @@ devicePair.sides.forEach((side) => {
 
   /** @type {HTMLPreElement} */
   const pressurePre = deviceContainer.querySelector(".pressure");
-  devicePair.addEventListener("devicePressure", (event) => {
-    const { device } = event.message;
-    if (device.side != side) {
-      return;
+  // (this side's latest total, center - only while it's down - and contact)
+  const sidePressure = {};
+  const renderSidePressure = () => {
+    pressurePre.textContent = JSON.stringify(sidePressure, (key, value) => value?.toFixed?.(3) || value, 2);
+  };
+  devicePair.addEventListener(`${side}PressureTotal`, (event) => {
+    sidePressure.total = event.message.pressureTotal;
+    sidePressure.autoRangedTotal = event.message.autoRangedTotal;
+    renderSidePressure();
+  });
+  devicePair.addEventListener(`${side}PressureCenter`, (event) => {
+    sidePressure.center = event.message.pressureCenter.normalizedPosition;
+    renderSidePressure();
+  });
+  devicePair.addEventListener(`${side}PressureContact`, (event) => {
+    sidePressure.isDown = event.message.pressureContact.isDown;
+    if (!sidePressure.isDown) {
+      delete sidePressure.center;
     }
-
-    const { pressure } = event.message;
-
-    pressurePre.textContent = JSON.stringify(
-      {
-        center: pressure.center,
-        scaledSum: pressure.scaledSum,
-        normalizedCenter: pressure.normalizedCenter,
-        normalizedSum: pressure.normalizedSum,
-      },
-      (key, value) => value?.toFixed?.(3) || value,
-      2,
-    );
+    renderSidePressure();
   });
 });
 
@@ -235,10 +234,10 @@ devicePair.addEventListener("pressure", (event) => {
 
   devicePairPressurePre.textContent = JSON.stringify(
     {
-      center: pressure.center,
-      scaledSum: pressure.scaledSum,
+      total: pressure.total,
+      autoRangedTotal: pressure.autoRangedTotal,
       normalizedCenter: pressure.normalizedCenter,
-      normalizedSum: pressure.normalizedSum,
+      autoRangedCenter: pressure.autoRangedCenter,
     },
     (key, value) => value?.toFixed?.(3) || value,
     2,

@@ -1,9 +1,5 @@
-import EventDispatcher, {
-  EventDispatcherTypes,
-  WildcardEventType,
-  wildcardEventType,
-} from "../utils/EventDispatcher.ts";
-import { createConsole } from "../utils/Console.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes, WildcardEventType, wildcardEventType } from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
 import {
   AddPrefixToInterfaceKeys,
@@ -12,7 +8,8 @@ import {
   KeyOf,
   Singleton,
 } from "../utils/TypeScriptUtils.ts";
-import BaseServer, { ServerEventType, ServerEventTypes } from "./BaseServer.ts";
+import type BaseServer from "./BaseServer.ts";
+import { ServerEventTypes, type ServerEventType } from "./ServerUtils.ts";
 import {
   BoundServerEventListeners,
   Server,
@@ -26,11 +23,10 @@ import GuardManager from "../utils/GuardManager.ts";
 import { DeviceMessage, ServerMessage } from "./ServerUtils.ts";
 import Device from "../Device.ts";
 import { DisplayContextCommand } from "../actuator/display/DisplayContextCommand.ts";
-import { VibrationConfiguration } from "../actuator/vibration/VibrationManager.ts";
+import { Vibration } from "../actuator/vibration/VibrationManager.ts";
 import { ExtendedFileConfiguration } from "../FileTransferManager.ts";
-import { PubSubManager } from "../index.ts";
 
-const _console = createConsole("ServerManager", { log: false });
+const logger = createLogger("ServerManager", { log: false });
 
 interface BaseServerManagerServerEventMessage {
   server: Server;
@@ -104,12 +100,20 @@ export type BoundServerManagerEventListeners =
 
 export interface BaseServerClientGuardManagerArg {
   client: ServerClient;
+  /**
+   * the server message (eg { type: "startScan" }); undefined: the client at all (whether it may send or get anything) -
+   * so check it with `message?.type`, and allow when there's none unless the client should get nothing
+   */
   message?: ServerMessage;
   server: Server;
 }
 export interface BaseServerClientDeviceGuardManagerArg {
   device: Device;
   client: ServerClient;
+  /**
+   * the device message (eg { type: "cameraCommand", data }, or { type: "cameraData", data }); undefined: the device at
+   * all, for this client - so check it with `message?.type`
+   */
   message?: DeviceMessage;
   server: Server;
 }
@@ -135,10 +139,11 @@ export interface BaseServerClientDeviceDisplayContextCommandGuardManagerArg {
   server: Server;
 }
 
-export interface BaseServerClientDeviceVibrationConfigurationGuardManagerArg {
+export interface BaseServerClientDeviceVibrationGuardManagerArg {
   device: Device;
   client: ServerClient;
-  vibrationConfiguration: VibrationConfiguration;
+  /** a vibration the client sent (with every step written out) */
+  vibration: Vibration;
   server: Server;
 }
 
@@ -150,17 +155,17 @@ export interface BaseServerClientDeviceFileGuardManagerArg {
 }
 
 @Singleton
-class ServerManager {
+class ServerManager extends Listenable<ServerManager, ServerManagerEventType, ServerManagerEventMessages> {
   static readonly shared: ServerManager;
 
   constructor() {
-    // @ts-expect-error
-    BaseServer.OnServer = this.#onServer.bind(this);
+    super(ServerManagerEventTypes);
   }
 
   #servers: Server[] = [];
   get servers() {
-    return this.#servers;
+    // (a copy: changing it doesn't change the SDK's list)
+    return this.#servers.slice();
   }
   getServerByClient(client: ServerClient) {
     const server = this.servers.find((server) =>
@@ -173,14 +178,15 @@ class ServerManager {
   #boundServerEventListeners: BoundServerEventListeners = {
     [wildcardEventType]: this.#onServerEvent.bind(this),
   };
-  #onServer(server: Server) {
-    _console.log("onServer", server);
+  /** (each server adds itself when it's created) */
+  private _onServer(server: Server) {
+    logger.log("onServer", server);
     addEventListeners(server, this.#boundServerEventListeners);
     if (!this.#servers.includes(server)) {
-      _console.log("server", server);
+      logger.log("server", server);
       this.#servers.push(server);
-      this.#dispatchEvent("server", { server });
-      this.#dispatchEvent("servers", {
+      this.dispatchEvent("server", { server });
+      this.dispatchEvent("servers", {
         servers: this.servers,
       });
     }
@@ -188,9 +194,9 @@ class ServerManager {
   #onServerEvent(serverEvent: ServerEventMap[WildcardEventType]) {
     const { type: serverEventType, target: server, message } = serverEvent;
 
-    _console.log("onServerEvent", serverEvent);
+    logger.log("onServerEvent", serverEvent);
 
-    this.#dispatchEvent(wildcardServerEventType, {
+    this.dispatchEvent(wildcardServerEventType, {
       ...message,
       server: server as Server,
       serverEventType,
@@ -199,7 +205,7 @@ class ServerManager {
     getServerManagerServerEventTypes(
       serverEventType as ServerEventType,
     ).forEach((eventType) => {
-      this.#dispatchEvent(eventType, {
+      this.dispatchEvent(eventType, {
         ...message,
         server: server as Server,
       });
@@ -207,84 +213,77 @@ class ServerManager {
   }
 
   // STATIC EVENTLISTENERS
-  #eventDispatcher: ServerManagerEventDispatcher = new EventDispatcher(
-    this as ServerManager,
-    ServerManagerEventTypes,
-  );
 
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  // removeAllEventListeners() {
-  //   this.#eventDispatcher.removeAllEventListeners();
-  // }
 
   // MESSAGING
+  /** sends server messages to every server's clients (each server wraps them for its own transport) */
   private broadcast(
     arrayBuffer: ArrayBuffer,
     clients?: ServerClient[],
     excludeClients?: ServerClient[],
-    isWrapped?: boolean,
   ) {
     if (arrayBuffer.byteLength == 0) {
       return;
     }
-    _console.log("broadcast", arrayBuffer, {
-      clients,
-      excludeClients,
-      isWrapped,
-    });
+    logger.log("broadcast", arrayBuffer, { clients, excludeClients });
     this.servers.forEach((server) => {
       // @ts-expect-error
-      server.broadcast(arrayBuffer, clients, excludeClients, isWrapped);
+      server.broadcast(arrayBuffer, clients, excludeClients);
     });
   }
 
   // GUARDS
+  // Each decides whether a message goes through (every guard added has to allow it): `add(guard, { signal })`, where a
+  // guard returns true to allow. They apply to every server on this page, and get the client, the server, and the
+  // device. The general ones (clientToServer, serverToClient, clientToDevice, deviceToClient) get each message; the
+  // others, a message's items one at a time (each sensor type's data, each sensor's rate, each vibration...), and
+  // refusing an item takes just it out. See "Guards" in the server protocol guide.
+
+  /** server messages from clients (eg "startScan", "connectToDevice", "connectViaBluetooth") */
   clientToServerGuardManager = new GuardManager<
     [BaseServerClientGuardManagerArg]
   >();
+  /** server messages to clients (eg "discoveredDevice") */
   serverToClientGuardManager = new GuardManager<
     [BaseServerClientGuardManagerArg]
   >();
+  /** device messages from clients to a device (eg "cameraCommand": taking pictures, "microphoneCommand", "setName") */
   clientToDeviceGuardManager = new GuardManager<
     [BaseServerClientDeviceGuardManagerArg]
   >();
+  /**
+   * device messages from a device to clients (eg "cameraData": pictures, whichever client asked for them,
+   * "microphoneData", "sensorData")
+   */
   deviceToClientGuardManager = new GuardManager<
     [BaseServerClientDeviceGuardManagerArg]
   >();
+  /** each sensor type's data to clients (after deviceToClientGuardManager lets a client have "sensorData") */
   deviceSensorDataToClientGuardManager = new GuardManager<
     [BaseServerClientDeviceSensorDataGuardManagerArg]
   >();
+  /** each sensor's rate a client sets (the refused ones are left out; with none left, the client gets the current ones) */
   clientSensorConfigurationToDeviceGuardManager = new GuardManager<
     [BaseServerClientDeviceSensorConfigurationGuardManagerArg]
   >();
+  /** each display command a client draws with */
   clientDisplayContextCommandToDeviceGuardManager = new GuardManager<
     [BaseServerClientDeviceDisplayContextCommandGuardManagerArg]
   >();
+  /** each display command the device draws (eg from this page's app) that clients get, to show the same display */
   deviceDisplayContextCommandToClientGuardManager = new GuardManager<
     [BaseServerClientDeviceDisplayContextCommandGuardManagerArg]
   >();
 
-  clientVibrationConfigurationToDeviceGuardManager = new GuardManager<
-    [BaseServerClientDeviceVibrationConfigurationGuardManagerArg]
+  /** each vibration a client sends */
+  clientVibrationToDeviceGuardManager = new GuardManager<
+    [BaseServerClientDeviceVibrationGuardManagerArg]
   >();
 
+  /** each of the device's files (eg sprite sheets) a client gets */
   deviceFileToClientGuardManager = new GuardManager<
     [BaseServerClientDeviceFileGuardManagerArg]
   >();
 }
 
 export default ServerManager.shared;
-
-// @ts-expect-error
-PubSubManager._init();

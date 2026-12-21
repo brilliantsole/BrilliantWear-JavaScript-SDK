@@ -1,7 +1,5 @@
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
-import { createConsole } from "../utils/Console.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { Timer } from "../utils/Timer.ts";
 import { ConnectionType } from "../connection/BaseConnectionManager.ts";
 import DiscoveredDevice, {
@@ -14,9 +12,10 @@ import { DeviceType, DeviceTypes } from "../InformationManager.ts";
 import { default as Device } from "../Device.ts";
 import { ConnectionManager } from "../connection/ConnectionManager.ts";
 
-const _console = createConsole("BaseScanner", { log: false });
+const logger = createLogger("BaseScanner", { log: false });
 
 export const ScannerEventTypes = [
+  "change",
   "isScanningAvailable",
   "isScanning",
   "discoveredDevice",
@@ -30,7 +29,17 @@ export const ScannerEventTypes = [
 ] as const;
 export type ScannerEventType = (typeof ScannerEventTypes)[number];
 
+/** the scanner's values that have an event of the same name: each also dispatches a "change" event */
+export const ScannerChangeKeys = [
+  "isScanningAvailable",
+  "isScanning",
+  "discoveredDevices",
+] as const;
+export type ScannerChangeKey = (typeof ScannerChangeKeys)[number];
+
 export interface ScannerEventMessages {
+  /** one of its values changed (see ScannerChangeKeys): read it as `scanner[key]` */
+  change: { key: ScannerChangeKey };
   discoveredDevice: { discoveredDevice: DiscoveredDevice };
   discoveredDeviceUpdate: {
     discoveredDevice: DiscoveredDevice;
@@ -60,9 +69,11 @@ export type ScannerEventDispatcher =
 export type BoundScannerEventListeners =
   ScannerEventDispatcherTypes["BoundEventListeners"];
 
-abstract class BaseScanner {
+abstract class BaseScanner extends Listenable<BaseScanner, ScannerEventType, ScannerEventMessages> {
   // SCANNER MANAGER
-  private static OnScanner: (scanner: BaseScanner) => void;
+  private static OnScanner?: (scanner: BaseScanner) => void;
+  /** scanners created before the ScannerManager (eg the platform's, as the SDK loads): it adds them when it's created */
+  private static EarlyScanners: BaseScanner[] = [];
 
   // IS SUPPORTED
   protected get baseConstructor() {
@@ -75,35 +86,26 @@ abstract class BaseScanner {
 
   // CONSTRUCTOR
   #assertIsSubclass() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.constructor != BaseScanner,
       `${this.constructor.name} must be subclassed`,
     );
   }
-  constructor() {
+  /** @param isListed whether the ScannerManager lists it (not NullScanner, a server's scanner when it has none) */
+  constructor(isListed = true) {
+    super(ScannerEventTypes, ScannerChangeKeys);
     this.#assertIsSubclass();
 
-    _console.log("BaseScanner", this);
+    logger.log("BaseScanner", this);
 
-    BaseScanner.OnScanner?.(this);
-  }
-
-  // EVENT DISPATCHER
-  #eventDispatcher: ScannerEventDispatcher = new EventDispatcher(
-    this as BaseScanner,
-    ScannerEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
+    if (!isListed) {
+      return;
+    }
+    if (BaseScanner.OnScanner) {
+      BaseScanner.OnScanner(this);
+    } else {
+      BaseScanner.EarlyScanners.push(this);
+    }
   }
 
   // AVAILABILITY
@@ -112,43 +114,43 @@ abstract class BaseScanner {
     return this.#isScanningAvailable;
   }
   protected set _isScanningAvailable(newIsScanningAvailable: boolean) {
-    _console.assertTypeWithError(newIsScanningAvailable, "boolean");
+    logger.assertTypeWithError(newIsScanningAvailable, "boolean");
     if (this.#isScanningAvailable == newIsScanningAvailable) {
       return;
     }
 
     this.#isScanningAvailable = newIsScanningAvailable;
-    _console.log("isScanningAvailable", this.isScanningAvailable);
+    logger.log("isScanningAvailable", this.isScanningAvailable);
 
-    this.#dispatchEvent("isScanningAvailable", {
+    this.dispatchEvent("isScanningAvailable", {
       isScanningAvailable: this.isScanningAvailable,
     });
     if (this.isScanningAvailable) {
-      this.#eventDispatcher.dispatchEvent("scanningAvailable", {});
+      this.eventDispatcher.dispatchEvent("scanningAvailable", {});
     } else {
-      this.#eventDispatcher.dispatchEvent("scanningNotAvailable", {});
+      this.eventDispatcher.dispatchEvent("scanningNotAvailable", {});
     }
   }
   #assertIsAvailable() {
-    _console.assertWithError(this.isScanningAvailable, "scanner not available");
+    logger.assertWithError(this.isScanningAvailable, "scanner not available");
   }
 
   // SCANNING
   #onExpiredDiscoveredDevice(bluetoothId: string) {
-    _console.log({ expiredBluetoothDeviceId: bluetoothId });
+    logger.log({ expiredBluetoothDeviceId: bluetoothId });
     const discoveredDevice = this.#discoveredDevices[bluetoothId];
     if (!discoveredDevice) {
-      _console.warn(`no discoveredDevice found with id "${bluetoothId}"`);
+      logger.warn(`no discoveredDevice found with id "${bluetoothId}"`);
       return;
     }
     if (discoveredDevice.isConnected) {
       return;
     }
-    _console.log({ expiredDiscoveredDevice: discoveredDevice });
+    logger.log({ expiredDiscoveredDevice: discoveredDevice });
     delete this.#discoveredDevices[bluetoothId];
     delete this.#discoveredDeviceTimestamps[bluetoothId];
     discoveredDevice._expire();
-    this.#dispatchEvent("expiredDiscoveredDevice", { discoveredDevice });
+    this.dispatchEvent("expiredDiscoveredDevice", { discoveredDevice });
   }
 
   #isScanning = false;
@@ -156,13 +158,13 @@ abstract class BaseScanner {
     return this.#isScanning;
   }
   protected set _isScanning(newIsScanning: boolean) {
-    _console.assertTypeWithError(newIsScanning, "boolean");
+    logger.assertTypeWithError(newIsScanning, "boolean");
     if (this.#isScanning == newIsScanning) {
       return;
     }
 
     this.#isScanning = newIsScanning;
-    _console.log("isScanning", this.isScanning);
+    logger.log("isScanning", this.isScanning);
 
     if (this.isScanning) {
       for (const bluetoothId in this.#discoveredDevices) {
@@ -173,39 +175,39 @@ abstract class BaseScanner {
     }
 
     if (this.isScanning) {
-      this.#eventDispatcher.dispatchEvent("scanning", {});
+      this.eventDispatcher.dispatchEvent("scanning", {});
     } else {
-      this.#eventDispatcher.dispatchEvent("notScanning", {});
+      this.eventDispatcher.dispatchEvent("notScanning", {});
     }
-    this.#dispatchEvent("isScanning", { isScanning: this.isScanning });
+    this.dispatchEvent("isScanning", { isScanning: this.isScanning });
   }
   #assertIsScanning() {
-    _console.assertWithError(this.isScanning, "not scanning");
+    logger.assertWithError(this.isScanning, "not scanning");
   }
   #assertIsNotScanning() {
-    _console.assertWithError(!this.isScanning, "already scanning");
+    logger.assertWithError(!this.isScanning, "already scanning");
   }
 
   startScan() {
     if (!this.isScanningAvailable) {
-      _console.warn("scanning is not available");
+      logger.warn("scanning is not available");
       return false;
     }
     if (this.isScanning) {
-      _console.log("already scanning");
+      logger.log("already scanning");
       return false;
     }
-    _console.log("startScan");
+    logger.log("startScan");
     return true;
     // this.#assertIsAvailable();
     // this.#assertIsNotScanning();
   }
   stopScan() {
     if (!this.isScanning) {
-      _console.log("already not scanning");
+      logger.log("already not scanning");
       return false;
     }
-    _console.log("stopScan");
+    logger.log("stopScan");
     return true;
     //this.#assertIsScanning();
   }
@@ -221,7 +223,8 @@ abstract class BaseScanner {
   // DISCOVERED DEVICES
   #discoveredDevices: DiscoveredDevicesMap = {};
   get discoveredDevices(): Readonly<DiscoveredDevicesMap> {
-    return this.#discoveredDevices;
+    // (a copy: changing it doesn't change the SDK's list)
+    return { ...this.#discoveredDevices };
   }
   get discoveredDevicesArray() {
     return Object.values(this.#discoveredDevices).sort((a, b) => {
@@ -232,7 +235,7 @@ abstract class BaseScanner {
     });
   }
   #assertValidDiscoveredDeviceId(discoveredDeviceId: string) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#discoveredDevices[discoveredDeviceId],
       `no discovered device with id "${discoveredDeviceId}"`,
     );
@@ -249,25 +252,25 @@ abstract class BaseScanner {
     let deviceType: DeviceType | undefined;
     let ipAddress: string | undefined;
 
-    _console.log("_parseAdvertisement", dataView);
+    logger.log("_parseAdvertisement", dataView);
     if (dataView.byteLength >= 3) {
       const deviceTypeEnum = dataView.getUint8(2);
       deviceType = DeviceTypes[deviceTypeEnum];
-      _console.log({ deviceType });
+      logger.log({ deviceType });
     }
     if (dataView.byteLength >= 3 + 4) {
       ipAddress = new Uint8Array(dataView.buffer.slice(3, 3 + 4)).join(".");
-      _console.log({ ipAddress });
+      logger.log({ ipAddress });
     }
     return { deviceType, ipAddress };
   }
   protected _onDiscoveredDevice(
     discoveredDeviceMetadata: DiscoveredDeviceMetadata,
   ) {
-    _console.log("_onDiscoveredDevice", discoveredDeviceMetadata);
+    logger.log("_onDiscoveredDevice", discoveredDeviceMetadata);
 
     if (discoveredDeviceMetadata.deviceType == undefined) {
-      _console.log("skipping device - no deviceType");
+      logger.log("skipping device - no deviceType");
       return;
     }
 
@@ -277,7 +280,7 @@ abstract class BaseScanner {
     if (discoveredDevice) {
       const keys = discoveredDevice.update(discoveredDeviceMetadata);
       if (keys.length > 0) {
-        this.#dispatchEvent("discoveredDeviceUpdate", {
+        this.dispatchEvent("discoveredDeviceUpdate", {
           discoveredDevice,
           keys,
         });
@@ -300,11 +303,11 @@ abstract class BaseScanner {
     }
 
     if (!exists) {
-      this.#dispatchEvent("discoveredDevice", {
+      this.dispatchEvent("discoveredDevice", {
         discoveredDevice,
       });
-      this.#dispatchEvent("discoveredDevices", {
-        discoveredDevices: this.#discoveredDevices,
+      this.dispatchEvent("discoveredDevices", {
+        discoveredDevices: { ...this.#discoveredDevices },
       });
     }
   }
@@ -336,7 +339,7 @@ abstract class BaseScanner {
         now - timestamp > this.#discoveredDeviceExpirationTimeout &&
         !discoveredDevice.isConnected
       ) {
-        _console.log("discovered device timeout");
+        logger.log("discovered device timeout");
         this.#onExpiredDiscoveredDevice(bluetoothId);
       }
     });
@@ -350,13 +353,13 @@ abstract class BaseScanner {
       return;
     }
 
-    _console.log("connecting to discoveredDevice...", bluetoothId);
+    logger.log("connecting to discoveredDevice...", bluetoothId);
     let device = DeviceManager.getAvailableDeviceByBluetoothId(
       bluetoothId,
       this.connectionType,
     );
     if (!device) {
-      _console.log("creating device for discoveredDevice...", bluetoothId);
+      logger.log("creating device for discoveredDevice...", bluetoothId);
       device = new Device();
 
       const discoveredDevice = this.discoveredDevices[bluetoothId];
@@ -364,13 +367,10 @@ abstract class BaseScanner {
       discoveredDevice._device = device;
     }
 
-    if (
-      !device.connectionManager ||
-      (connectionType == this.connectionType &&
-        device.connectionManager?.type != this.connectionType)
-    ) {
-      _console.log("creating connectionManager for device...", bluetoothId);
-      device.connectionManager = this._createConnectionManager(bluetoothId);
+    // (the device keeps a connection of this scanner's type, to switch back to)
+    if (!device._getConnectionManager(this.connectionType)) {
+      logger.log("creating connectionManager for device...", bluetoothId);
+      device._addConnectionManager(this._createConnectionManager(bluetoothId));
     }
 
     const { ipAddress } = this.discoveredDevices[bluetoothId];
@@ -398,6 +398,7 @@ abstract class BaseScanner {
     }
   }
 
+  /** @internal (for the SDK's own classes) */
   abstract _createConnectionManager(bluetoothId: string): ConnectionManager;
 
   // RESET
@@ -405,11 +406,11 @@ abstract class BaseScanner {
     return false;
   }
   reset() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.canReset,
       `${this.constructor.name} does not support reset`,
     );
-    _console.log("resetting...");
+    logger.log("resetting...");
   }
 }
 

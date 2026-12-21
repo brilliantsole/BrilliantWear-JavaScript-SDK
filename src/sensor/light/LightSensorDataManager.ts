@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
 export const LightSensorTypes = ["light"] as const;
 export type LightSensorType = (typeof LightSensorTypes)[number];
@@ -14,12 +14,12 @@ export interface LightSensorDataEventMessages {
   };
 }
 
-const _console = createConsole("LightSensorDataManager", { log: false });
+const logger = createLogger("LightSensorDataManager", { log: false });
 
 class LightSensorDataManager {
   parseData(dataView: DataView<ArrayBuffer>, scalar: number) {
     const light = dataView.getUint16(0, true) * scalar;
-    _console.log({ light });
+    logger.log({ light });
     return light;
   }
 }

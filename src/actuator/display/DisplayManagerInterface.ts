@@ -1,5 +1,5 @@
 import { callDisplayInternal } from "./DisplayInternalCall.ts";
-import type { DisplayImageOptions } from "./DisplayBitmapUtils.ts";
+import type { DisplayImageOptions, QuantizeImageOptions } from "./DisplayBitmapUtils.ts";
 import DisplayManager, {
   DisplayBitmapColorPair,
   DisplaySpriteColorPair,
@@ -8,7 +8,7 @@ import DisplayManager, {
   DisplayBezierCurveType,
   DisplayWireframe,
 } from "./DisplayManager.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import type { DisplayPoint } from "./DisplayPointRadii.ts";
 import DisplayCanvas from "./DisplayCanvas.ts";
 import { DisplayContextCommand } from "./DisplayContextCommand.ts";
@@ -26,11 +26,13 @@ import {
   DisplaySprite,
   DisplaySpriteLine,
   DisplaySpriteLines,
-  DisplaySpriteLinesMetrics,
   DisplaySpriteSheet,
   DisplaySpriteSheetPalette,
   DisplaySpriteSubLine,
   isSpriteOp,
+} from "./DisplaySpriteSheet.ts";
+import {
+  DisplaySpriteLinesMetrics,
   reduceSpriteSheet,
   textToSpriteLinesWithRanges,
   getSpriteLinesLineHeight,
@@ -38,7 +40,7 @@ import {
   getSpriteLinesRuns,
   mergeSpriteLineRunsByKey,
   DisplaySpriteRange,
-} from "./DisplaySpriteSheetUtils.ts";
+} from "./DisplayTextLayout.ts";
 import {
   DisplayScaleDirection,
   DisplayCropDirection,
@@ -48,7 +50,7 @@ import { degToRad, Vector2 } from "../../utils/MathUtils.ts";
 
 import { default as Device } from "../../Device.ts";
 
-const _console = createConsole("DisplayManagerInterface", { log: false });
+const logger = createLogger("DisplayManagerInterface", { log: false });
 
 export type DisplayDrawCallback = (
   displayManager: DisplayManagerInterface,
@@ -482,6 +484,7 @@ export interface DisplayManagerInterface {
     sendImmediately?: boolean,
   ): Promise<void>;
 
+  /** @internal (for the SDK's own classes) */
   _drawPath(
     isClosed: boolean,
     curves: DisplayBezierCurve[],
@@ -555,24 +558,19 @@ export interface DisplayManagerInterface {
     blob: Blob;
     bitmap: DisplayBitmap;
   }>;
+  /** the same as BW.quantizeImage */
   quantizeImage(
     image: CanvasImageSource,
-    width: number,
-    height: number,
-    numberOfColors: number,
-    options?: DisplayImageOptions,
+    options: QuantizeImageOptions,
   ): Promise<{
     blob: Blob;
     colors: string[];
     colorIndices: number[];
   }>;
+  /** the same as BW.resizeAndQuantizeImage */
   resizeAndQuantizeImage(
     image: CanvasImageSource,
-    width: number,
-    height: number,
-    numberOfColors: number,
-    colors?: string[],
-    options?: DisplayImageOptions,
+    options: QuantizeImageOptions,
   ): Promise<{
     blob: Blob;
     colors: string[];
@@ -613,19 +611,9 @@ export interface DisplayManagerInterface {
     offsetX: number,
     offsetY: number,
     string: string,
-    requireAllOrOptions?: boolean | DrawSpriteTextOptions,
-    maxLineBreadth?: number,
-    separators?: string[],
+    options?: DrawSpriteTextOptions,
     sendImmediately?: boolean,
   ): Promise<void>;
-  /** @deprecated renamed drawSpriteText */
-  drawSpritesString(...args: Parameters<DisplayManagerInterface["drawSpriteText"]>): Promise<void>;
-  /** @deprecated renamed textToSpriteLines */
-  stringToSpriteLines(...args: Parameters<DisplayManagerInterface["textToSpriteLines"]>): DisplaySpriteLines;
-  /** @deprecated renamed textToSpriteLinesMetrics */
-  stringToSpriteLinesMetrics(
-    ...args: Parameters<DisplayManagerInterface["textToSpriteLinesMetrics"]>
-  ): DisplaySpriteLinesMetrics;
   assertLoadedSpriteSheet(spriteSheetName: string): void;
   assertSelectedSpriteSheet(spriteSheetName: string): void;
   assertAnySelectedSpriteSheet(): void;
@@ -687,7 +675,7 @@ export async function runDisplayContextCommand(
   sendImmediately?: boolean,
   isSending?: boolean,
 ) {
-  _console.log("runDisplayContextCommand", command, {
+  logger.log("runDisplayContextCommand", command, {
     sendImmediately,
     isSending,
   });
@@ -1320,14 +1308,14 @@ export async function runDisplayContextCommand(
         const selectedSpriteSheet =
           callDisplayInternal({ isSending }, displayManager.getSelectedSpriteSheet)!;
         if (!selectedSpriteSheet) {
-          _console.warn(
+          logger.warn(
             `no selectedSpriteSheet found (isSending: ${isSending}) - skipping command`,
           );
           return;
         }
         const sprite = selectedSpriteSheet.sprites[spriteIndex];
         if (!sprite) {
-          _console.warn(
+          logger.warn(
             `no sprite found for spriteIndex #${spriteIndex} in spriteSheet "${selectedSpriteSheet.name}" (isSending: ${isSending}) - skipping`,
           );
           return;
@@ -1423,13 +1411,13 @@ export async function runDisplayContextCommand(
     case "drawSprites":
       {
         const { offsetX, offsetY, spriteSerializedLines } = command;
-        //_console.log({ offsetX, offsetY, spriteSerializedLines });
+        //logger.log({ offsetX, offsetY, spriteSerializedLines });
         const spriteLines: DisplaySpriteLines = [];
         spriteSerializedLines.forEach((spriteSerializedLine) => {
           const spriteLine: DisplaySpriteLine = [];
           spriteSerializedLine.forEach((spriteSerializedSubLine) => {
             const { spriteIndices, spriteSheetIndex } = spriteSerializedSubLine;
-            // _console.log(
+            // logger.log(
             //   { spriteIndices, spriteSheetIndex },
             //   displayManager.spriteSheetIndices
             // );
@@ -1438,7 +1426,7 @@ export async function runDisplayContextCommand(
             ).find(([_spriteSheetName, _spriteSheetIndex]) => {
               return _spriteSheetIndex == spriteSheetIndex;
             })![0];
-            //_console.log({ spriteSheetName });
+            //logger.log({ spriteSheetName });
             const spriteSheet = displayManager.spriteSheets[spriteSheetName];
             const spriteSubLine: DisplaySpriteSubLine = {
               spriteSheetName: spriteSheet.name,
@@ -1452,7 +1440,7 @@ export async function runDisplayContextCommand(
           });
           spriteLines.push(spriteLine);
         });
-        //_console.log({ spriteLines });
+        //logger.log({ spriteLines });
         await callDisplayInternal(
           { isSending },
           displayManager.drawSprites,
@@ -1477,7 +1465,7 @@ export async function runDisplayContextCommand(
             sendImmediately,
           );
         } else {
-          _console.warn(
+          logger.warn(
             `no spriteSheet found at index #${spriteSheetIndex} - storing for later`,
           );
 
@@ -1487,7 +1475,7 @@ export async function runDisplayContextCommand(
           } else if (displayManager instanceof DisplayCanvas) {
             deviceDisplayManager = displayManager.deviceDisplayManager;
           }
-          _console.assertWithError(
+          logger.assertWithError(
             deviceDisplayManager,
             "deviceDisplayManager not found",
           );
@@ -1586,7 +1574,7 @@ export async function runDisplayContextCommands(
   sendImmediately?: boolean,
   isSending?: boolean,
 ) {
-  _console.log("runDisplayContextCommands", commands, {
+  logger.log("runDisplayContextCommands", commands, {
     sendImmediately,
     isSending,
   });
@@ -1621,7 +1609,7 @@ export function assertLoadedSpriteSheet(
   displayManager: DisplayManagerInterface,
   spriteSheetName: string,
 ) {
-  _console.assertWithError(
+  logger.assertWithError(
     displayManager.spriteSheets[spriteSheetName],
     `spriteSheet "${spriteSheetName}" not loaded`,
   );
@@ -1632,7 +1620,7 @@ export function assertSelectedSpriteSheet(
   isSending?: boolean,
 ) {
   displayManager.assertLoadedSpriteSheet(spriteSheetName);
-  _console.assertWithError(
+  logger.assertWithError(
     callDisplayInternal({ isSending }, displayManager.getSelectedSpriteSheetName) == spriteSheetName,
     `spriteSheet "${spriteSheetName}" not selected`,
   );
@@ -1641,7 +1629,7 @@ export function assertAnySelectedSpriteSheet(
   displayManager: DisplayManagerInterface,
   isSending?: boolean,
 ) {
-  _console.assertWithError(
+  logger.assertWithError(
     callDisplayInternal({ isSending }, displayManager.getSelectedSpriteSheet),
     "no spriteSheet selected",
   );
@@ -1664,7 +1652,7 @@ export function assertSprite(
 ) {
   displayManager.assertAnySelectedSpriteSheet();
   const sprite = callDisplayInternal({ isSending }, displayManager.getSprite, spriteName);
-  _console.assertWithError(sprite, `no sprite found with name "${spriteName}"`);
+  logger.assertWithError(sprite, `no sprite found with name "${spriteName}"`);
 }
 export function getSpriteSheetPalette(
   displayManager: DisplayManagerInterface,
@@ -1687,7 +1675,7 @@ export function assertSpriteSheetPalette(
     displayManagerInterface.getSpriteSheetPalette,
     paletteName,
   );
-  _console.assertWithError(
+  logger.assertWithError(
     spriteSheetPalette,
     `no spriteSheetPalette found with name "${paletteName}"`,
   );
@@ -1710,12 +1698,12 @@ export async function selectSpriteSheetPalette(
     paletteName,
   )!;
 
-  _console.assertWithError(
+  logger.assertWithError(
     palette.numberOfColors + offset <= displayManagerInterface.numberOfColors,
     `invalid offset ${offset} and palette.numberOfColors ${palette.numberOfColors} (max ${displayManagerInterface.numberOfColors})`,
   );
 
-  //_console.log({ indicesOnly });
+  //logger.log({ indicesOnly });
   for (let index = 0; index < palette.numberOfColors; index++) {
     if (!indicesOnly) {
       const color = palette.colors[index];
@@ -1723,7 +1711,7 @@ export async function selectSpriteSheetPalette(
       if (opacity == undefined) {
         opacity = 1;
       }
-      //_console.log({ index, offset, color });
+      //logger.log({ index, offset, color });
       callDisplayInternal({ isSending }, displayManagerInterface.setColor, index + offset, color, false);
       callDisplayInternal(
         { isSending },
@@ -1834,8 +1822,6 @@ export type DrawSpriteTextOptions = {
    */
   highlights?: DisplaySpritesHighlight[];
 };
-/** @deprecated renamed DrawSpriteTextOptions */
-export type DrawSpritesStringOptions = DrawSpriteTextOptions;
 /** part of the text with a background color (drawSpriteText's highlights) */
 export type DisplaySpritesHighlight = {
   /** the first character (a string position, as text.slice(start, end)) */
@@ -1847,19 +1833,13 @@ export type DisplaySpritesHighlight = {
   /** the palette slot the characters themselves draw in (default: the rest of the text's) */
   colorIndex?: number;
 };
-/** drawSpriteText's arguments, from either form: (requireAll, maxLineBreadth, separators) or an options object */
+/** drawSpriteText's options, checked */
 export function getDrawSpriteTextOptions(
   displayManager: DisplayManagerInterface,
-  requireAllOrOptions?: boolean | DrawSpriteTextOptions,
-  maxLineBreadth?: number,
-  separators?: string[],
+  options: DrawSpriteTextOptions = {},
 ): DrawSpriteTextOptions {
-  const options: DrawSpriteTextOptions =
-    typeof requireAllOrOptions == "object" && requireAllOrOptions != null
-      ? requireAllOrOptions
-      : { requireAll: requireAllOrOptions, maxLineBreadth, separators };
   const assertColorIndex = (name: string, colorIndex: unknown) => {
-    _console.assertWithError(
+    logger.assertWithError(
       typeof colorIndex == "number",
       `${name} is a palette slot (a number from 0 to ${displayManager.numberOfColors - 1}), not a color: set the slot's color first, eg setColor(1, ${JSON.stringify(colorIndex)}), then pass ${name}: 1`,
     );
@@ -1869,7 +1849,7 @@ export function getDrawSpriteTextOptions(
     assertColorIndex("colorIndex", options.colorIndex);
   }
   options.highlights?.forEach((highlight, index) => {
-    _console.assertWithError(
+    logger.assertWithError(
       typeof highlight?.start == "number" && typeof highlight?.end == "number",
       `highlights[${index}] needs a start and an end (string positions, as text.slice(start, end))`,
     );
@@ -1898,7 +1878,7 @@ export async function drawSpriteTextWithHighlights(
   sendImmediately?: boolean,
   isSending?: boolean,
 ) {
-  _console.assertWithError(
+  logger.assertWithError(
     !isDrawingBlankSprite,
     "highlights can't be used while defining a sprite (they draw their own): draw rectangles behind the text instead",
   );
@@ -1916,7 +1896,7 @@ export async function drawSpriteTextWithHighlights(
   );
   if (layoutState.spritesLineHeight == 0) {
     layoutState.spritesLineHeight = getSpriteLinesLineHeight(spriteLines, spriteSheets, layoutState);
-    _console.assertWithError(
+    logger.assertWithError(
       layoutState.spritesLineHeight > 0,
       "no line height for these sprites: upload their sprite sheet first, or call setSpritesLineHeight",
     );
@@ -1948,7 +1928,7 @@ export async function drawSpriteTextWithHighlights(
     layoutState,
     getKey,
   );
-  _console.assertWithError(
+  logger.assertWithError(
     areSpritesDirectionsOrthogonal,
     "highlights need the lines to go across the text (eg setSpritesDirection(\"right\") with lines going down)",
   );

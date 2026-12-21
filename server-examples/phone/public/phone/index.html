@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Brilliant Wear: this phone as a device</title>
+    <link rel="stylesheet" href="/shared/style.css" />
+    <style>
+      body {
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      #pad {
+        position: relative;
+        width: min(90vw, 420px);
+        aspect-ratio: 3 / 4;
+        border: 2px solid #8886;
+        border-radius: 12px;
+        touch-action: none;
+        margin: 0.5rem 0;
+      }
+      #pad .sensor {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        margin: -5px;
+        border-radius: 50%;
+        background: #8888;
+      }
+      #buttons button {
+        font-size: 1.5rem;
+        width: 5rem;
+        height: 3.5rem;
+        touch-action: none;
+      }
+      #led {
+        display: inline-block;
+        width: 1.2em;
+        height: 1.2em;
+        border-radius: 50%;
+        border: 1px solid #8888;
+        vertical-align: middle;
+        background: black;
+      }
+      #settings label {
+        display: block;
+        margin: 0.3rem 0;
+      }
+    </style>
+    <script type="module" src="./phone.js"></script>
+  </head>
+  <body>
+    <h1>This phone as a device</h1>
+    <p><span id="status">connecting to the server...</span> <span id="led" title="its LED"></span></p>
+    <p id="sensors" class="value"></p>
+    <p id="microphone"></p>
+    <p id="notes"></p>
+    <p><button id="start">Start</button></p>
+
+    <div id="pad" hidden></div>
+    <p id="buttons" hidden><button data-index="0">A</button> <button data-index="1">B</button></p>
+
+    <details id="settings">
+      <summary>settings</summary>
+      <label>name <input name="name" /></label>
+      <label>type <select name="type"></select></label>
+      <label><input type="checkbox" name="motion" /> motion (acceleration, gravity, gyroscope)</label>
+      <label><input type="checkbox" name="orientation" /> orientation</label>
+      <label><input type="checkbox" name="pad" /> touch pad as pressure sensors</label>
+      <label><input type="checkbox" name="buttons" /> buttons</label>
+      <label><input type="checkbox" name="microphone" /> microphone (opens while the app listens)</label>
+      <label>battery <input type="range" name="batteryLevel" min="0" max="100" /></label>
+    </details>
+  </body>
+</html>

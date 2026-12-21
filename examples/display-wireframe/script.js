@@ -1,13 +1,14 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 window.BW = BW;
 
-// BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
-// BW.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.LogManager.setPrintLevels("DisplayManager", { log: true });
+// BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextState", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: true });
 
-BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
+BW.LogManager.setPrintLevels("DisplayManager", { log: true });
+BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
 window.BW = BW;
 
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
@@ -85,7 +86,7 @@ const deviceStores = {
   glasses: createDeviceStore((device) => device.isDisplayAvailable),
   rotator: createDeviceStore(
     (device) =>
-      !device.isDisplayAvailable && device.sensorTypes.includes("gameRotation"),
+      !device.isDisplayAvailable && device.sensorTypes.includes("orientation"),
   ),
   rightGlove: createDeviceStore((device) => device.type == "rightGlove"),
 };
@@ -110,7 +111,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 BW.DeviceManager.addEventListener("deviceIsConnected", () => {
   addDeviceButton.disabed = hasAllDevices();
@@ -175,7 +176,7 @@ deviceStores.glasses.addListener((device) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -1377,7 +1378,7 @@ const updateOrientation = () => {
   const device = deviceStores.glasses.getDevice();
   if (device) {
     device.setSensorConfiguration({
-      orientation: orientationEnabled ? orientationSensorRate : 0,
+      earthOrientation: orientationEnabled ? orientationSensorRate : 0,
     });
   }
 };
@@ -1388,8 +1389,9 @@ const orientationVector3 = new THREE.Vector3();
 /** @type {TEuler} */
 const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
 deviceStores.glasses.addListener((device) => {
-  device.addEventListener("orientation", (event) => {
-    const { orientation } = event.message;
+  // (the glasses' orientation relative to north, from their accelerometer and magnetometer)
+  device.addEventListener("earthOrientation", (event) => {
+    const { euler: orientation } = event.message.earthOrientation;
 
     orientationVector3
       .set(orientation.pitch, orientation.heading, orientation.roll)
@@ -1472,7 +1474,7 @@ const updateRotator = () => {
   const device = deviceStores.rotator.getDevice();
   if (device?.isConnected) {
     device.setSensorConfiguration({
-      gameRotation: rotatorEnabled ? rotatorSensorRate : 0,
+      orientation: rotatorEnabled ? rotatorSensorRate : 0,
     });
   }
 };
@@ -1483,8 +1485,8 @@ const rotatorQuaternion = new THREE.Quaternion();
 /** @type {TQuaternion} */
 const rotatorOffsetQuaternion = new THREE.Quaternion();
 deviceStores.rotator.addListener((device) => {
-  device.addEventListener("gameRotation", (event) => {
-    const { gameRotation } = event.message;
+  device.addEventListener("orientation", (event) => {
+    const { orientation: { quaternion: gameRotation } } = event.message;
     rotatorQuaternion.copy(gameRotation);
     rotatorEntity.object3D.quaternion.multiplyQuaternions(
       rotatorOffsetQuaternion,

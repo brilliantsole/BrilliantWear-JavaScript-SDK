@@ -1,7 +1,7 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { deepEqual } from "../../utils/ObjectUtils.ts";
 
-const _console = createConsole("DisplayContextState", { log: false });
+const logger = createLogger("DisplayContextState", { log: false });
 
 export const DisplaySegmentCaps = ["flat", "round"] as const;
 export type DisplaySegmentCap = (typeof DisplaySegmentCaps)[number];
@@ -169,7 +169,7 @@ export function diffContextState(
       differences.push(key);
     }
   });
-  _console.log("diff displayContextState", other, differences);
+  logger.log("diff displayContextState", other, differences);
   return differences;
 }
 
@@ -179,15 +179,15 @@ export function updateContextState(
 ) {
   let differences = diffContextState(state, newState);
   if (differences.length == 0) {
-    _console.log("redundant contextState", newState);
+    logger.log("redundant contextState", newState);
   } else {
-    _console.log("found contextState differences", newState);
+    logger.log("found contextState differences", newState);
   }
   differences.forEach((key) => {
     const value = newState[key]!;
     // @ts-expect-error
     state[key] = value;
-    _console.log("updated state", { key, value }, state);
+    logger.log("updated state", { key, value }, state);
   });
   return differences;
 }
@@ -210,7 +210,7 @@ export function resetContextState(
   keepColorIndices?: boolean,
   keepSpriteColorIndices?: boolean,
 ) {
-  _console.log("reset", {
+  logger.log("reset", {
     numberOfColors,
     keepColorIndices,
     keepSpriteColorIndices,
@@ -220,7 +220,7 @@ export function resetContextState(
   const { fillColorIndex, lineColorIndex, backgroundColorIndex } = state;
 
   const differences = diffContextState(state, DefaultDisplayContextState);
-  _console.log("reset differences", differences);
+  logger.log("reset differences", differences);
 
   Object.assign(state, DefaultDisplayContextState);
 

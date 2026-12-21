@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { getFileBuffer } from "../../utils/ArrayBufferUtils.ts";
 import type { FileLike } from "../../utils/ArrayBufferUtils.ts";
 import { isInBrowser, isInNode } from "../../utils/environment.ts";
@@ -14,7 +14,7 @@ import { performSecureDfu } from "./SecureDfu.ts";
 import { performLegacyDfu } from "./LegacyDfu.ts";
 import { createDfuTransport } from "#platform/dfuTransport";
 
-const _console = createConsole("uploadDfuFirmware", { log: false });
+const logger = createLogger("uploadDfuFirmware", { log: false });
 
 export async function loadDfuPackage(file: FileLike | DfuPackage) {
   if ("images" in (file as DfuPackage)) {
@@ -62,7 +62,7 @@ export async function transferDfuImage(
     try {
       await transport.disconnect();
     } catch (error) {
-      _console.log("error disconnecting from bootloader", error);
+      logger.log("error disconnecting from bootloader", error);
     }
   }
 }

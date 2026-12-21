@@ -149,7 +149,7 @@ Packages with more than one image (e.g. softdevice + application) aren't support
 
 **Events**: `firmwareStatus`, `firmwareUploadProgress` (`{ progress }`, 0-1), `firmwareUploadComplete`, `firmwareImages`
 
-**Debugging**: `BW.setConsoleLevelFlagsForType(type, { log: true })` for `"FirmwareManager"`, `"SecureDfu"`, `"LegacyDfu"`, `"DfuPackage"`, `"WebBluetoothDfuTransport"`, `"NobleDfuTransport"`, `"uploadDfuFirmware"`.
+**Debugging**: `BW.LogManager.setPrintLevels(type, { log: true })` for `"FirmwareManager"`, `"SecureDfu"`, `"LegacyDfu"`, `"DfuPackage"`, `"WebBluetoothDfuTransport"`, `"NobleDfuTransport"`, `"uploadDfuFirmware"`.
 
 ## Troubleshooting
 

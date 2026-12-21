@@ -1,8 +1,5 @@
-// connection managers only one platform has (Node: Bluetooth through noble, and UDP)
+// connection managers only one platform has (Node: UDP. Its Bluetooth is BluetoothAdapterConnectionManager, through
+// noble: see platform/node/scanners)
 import UDPConnectionManager from "../../connection/udp/UDPConnectionManager.ts";
-import NobleConnectionManager from "../../connection/bluetooth/NobleConnectionManager.ts";
 
-export const platformConnectionManagers = [
-  NobleConnectionManager,
-  UDPConnectionManager,
-] as const;
+export const platformConnectionManagers = [UDPConnectionManager] as const;

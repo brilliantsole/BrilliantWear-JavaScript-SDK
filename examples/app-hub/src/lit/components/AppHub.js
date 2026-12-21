@@ -1,4 +1,5 @@
 import { waitForGlobals } from "../../utils/cross-origin-storage-utils.js";
+import { throttle, debounce } from "../../../../utils/helpers.js";
 
 const { lit, litRouter, litContext, litRef, BW } = await waitForGlobals();
 
@@ -1452,7 +1453,7 @@ class AppHub extends LitElement {
   /** @type {AbortController} */
   _scrollOnResizeAbortController;
   _scrollOnResizeAbortControllerTimeoutInterval = 200;
-  _updateTabContentScroll = BW.ThrottleUtils.throttle(
+  _updateTabContentScroll = throttle(
     async (waitForResize) => {
       // console.log("_updateTabContentScroll", { waitForResize });
 
@@ -1536,7 +1537,7 @@ class AppHub extends LitElement {
   }
 
   _onScrollIgnoreNodeNames = ["WA-INPUT"];
-  _onScroll = BW.ThrottleUtils.debounce((event) => {
+  _onScroll = debounce((event) => {
     if (!isIOS) {
       return;
     }

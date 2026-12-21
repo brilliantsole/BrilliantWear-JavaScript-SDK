@@ -34,40 +34,40 @@ device.addEventListener("connectionStatus", () => {
 
 const toggleQuaternionButton = document.getElementById("toggleQuaternion");
 toggleQuaternionButton.addEventListener("click", () => {
-  BW.DeviceManager.connectedDevices[0].toggleSensor("gameRotation", 20);
+  BW.DeviceManager.connectedDevices[0].toggleSensor("orientation", 20);
 });
 const toggleOrientationButton = document.getElementById("toggleOrientation");
 toggleOrientationButton.addEventListener("click", () => {
-  BW.DeviceManager.connectedDevices[0].toggleSensor("orientation", 20);
+  BW.DeviceManager.connectedDevices[0].toggleSensor("earthOrientation", 20);
 });
 
 BW.DeviceManager.addEventListener("connectedDevices", (event) => {
   toggleQuaternionButton.disabled = !BW.DeviceManager.connectedDevices.some(
-    (device) => device.hasSensorType("gameRotation"),
-  );
-  toggleOrientationButton.disabled = !BW.DeviceManager.connectedDevices.some(
     (device) => device.hasSensorType("orientation"),
   );
+  toggleOrientationButton.disabled = !BW.DeviceManager.connectedDevices.some(
+    (device) => device.hasSensorType("earthOrientation"),
+  );
 });
-BW.DeviceManager.addEventListener("deviceGetSensorConfiguration", (event) => {
+BW.DeviceManager.addEventListener("deviceSensorConfiguration", (event) => {
   const { device } = event.message;
   toggleQuaternionButton.innerText =
-    (device.sensorConfiguration.gameRotation ?? 0) == 0
+    (device.sensorConfiguration.orientation ?? 0) == 0
       ? "enable quaternion"
       : "disable quaternion";
   toggleOrientationButton.innerText =
-    (device.sensorConfiguration.orientation ?? 0) == 0
+    (device.sensorConfiguration.earthOrientation ?? 0) == 0
       ? "enable orientation"
       : "disable orientation";
 });
 const quaternionSpan = document.getElementById("quaternion");
-BW.DeviceManager.addEventListener("deviceGameRotation", (event) => {
+BW.DeviceManager.addEventListener("deviceOrientation", (event) => {
   if (!displayCanvas.device) {
     displayCanvas.drawDisplay();
   }
 
   quaternionSpan.innerText = JSON.stringify(
-    event.message.gameRotationEuler,
+    event.message.orientation.euler,
     null,
     2,
   );
@@ -83,19 +83,17 @@ if (testBackground) {
     if (device.isDisplayAvailable) {
       device.setDrawDisplayCallback(drawCallback);
       displayCanvas.device = device;
-      device.setSensorConfiguration({ orientation: 0 });
+      device.setSensorConfiguration({ earthOrientation: 0 });
     }
   });
 
   BW.DeviceManager.addEventListener("deviceTapDetector", (event) => {
     const { device } = event.message;
     console.log("tap detected");
-    device.triggerVibration([
-      { type: "waveformEffect", segments: [{ effect: "buzz100" }] },
-    ]);
+    device.playVibrationEffects(["buzz100"]);
   });
 
-  BW.DeviceManager.addEventListener("deviceOrientation", (event) => {
+  BW.DeviceManager.addEventListener("deviceEarthOrientation", (event) => {
     const { device } = event.message;
     if (device.displayCanvas) {
       device.drawDisplay();
@@ -115,7 +113,7 @@ displayCanvas.canvas = document.getElementById("displayCanvas");
 const drawCallback = (displayManager) => {
   let x = 0;
   let orientation =
-    displayManager.device?.getLatestMessage("orientation")?.orientation;
+    displayManager.device?.getLatestMessage("earthOrientation")?.earthOrientation?.euler;
   if (orientation) {
     x = 100 + orientation.roll * 5;
   } else {
@@ -132,6 +130,6 @@ displayCanvas.addEventListener("device", () =>
 displayCanvas.setDrawCallback(drawCallback);
 window.displayCanvas = displayCanvas;
 console.log("displayCanvas", displayCanvas);
-// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
+// BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
+// BW.LogManager.setPrintLevels("DisplayManager", { log: true });
 displayCanvas.draw();

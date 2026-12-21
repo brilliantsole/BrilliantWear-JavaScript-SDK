@@ -1,5 +1,6 @@
-import Device, { SendMessagesCallback } from "../../Device.ts";
-import { createConsole } from "../../utils/Console.ts";
+import Device from "../../Device.ts";
+import { SendMessagesCallback } from "../../DeviceMessages.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
 import { float32ArrayToWav } from "./AudioUtils.ts";
@@ -8,7 +9,6 @@ import {
   loadMicrophonePlayer,
 } from "./MicrophonePlayer.ts";
 
-import * as _alawmulaw from "alawmulaw";
 import {
   enumToArrayBuffer,
   parseTypeLengthValues,
@@ -18,13 +18,9 @@ import {
   imaAdpcmSampleCount,
   int16ToFloat32,
 } from "./imaAdpcm.ts";
-// (Node's CommonJS build has it as the default export, the ES module as named exports: read without a static
-// ".default", which bundlers warn about when the module has none)
-const alawmulaw =
-  (Reflect.get(_alawmulaw, "default") as typeof _alawmulaw | undefined) ?? _alawmulaw;
-const { mulaw } = alawmulaw;
+import { decodeMuLawSample } from "./muLaw.ts";
 
-const _console = createConsole("MicrophoneManager", { log: false });
+const logger = createLogger("MicrophoneManager", { log: false });
 
 /** resamples by `ratio` (output rate / input rate), linearly: cheap, and fine for speech */
 function resampleLinear(samples: Float32Array, ratio: number) {
@@ -132,7 +128,7 @@ export type MicrophoneConfiguration = {
 
 /** what the device's microphone can do (anything it doesn't say is left out) */
 export type MicrophoneInformation = {
-  /** Hz */
+  /** Hz, low to high. A sampleRate it doesn't have is set to the closest one (between two as close, the higher one) */
   sampleRates?: number[];
   compressions?: MicrophoneCompression[];
   /** whether it can detect voice (the "vad" command) */
@@ -148,7 +144,10 @@ export type MicrophoneInformation = {
 };
 
 export const MicrophoneEventTypes = [
-  ...MicrophoneMessageTypes,
+  "microphoneStatus",
+  "microphoneConfiguration",
+  "microphoneData",
+  "microphoneInformation",
   "isRecordingMicrophone",
   "startRecordingMicrophone",
   "stopRecordingMicrophone",
@@ -166,10 +165,10 @@ export interface MicrophoneEventMessages {
     microphoneStatus: MicrophoneStatus;
     previousMicrophoneStatus: MicrophoneStatus;
   };
-  getMicrophoneConfiguration: {
+  microphoneConfiguration: {
     microphoneConfiguration: MicrophoneConfiguration;
   };
-  getMicrophoneInformation: {
+  microphoneInformation: {
     microphoneInformation: MicrophoneInformation;
   };
   microphoneData: {
@@ -194,6 +193,7 @@ export interface MicrophoneEventMessages {
     microphoneConfigurations: MicrophoneRecordingConfiguration[];
     blob: Blob;
     url: string;
+    /** @internal (for the SDK's own classes) */
     _url?: string;
   };
   startRecordingMicrophone: {};
@@ -234,14 +234,14 @@ class MicrophoneManager {
     this.#updateMicrophoneStatus(newMicrophoneStatus);
   }
   #updateMicrophoneStatus(newMicrophoneStatus: MicrophoneStatus) {
-    _console.assertEnumWithError(MicrophoneStatuses, newMicrophoneStatus);
+    logger.assertEnumWithError(MicrophoneStatuses, newMicrophoneStatus);
     if (newMicrophoneStatus == this.#microphoneStatus) {
-      _console.log(`redundant microphoneStatus ${newMicrophoneStatus}`);
+      logger.log(`redundant microphoneStatus ${newMicrophoneStatus}`);
       return;
     }
     const previousMicrophoneStatus = this.#microphoneStatus;
     this.#microphoneStatus = newMicrophoneStatus;
-    _console.log(`updated microphoneStatus to "${this.microphoneStatus}"`);
+    logger.log(`updated microphoneStatus to "${this.microphoneStatus}"`);
 
     this.#clearPlayback();
 
@@ -259,11 +259,11 @@ class MicrophoneManager {
     command: MicrophoneCommand,
     sendImmediately?: boolean,
   ) {
-    _console.assertEnumWithError(MicrophoneCommands, command);
-    _console.log(`sending microphone command "${command}"`);
+    logger.assertEnumWithError(MicrophoneCommands, command);
+    logger.log(`sending microphone command "${command}"`);
 
     const promise = this.waitForEvent("microphoneStatus");
-    _console.log(`setting command "${command}"`);
+    logger.log(`setting command "${command}"`);
 
     this.sendMessages(
       [
@@ -278,33 +278,33 @@ class MicrophoneManager {
     await promise;
   }
   #parseMicrophoneCommand(dataView: DataView<ArrayBuffer>) {
-    _console.log("parseMicrophoneCommand", dataView);
+    logger.log("parseMicrophoneCommand", dataView);
     const commandEnum = dataView.getUint8(0);
     const command = MicrophoneCommands[commandEnum];
-    _console.assertEnumWithError(MicrophoneCommands, command);
-    _console.log({ command });
+    logger.assertEnumWithError(MicrophoneCommands, command);
+    logger.log({ command });
     // TODO
   }
   #assertIsIdle() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneStatus == "idle",
       `microphone is not idle - currently ${this.#microphoneStatus}`,
     );
   }
   #assertIsNotIdle() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneStatus != "idle",
       `microphone is idle`,
     );
   }
   #assertIsNotDisabled() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneStatus != "disabled",
       `microphone is disabled`,
     );
   }
   #assertIsStreaming() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneStatus == "streaming",
       `microphone is not recording - currently ${this.#microphoneStatus}`,
     );
@@ -316,14 +316,14 @@ class MicrophoneManager {
   }
   async stop(stopRecording?: boolean, sendImmediately?: boolean) {
     if (this.microphoneStatus == "idle") {
-      _console.log("microphone is already idle");
+      logger.log("microphone is already idle");
       return;
     }
     // TODO: - stop recording?
     await this.#sendMicrophoneCommand("stop", sendImmediately);
   }
   async vad(sendImmediately?: boolean) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneInformation.vad != false,
       "this microphone can't detect voice (microphoneInformation.vad is false)",
     );
@@ -334,15 +334,15 @@ class MicrophoneManager {
    * streaming, the microphone restarts with them (as with setMicrophoneConfiguration)
    */
   async resetConfiguration(sendImmediately?: boolean) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneInformation.resetConfiguration,
       "this microphone can't reset its configuration (microphoneInformation.resetConfiguration isn't true)",
     );
-    _console.assertWithError(
+    logger.assertWithError(
       this.#microphoneStatus != "inferencing",
       "microphone is busy inferencing",
     );
-    const promise = this.waitForEvent("getMicrophoneConfiguration");
+    const promise = this.waitForEvent("microphoneConfiguration");
     this.sendMessages(
       [
         {
@@ -368,7 +368,7 @@ class MicrophoneManager {
 
   // MICROPHONE DATA
   #assertValidCompression() {
-    _console.assertEnumWithError(MicrophoneCompressions, this.compression!);
+    logger.assertEnumWithError(MicrophoneCompressions, this.compression!);
   }
   #fadeDuration = 0.01;
   #applyFade = false;
@@ -394,7 +394,7 @@ class MicrophoneManager {
     const difference = (firstSampleIndex - this.#nextSampleIndex) | 0;
     if (difference < 0) {
       if (difference < -MicrophoneManager.SampleIndexTolerance) {
-        _console.log(
+        logger.log(
           `sample index went back (${this.#nextSampleIndex} -> ${firstSampleIndex}) - assuming restart`,
         );
       }
@@ -409,11 +409,11 @@ class MicrophoneManager {
   #parseMicrophoneData(_dataView: DataView<ArrayBuffer>) {
     this.#assertValidCompression();
 
-    _console.log("parsing microphone data", _dataView);
+    logger.log("parsing microphone data", _dataView);
 
     const headerLength = MicrophoneManager.MicrophoneDataHeaderLength;
     if (_dataView.byteLength < headerLength) {
-      _console.log(
+      logger.log(
         `microphoneData too short for header (${_dataView.byteLength} bytes)`,
       );
       return;
@@ -452,7 +452,7 @@ class MicrophoneManager {
       case "mulaw":
         samples = new Float32Array(numberOfSamples);
         for (let i = 0; i < numberOfSamples; i++) {
-          samples[i] = mulaw.decodeSample(dataView.getUint8(i)) / 2 ** 15; // Normalize to [-1, 1]
+          samples[i] = decodeMuLawSample(dataView.getUint8(i)) / 2 ** 15; // Normalize to [-1, 1]
         }
         break;
       case "adpcm":
@@ -470,13 +470,13 @@ class MicrophoneManager {
       }
     }
 
-    _console.log("samples", samples);
+    logger.log("samples", samples);
 
     // (the first packet after a status change: the device's index restarted, so a pause can only be timed)
     const isIndexRestart = this.#nextSampleIndex == undefined;
     const skippedSamples = this.#getSkippedSamples(firstSampleIndex);
     if (skippedSamples > 0) {
-      _console.log(
+      logger.log(
         `skipped ${skippedSamples} samples before ${firstSampleIndex}`,
       );
     }
@@ -643,14 +643,14 @@ class MicrophoneManager {
       },
     );
 
-    _console.log({ parsedMicrophoneConfiguration });
+    logger.log({ parsedMicrophoneConfiguration });
     // (merged: a configuration can come in several messages)
     Object.assign(this.#microphoneConfiguration, parsedMicrophoneConfiguration);
     this.#microphoneConfigurationSnapshot = undefined;
     this.#availableMicrophoneConfigurationTypes = Object.keys(
       this.#microphoneConfiguration,
     ) as MicrophoneConfigurationType[];
-    this.#dispatchEvent("getMicrophoneConfiguration", {
+    this.#dispatchEvent("microphoneConfiguration", {
       microphoneConfiguration: this.#microphoneConfiguration,
     });
   }
@@ -679,6 +679,8 @@ class MicrophoneManager {
                 microphoneInformation.sampleRates.push(sampleRate);
               }
             }
+            // (low to high, whatever order the device sends them in)
+            microphoneInformation.sampleRates.sort((a, b) => a - b);
             break;
           case "compressions":
             microphoneInformation.compressions ??= [];
@@ -735,8 +737,8 @@ class MicrophoneManager {
       },
     );
 
-    _console.log({ microphoneInformation });
-    this.#dispatchEvent("getMicrophoneInformation", {
+    logger.log({ microphoneInformation });
+    this.#dispatchEvent("microphoneInformation", {
       microphoneInformation,
     });
   }
@@ -751,7 +753,7 @@ class MicrophoneManager {
   async setMicrophoneConfiguration(
     newMicrophoneConfiguration: MicrophoneConfiguration,
   ) {
-    _console.log({ newMicrophoneConfiguration });
+    logger.log({ newMicrophoneConfiguration });
     const microphoneConfiguration: MicrophoneConfiguration = {};
     (
       Object.keys(newMicrophoneConfiguration) as MicrophoneConfigurationType[]
@@ -765,15 +767,15 @@ class MicrophoneManager {
       }
     });
     if (Object.keys(microphoneConfiguration).length == 0) {
-      _console.log("redundant microphone configuration");
+      logger.log("redundant microphone configuration");
       return this.#microphoneConfiguration;
     }
     const setMicrophoneConfigurationData = this.#createData(
       microphoneConfiguration,
     );
-    _console.log({ setMicrophoneConfigurationData });
+    logger.log({ setMicrophoneConfigurationData });
 
-    const promise = this.waitForEvent("getMicrophoneConfiguration");
+    const promise = this.waitForEvent("microphoneConfiguration");
     this.sendMessages([
       {
         type: "setMicrophoneConfiguration",
@@ -789,7 +791,7 @@ class MicrophoneManager {
       const sent = microphoneConfiguration[type];
       const actual = this.#microphoneConfiguration[type];
       if (sent != actual) {
-        _console.warn(`microphone ${type} is ${actual} (asked for ${sent})`);
+        logger.warn(`microphone ${type} is ${actual} (asked for ${sent})`);
       }
     });
     return this.#microphoneConfiguration;
@@ -798,7 +800,7 @@ class MicrophoneManager {
   #assertAvailableMicrophoneConfigurationType(
     microphoneConfigurationType: MicrophoneConfigurationType,
   ) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#availableMicrophoneConfigurationTypes,
       "must get initial microphoneConfiguration",
     );
@@ -806,7 +808,7 @@ class MicrophoneManager {
       this.#availableMicrophoneConfigurationTypes?.includes(
         microphoneConfigurationType,
       );
-    _console.assertWithError(
+    logger.assertWithError(
       isMicrophoneConfigurationTypeAvailable,
       `unavailable microphone configuration type "${microphoneConfigurationType}"`,
     );
@@ -816,7 +818,7 @@ class MicrophoneManager {
   static AssertValidMicrophoneConfigurationType(
     microphoneConfigurationType: MicrophoneConfigurationType,
   ) {
-    _console.assertEnumWithError(
+    logger.assertEnumWithError(
       MicrophoneConfigurationTypes,
       microphoneConfigurationType,
     );
@@ -824,8 +826,8 @@ class MicrophoneManager {
   static AssertValidMicrophoneConfigurationTypeEnum(
     microphoneConfigurationTypeEnum: number,
   ) {
-    _console.assertTypeWithError(microphoneConfigurationTypeEnum, "number");
-    _console.assertWithError(
+    logger.assertTypeWithError(microphoneConfigurationTypeEnum, "number");
+    logger.assertWithError(
       microphoneConfigurationTypeEnum in MicrophoneConfigurationTypes,
       `invalid microphoneConfigurationTypeEnum ${microphoneConfigurationTypeEnum}`,
     );
@@ -839,7 +841,7 @@ class MicrophoneManager {
     const information = this.#microphoneInformation;
     switch (type) {
       case "sampleRate": {
-        _console.assertWithError(
+        logger.assertWithError(
           typeof value == "number" && Number.isFinite(value),
           `microphone sampleRate must be a number (got ${value})`,
         );
@@ -847,26 +849,28 @@ class MicrophoneManager {
         if (!sampleRates?.length) {
           return value;
         }
-        return sampleRates.reduce((closest, sampleRate) =>
-          Math.abs(sampleRate - (value as number)) <
-          Math.abs(closest - (value as number))
+        // the closest one it has (between two as close, the higher one)
+        return sampleRates.reduce((closest, sampleRate) => {
+          const distance = Math.abs(sampleRate - (value as number));
+          const closestDistance = Math.abs(closest - (value as number));
+          return distance < closestDistance || (distance == closestDistance && sampleRate > closest)
             ? sampleRate
-            : closest,
-        );
+            : closest;
+        });
       }
       case "compression":
-        _console.assertEnumWithError(
+        logger.assertEnumWithError(
           MicrophoneCompressions,
           value as MicrophoneCompression,
         );
-        _console.assertWithError(
+        logger.assertWithError(
           information.compressions?.includes(value as MicrophoneCompression) ??
             true,
           `unsupported microphone compression "${value}" (supported: ${information.compressions?.join(", ")})`,
         );
         return value;
       case "gain": {
-        _console.assertWithError(
+        logger.assertWithError(
           typeof value == "number" && Number.isFinite(value),
           `microphone gain must be a number (got ${value})`,
         );
@@ -878,11 +882,11 @@ class MicrophoneManager {
         return gain;
       }
       case "vadSensitivity":
-        _console.assertEnumWithError(
+        logger.assertEnumWithError(
           MicrophoneVadSensitivities,
           value as MicrophoneVadSensitivity,
         );
-        _console.assertWithError(
+        logger.assertWithError(
           information.vadSensitivities?.includes(
             value as MicrophoneVadSensitivity,
           ) ?? true,
@@ -890,7 +894,7 @@ class MicrophoneManager {
         );
         return value;
       case "vadHangover": {
-        _console.assertWithError(
+        logger.assertWithError(
           typeof value == "number" && Number.isFinite(value),
           `microphone vadHangover must be a number of ms (got ${value})`,
         );
@@ -1026,7 +1030,7 @@ class MicrophoneManager {
       }
     });
     const dataView = new DataView(Uint8Array.from(bytes).buffer);
-    _console.log({ microphoneConfigurationData: dataView });
+    logger.log({ microphoneConfigurationData: dataView });
     return dataView;
   }
 
@@ -1036,7 +1040,7 @@ class MicrophoneManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "microphoneStatus":
@@ -1070,7 +1074,7 @@ class MicrophoneManager {
    */
   set audioContext(newAudioContext) {
     if (this.#audioContext == newAudioContext) {
-      _console.log("redundant audioContext assignment", this.#audioContext);
+      logger.log("redundant audioContext assignment", this.#audioContext);
       return;
     }
 
@@ -1092,7 +1096,7 @@ class MicrophoneManager {
 
     this.#audioContext = newAudioContext;
 
-    _console.log("assigned new audioContext", this.#audioContext);
+    logger.log("assigned new audioContext", this.#audioContext);
     if (newAudioContext) {
       this.#playbackTime = newAudioContext.currentTime;
       // (until it's loaded, or if it can't be, packets are played with AudioBufferSourceNodes)
@@ -1104,7 +1108,7 @@ class MicrophoneManager {
         if (this.#gainNode) {
           this.#player.connect(this.#gainNode);
         }
-        _console.log("using the microphone player");
+        logger.log("using the microphone player");
       });
     }
   }
@@ -1132,7 +1136,7 @@ class MicrophoneManager {
     return this.#softwareGain;
   }
   set softwareGain(newSoftwareGain: number) {
-    _console.assertWithError(
+    logger.assertWithError(
       Number.isFinite(newSoftwareGain) && newSoftwareGain >= 0,
       `microphone softwareGain must be a number 0 or more (got ${newSoftwareGain})`,
     );
@@ -1145,31 +1149,31 @@ class MicrophoneManager {
    * (see softwareGain for that). Needs an audioContext
    */
   get gainNode() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#audioContext,
       "audioContext assignment required for gainNode",
     );
     if (!this.#gainNode) {
-      _console.log("creating gainNode...");
+      logger.log("creating gainNode...");
       this.#gainNode = this.#audioContext!.createGain();
       this.#player?.connect(this.#gainNode);
-      _console.log("created gainNode", this.#gainNode);
+      logger.log("created gainNode", this.#gainNode);
     }
     return this.#gainNode;
   }
 
   #mediaStreamDestination?: MediaStreamAudioDestinationNode;
   get mediaStreamDestination() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.#audioContext,
       "audioContext assignment required for mediaStreamDestination",
     );
     if (!this.#mediaStreamDestination) {
-      _console.log("creating mediaStreamDestination...");
+      logger.log("creating mediaStreamDestination...");
       this.#mediaStreamDestination =
         this.#audioContext!.createMediaStreamDestination();
       this.gainNode?.connect(this.#mediaStreamDestination);
-      _console.log(
+      logger.log(
         "created mediaStreamDestination",
         this.#mediaStreamDestination,
       );
@@ -1218,7 +1222,7 @@ class MicrophoneManager {
         );
       }
       if (silentSamples > 0) {
-        _console.log(`adding ${silentSamples} samples of silence`);
+        logger.log(`adding ${silentSamples} samples of silence`);
         data.push(new Float32Array(silentSamples));
         this.#recordingLength += silentSamples;
       }
@@ -1242,7 +1246,7 @@ class MicrophoneManager {
   }
   startRecording() {
     if (this.isRecording) {
-      _console.log("already recording microphone");
+      logger.log("already recording microphone");
       return;
     }
     this.#microphoneRecordingData = [];
@@ -1258,7 +1262,7 @@ class MicrophoneManager {
   }
   stopRecording() {
     if (!this.isRecording) {
-      _console.log("already not recording");
+      logger.log("already not recording");
       return;
     }
     this.#isRecording = false;
@@ -1266,7 +1270,7 @@ class MicrophoneManager {
       this.#microphoneRecordingData &&
       this.#microphoneRecordingData.length > 0
     ) {
-      _console.log(
+      logger.log(
         "parsing microphone data...",
         this.#microphoneRecordingData.length,
       );

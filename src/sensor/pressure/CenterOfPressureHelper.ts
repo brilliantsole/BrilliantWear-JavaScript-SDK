@@ -1,7 +1,7 @@
 import { Vector2 } from "../../utils/MathUtils.ts";
-import RangeHelper2 from "../../utils/RangeHelper2.ts";
+import Vector2RangeHelper from "../../utils/Vector2RangeHelper.ts";
 
 export type CenterOfPressure = Vector2;
-export const CenterOfPressureHelper = RangeHelper2;
+export const CenterOfPressureHelper = Vector2RangeHelper;
 
 export default CenterOfPressureHelper;

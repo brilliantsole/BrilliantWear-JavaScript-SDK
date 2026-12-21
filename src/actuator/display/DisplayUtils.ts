@@ -10,7 +10,7 @@ import {
   DisplayWireframe,
   DisplayWireframeEdge,
 } from "./DisplayManager.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { concatenateArrayBuffers } from "../../utils/ArrayBufferUtils.ts";
 import {
   type DisplayPoint,
@@ -44,7 +44,7 @@ import {
 } from "../../utils/MathUtils.ts";
 import RangeHelper from "../../utils/RangeHelper.ts";
 
-const _console = createConsole("DisplayUtils", { log: false });
+const logger = createLogger("DisplayUtils", { log: false });
 
 export function formatRotation(
   rotation: number,
@@ -53,7 +53,7 @@ export function formatRotation(
 ) {
   if (isRadians) {
     const rotationRad = rotation;
-    _console.log({ rotationRad });
+    logger.log({ rotationRad });
     if (isSigned) {
       rotation = clamp(rotation, -twoPi, twoPi);
     } else {
@@ -62,7 +62,7 @@ export function formatRotation(
     rotation /= twoPi;
   } else {
     const rotationDeg = rotation;
-    _console.log({ rotationDeg });
+    logger.log({ rotationDeg });
     if (isSigned) {
       rotation = clamp(rotation, -360, 360);
     } else {
@@ -77,7 +77,7 @@ export function formatRotation(
   } else {
     rotation = Math.floor(rotation * Uint16Max);
   }
-  _console.log({ formattedRotation: rotation });
+  logger.log({ formattedRotation: rotation });
   return rotation;
 }
 export function parseRotation(
@@ -98,13 +98,13 @@ export function parseRotation(
   } else {
     rotation *= 360;
   }
-  _console.log({ parsedRotation: rotation });
+  logger.log({ parsedRotation: rotation });
   return rotation;
 }
 
 export function roundToStep(value: number, step: number) {
   const roundedValue = Math.round(value / step) * step;
-  //_console.log(value, step, roundedValue);
+  //logger.log(value, step, roundedValue);
   return roundedValue;
 }
 
@@ -114,12 +114,12 @@ export const displayScaleStep = 0.002;
 
 export function formatScale(scale: number) {
   scale /= displayScaleStep;
-  //_console.log({ formattedScale: scale });
+  //logger.log({ formattedScale: scale });
   return scale;
 }
 export function parseScale(scale: number) {
   scale *= displayScaleStep;
-  //_console.log({ parsedScale: scale });
+  //logger.log({ parsedScale: scale });
   return scale;
 }
 export function roundScale(scale: number) {
@@ -127,14 +127,14 @@ export function roundScale(scale: number) {
 }
 
 export function assertValidFillRule(fillRule: DisplayFillRule) {
-  _console.assertEnumWithError(DisplayFillRules, fillRule);
+  logger.assertEnumWithError(DisplayFillRules, fillRule);
 }
 export function assertValidSegmentCap(segmentCap: DisplaySegmentCap) {
-  _console.assertEnumWithError(DisplaySegmentCaps, segmentCap);
+  logger.assertEnumWithError(DisplaySegmentCaps, segmentCap);
 }
 
 export function assertValidColorValue(name: string, value: number) {
-  _console.assertRangeWithError(name, value, 0, 255);
+  logger.assertRangeWithError(name, value, 0, 255);
 }
 export function assertValidColor(color: DisplayColorRGB) {
   assertValidColorValue("red", color.r);
@@ -143,7 +143,7 @@ export function assertValidColor(color: DisplayColorRGB) {
 }
 
 export function assertValidOpacity(value: number) {
-  _console.assertRangeWithError("opacity", value, 0, 1);
+  logger.assertRangeWithError("opacity", value, 0, 1);
 }
 
 export const DisplayCropDirections = [
@@ -308,17 +308,17 @@ export type DisplayColorYCbCr = {
 };
 
 export function assertValidAlignment(alignment: DisplayAlignment) {
-  _console.assertEnumWithError(DisplayAlignments, alignment);
+  logger.assertEnumWithError(DisplayAlignments, alignment);
 }
 
 export function assertValidDirection(direction: DisplayDirection) {
-  _console.assertEnumWithError(DisplayDirections, direction);
+  logger.assertEnumWithError(DisplayDirections, direction);
 }
 
 export function assertValidAlignmentDirection(
   direction: DisplayAlignmentDirection,
 ) {
-  _console.assertEnumWithError(DisplayAlignmentDirections, direction);
+  logger.assertEnumWithError(DisplayAlignmentDirections, direction);
 }
 
 export const displayCurveTypeToNumberOfControlPoints: Record<
@@ -359,7 +359,7 @@ export function parseSegmentRadius(value: number) {
   return value / displaySegmentRadiusScale;
 }
 export function assertValidPolygonNumberOfPoints(numberOfPoints: number, name = "numberOfPoints") {
-  _console.assertRangeWithError(
+  logger.assertRangeWithError(
     name,
     numberOfPoints,
     minNumberOfDisplayPolygonPoints,
@@ -372,7 +372,7 @@ export function assertValidNumberOfControlPoints(
   isPath = false,
 ) {
   const numberOfControlPoints = getNumberOfConrolPoints(curveType, isPath);
-  _console.assertWithError(
+  logger.assertWithError(
     controlPoints.length == numberOfControlPoints,
     `invalid number of control points ${controlPoints.length}, expected ${numberOfControlPoints}`,
   );
@@ -394,7 +394,7 @@ export function assertValidPathNumberOfControlPoints(
 ) {
   const numberOfControlPoints =
     displayCurveTypeToNumberOfControlPoints[curveType];
-  _console.assertWithError(
+  logger.assertWithError(
     (controlPoints.length - 1) % (numberOfControlPoints - 1) == 0,
     `invalid number of path control points ${controlPoints.length} for path "${curveType}"`,
   );
@@ -408,17 +408,17 @@ export function assertValidPath(curves: DisplayBezierCurve[]) {
 }
 
 export function assertValidWireframe({ points, edges }: DisplayWireframe) {
-  _console.assertRangeWithError("numberOfPoints", points.length, 2, 255);
-  _console.assertRangeWithError("numberOfEdges", edges.length, 1, 255);
+  logger.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+  logger.assertRangeWithError("numberOfEdges", edges.length, 1, 255);
 
   edges.forEach((edge, index) => {
-    _console.assertRangeWithError(
+    logger.assertRangeWithError(
       `edgeStartIndex.${index}`,
       edge.startIndex,
       0,
       points.length,
     );
-    _console.assertRangeWithError(
+    logger.assertRangeWithError(
       `edgeEndIndex.${index}`,
       edge.endIndex,
       0,
@@ -430,7 +430,7 @@ export function isWireframePolygon({
   points,
   edges,
 }: DisplayWireframe): Vector2[] | undefined {
-  _console.log("isWireframePolygon?", points, edges);
+  logger.log("isWireframePolygon?", points, edges);
   if (points.length != edges.length) {
     return;
   }
@@ -446,7 +446,7 @@ export function isWireframePolygon({
       const edge = _edges.find(
         (edge) => edge.startIndex == startIndex || edge.endIndex == startIndex,
       );
-      _console.log(i, "edge", edge);
+      logger.log(i, "edge", edge);
       if (edge) {
         _edges.splice(_edges.indexOf(edge), 1);
         const endIndex =
@@ -456,25 +456,25 @@ export function isWireframePolygon({
             return;
           }
         } else if (pointIndices.includes(endIndex)) {
-          _console.log("duplicate endIndex", endIndex);
+          logger.log("duplicate endIndex", endIndex);
           return;
         }
         pointIndices.push(endIndex);
       } else {
-        _console.log("no edge found");
+        logger.log("no edge found");
         return;
       }
     }
-    _console.log("remaining edges", _edges);
+    logger.log("remaining edges", _edges);
   }
-  _console.log("pointIndices", pointIndices);
+  logger.log("pointIndices", pointIndices);
   const polygon = pointIndices
     .map((pointIndex) => points[pointIndex])
     .filter((point, index, polygon) => polygon.indexOf(point) == index);
 
   if (polygon.length == points.length) {
     polygon.push(polygon[0]);
-    _console.log("polygon", polygon);
+    logger.log("polygon", polygon);
     return polygon;
   }
 }
@@ -501,7 +501,7 @@ export function intersectWireframes(
 ) {
   a = trimWireframe(a);
   b = trimWireframe(b);
-  //_console.log("intersectWireframes", a, b);
+  //logger.log("intersectWireframes", a, b);
   const wireframe: DisplayWireframe = { points: [], edges: [] };
   const pointIndices: { a: number; b: number }[] = [];
   const aPointIndices: number[] = [];
@@ -556,12 +556,12 @@ export function intersectWireframes(
       endIndex,
     });
   });
-  //_console.log("intersectedWireframe", wireframe);
+  //logger.log("intersectedWireframe", wireframe);
   return wireframe;
 }
 
 export function trimWireframe(wireframe: DisplayWireframe): DisplayWireframe {
-  _console.log("trimming wireframe", wireframe);
+  logger.log("trimming wireframe", wireframe);
   const { points, edges } = wireframe;
   const trimmedPoints: Vector2[] = [];
   const trimmedEdges: DisplayWireframeEdge[] = [];
@@ -574,7 +574,7 @@ export function trimWireframe(wireframe: DisplayWireframe): DisplayWireframe {
       ({ x, y }) => startPoint.x == x && startPoint.y == y,
     );
     if (trimmedStartIndex == -1) {
-      //_console.log("adding startPoint", startPoint);
+      //logger.log("adding startPoint", startPoint);
       trimmedPoints.push(startPoint);
       trimmedStartIndex = trimmedPoints.length - 1;
     }
@@ -583,7 +583,7 @@ export function trimWireframe(wireframe: DisplayWireframe): DisplayWireframe {
       ({ x, y }) => endPoint.x == x && endPoint.y == y,
     );
     if (trimmedEndIndex == -1) {
-      //_console.log("adding endPoint", endPoint);
+      //logger.log("adding endPoint", endPoint);
       trimmedPoints.push(endPoint);
       trimmedEndIndex = trimmedPoints.length - 1;
     }
@@ -598,12 +598,12 @@ export function trimWireframe(wireframe: DisplayWireframe): DisplayWireframe {
         endIndex == trimmedEdge.endIndex,
     );
     if (trimmedEdgeIndex == -1) {
-      //_console.log("adding edge", trimmedEdge);
+      //logger.log("adding edge", trimmedEdge);
       trimmedEdges.push(trimmedEdge);
       trimmedEdgeIndex = trimmedEdges.length - 1;
     }
   });
-  _console.log("trimmedWireframe", trimmedPoints, trimmedEdges);
+  logger.log("trimmedWireframe", trimmedPoints, trimmedEdges);
   return { points: trimmedPoints, edges: trimmedEdges };
 }
 
@@ -617,7 +617,7 @@ export function getPointDataType(points: Vector2[]): DisplayPointDataType {
     const { min, max } = displayPointDataTypeToRange[pointDataType];
     return range.min >= min && range.max <= max;
   })!;
-  _console.log("pointDataType", pointDataType, points);
+  logger.log("pointDataType", pointDataType, points);
   return pointDataType!;
 }
 /**
@@ -631,15 +631,15 @@ export function serializePoints(
   radii?: number[],
 ) {
   pointDataType = pointDataType || getPointDataType(points);
-  _console.log("serializePoints", points, { pointDataType, isPath });
-  _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+  logger.log("serializePoints", points, { pointDataType, isPath });
+  logger.assertEnumWithError(DisplayPointDataTypes, pointDataType);
   const pointDataSize = displayPointDataTypeToSize[pointDataType];
   let dataViewLength = points.length * pointDataSize;
   if (!isPath) {
     dataViewLength += 2; // pointDataType + points.length
   }
   const dataView = new DataView(new ArrayBuffer(dataViewLength));
-  _console.log(
+  logger.log(
     `serializing ${points.length} ${pointDataType} points (${dataView.byteLength} bytes)...`,
   );
   let offset = 0;
@@ -689,7 +689,7 @@ export function parsePoints(
   pointDataType?: DisplayPointDataType,
   numberOfPoints?: number,
 ) {
-  _console.log("parsePoints", dataView, {
+  logger.log("parsePoints", dataView, {
     offset,
     isPath,
     pointDataType,
@@ -702,12 +702,12 @@ export function parsePoints(
     pointDataType = DisplayPointDataTypes[format.pointDataTypeIndex];
     radiiFormat = format;
   }
-  _console.log({ pointDataType });
-  _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+  logger.log({ pointDataType });
+  logger.assertEnumWithError(DisplayPointDataTypes, pointDataType);
   if (numberOfPoints == undefined) {
     numberOfPoints = dataView.getUint8(offset++);
   }
-  _console.log({ numberOfPoints });
+  logger.log({ numberOfPoints });
 
   for (let i = 0; i < numberOfPoints; i++) {
     let x, y: number;
@@ -734,6 +734,6 @@ export function parsePoints(
     points.push({ x, y });
   }
 
-  _console.log("parsedPoints", points, { offset });
+  logger.log("parsedPoints", points, { offset });
   return { points, offset, radiiFormat };
 }

@@ -1,7 +1,8 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: false });
+//BW.LogManager.setAllPrintLevels({ log: false });
 
 /** @type {import("three")} */
 const THREE = window.THREE;
@@ -59,7 +60,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -113,42 +114,34 @@ const orientationSelect = document.querySelector(".orientation");
 orientationSelect.addEventListener("input", () => {
   /** @type {BW.SensorConfiguration} */
   const configuration = {
-    gameRotation: 0,
-    rotation: 0,
-    gyroscope: 0,
     orientation: 0,
-    gameRotatedGyroscope: 0,
-    rotatedGyroscope: 0,
-    tiltCompensatedGameRotatedGyroscope: 0,
-    tiltCompensatedRotatedGyroscope: 0,
+    earthOrientation: 0,
+    gyroscope: 0,
+    worldGyroscope: 0,
+    earthGyroscope: 0,
+    levelGyroscope: 0,
   };
 
   switch (orientationSelect.value) {
     case "none":
       break;
-    case "gameRotation":
-      configuration.gameRotation = sensorRate;
-      break;
-    case "rotation":
-      configuration.rotation = sensorRate;
-      break;
     case "orientation":
       configuration.orientation = sensorRate;
+      break;
+    case "earthOrientation":
+      configuration.earthOrientation = sensorRate;
       break;
     case "gyroscope":
       configuration.gyroscope = sensorRate;
       break;
-    case "gameRotatedGyroscope":
-      configuration.gameRotatedGyroscope = sensorRate;
+    case "worldGyroscope":
+      configuration.worldGyroscope = sensorRate;
       break;
-    case "rotatedGyroscope":
-      configuration.rotatedGyroscope = sensorRate;
+    case "earthGyroscope":
+      configuration.earthGyroscope = sensorRate;
       break;
-    case "tiltCompensatedGameRotatedGyroscope":
-      configuration.tiltCompensatedGameRotatedGyroscope = sensorRate;
-      break;
-    case "tiltCompensatedRotatedGyroscope":
-      configuration.tiltCompensatedRotatedGyroscope = sensorRate;
+    case "levelGyroscope":
+      configuration.levelGyroscope = sensorRate;
       break;
     default:
       console.error(
@@ -190,10 +183,9 @@ positionSelect.addEventListener("input", () => {
     acceleration: 0,
     gravity: 0,
     linearAcceleration: 0,
-    gameRotatedLinearAcceleration: 0,
-    rotatedLinearAcceleration: 0,
-    tiltCompensatedGameRotatedLinearAcceleration: 0,
-    tiltCompensatedRotatedLinearAcceleration: 0,
+    worldLinearAcceleration: 0,
+    earthLinearAcceleration: 0,
+    levelLinearAcceleration: 0,
   };
 
   switch (positionSelect.value) {
@@ -208,17 +200,14 @@ positionSelect.addEventListener("input", () => {
     case "linearAcceleration":
       configuration.linearAcceleration = sensorRate;
       break;
-    case "gameRotatedLinearAcceleration":
-      configuration.gameRotatedLinearAcceleration = sensorRate;
+    case "worldLinearAcceleration":
+      configuration.worldLinearAcceleration = sensorRate;
       break;
-    case "rotatedLinearAcceleration":
-      configuration.rotatedLinearAcceleration = sensorRate;
+    case "earthLinearAcceleration":
+      configuration.earthLinearAcceleration = sensorRate;
       break;
-    case "tiltCompensatedGameRotatedLinearAcceleration":
-      configuration.tiltCompensatedGameRotatedLinearAcceleration = sensorRate;
-      break;
-    case "tiltCompensatedRotatedLinearAcceleration":
-      configuration.tiltCompensatedRotatedLinearAcceleration = sensorRate;
+    case "levelLinearAcceleration":
+      configuration.levelLinearAcceleration = sensorRate;
       break;
     default:
       console.error(`uncaught positionSelect value "${positionSelect.value}"`);
@@ -256,7 +245,7 @@ onCurrentDevice((device) => {
 
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       let newOrientationSelectValue = "none";
       let newPositionSelectValue = "none";
@@ -266,23 +255,20 @@ onCurrentDevice((device) => {
         const sensorType = key;
         if (device.sensorConfiguration[sensorType] > 0) {
           switch (sensorType) {
-            case "gameRotation":
-            case "rotation":
             case "orientation":
+            case "earthOrientation":
             case "gyroscope":
-            case "gameRotatedGyroscope":
-            case "rotatedGyroscope":
-            case "tiltCompensatedGameRotatedGyroscope":
-            case "tiltCompensatedRotatedGyroscope":
+            case "worldGyroscope":
+            case "earthGyroscope":
+            case "levelGyroscope":
               newOrientationSelectValue = sensorType;
               break;
             case "acceleration":
             case "gravity":
             case "linearAcceleration":
-            case "gameRotatedLinearAcceleration":
-            case "rotatedLinearAcceleration":
-            case "tiltCompensatedGameRotatedLinearAcceleration":
-            case "tiltCompensatedRotatedLinearAcceleration":
+            case "worldLinearAcceleration":
+            case "earthLinearAcceleration":
+            case "levelLinearAcceleration":
               newPositionSelectValue = sensorType;
               break;
           }
@@ -320,27 +306,20 @@ onCurrentDevice((device) => {
     updatePosition(linearAcceleration);
   });
   // world-frame linear acceleration (y = up): moves along scene axes regardless of how the device is held
-  device.addEventListener("gameRotatedLinearAcceleration", (event) => {
-    const { gameRotatedLinearAcceleration } = event.message;
-    updatePosition(gameRotatedLinearAcceleration);
+  device.addEventListener("worldLinearAcceleration", (event) => {
+    const { worldLinearAcceleration } = event.message;
+    updatePosition(worldLinearAcceleration);
   });
-  device.addEventListener("rotatedLinearAcceleration", (event) => {
-    const { rotatedLinearAcceleration } = event.message;
-    updatePosition(rotatedLinearAcceleration);
+  device.addEventListener("earthLinearAcceleration", (event) => {
+    const { earthLinearAcceleration } = event.message;
+    updatePosition(earthLinearAcceleration);
   });
   // x = sideways, y = up, z = forward (relative to where the device points, level)
   device.addEventListener(
-    "tiltCompensatedGameRotatedLinearAcceleration",
+    "levelLinearAcceleration",
     (event) => {
-      const { tiltCompensatedGameRotatedLinearAcceleration } = event.message;
-      updatePosition(tiltCompensatedGameRotatedLinearAcceleration);
-    },
-  );
-  device.addEventListener(
-    "tiltCompensatedRotatedLinearAcceleration",
-    (event) => {
-      const { tiltCompensatedRotatedLinearAcceleration } = event.message;
-      updatePosition(tiltCompensatedRotatedLinearAcceleration);
+      const { levelLinearAcceleration } = event.message;
+      updatePosition(levelLinearAcceleration);
     },
   );
 });
@@ -373,28 +352,13 @@ const updateQuaternion = (quaternion, applyOffset = false) => {
 };
 
 onCurrentDevice((device) => {
-  device.addEventListener("gameRotation", (event) => {
-    let gameRotation = event.message.gameRotation;
+  device.addEventListener("orientation", (event) => {
+    let gameRotation = event.message.orientation.quaternion;
     updateQuaternion(gameRotation, true);
   });
-  device.addEventListener("rotation", (event) => {
-    const rotation = event.message.rotation;
+  device.addEventListener("earthOrientation", (event) => {
+    const rotation = event.message.earthOrientation.quaternion;
     updateQuaternion(rotation, true);
-  });
-});
-
-const orientationVector3 = new THREE.Vector3();
-const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
-const orientationQuaternion = new THREE.Quaternion();
-onCurrentDevice((device) => {
-  device.addEventListener("orientation", (event) => {
-    const orientation = event.message.orientation;
-    orientationVector3
-      .set(orientation.pitch, orientation.heading, orientation.roll)
-      .multiplyScalar(THREE.MathUtils.DEG2RAD);
-    orientationEuler.setFromVector3(orientationVector3);
-    orientationQuaternion.setFromEuler(orientationEuler);
-    updateQuaternion(orientationQuaternion);
   });
 });
 
@@ -414,20 +378,17 @@ onCurrentDevice((device) => {
   });
   // gravity-referenced angular velocity (y = rotation about the vertical, x/z = horizontal):
   // turning the device about the vertical always shows as a yaw, however it's tilted
-  device.addEventListener("gameRotatedGyroscope", (event) => {
-    updateGyroscope(event.message.gameRotatedGyroscope);
+  device.addEventListener("worldGyroscope", (event) => {
+    updateGyroscope(event.message.worldGyroscope);
   });
-  device.addEventListener("rotatedGyroscope", (event) => {
-    updateGyroscope(event.message.rotatedGyroscope);
+  device.addEventListener("earthGyroscope", (event) => {
+    updateGyroscope(event.message.earthGyroscope);
   });
   // heading-neutral, tilt-compensated frame: x = pitch, y = yaw (about the vertical), z = roll
   // (about the forward axis, e.g. the finger) - the same order as a y-up three.js Euler, and
   // independent of which way the device faces
-  device.addEventListener("tiltCompensatedGameRotatedGyroscope", (event) => {
-    updateGyroscope(event.message.tiltCompensatedGameRotatedGyroscope);
-  });
-  device.addEventListener("tiltCompensatedRotatedGyroscope", (event) => {
-    updateGyroscope(event.message.tiltCompensatedRotatedGyroscope);
+  device.addEventListener("levelGyroscope", (event) => {
+    updateGyroscope(event.message.levelGyroscope);
   });
 });
 
@@ -454,7 +415,7 @@ const getTilt = (orientation) => {
 let colorLeds = [];
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getLedInformation",
+    "leds",
     (event) => {
       colorLeds = event.message.leds.filter((led) => led.type == "analogRGB");
       console.log(colorLeds);
@@ -495,7 +456,7 @@ let setColor = (color, overwrite = false) => {
   currentDevice.setLeds(colorLeds.map((led) => ({ index: led.index, color })));
   ledColorInput.value = color;
 };
-setColor = BW.ThrottleUtils.throttle(setColor, 20, true);
+setColor = throttle(setColor, 20, true);
 
 onCurrentDevice((device) => {
   device.addEventListener("orientation", (event) => {
@@ -515,28 +476,22 @@ onCurrentDevice((device) => {
     const { orientation } = event.message;
     const tilt = getTilt(orientation);
     if (false && tilt == 1) {
-      const amplitude = 1;
-      const duration = 500;
-
-      vibrate({
-        type: "waveform",
-        segments: [{ amplitude, duration }],
-      });
+      vibrate(500);
     }
   });
 });
 
-/** @param {BW.VibrationConfiguration} vibrationConfiguration */
-let vibrate = (vibrationConfiguration) => {
+/** @param {BW.VibrationPattern} pattern */
+let vibrate = (pattern) => {
   if (!currentDevice.isConnected) {
     return;
   }
   if (!currentDevice.hasVibration) {
     return;
   }
-  currentDevice.triggerVibration(vibrationConfiguration);
+  currentDevice.vibrate(pattern);
 };
-vibrate = BW.ThrottleUtils.throttle(vibrate, vibrationInterval, true);
+vibrate = throttle(vibrate, vibrationInterval, true);
 
 // permutation testing
 const quaternionPermutations = (() => {

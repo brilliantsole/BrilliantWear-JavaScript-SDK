@@ -10,7 +10,7 @@ import { setupIndexedDB } from "../utils/misc/indexedDB.js";
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 const devicePair = BW.DevicePair.insoles;
@@ -49,11 +49,25 @@ devicePair.addEventListener("isConnected", () => {
 
 /** @type {HTMLPreElement} */
 const devicePairPressurePre = document.getElementById("devicePairPressure");
-devicePair.addEventListener("pressure", (event) => {
-  const { sensors } = event.message.pressure;
+// both insoles' sensors together: each side's latest "pressure", once both have sent one recently
+/** @type {Partial<Record<BW.Side, {sensors: BW.PressureSensorValue[], time: number}>>} */
+const latestSensors = {};
+devicePair.addEventListener("devicePressure", (event) => {
+  const { side, pressure } = event.message;
+  const now = Date.now();
+  latestSensors[side] = { sensors: pressure.sensors, time: now };
+  if (!BW.Sides.every((side) => now - (latestSensors[side]?.time ?? -Infinity) < 100)) {
+    return;
+  }
+  const sensors = Object.fromEntries(BW.Sides.map((side) => [side, latestSensors[side].sensors]));
+  onPairSensors(sensors);
+});
+
+/** @param {Record<BW.Side, BW.PressureSensorValue[]>} sensors */
+const onPairSensors = (sensors) => {
   const devicePairPressureData = {};
   for (const [side, _sensors] of Object.entries(sensors)) {
-    devicePairPressureData[side] = _sensors.map((sensor) => sensor.rawValue);
+    devicePairPressureData[side] = _sensors.map((sensor) => sensor.load);
   }
 
   devicePairPressurePre.textContent = JSON.stringify(
@@ -66,7 +80,10 @@ devicePair.addEventListener("pressure", (event) => {
     },
     2,
   );
-});
+  if (isRecordingPressureData) {
+    addPairPressureDataMap(sensors, centerOfPressureInput.value);
+  }
+};
 // DEVICE PAIR END
 
 // CENTER OF PRESSURE START
@@ -107,13 +124,6 @@ const addPairPressureDataMap = (pressureData, position) => {
   updateClearPressureDataButton();
   updateDownloadPressureDataButton();
 };
-devicePair.addEventListener("pressure", (event) => {
-  if (!isRecordingPressureData) {
-    return;
-  }
-  const { sensors } = event.message.pressure;
-  addPairPressureDataMap(sensors, centerOfPressureInput.value);
-});
 
 let isRecordingPressureData = false;
 const toggleRecordPressureData = () => {
@@ -134,7 +144,7 @@ const updateToggleRecordPressureDataButton = () => {
 devicePair.addEventListener("isConnected", () => {
   updateToggleRecordPressureDataButton();
 });
-devicePair.addEventListener("deviceGetSensorConfiguration", () => {
+devicePair.addEventListener("deviceSensorConfiguration", () => {
   updateToggleRecordPressureDataButton();
 });
 

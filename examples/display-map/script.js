@@ -1,14 +1,15 @@
 import * as BW from "brilliantwear";
+import { throttle, Timer, RangeHelper } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
 window.device = device;
 window.BW = BW;
 
-BW.setConsoleLevelFlagsForType("DisplayManager", { log: true });
-BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
-BW.setConsoleLevelFlagsForType("BaseServer", { log: false });
-// BW.setConsoleLevelFlagsForType("DisplayContextState", { log: true });
+BW.LogManager.setPrintLevels("DisplayManager", { log: true });
+BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
+BW.LogManager.setPrintLevels("BaseServer", { log: false });
+// BW.LogManager.setPrintLevels("DisplayContextState", { log: true });
 
 // CONNECT
 
@@ -56,7 +57,7 @@ displayCanvas.addEventListener("deviceConnected", async () => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -425,7 +426,7 @@ const updateClosestPlace = () => {
         });
         //console.log("nodePositions", nodePositions);
         let distance = Infinity;
-        const angleRange = new BW.RangeHelper();
+        const angleRange = new RangeHelper();
         nodePositions.forEach((position) => {
           const { x, y } = position;
           const dx = x - cx;
@@ -623,15 +624,15 @@ const toggleDeviceHeading = () => {
     return;
   }
   const newOrientationSensorRate =
-    device.sensorConfiguration.orientation == 0 ? orientationSensorRate : 0;
+    device.sensorConfiguration.earthOrientation == 0 ? orientationSensorRate : 0;
   console.log({ newOrientationSensorRate });
-  device.setSensorConfiguration({ orientation: newOrientationSensorRate });
+  device.setSensorConfiguration({ earthOrientation: newOrientationSensorRate });
 };
 const updateToggleDeviceHeadingButton = () => {
   toggleDeviceHeadingButton.disabled = !device.isConnected;
 
   const isOrientationEnabled =
-    device.isConnected && device.sensorConfiguration.orientation != 0;
+    device.isConnected && device.sensorConfiguration.earthOrientation != 0;
   toggleDeviceHeadingButton.innerText = isOrientationEnabled
     ? "disable device heading"
     : "enable device heading";
@@ -640,12 +641,13 @@ const updateToggleDeviceHeadingButton = () => {
 device.addEventListener("isConnected", () => {
   updateToggleDeviceHeadingButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateToggleDeviceHeadingButton();
 });
 
-device.addEventListener("orientation", (event) => {
-  const { heading } = event.message.orientation;
+// (the heading relative to north)
+device.addEventListener("earthOrientation", (event) => {
+  const { heading } = event.message.earthOrientation.euler;
   //console.log({ heading });
   setHeading(heading);
 });
@@ -1128,7 +1130,7 @@ const keyDownCallback = () => {
 };
 /** @type {Set<string>} */
 const downKeys = new Set();
-const keyDownTimer = new BW.Timer(keyDownCallback, keyDownTimerInterval);
+const keyDownTimer = new Timer(keyDownCallback, keyDownTimerInterval);
 /** @param {KeyboardEvent} event */
 const onKey = (event) => {
   const { key, type } = event;
@@ -1326,7 +1328,9 @@ const addFont = async (font) => {
 
   console.log(`added font "${fullName}"`);
 
-  const spriteSheet = await BW.fontToSpriteSheet(font, fontSize, "english", {
+  const spriteSheet = await BW.fontToSpriteSheet(font, {
+    fontSize,
+    name: "english",
     render: "vector",
     characterSet: "ascii",
   });

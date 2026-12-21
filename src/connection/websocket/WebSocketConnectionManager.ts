@@ -5,7 +5,7 @@ import {
   MessageLike,
 } from "../../server/ServerUtils.ts";
 import { webSocketPingTimeout } from "../../server/websocket/WebSocketUtils.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import {
   addEventListeners,
   removeEventListeners,
@@ -17,7 +17,7 @@ import BaseConnectionManager, {
 } from "../BaseConnectionManager.ts";
 import type * as ws from "ws";
 
-const _console = createConsole("WebSocketConnectionManager", { log: false });
+const logger = createLogger("WebSocketConnectionManager", { log: false });
 
 const webSocketPingInterval = webSocketPingTimeout / 3;
 /**
@@ -42,7 +42,7 @@ type WebSocketMessageType = (typeof WebSocketMessageTypes)[number];
 type WebSocketMessage = WebSocketMessageType | Message<WebSocketMessageType>;
 type WebSocketMessageOrMessageType = WebSocketMessage | WebSocketMessageType;
 function createWebSocketMessage(...messages: WebSocketMessageOrMessageType[]) {
-  _console.log("createWebSocketMessage", ...messages);
+  logger.log("createWebSocketMessage", ...messages);
   return createMessage(WebSocketMessageTypes, true, ...messages);
 }
 
@@ -76,6 +76,10 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   static type = "webSocket" as const;
   readonly type = WebSocketConnectionManager.type;
 
+  get receivesDeviceInformationAfterConnecting() {
+    return true;
+  }
+
   // WEBSOCKET
   #webSocket?: WebSocket;
   get webSocket() {
@@ -83,11 +87,11 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   }
   set webSocket(newWebSocket) {
     if (this.#webSocket == newWebSocket) {
-      _console.log("redundant webSocket assignment");
+      logger.log("redundant webSocket assignment");
       return;
     }
 
-    _console.log("assigning webSocket", newWebSocket);
+    logger.log("assigning webSocket", newWebSocket);
 
     if (this.#webSocket) {
       removeEventListeners(this.#webSocket, this.#boundWebSocketEventListeners);
@@ -102,7 +106,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     }
     this.#webSocket = newWebSocket;
 
-    _console.log("assigned webSocket");
+    logger.log("assigned webSocket");
   }
 
   // IP ADDRESS
@@ -113,11 +117,11 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   set ipAddress(newIpAddress) {
     this.assertIsNotConnected();
     if (this.#ipAddress == newIpAddress) {
-      _console.log(`redundnant ipAddress assignment "${newIpAddress}"`);
+      logger.log(`redundnant ipAddress assignment "${newIpAddress}"`);
       return;
     }
     this.#ipAddress = newIpAddress;
-    _console.log(`updated ipAddress to "${this.ipAddress}"`);
+    logger.log(`updated ipAddress to "${this.ipAddress}"`);
   }
 
   // URL
@@ -137,7 +141,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
       this.webSocket = new WebSocket(this.url);
       return true;
     } catch (error) {
-      _console.error("error connecting to webSocket", error);
+      logger.error("error connecting to webSocket", error);
       this.status = "notConnected";
       return false;
     }
@@ -147,7 +151,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     if (!canContinue) {
       return false;
     }
-    _console.log("closing websocket");
+    logger.log("closing websocket");
     this.#pingTimer.stop();
     this.#stopReceiveCheck();
     this.#webSocket?.close();
@@ -169,7 +173,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   // BASE CONNECTION MANAGER
   async sendSmpMessage(data: ArrayBuffer) {
     super.sendSmpMessage(data);
-    _console.error("smp not supported on webSockets");
+    logger.error("smp not supported on webSockets");
   }
 
   async sendTxData(data: ArrayBuffer) {
@@ -192,7 +196,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   // WEBSOCKET MESSAGING
   #sendMessage(message: MessageLike) {
     this.assertIsConnected();
-    _console.log("sending webSocket message", message);
+    logger.log("sending webSocket message", message);
     this.#webSocket!.send(message);
     this.#pingTimer.restart();
   }
@@ -210,7 +214,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   };
 
   #onWebSocketOpen(event: ws.Event) {
-    _console.log("webSocket.open", event);
+    logger.log("webSocket.open", event);
     this.#pingTimer.start();
     this.#startReceiveCheck();
     this.status = "connected";
@@ -232,21 +236,27 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     } else if (data instanceof Blob) {
       arrayBuffer = await data.arrayBuffer();
     } else {
-      _console.error("unexpected webSocket message data", data);
+      logger.error("unexpected webSocket message data", data);
       return;
     }
     const dataView = new DataView(arrayBuffer);
-    _console.log(`webSocket.message (${dataView.byteLength} bytes)`);
+    logger.log(`webSocket.message (${dataView.byteLength} bytes)`);
     this.#parseWebSocketMessage(dataView);
   }
   #onWebSocketClose(event: ws.CloseEvent) {
-    _console.log("webSocket.close", event);
+    logger.log("webSocket.close", event);
     this.status = "notConnected";
     this.#pingTimer.stop();
     this.#stopReceiveCheck();
   }
   #onWebSocketError(event: ws.ErrorEvent) {
-    _console.error("webSocket.error", event);
+    if (this.status == "connecting") {
+      // couldn't reach the device (Node's WebSocket fires no "close" after this: it stays "connecting")
+      logger.log("webSocket.error while connecting", event);
+      this.#onWebSocketClose(event as unknown as ws.CloseEvent);
+      return;
+    }
+    logger.error("webSocket.error", event);
   }
 
   // PARSING
@@ -264,7 +274,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
     messageType: WebSocketMessageType,
     dataView: DataView<ArrayBuffer>,
   ) {
-    _console.log(
+    logger.log(
       `received "${messageType}" message (${dataView.byteLength} bytes)`,
     );
     switch (messageType) {
@@ -292,7 +302,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
         this.onMessageReceived?.("ota", dataView);
         break;
       default:
-        _console.error(`uncaught messageType "${messageType}"`);
+        logger.error(`uncaught messageType "${messageType}"`);
         break;
     }
   }
@@ -302,11 +312,11 @@ class WebSocketConnectionManager extends BaseConnectionManager {
   // every 10 s, so a late or lost ping doesn't get the connection closed
   #pingTimer = new Timer(this.#ping.bind(this), webSocketPingInterval);
   #ping() {
-    _console.log("pinging");
+    logger.log("pinging");
     this.#sendWebSocketMessage("ping");
   }
   #pong() {
-    _console.log("ponging");
+    logger.log("ponging");
     this.#sendWebSocketMessage("pong");
   }
 
@@ -334,7 +344,7 @@ class WebSocketConnectionManager extends BaseConnectionManager {
       }
       return;
     }
-    _console.warn(
+    logger.warn(
       `nothing received from ${this.url} in ${timeSinceReceived}ms - closing the connection`,
     );
     this.#stopReceiveCheck();

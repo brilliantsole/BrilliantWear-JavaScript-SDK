@@ -1,5 +1,5 @@
 import autoBind from "auto-bind";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import Device from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 
@@ -112,7 +112,7 @@ export type PpgSensorEventDispatcher = EventDispatcher<
   PpgSensorEventMessages
 >;
 
-const _console = createConsole("PpgSensorDataManager", { log: false });
+const logger = createLogger("PpgSensorDataManager", { log: false });
 
 class PpgSensorDataManager {
   constructor() {
@@ -127,7 +127,7 @@ class PpgSensorDataManager {
     if (this.#eventDispatcher == eventDispatcher) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       !this.#eventDispatcher,
       "eventDispatcher already defined",
     );
@@ -138,7 +138,7 @@ class PpgSensorDataManager {
   }
 
   parsePpgGreen(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgGreen", dataView);
+    // logger.log("parsePpgGreen", dataView);
     const ppgGreen: PpgSensorDataEventMessages["ppgGreen"]["ppgGreen"] = [];
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -146,11 +146,11 @@ class PpgSensorDataManager {
       ppgGreen.push(sample);
       offset += 4;
     }
-    _console.log("ppgGreen", ppgGreen);
+    logger.log("ppgGreen", ppgGreen);
     return ppgGreen;
   }
   parsePpgRed(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgRed", dataView);
+    // logger.log("parsePpgRed", dataView);
     const ppgRed: PpgSensorDataEventMessages["ppgRed"]["ppgRed"] = [];
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -158,11 +158,11 @@ class PpgSensorDataManager {
       ppgRed.push(sample);
       offset += 4;
     }
-    _console.log("ppgRed", ppgRed);
+    logger.log("ppgRed", ppgRed);
     return ppgRed;
   }
   parsePpgIr(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgIr", dataView);
+    // logger.log("parsePpgIr", dataView);
     const ppgIr: PpgSensorDataEventMessages["ppgIr"]["ppgIr"] = [];
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -170,22 +170,22 @@ class PpgSensorDataManager {
       ppgIr.push(sample);
       offset += 4;
     }
-    _console.log("ppgIr", ppgIr);
+    logger.log("ppgIr", ppgIr);
     return ppgIr;
   }
   parsePpgHeartRate(dataView: DataView<ArrayBuffer>, scalar: number) {
-    _console.log("parsePpgHeartRate", dataView);
+    logger.log("parsePpgHeartRate", dataView);
     let offset = 0;
     const bpm = dataView.getUint16(offset, true) * scalar;
     offset += 2;
     const quality = dataView.getUint8(offset);
     const ppgHeartRate: PpgSensorDataEventMessages["ppgHeartRate"]["ppgHeartRate"] =
       { bpm, quality };
-    _console.log("ppgHeartRate", ppgHeartRate);
+    logger.log("ppgHeartRate", ppgHeartRate);
     return ppgHeartRate;
   }
   parsePpgPulseInterval(dataView: DataView<ArrayBuffer>, scalar: number) {
-    _console.log("parsePpgPulseInterval", dataView);
+    logger.log("parsePpgPulseInterval", dataView);
     let offset = 0;
     const ppi = dataView.getUint16(offset, true) * scalar;
     offset += 2;
@@ -195,11 +195,11 @@ class PpgSensorDataManager {
         ppi,
         quality,
       };
-    _console.log("ppgPulseInterval", ppgPulseInterval);
+    logger.log("ppgPulseInterval", ppgPulseInterval);
     return ppgPulseInterval;
   }
   parsePpgSpo2(dataView: DataView<ArrayBuffer>, scalar: number) {
-    _console.log("parsePpgSpo2", dataView);
+    logger.log("parsePpgSpo2", dataView);
     let offset = 0;
     const spo2 = dataView.getUint16(offset, true) * scalar;
     offset += 2;
@@ -208,11 +208,11 @@ class PpgSensorDataManager {
       spo2,
       quality,
     };
-    _console.log("ppgSpo2", ppgSpo2);
+    logger.log("ppgSpo2", ppgSpo2);
     return ppgSpo2;
   }
   parsePpgSpo2R(dataView: DataView<ArrayBuffer>, scalar: number) {
-    _console.log("parsePpgSpo2R", dataView);
+    logger.log("parsePpgSpo2R", dataView);
     let offset = 0;
     const r = dataView.getUint16(offset, true) * scalar;
     offset += 2;
@@ -221,15 +221,15 @@ class PpgSensorDataManager {
       r,
       quality,
     };
-    _console.log("spo2R", spo2R);
+    logger.log("spo2R", spo2R);
     return spo2R;
   }
 
   parsePpgWear(dataView: DataView<ArrayBuffer>) {
-    _console.log("parsePpgWear", dataView);
+    logger.log("parsePpgWear", dataView);
     const isWearing: PpgSensorDataEventMessages["ppgIsWearing"]["ppgIsWearing"] =
       Boolean(dataView.getUint8(0));
-    _console.log({ isWearing });
+    logger.log({ isWearing });
     if (isWearing) {
       this.dispatchEvent("ppgWearing", {});
     } else {
@@ -239,7 +239,7 @@ class PpgSensorDataManager {
   }
 
   parsePpgGreenPerfusion(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgGreenPerfusion", dataView);
+    // logger.log("parsePpgGreenPerfusion", dataView);
     const ppgGreenPerfusion: PpgSensorDataEventMessages["ppgGreenPerfusion"]["ppgGreenPerfusion"] =
       [];
     let offset = 0;
@@ -248,11 +248,11 @@ class PpgSensorDataManager {
       ppgGreenPerfusion.push(sample);
       offset += 2;
     }
-    _console.log("ppgGreenPerfusion", ppgGreenPerfusion);
+    logger.log("ppgGreenPerfusion", ppgGreenPerfusion);
     return ppgGreenPerfusion;
   }
   parsePpgRedPerfusion(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgRedPerfusion", dataView);
+    // logger.log("parsePpgRedPerfusion", dataView);
     const ppgRedPerfusion: PpgSensorDataEventMessages["ppgRedPerfusion"]["ppgRedPerfusion"] =
       [];
     let offset = 0;
@@ -261,11 +261,11 @@ class PpgSensorDataManager {
       ppgRedPerfusion.push(sample);
       offset += 2;
     }
-    _console.log("ppgRedPerfusion", ppgRedPerfusion);
+    logger.log("ppgRedPerfusion", ppgRedPerfusion);
     return ppgRedPerfusion;
   }
   parsePpgIrPerfusion(dataView: DataView<ArrayBuffer>, scalar: number) {
-    // _console.log("parsePpgIrPerfusion", dataView);
+    // logger.log("parsePpgIrPerfusion", dataView);
     const ppgIrPerfusion: PpgSensorDataEventMessages["ppgIrPerfusion"]["ppgIrPerfusion"] =
       [];
     let offset = 0;
@@ -274,12 +274,12 @@ class PpgSensorDataManager {
       ppgIrPerfusion.push(sample);
       offset += 2;
     }
-    _console.log("ppgIrPerfusion", ppgIrPerfusion);
+    logger.log("ppgIrPerfusion", ppgIrPerfusion);
     return ppgIrPerfusion;
   }
 
   clear() {
-    _console.log("clear");
+    logger.log("clear");
     Object.keys(this.#numberOfSensors).forEach((key) => {
       delete this.#numberOfSensors[key as CountablePpgSensorType];
     });
@@ -290,7 +290,7 @@ class PpgSensorDataManager {
     return this.#numberOfSensors;
   }
   setNumberOfSensors(sensorType: CountablePpgSensorType, sensorCount: number) {
-    _console.log(`setNumberOfSensors ${sensorType}: ${sensorCount}`);
+    logger.log(`setNumberOfSensors ${sensorType}: ${sensorCount}`);
     this.#numberOfSensors[sensorType] = sensorCount;
   }
 }

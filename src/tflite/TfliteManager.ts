@@ -1,7 +1,8 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import { parseTimestamp } from "../utils/MathUtils.ts";
-import Device, { SendMessagesCallback } from "../Device.ts";
+import Device from "../Device.ts";
+import { SendMessagesCallback } from "../DeviceMessages.ts";
 import autoBind from "auto-bind";
 import {
   BaseExtendedFileConfiguration,
@@ -31,9 +32,9 @@ import {
   TfliteTasks,
   validateTfliteModel,
 } from "./TfliteMetadata.ts";
-import { SensorTypes } from "../sensor/SensorDataManager.ts";
+import { readSensorType, serializeSensorType } from "../sensor/SensorDataManager.ts";
 
-const _console = createConsole("TfliteManager", { log: false });
+const logger = createLogger("TfliteManager", { log: false });
 
 export { TfliteSensorTypes, TfliteTasks };
 export type { TfliteSensorType, TfliteTask };
@@ -48,7 +49,13 @@ export const TfliteMessageTypes = [
 ] as const;
 export type TfliteMessageType = (typeof TfliteMessageTypes)[number];
 
-export const TfliteEventTypes = TfliteMessageTypes;
+export const TfliteEventTypes = [
+  "tfliteInformation",
+  "tfliteStatus",
+  "tfliteModel",
+  "tfliteConfiguration",
+  "tfliteInference",
+] as const;
 export type TfliteEventType = (typeof TfliteEventTypes)[number];
 
 /** the device's getTfliteInformation entries, in order */
@@ -85,10 +92,10 @@ export interface TfliteConfiguration {
 }
 
 export interface TfliteEventMessages {
-  getTfliteInformation: { tfliteInformation: TfliteInformation };
+  tfliteInformation: { tfliteInformation: TfliteInformation };
   tfliteStatus: { tfliteStatus: TfliteStatus };
-  getTfliteModel: { tfliteModel?: TfliteModelMetadata };
-  getTfliteConfiguration: { tfliteConfiguration: TfliteConfiguration };
+  tfliteModel: { tfliteModel?: TfliteModelMetadata };
+  tfliteConfiguration: { tfliteConfiguration: TfliteConfiguration };
   tfliteInference: { tfliteInference: TfliteInference };
 }
 
@@ -199,11 +206,14 @@ class TfliteManager {
           information.arenaSize = view.getUint32(0, true);
           break;
         case "sensorTypes":
-          information.sensorTypes = Array.from(value)
-            .map((sensorTypeEnum) => SensorTypes[sensorTypeEnum])
-            .filter((sensorType) =>
-              TfliteSensorTypes.includes(sensorType as TfliteSensorType),
-            ) as TfliteSensorType[];
+          information.sensorTypes = [];
+          for (let offset = 0; offset < view.byteLength; ) {
+            const { sensorType, byteOffset } = readSensorType(view, offset);
+            offset = byteOffset;
+            if (TfliteSensorTypes.includes(sensorType as TfliteSensorType)) {
+              information.sensorTypes.push(sensorType as TfliteSensorType);
+            }
+          }
           break;
         case "preprocessings":
           for (let offset = 0; offset + 3 <= value.length; offset += 3) {
@@ -237,13 +247,13 @@ class TfliteManager {
           information.maxMetadataLength = view.getUint16(0, true);
           break;
         default:
-          _console.log(`skipping unknown information type ${typeEnum}`);
+          logger.log(`skipping unknown information type ${typeEnum}`);
           break;
       }
     }
-    _console.log("information", information);
+    logger.log("information", information);
     this.#information = information;
-    this.#dispatchEvent("getTfliteInformation", {
+    this.#dispatchEvent("tfliteInformation", {
       tfliteInformation: information,
     });
   }
@@ -268,7 +278,7 @@ class TfliteManager {
       ["arenaSize", uint32(information.arenaSize)],
       [
         "sensorTypes",
-        Uint8Array.from(information.sensorTypes.map((sensorType) => SensorTypes.indexOf(sensorType))),
+        Uint8Array.from(information.sensorTypes.flatMap((sensorType) => serializeSensorType(sensorType))),
       ],
       [
         "preprocessings",
@@ -311,7 +321,7 @@ class TfliteManager {
   }
   #parseStatus(dataView: DataView<ArrayBuffer>) {
     const status = TfliteStatuses[dataView.getUint8(0)] ?? "invalidModel";
-    _console.log({ status });
+    logger.log({ status });
     this.#status = status;
     // the device sends the model's metadata after each status
     this.#model = undefined;
@@ -355,8 +365,8 @@ class TfliteManager {
       modelBytes.length > 0
         ? parseTfliteModelMetadata(modelBytes, false)
         : undefined;
-    _console.log("model", this.#model);
-    this.#dispatchEvent("getTfliteModel", { tfliteModel: this.#model });
+    logger.log("model", this.#model);
+    this.#dispatchEvent("tfliteModel", { tfliteModel: this.#model });
   }
   /** @private */
   serializeModel() {
@@ -405,13 +415,13 @@ class TfliteManager {
           configuration.captureDelay = view.getUint16(0, true);
           break;
         default:
-          _console.log(`skipping unknown configuration type ${typeEnum}`);
+          logger.log(`skipping unknown configuration type ${typeEnum}`);
           break;
       }
     }
     this.#configuration = configuration;
-    _console.log("configuration", configuration);
-    this.#dispatchEvent("getTfliteConfiguration", {
+    logger.log("configuration", configuration);
+    this.#dispatchEvent("tfliteConfiguration", {
       tfliteConfiguration: configuration,
     });
   }
@@ -425,12 +435,12 @@ class TfliteManager {
       const index = TfliteConfigurationTypes.indexOf(type);
       switch (type) {
         case "enabled":
-          _console.assertTypeWithError(value, "boolean");
+          logger.assertTypeWithError(value, "boolean");
           entries.push([index, Uint8Array.of(value ? 1 : 0)]);
           break;
         case "threshold":
           {
-            _console.assertWithError(
+            logger.assertWithError(
               typeof value == "number" && value >= 0,
               `threshold must be 0 or more (got ${value})`,
             );
@@ -441,7 +451,7 @@ class TfliteManager {
           break;
         default:
           {
-            _console.assertRangeWithError(type, value as number, 0, 65535);
+            logger.assertRangeWithError(type, value as number, 0, 65535);
             const view = new DataView(new ArrayBuffer(2));
             view.setUint16(0, Math.round(value as number), true);
             entries.push([index, new Uint8Array(view.buffer)]);
@@ -475,13 +485,13 @@ class TfliteManager {
       return this.configuration;
     }
     if (changes.enabled) {
-      _console.assertWithError(
+      logger.assertWithError(
         this.isReady,
         `can't enable inferencing - the model status is "${this.status}"`,
       );
     }
     const data = this.#serializeConfiguration(changes);
-    const promise = this.waitForEvent("getTfliteConfiguration");
+    const promise = this.waitForEvent("tfliteConfiguration");
     this.sendMessages(
       [{ type: "setTfliteConfiguration", data: data.buffer as ArrayBuffer }],
       sendImmediately,
@@ -550,7 +560,7 @@ class TfliteManager {
     messageType: TfliteMessageType,
     dataView: DataView<ArrayBuffer>,
   ) {
-    _console.log({ messageType });
+    logger.log({ messageType });
     switch (messageType) {
       case "getTfliteInformation":
         this.#parseInformation(dataView);
@@ -593,7 +603,7 @@ class TfliteManager {
    * reports another status after loading it.
    */
   async uploadModel(file: FileLike, options: TfliteUploadOptions = {}) {
-    _console.assertWithError(this.isAvailable, "the device can't run models");
+    logger.assertWithError(this.isAvailable, "the device can't run models");
     let buffer: ArrayBuffer = await getFileBuffer(file);
     const { metadata, ...validationOptions } = options;
     if (metadata) {
@@ -618,8 +628,8 @@ class TfliteManager {
         }
         this.removeEventListener("tfliteStatus", onStatus);
         await Promise.all([
-          this.waitForEvent("getTfliteModel"),
-          this.waitForEvent("getTfliteConfiguration"),
+          this.waitForEvent("tfliteModel"),
+          this.waitForEvent("tfliteConfiguration"),
         ]);
         resolve(event.message.tfliteStatus);
       };
@@ -642,7 +652,7 @@ class TfliteManager {
     try {
       fileConfiguration.metadata ??= readTfliteMetadata(fileConfiguration.buffer);
     } catch (error) {
-      _console.log("couldn't read the model's metadata", error);
+      logger.log("couldn't read the model's metadata", error);
     }
   }
 

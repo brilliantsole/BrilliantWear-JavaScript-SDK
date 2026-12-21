@@ -51,15 +51,21 @@ document.getElementById("toggleConnection").addEventListener("click", () => {
 });
 
 device.addEventListener("connected", () => {
-  device.setSensorConfiguration({ gameRotation: 20 });
+  device.setSensorConfiguration({ orientation: 20 });
 });
-device.addEventListener("gameRotation", (event) => {
-  console.log(event.message.gameRotationEuler);
+device.addEventListener("orientation", (event) => {
+  // the quaternion, and the same as Euler angles: { heading, pitch, roll } in degrees
+  const { quaternion, euler } = event.message.orientation;
+  console.log(euler);
 });
 ```
 
 - The page needs to be served over `https://` (or from `localhost`), in a browser with Web Bluetooth (Chrome, Edge,
   Opera, Samsung Internet; not Safari or Firefox).
+- To connect again later without the picker, scan for the devices the browser remembers with
+  `BW.WebBluetoothScanner` (each one in range is a discovered device: `discoveredDevice.connect()`). Chrome has this
+  behind two flags: `chrome://flags/#enable-experimental-web-platform-features` and
+  `chrome://flags/#enable-web-bluetooth-new-permissions-backend`.
 - To keep a version, put it in the address: `https://cdn.jsdelivr.net/npm/brilliantwear@0.0.11/build/browser/brilliantwear.js`.
 - `brilliantwear.min.js` next to it is the same, minified.
 - A few libraries load only when they're needed (fonts, SVG, outlines): they're files next to `brilliantwear.js`

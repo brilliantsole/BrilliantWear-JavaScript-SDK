@@ -60,7 +60,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -120,7 +120,7 @@ takePictureButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateTakePictureButton();
     },
@@ -150,7 +150,7 @@ focusCameraButton.addEventListener("click", () => {
 
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateFocusCameraButton();
     },
@@ -186,7 +186,7 @@ sleepCameraButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateSleepCameraButton();
     },
@@ -250,7 +250,7 @@ const cameraConfigurationPre = document.getElementById(
 );
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       cameraConfigurationPre.textContent = JSON.stringify(
         device.cameraConfiguration,
@@ -341,7 +341,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     );
 
     device.addEventListener(
-      "getCameraConfiguration",
+      "cameraConfiguration",
       () => {
         updateInput();
       },
@@ -361,7 +361,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => currentDevice.takePicture()), 100);
         },
@@ -407,8 +407,8 @@ onCurrentDevice((device) => {
     () => {
       const enabled =
         device.isConnected &&
-        (device.hasSensorType("gameRotation") ||
-          device.hasSensorType("orientation"));
+        (device.hasSensorType("orientation") ||
+          device.hasSensorType("earthOrientation"));
       toggleRotationCheckbox.disabled = !enabled;
     },
     { immediate: true },
@@ -423,25 +423,22 @@ const updateRotation = () => {
     return;
   }
   /** @type {BW.SensorType} */
-  const sensorType = currentDevice.hasSensorType("gameRotation")
-    ? "gameRotation"
-    : "orientation";
+  const sensorType = currentDevice.hasSensorType("orientation")
+    ? "orientation"
+    : "earthOrientation";
   currentDevice.setSensorConfiguration({
     [sensorType]: rotationEnabled ? 20 : 0,
   });
 };
 onCurrentDevice((device) => {
-  device.addEventListener("gameRotation", (event) => {
-    quaternion.copy(event.message.gameRotation);
-    euler.setFromQuaternion(quaternion);
-    console.log({ cameraRoll: euler.z });
-  });
-  device.addEventListener("orientation", (event) => {
-    const { heading, pitch, roll } = event.message.orientation;
-    orientationVector3.set(pitch, heading, roll).multiplyScalar(Math.PI / 180);
-    euler.setFromVector3(orientationVector3);
-    console.log({ cameraRoll: euler.z });
-  });
+  // (whichever the device has: without a magnetometer, or with one)
+  for (const sensorType of /** @type {const} */ (["orientation", "earthOrientation"])) {
+    device.addEventListener(sensorType, (event) => {
+      quaternion.copy(event.message[sensorType].quaternion);
+      euler.setFromQuaternion(quaternion);
+      console.log({ cameraRoll: euler.z });
+    });
+  }
 
   device.addEventListener("cameraStatus", () => {
     if (rotationEnabled && device.cameraStatus == "takingPicture") {
@@ -569,8 +566,8 @@ const updateQuaternion = (quaternion, applyOffset = true) => {
   );
 };
 onCurrentDevice((device) => {
-  device.addEventListener("gameRotation", (event) => {
-    const { gameRotation } = event.message;
+  device.addEventListener("orientation", (event) => {
+    const { orientation: { quaternion: gameRotation } } = event.message;
     updateQuaternion(gameRotation);
   });
 });

@@ -1,11 +1,9 @@
-import { createConsole } from "../utils/Console.ts";
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import { Singleton } from "../utils/TypeScriptUtils.ts";
 import { isInBrowser } from "../utils/environment.ts";
 
-const _console = createConsole("BroadcastManager", { log: false });
+const logger = createLogger("BroadcastManager", { log: false });
 
 // Pages of the same origin using the SDK find each other over a BroadcastChannel: one is the server (it has the
 // devices), the others are its clients (BroadcastServer / BroadcastClient, like the window server and client of an
@@ -110,25 +108,9 @@ export type BoundBroadcastManagerEventListeners =
   BroadcastManagerEventDispatcherTypes["BoundEventListeners"];
 
 @Singleton
-class BroadcastManager {
+class BroadcastManager extends Listenable<BroadcastManager, BroadcastManagerEventType, BroadcastManagerEventMessages> {
   static readonly shared: BroadcastManager;
 
-  #eventDispatcher: BroadcastManagerEventDispatcher = new EventDispatcher(
-    this as BroadcastManager,
-    BroadcastManagerEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
 
   // FLAGS
   // Both kinds of automatic connecting are off by default, so pages don't share devices without the developer knowing.
@@ -140,7 +122,7 @@ class BroadcastManager {
   takeOver = false;
   /** join in iframes too (by default they don't: their parent page serves them, through the window client) */
   joinInIframes = false;
-  /** a page that takes over as the server reconnects to the devices the old server had (if the browser allows: see DeviceManager.getDevices()) */
+  /** a page that takes over as the server reconnects to the devices the old server had (if the browser remembers them: see WebBluetoothScanner) */
   reconnectDevicesOnTakeOver = true;
 
   /** BroadcastChannel and Web Locks (secure contexts: https or localhost) */
@@ -161,6 +143,7 @@ class BroadcastManager {
   }
 
   constructor() {
+    super(BroadcastManagerEventTypes);
     if (!this.isSupported) {
       return;
     }
@@ -188,8 +171,8 @@ class BroadcastManager {
     if (this.#role == newRole) return;
     const previousRole = this.#role;
     this.#role = newRole;
-    _console.log({ role: newRole, previousRole });
-    this.#dispatchEvent("role", { role: newRole, previousRole });
+    logger.log({ role: newRole, previousRole });
+    this.dispatchEvent("role", { role: newRole, previousRole });
   }
   get isServer() {
     return this.role == "server";
@@ -217,7 +200,7 @@ class BroadcastManager {
 
   /** joins the other pages: as their server if there's none, else as a client */
   async start() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.isSupported,
       "BroadcastChannel and Web Locks (secure contexts only) are needed to join other pages",
     );
@@ -299,7 +282,7 @@ class BroadcastManager {
           });
         })
         .catch((error) => {
-          if (error?.name != "AbortError") _console.error(error);
+          if (error?.name != "AbortError") logger.error(error);
           resolve(false);
         });
     });
@@ -355,7 +338,7 @@ class BroadcastManager {
     if (version != broadcastManagerProtocolVersion) {
       if (!this.#warnedVersions.has(version)) {
         this.#warnedVersions.add(version);
-        _console.warn(
+        logger.warn(
           `ignoring a page using broadcast protocol version ${version} (this page uses ${broadcastManagerProtocolVersion}): use the same SDK version`,
         );
       }
@@ -364,7 +347,7 @@ class BroadcastManager {
     if (message.from == this.id) return;
     if (message.to && message.to != this.id) return;
 
-    _console.log("message", message.kind, { from: message.from, role: this.role });
+    logger.log("message", message.kind, { from: message.from, role: this.role });
     if (this.isServer) {
       this.#onMessageAsServer(message);
     } else if (this.isClient) {
@@ -379,7 +362,7 @@ class BroadcastManager {
     return [...this.#clients.values()];
   }
   #becomeServer() {
-    _console.log("becoming the server");
+    logger.log("becoming the server");
     this.#helloTimer && clearInterval(this.#helloTimer);
     this.#serverId = undefined;
     this.#setConnectionStatus("notConnected");
@@ -397,7 +380,7 @@ class BroadcastManager {
         const client = this.#clients.get(message.from);
         if (!client || !message.data) return;
         const dataView = new DataView(message.data) as DataView<ArrayBuffer>;
-        this.#dispatchEvent("clientMessage", { client, dataView });
+        this.dispatchEvent("clientMessage", { client, dataView });
         break;
       }
       case "goodbye":
@@ -419,14 +402,14 @@ class BroadcastManager {
           this.#removeClient(id);
         }
       })
-      .catch((error) => _console.error(error));
-    this.#dispatchEvent("clientConnected", { client });
+      .catch((error) => logger.error(error));
+    this.dispatchEvent("clientConnected", { client });
   }
   #removeClient(id: string) {
     const client = this.#clients.get(id);
     if (!client) return;
     this.#clients.delete(id);
-    this.#dispatchEvent("clientNotConnected", { client });
+    this.dispatchEvent("clientNotConnected", { client });
   }
   /** (as the server) sends a wrapped message to a client */
   sendToClient(client: BroadcastManagerClient, arrayBuffer: ArrayBuffer) {
@@ -448,16 +431,16 @@ class BroadcastManager {
     if (this.#connectionStatus == newConnectionStatus) return;
     const wasConnected = this.#connectionStatus == "connected";
     this.#connectionStatus = newConnectionStatus;
-    this.#dispatchEvent("connectionStatus", { connectionStatus: newConnectionStatus });
+    this.dispatchEvent("connectionStatus", { connectionStatus: newConnectionStatus });
     if (wasConnected != (newConnectionStatus == "connected")) {
-      this.#dispatchEvent("isConnected", { isConnected: newConnectionStatus == "connected" });
+      this.dispatchEvent("isConnected", { isConnected: newConnectionStatus == "connected" });
     }
   }
   #helloTimer?: ReturnType<typeof setInterval>;
   /** how often a client that isn't connected yet says hello again (eg the server page is busy loading) */
   helloInterval = 2000;
   #becomeClient() {
-    _console.log("becoming a client");
+    logger.log("becoming a client");
     this.#setRole("client");
     this.#sayHello();
   }
@@ -488,7 +471,7 @@ class BroadcastManager {
         break;
       case "data":
         if (message.from != this.#serverId || !message.data) return;
-        this.#dispatchEvent("serverMessage", {
+        this.dispatchEvent("serverMessage", {
           dataView: new DataView(message.data) as DataView<ArrayBuffer>,
         });
         break;

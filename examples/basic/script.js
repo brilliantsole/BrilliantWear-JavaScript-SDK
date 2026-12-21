@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle, rgbToHex, projectColor } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -20,18 +21,18 @@ if (localStorage.getItem("BW.inferenceClasses") == null && localStorage.getItem(
 // console.log({ device });
 // window.device = device;
 
-// BW.setAllConsoleLevelFlags({ log: false });
-// BW.setConsoleLevelFlagsForType("PressureDataManager", { log: true });
+// BW.LogManager.setAllPrintLevels({ log: false });
+// BW.LogManager.setPrintLevels("PressureDataManager", { log: true });
 
-// BW.setConsoleLevelFlagsForType("Device", { log: false });
-// BW.setConsoleLevelFlagsForType("DisplayManager", { log: false });
-// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: false });
-// BW.setConsoleLevelFlagsForType("BaseServer", { log: false });
-// BW.setConsoleLevelFlagsForType("FileTransferManager", { log: true });
-// BW.setConsoleLevelFlagsForType("BaseClient", { log: true });
-// BW.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: false });
+// BW.LogManager.setPrintLevels("DisplayManager", { log: false });
+// BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextStateHelper", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextCommand", { log: false });
+// BW.LogManager.setPrintLevels("BaseServer", { log: false });
+// BW.LogManager.setPrintLevels("FileTransferManager", { log: true });
+// BW.LogManager.setPrintLevels("BaseClient", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: true });
 
 // GET DEVICES
 /** @type {HTMLTemplateElement} */
@@ -80,13 +81,6 @@ function onAvailableDevices(availableDevices) {
       availableDevicesContainer.appendChild(availableDeviceContainer);
     });
   }
-}
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
 }
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
@@ -148,7 +142,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -272,7 +266,7 @@ onCurrentDevice(() => {
 const deviceMtuSpan = document.getElementById("mtu");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getMtu",
+    "mtu",
     () => {
       deviceMtuSpan.innerText = currentDevice.mtu;
     },
@@ -284,7 +278,7 @@ onCurrentDevice(() => {
 const deviceIdSpan = document.getElementById("deviceId");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getId",
+    "id",
     () => {
       deviceIdSpan.innerText = currentDevice.id;
     },
@@ -345,7 +339,7 @@ onCurrentDevice(() => {
 const nameSpan = document.getElementById("name");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getName",
+    "name",
     () => {
       console.log(`name updated to ${currentDevice.name}`);
       nameSpan.innerText = currentDevice.name;
@@ -399,7 +393,7 @@ setNameButton.addEventListener("click", () => {
 const typeSpan = document.getElementById("type");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getType",
+    "type",
     () => {
       console.log(`type updated to ${currentDevice.type}`);
       typeSpan.innerText = currentDevice.type;
@@ -415,28 +409,21 @@ const setTypeButton = document.getElementById("setTypeButton");
 const setTypeSelect = document.getElementById("setTypeSelect");
 /** @type {HTMLOptGroupElement} */
 const setTypeSelectOptgroup = setTypeSelect.querySelector("optgroup");
-BW.DeviceTypes.forEach((type) => {
-  setTypeSelectOptgroup.appendChild(new Option(type));
-});
 
+// the types the device can be set to (its firmware decides)
+const updateSetTypeSelect = () => {
+  setTypeSelectOptgroup.innerHTML = "";
+  currentDevice.availableTypes.forEach((type) => {
+    setTypeSelectOptgroup.appendChild(new Option(type));
+  });
+  setTypeSelect.value = currentDevice.type;
+  setTypeSelect.disabled = !currentDevice.isConnected || !currentDevice.canSetType;
+  setTypeButton.disabled = true;
+};
 onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      setTypeSelect.disabled = !currentDevice.isConnected;
-    },
-    { immediate: true },
-  );
-});
-
-onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "getType",
-    () => {
-      setTypeSelect.value = currentDevice.type;
-    },
-    { immediate: true },
-  );
+  currentDevice.addEventListener("isConnected", updateSetTypeSelect, { immediate: true });
+  currentDevice.addEventListener("availableTypes", updateSetTypeSelect);
+  currentDevice.addEventListener("type", updateSetTypeSelect);
 });
 
 setTypeSelect.addEventListener("input", () => {
@@ -457,10 +444,43 @@ const sensorConfigurationPre = document.getElementById(
 );
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       sensorConfigurationPre.textContent = JSON.stringify(
         currentDevice.sensorConfiguration,
+        null,
+        2,
+      );
+    },
+    { immediate: true },
+  );
+});
+
+// each sensor type's range (in its units), and how far each part of the IMU can be trusted (it changes as the device's
+// fusion settles, or is disturbed) - with each motion sensor type being sent's own accuracy
+/** @type {HTMLPreElement} */
+const sensorRangesPre = document.getElementById("sensorRangesPre");
+/** @type {HTMLPreElement} */
+const motionAccuracyPre = document.getElementById("motionAccuracyPre");
+onCurrentDevice(() => {
+  currentDevice.addEventListener(
+    "connected",
+    () => {
+      sensorRangesPre.textContent = JSON.stringify(Object.fromEntries(currentDevice.sensorRanges), null, 2);
+    },
+    { immediate: true },
+  );
+  currentDevice.addEventListener(
+    "motionAccuracy",
+    () => {
+      const sensorAccuracies = Object.fromEntries(
+        currentDevice.sensorTypes
+          .filter((sensorType) => currentDevice.sensorConfiguration[sensorType] > 0)
+          .map((sensorType) => [sensorType, currentDevice.getSensorAccuracy(sensorType)])
+          .filter(([, accuracy]) => accuracy),
+      );
+      motionAccuracyPre.textContent = JSON.stringify(
+        { ...currentDevice.motionAccuracy, sensorTypes: sensorAccuracies },
         null,
         2,
       );
@@ -515,7 +535,7 @@ BW.SensorTypes.forEach((sensorType) => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       for (const sensorType in currentDevice.sensorConfiguration) {
         document.querySelector(
@@ -580,316 +600,136 @@ BW.SensorTypes.forEach((sensorType) => {
 // VIBRATION
 /** @type {HTMLTemplateElement} */
 const vibrationTemplate = document.getElementById("vibrationTemplate");
-{
-  /** @type {HTMLInputElement} */
-  const waveformEffectSequenceLoopCountInput =
-    vibrationTemplate.content.querySelector(
-      ".waveformEffect .sequenceLoopCount",
-    );
-  waveformEffectSequenceLoopCountInput.max =
-    BW.MaxVibrationWaveformEffectSequenceLoopCount;
-}
+vibrationTemplate.content.querySelector(".times").max = BW.MaxVibrationTimes;
 /** @type {HTMLTemplateElement} */
-const vibrationLocationTemplate = document.getElementById(
-  "vibrationLocationTemplate",
-);
+const vibrationLocationTemplate = document.getElementById("vibrationLocationTemplate");
 
 /** @type {HTMLTemplateElement} */
-const waveformEffectSegmentTemplate = document.getElementById(
-  "waveformEffectSegmentTemplate",
-);
+const effectStepTemplate = document.getElementById("effectStepTemplate");
 {
-  /** @type {HTMLSelectElement} */
-  const waveformEffectSelect =
-    waveformEffectSegmentTemplate.content.querySelector(".effect");
-  const waveformEffectOptgroup = waveformEffectSelect.querySelector("optgroup");
-  BW.VibrationWaveformEffects.forEach((waveformEffect) => {
-    waveformEffectOptgroup.appendChild(new Option(waveformEffect));
+  const effectOptgroup = effectStepTemplate.content.querySelector(".effect optgroup");
+  BW.VibrationEffects.forEach((effect) => effectOptgroup.appendChild(new Option(effect)));
+  effectStepTemplate.content.querySelector(".times").max = BW.MaxVibrationTimes;
+  effectStepTemplate.content.querySelector(".pause").max = BW.MaxVibrationDuration;
+}
+/** @type {HTMLTemplateElement} */
+const patternStepTemplate = document.getElementById("patternStepTemplate");
+patternStepTemplate.content.querySelector(".duration").max = BW.MaxVibrationDuration;
+
+/** an "add step" button that adds a step from a template (up to BW.MaxVibrationSteps) */
+const setupSteps = (container, template, onStep) => {
+  const stepsContainer = container.querySelector(".steps");
+  const addButton = container.querySelector(".add");
+  const update = () => (addButton.disabled = stepsContainer.children.length >= BW.MaxVibrationSteps);
+  addButton.addEventListener("click", () => {
+    /** @type {HTMLElement} */
+    const step = template.content.cloneNode(true).querySelector("li");
+    step.querySelector(".delete").addEventListener("click", () => {
+      step.remove();
+      update();
+    });
+    onStep?.(step);
+    stepsContainer.appendChild(step);
+    update();
   });
-
-  /** @type {HTMLInputElement} */
-  const waveformEffectSegmentDelayInput =
-    waveformEffectSegmentTemplate.content.querySelector(".delay");
-  waveformEffectSegmentDelayInput.max =
-    BW.MaxVibrationWaveformEffectSegmentDelay;
-
-  /** @type {HTMLInputElement} */
-  const waveformEffectLoopCountInput =
-    waveformEffectSegmentTemplate.content.querySelector(".loopCount");
-  waveformEffectLoopCountInput.max =
-    BW.MaxVibrationWaveformEffectSegmentLoopCount;
-}
-
-/** @type {HTMLTemplateElement} */
-const waveformSegmentTemplate = document.getElementById(
-  "waveformSegmentTemplate",
-);
-{
-  /** @type {HTMLInputElement} */
-  const waveformDurationSegmentInput =
-    waveformSegmentTemplate.content.querySelector(".duration");
-  waveformDurationSegmentInput.max = BW.MaxVibrationWaveformSegmentDuration;
-}
+};
 
 /** @type {HTMLButtonElement} */
 const addVibrationButton = document.getElementById("addVibration");
 addVibrationButton.addEventListener("click", () => {
   /** @type {HTMLElement} */
-  const vibrationContainer = vibrationTemplate.content
-    .cloneNode(true)
-    .querySelector(".vibration");
+  const vibrationContainer = vibrationTemplate.content.cloneNode(true).querySelector(".vibration");
 
-  /** @type {HTMLButtonElement} */
-  const deleteButton = vibrationContainer.querySelector(".delete");
-  deleteButton.addEventListener("click", () => {
+  vibrationContainer.querySelector(".delete").addEventListener("click", () => {
     vibrationContainer.remove();
     updateTriggerVibrationsButtonDisabled();
   });
 
-  /** @type {HTMLUListElement} */
-  const vibrationLocationsContainer =
-    vibrationContainer.querySelector(".locations");
+  const vibrationLocationsContainer = vibrationContainer.querySelector(".locations");
   currentDevice.vibrationLocations.forEach((vibrationLocation) => {
     const vibrationLocationContainer = vibrationLocationTemplate.content
       .cloneNode(true)
       .querySelector(".vibrationLocation");
-    vibrationLocationContainer.querySelector("span").innerText =
-      vibrationLocation;
-    vibrationLocationContainer.querySelector(
-      "input",
-    ).dataset.vibrationLocation = vibrationLocation;
+    vibrationLocationContainer.querySelector("span").innerText = vibrationLocation;
+    vibrationLocationContainer.querySelector("input").dataset.vibrationLocation = vibrationLocation;
     vibrationLocationsContainer.appendChild(vibrationLocationContainer);
   });
 
-  /** @type {HTMLElement} */
-  const waveformEffectContainer =
-    vibrationContainer.querySelector(".waveformEffect");
-  /** @type {HTMLUListElement} */
-  const waveformEffectSegmentsContainer =
-    waveformEffectContainer.querySelector(".segments");
-  /** @type {HTMLButtonElement} */
-  const addWaveformEffectSegmentButton =
-    waveformEffectContainer.querySelector(".add");
-  const updateAddWaveformEffectSegmentButton = () => {
-    addWaveformEffectSegmentButton.disabled =
-      waveformEffectSegmentsContainer.children.length >=
-      BW.MaxNumberOfVibrationWaveformEffectSegments;
-  };
-  addWaveformEffectSegmentButton.addEventListener("click", () => {
-    /** @type {HTMLElement} */
-    const waveformEffectSegmentContainer = waveformEffectSegmentTemplate.content
-      .cloneNode(true)
-      .querySelector(".waveformEffectSegment");
-
-    const effectContainer =
-      waveformEffectSegmentContainer.querySelector(".effect").parentElement;
-    const delayContainer =
-      waveformEffectSegmentContainer.querySelector(".delay").parentElement;
-
-    /** @type {HTMLSelectElement} */
-    const waveformEffectTypeSelect =
-      waveformEffectSegmentContainer.querySelector(".type");
-    waveformEffectTypeSelect.addEventListener("input", () => {
-      let shouldShowEffectContainer = false;
-      let shouldShowDelayContainer = false;
-
-      switch (waveformEffectTypeSelect.value) {
-        case "effect":
-          shouldShowEffectContainer = true;
-          break;
-        case "delay":
-          shouldShowDelayContainer = true;
-          break;
-        default:
-          throw Error(
-            `uncaught waveformEffectTypeSelect value "${waveformEffectTypeSelect.value}"`,
-          );
-      }
-
-      effectContainer.style.display = shouldShowEffectContainer ? "" : "none";
-      delayContainer.style.display = shouldShowDelayContainer ? "" : "none";
+  const effectsContainer = vibrationContainer.querySelector(".effects");
+  setupSteps(effectsContainer, effectStepTemplate, (step) => {
+    // an effect (times in a row) or a pause
+    const kindSelect = step.querySelector(".kind");
+    kindSelect.addEventListener("input", () => {
+      const isEffect = kindSelect.value == "effect";
+      step.querySelector(".effect").parentElement.style.display = isEffect ? "" : "none";
+      step.querySelector(".times").parentElement.style.display = isEffect ? "" : "none";
+      step.querySelector(".pause").parentElement.style.display = isEffect ? "none" : "";
     });
-    waveformEffectTypeSelect.dispatchEvent(new Event("input"));
-
-    waveformEffectSegmentContainer
-      .querySelector(".delete")
-      .addEventListener("click", () => {
-        waveformEffectSegmentContainer.remove();
-        updateAddWaveformEffectSegmentButton();
-      });
-
-    waveformEffectSegmentsContainer.appendChild(waveformEffectSegmentContainer);
-    updateAddWaveformEffectSegmentButton();
+    kindSelect.dispatchEvent(new Event("input"));
   });
-
-  /** @type {HTMLElement} */
-  const waveformContainer = vibrationContainer.querySelector(".waveform");
-  /** @type {HTMLUListElement} */
-  const waveformSegmentsContainer =
-    waveformContainer.querySelector(".segments");
-
-  /** @type {HTMLButtonElement} */
-  const addWaveformSegmentButton = waveformContainer.querySelector(".add");
-  const updateAddWaveformSegmentButton = () => {
-    addWaveformSegmentButton.disabled =
-      waveformSegmentsContainer.children.length >=
-      BW.MaxNumberOfVibrationWaveformSegments;
-  };
-  addWaveformSegmentButton.addEventListener("click", () => {
-    /** @type {HTMLElement} */
-    const waveformSegmentContainer = waveformSegmentTemplate.content
-      .cloneNode(true)
-      .querySelector(".waveformSegment");
-
-    waveformSegmentContainer
-      .querySelector(".delete")
-      .addEventListener("click", () => {
-        waveformSegmentContainer.remove();
-        updateAddWaveformSegmentButton();
-      });
-
-    waveformSegmentsContainer.appendChild(waveformSegmentContainer);
-    updateAddWaveformSegmentButton();
-  });
+  const patternContainer = vibrationContainer.querySelector(".pattern");
+  setupSteps(patternContainer, patternStepTemplate);
 
   /** @type {HTMLSelectElement} */
-  const vibrationTypeSelect = vibrationContainer.querySelector(".type");
-  /** @type {HTMLOptGroupElement} */
-  const vibrationTypeSelectOptgroup =
-    vibrationTypeSelect.querySelector("optgroup");
-  BW.VibrationTypes.forEach((vibrationType) => {
-    vibrationTypeSelectOptgroup.appendChild(new Option(vibrationType));
+  const typeSelect = vibrationContainer.querySelector(".type");
+  typeSelect.addEventListener("input", () => {
+    effectsContainer.style.display = typeSelect.value == "effects" ? "" : "none";
+    patternContainer.style.display = typeSelect.value == "pattern" ? "" : "none";
   });
-
-  vibrationTypeSelect.addEventListener("input", () => {
-    let showWaveformContainer = false;
-    let showWaveformEffectContainer = false;
-
-    /** @type {BW.VibrationType} */
-    const vibrationType = vibrationTypeSelect.value;
-    switch (vibrationType) {
-      case "waveform":
-        showWaveformContainer = true;
-        break;
-      case "waveformEffect":
-        showWaveformEffectContainer = true;
-        break;
-      default:
-        throw Error(`invalid vibrationType "${vibrationType}"`);
-    }
-
-    waveformEffectContainer.style.display = showWaveformEffectContainer
-      ? ""
-      : "none";
-    waveformContainer.style.display = showWaveformContainer ? "" : "none";
-  });
-  vibrationTypeSelect.dispatchEvent(new Event("input"));
+  typeSelect.dispatchEvent(new Event("input"));
 
   vibrationTemplate.parentElement.appendChild(vibrationContainer);
-
   updateTriggerVibrationsButtonDisabled();
 });
 
 const triggerVibrationsButton = document.getElementById("triggerVibrations");
 triggerVibrationsButton.addEventListener("click", () => {
-  /** @type {BW.VibrationConfiguration[]} */
-  let vibrationConfigurations = [];
   Array.from(vibrationTemplate.parentElement.querySelectorAll(".vibration"))
-    .filter(
-      (vibrationContainer) =>
-        vibrationContainer.querySelector(".shouldTrigger").checked,
-    )
+    .filter((vibrationContainer) => vibrationContainer.querySelector(".shouldTrigger").checked)
     .forEach((vibrationContainer) => {
-      /** @type {BW.VibrationConfiguration} */
-      const vibrationConfiguration = {
-        locations: [],
+      /** @type {BW.VibrationOptions} */
+      const options = {
+        locations: Array.from(vibrationContainer.querySelectorAll("[data-vibration-location]"))
+          .filter((input) => input.checked)
+          .map((input) => input.dataset.vibrationLocation),
+        times: Number(vibrationContainer.querySelector(":scope > label .times").value),
       };
-      Array.from(
-        vibrationContainer.querySelectorAll(`[data-vibration-location]`),
-      )
-        .filter((input) => input.checked)
-        .forEach((input) => {
-          vibrationConfiguration.locations.push(
-            input.dataset.vibrationLocation,
-          );
-        });
-      if (vibrationConfiguration.locations.length == 0) {
+      if (options.locations.length == 0) {
         return;
       }
-
-      vibrationConfiguration.type =
-        vibrationContainer.querySelector("select.type").value;
-      switch (vibrationConfiguration.type) {
-        case "waveformEffect":
-          vibrationConfiguration.segments = Array.from(
-            vibrationContainer.querySelectorAll(
-              ".waveformEffect .waveformEffectSegment",
-            ),
-          ).map((waveformEffectSegmentContainer) => {
-            /** @type {BW.VibrationWaveformEffectSegment} */
-            const waveformEffectSegment = {
-              loopCount: Number(
-                waveformEffectSegmentContainer.querySelector(".loopCount")
-                  .value,
-              ),
-            };
-            if (
-              waveformEffectSegmentContainer.querySelector(".type").value ==
-              "effect"
-            ) {
-              waveformEffectSegment.effect =
-                waveformEffectSegmentContainer.querySelector(".effect").value;
-            } else {
-              waveformEffectSegment.delay = Number(
-                waveformEffectSegmentContainer.querySelector(".delay").value,
-              );
-            }
-            return waveformEffectSegment;
-          });
-          vibrationConfiguration.loopCount = Number(
-            vibrationContainer.querySelector(
-              ".waveformEffect .sequenceLoopCount",
-            ).value,
-          );
-          break;
-        case "waveform":
-          vibrationConfiguration.segments = Array.from(
-            vibrationContainer.querySelectorAll(".waveform .waveformSegment"),
-          ).map((waveformSegmentContainer) => {
-            return {
-              amplitude: Number(
-                waveformSegmentContainer.querySelector(".amplitude").value,
-              ),
-              duration: Number(
-                waveformSegmentContainer.querySelector(".duration").value,
-              ),
-            };
-          });
-          break;
-        default:
-          throw Error(`invalid vibrationType "${vibrationConfiguration.type}"`);
+      if (vibrationContainer.querySelector(".type").value == "effects") {
+        /** @type {BW.VibrationEffectStep[]} */
+        const effects = Array.from(vibrationContainer.querySelectorAll(".effectStep")).map((step) =>
+          step.querySelector(".kind").value == "effect"
+            ? { effect: step.querySelector(".effect").value, times: Number(step.querySelector(".times").value) }
+            : { pause: Number(step.querySelector(".pause").value) },
+        );
+        console.log("playVibrationEffects", effects, options);
+        currentDevice.playVibrationEffects(effects, options).catch((error) => console.error(error));
+      } else {
+        /** @type {BW.VibrationPatternStep[]} */
+        const pattern = Array.from(vibrationContainer.querySelectorAll(".patternStep")).map((step) => ({
+          intensity: Number(step.querySelector(".intensity").value),
+          duration: Number(step.querySelector(".duration").value),
+          ramp: step.querySelector(".ramp").checked,
+        }));
+        console.log("vibrate", pattern, options);
+        currentDevice.vibrate(pattern, options).catch((error) => console.error(error));
       }
-      vibrationConfigurations.push(vibrationConfiguration);
     });
-  console.log({ vibrationConfigurations });
-  if (vibrationConfigurations.length > 0) {
-    currentDevice.triggerVibration(vibrationConfigurations);
-  }
 });
+
+const stopVibrationButton = document.getElementById("stopVibration");
+stopVibrationButton.addEventListener("click", () => currentDevice.stopVibration());
+
 onCurrentDevice(() => {
-  currentDevice.addEventListener(
-    "isConnected",
-    () => {
-      updateTriggerVibrationsButtonDisabled();
-    },
-    { immediate: true },
-  );
+  currentDevice.addEventListener("isConnected", () => updateTriggerVibrationsButtonDisabled(), { immediate: true });
 });
 
 function updateTriggerVibrationsButtonDisabled() {
   triggerVibrationsButton.disabled =
-    !currentDevice.isConnected ||
-    vibrationTemplate.parentElement.querySelectorAll(".vibration").length == 0;
+    !currentDevice.isConnected || vibrationTemplate.parentElement.querySelectorAll(".vibration").length == 0;
+  stopVibrationButton.disabled = !currentDevice.isConnected;
 }
 
 // FILE TRANSFER
@@ -1143,7 +983,7 @@ onCurrentDevice(() => {
       immediate: true,
     });
   });
-  currentDevice.addEventListener("getTfliteInformation", checkTfliteModel, {
+  currentDevice.addEventListener("tfliteInformation", checkTfliteModel, {
     immediate: true,
   });
 });
@@ -1163,7 +1003,7 @@ onCurrentDevice(() => {
     { immediate: true },
   );
   currentDevice.addEventListener(
-    "getTfliteModel",
+    "tfliteModel",
     () => {
       tfliteModelPre.textContent = JSON.stringify(
         currentDevice.tfliteModel ?? null,
@@ -1174,7 +1014,7 @@ onCurrentDevice(() => {
     { immediate: true },
   );
   currentDevice.addEventListener(
-    "getTfliteInformation",
+    "tfliteInformation",
     () => {
       tfliteInformationPre.textContent = JSON.stringify(
         currentDevice.tfliteInformation ?? null,
@@ -1230,7 +1070,7 @@ const updateTfliteConfigurationInputs = () => {
     !isConnected || (!tfliteIsReady && !tfliteConfiguration.enabled);
 };
 onCurrentDevice(() => {
-  ["getTfliteConfiguration", "tfliteStatus", "isConnected"].forEach(
+  ["tfliteConfiguration", "tfliteStatus", "isConnected"].forEach(
     (eventType) => {
       currentDevice.addEventListener(
         eventType,
@@ -1562,7 +1402,7 @@ onCurrentDevice(() => {
 const wifiSSIDSpan = document.getElementById("wifiSSID");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     (event) => {
       wifiSSIDSpan.innerText = event.message.wifiConfiguration.ssid;
     },
@@ -1594,7 +1434,7 @@ setWifiSSIDButton.addEventListener("click", async () => {
 const wifiPasswordSpan = document.getElementById("wifiPassword");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     (event) => {
       // (the device never sends the password back - only whether one is set)
       wifiPasswordSpan.innerText = event.message.wifiConfiguration.hasPassword
@@ -1653,7 +1493,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     () => {
       updateWifiInputs();
     },
@@ -1667,7 +1507,7 @@ const wifiConnectionEnabledSpan = document.getElementById(
 );
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     (event) => {
       wifiConnectionEnabledSpan.innerText =
         event.message.wifiConfiguration.enabled;
@@ -1685,7 +1525,7 @@ wifiModeSelect.addEventListener("input", async () => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     () => {
       wifiModeSelect.value = currentDevice.wifiMode;
     },
@@ -1740,7 +1580,7 @@ toggleWifiConnectionButton.addEventListener("click", async () => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getWifiConfiguration",
+    "wifiConfiguration",
     (event) => {
       toggleWifiConnectionButton.innerText = event.message.wifiConfiguration
         .enabled
@@ -1757,7 +1597,8 @@ const connectViaWebSocketsButton = document.getElementById(
 );
 connectViaWebSocketsButton.addEventListener("click", async () => {
   toggleWifiConnectionButton.disabled = true;
-  currentDevice.reconnectViaWebSockets();
+  // (switches from Bluetooth, to the device's own address on its Wi-Fi network - back to Bluetooth if it fails)
+  currentDevice.connect({ type: "webSocket" });
 });
 const updateConnectViaWebSocketsButton = () => {
   const enabled =
@@ -1819,7 +1660,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateTakePictureButton();
     },
@@ -1862,7 +1703,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateFocusCameraButton();
     },
@@ -1911,7 +1752,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateSleepCameraButton();
     },
@@ -1938,7 +1779,7 @@ const updateSleepCameraButton = () => {
   sleepCameraButton.disabled = disabled;
 };
 onCurrentDevice(() => {
-  currentDevice.addEventListener("getCameraInformation", () =>
+  currentDevice.addEventListener("cameraInformation", () =>
     updateSleepCameraButton(),
   );
 });
@@ -2002,7 +1843,7 @@ const cameraConfigurationPre = document.getElementById(
 );
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       cameraConfigurationPre.textContent = JSON.stringify(
         currentDevice.cameraConfiguration,
@@ -2103,7 +1944,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     );
 
     currentDevice.addEventListener(
-      "getCameraConfiguration",
+      "cameraConfiguration",
       () => {
         updateInput();
       },
@@ -2123,7 +1964,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => currentDevice.takePicture()), 100);
         },
@@ -2145,7 +1986,7 @@ takePictureAfterUpdateCheckbox.addEventListener("input", () => {
 
 /** @type {HTMLInputElement} */
 const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-const updateWhiteBalance = BW.ThrottleUtils.throttle(
+const updateWhiteBalance = throttle(
   (config) => {
     if (currentDevice.cameraStatus != "idle") {
       return;
@@ -2155,7 +1996,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
 
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => currentDevice.takePicture()), 100);
         },
@@ -2209,7 +2050,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       updateCameraWhiteBalanceInput();
     },
@@ -2260,7 +2101,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateToggleCameraRecordingButton();
     },
@@ -2406,7 +2247,7 @@ const microphoneConfigurationPre = document.getElementById(
 );
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getMicrophoneConfiguration",
+    "microphoneConfiguration",
     () => {
       microphoneConfigurationPre.textContent = JSON.stringify(
         currentDevice.microphoneConfiguration,
@@ -2502,7 +2343,7 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
 
   onCurrentDevice(() => {
     currentDevice.addEventListener(
-      "getMicrophoneConfiguration",
+      "microphoneConfiguration",
       () => {
         updateSelect();
       },
@@ -2538,7 +2379,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateToggleMicrophoneButton();
     },
@@ -2623,7 +2464,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateMicrophoneButtons();
     },
@@ -2705,7 +2546,7 @@ onCurrentDevice(() => {
 });
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateToggleMicrophoneRecordingButton();
     },
@@ -2835,7 +2676,7 @@ const updateToggleDisplayButton = () => {
 const displayInformationPre = document.getElementById("displayInformationPre");
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getDisplayInformation",
+    "displayInformation",
     () => {
       displayInformationPre.textContent = JSON.stringify(
         currentDevice.displayInformation,
@@ -2883,7 +2724,7 @@ const updateDisplayBrightnessSelect = () => {
   }
 };
 onCurrentDevice(() => {
-  ["isConnected", "getDisplayInformation", "getDisplayConfiguration"].forEach((eventType) =>
+  ["isConnected", "displayInformation", "displayConfiguration"].forEach((eventType) =>
     currentDevice.addEventListener(eventType, updateDisplayBrightnessSelect, { immediate: true }),
   );
 });
@@ -2896,7 +2737,7 @@ setDisplayBrightnessSelect.addEventListener("input", () => {
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
 /** @type {string[]} */
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   async (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     await currentDevice.setDisplayColor(colorIndex, colorString, true);
@@ -2988,7 +2829,7 @@ const displayColorOpacityTemplate = document.getElementById(
 const displayColorOpacitiesContainer = document.getElementById(
   "displayColorOpacities",
 );
-const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
+const setDisplayColorOpacity = throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
     currentDevice.setDisplayColorOpacity(colorIndex, opacity, true);
@@ -3041,7 +2882,7 @@ const displayOpacityContainer = document.getElementById("displayOpacity");
 const displayOpacitySpan = displayOpacityContainer.querySelector("span");
 const displayOpacityInput = displayOpacityContainer.querySelector("input");
 
-const setDisplayOpacity = BW.ThrottleUtils.throttle(
+const setDisplayOpacity = throttle(
   (opacity) => {
     console.log({ opacity });
     currentDevice.setDisplayOpacity(opacity, true);
@@ -4243,7 +4084,7 @@ let ledInterval = 20;
 const setLedContainers = [];
 onCurrentDevice(() => {
   currentDevice.addEventListener(
-    "getLedInformation",
+    "leds",
     (event) => {
       setLedsContainer.innerHTML = "";
       currentDevice.leds.forEach((led, index) => {
@@ -4261,7 +4102,7 @@ onCurrentDevice(() => {
           console.log("setting led", { index, brightness: +range.value });
           currentDevice.setLed({ index, brightness: +range.value });
         };
-        onRangeInput = BW.ThrottleUtils.throttle(
+        onRangeInput = throttle(
           onRangeInput,
           ledInterval,
           true,
@@ -4277,14 +4118,14 @@ onCurrentDevice(() => {
           console.log("setting led", { index, color: colorInput.value });
           currentDevice.setLed({ index, color: colorInput.value });
         };
-        onColorInput = BW.ThrottleUtils.throttle(
+        onColorInput = throttle(
           onColorInput,
           ledInterval,
           true,
         );
         colorInput?.addEventListener("input", (event) => onColorInput());
         if (colorInput?.disabled) {
-          colorInput.value = BW.rgbToHex(led.maxColor);
+          colorInput.value = rgbToHex(led.maxColor);
         }
         /** @type {HTMLInputElement} */
         const checkbox = setLedContainer.querySelector(
@@ -4304,7 +4145,7 @@ onCurrentDevice(() => {
             brightness: checkbox.checked ? 255 : 0,
           });
         };
-        onCheckboxInput = BW.ThrottleUtils.throttle(
+        onCheckboxInput = throttle(
           onCheckboxInput,
           ledInterval,
           true,
@@ -4342,19 +4183,19 @@ onCurrentDevice(() => {
 });
 
 onCurrentDevice(() => {
-  currentDevice.addEventListener("setLed", (event) => {
+  currentDevice.addEventListener("led", (event) => {
     const { led, ledIndex } = event.message;
     const { range, checkbox, colorInput } = setLedContainers[ledIndex];
 
     [range, checkbox, colorInput].forEach((input) => {
       if (colorInput && !colorInput.disabled && !colorInput.isChanging) {
-        colorInput.value = BW.rgbToHex(led.color);
+        colorInput.value = rgbToHex(led.color);
       }
       if (checkbox && !checkbox.isChanging) {
-        checkbox.checked = BW.projectColor(led.color, led.maxColor) > 0;
+        checkbox.checked = projectColor(led.color, led.maxColor) > 0;
       }
       if (range && !range.isChanging) {
-        range.value = BW.projectColor(led.color, led.maxColor) * 255;
+        range.value = projectColor(led.color, led.maxColor) * 255;
       }
     });
   });
@@ -4540,7 +4381,7 @@ const updateResetCameraConfigurationButton = () => {
     currentDevice.cameraStatus != "idle";
 };
 onCurrentDevice((device = currentDevice) => {
-  ["isConnected", "getCameraInformation", "cameraStatus"].forEach((type) =>
+  ["isConnected", "cameraInformation", "cameraStatus"].forEach((type) =>
     device.addEventListener(type, updateResetCameraConfigurationButton, {
       immediate: true,
     }),
@@ -4562,7 +4403,7 @@ const updateResetMicrophoneConfigurationButton = () => {
     currentDevice.microphoneStatus == "inferencing";
 };
 onCurrentDevice((device = currentDevice) => {
-  ["isConnected", "getMicrophoneInformation", "microphoneStatus"].forEach(
+  ["isConnected", "microphoneInformation", "microphoneStatus"].forEach(
     (type) =>
       device.addEventListener(type, updateResetMicrophoneConfigurationButton, {
         immediate: true,

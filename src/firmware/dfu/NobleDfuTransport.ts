@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { dfuBluetoothUUIDs } from "../../connection/bluetooth/bluetoothUUIDs.ts";
 import type {
   DfuTransport,
@@ -13,7 +13,7 @@ import os from "os";
 // noble's uuid filtering is unreliable on linux, but on macOS it's needed (and addresses aren't exposed)
 const isLinux = os.platform() == "linux";
 
-const _console = createConsole("NobleDfuTransport", { log: false });
+const logger = createLogger("NobleDfuTransport", { log: false });
 
 /** noble uses lowercase uuids without dashes, and 16-bit uuids as 4 characters */
 function toNobleUUID(uuid: string) {
@@ -25,9 +25,8 @@ function toNobleUUID(uuid: string) {
 }
 
 /**
- * The SDK's noble scanner, so it can be paused while scanning for the bootloader.
- * Passed in rather than imported: importing NobleScanner here creates a circular import
- * (Device -> NobleConnectionManager -> NobleDfuTransport -> NobleScanner -> DeviceManager -> Device)
+ * The SDK's Bluetooth scanner, so it can be paused while scanning for the bootloader. Passed in (by nobleAdapter)
+ * rather than imported, so this doesn't import the scanners
  */
 export interface NobleDfuScanner {
   readonly isScanning: boolean;
@@ -44,6 +43,8 @@ export interface NobleDfuTransportOptions {
   /** or match a discovered peripheral yourself */
   match?: (peripheral: Noble.Peripheral) => boolean;
   scanTimeout?: number;
+  /** the noble instance to scan with (the app's, if it isn't noble's default: see nobleAdapter) */
+  noble?: typeof NobleInstance;
   /** paused while scanning for the bootloader, then resumed */
   scanner?: NobleDfuScanner;
   packetSize?: number;
@@ -115,11 +116,9 @@ class NobleDfuTransport implements DfuTransport {
     if (wasScanning) {
       scanner?.stopScan();
     }
-    _console.log("scanning for bootloader...");
-    const noble = loadOptionalPackage<typeof NobleInstance>(
-      "@stoprocent/noble",
-      "Bluetooth",
-    );
+    logger.log("scanning for bootloader...");
+    const noble =
+      this.#options.noble ?? loadOptionalPackage<typeof NobleInstance>("@stoprocent/noble", "Bluetooth");
     try {
       this.#peripheral = await new Promise<Noble.Peripheral>(
         (resolve, reject) => {
@@ -131,7 +130,7 @@ class NobleDfuTransport implements DfuTransport {
             if (!this.#isBootloader(peripheral)) {
               return;
             }
-            _console.log("found bootloader", peripheral.id, peripheral.address);
+            logger.log("found bootloader", peripheral.id, peripheral.address);
             clearTimeout(timeoutId);
             noble.removeListener("discover", onDiscover);
             resolve(peripheral);
@@ -156,7 +155,7 @@ class NobleDfuTransport implements DfuTransport {
     );
   };
   #onPeripheralDisconnect = () => {
-    _console.log("bootloader disconnected");
+    logger.log("bootloader disconnected");
     this.#cleanup();
     this.#options.onDidDisconnect?.();
     this.onDisconnect?.();
@@ -178,7 +177,7 @@ class NobleDfuTransport implements DfuTransport {
     let lastError: any;
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
-        _console.log(`connecting to bootloader (attempt ${attempt + 1})...`);
+        logger.log(`connecting to bootloader (attempt ${attempt + 1})...`);
         if (peripheral.state != "connected") {
           await peripheral.connectAsync();
         }
@@ -205,11 +204,11 @@ class NobleDfuTransport implements DfuTransport {
         if (this.type == "dfu" && peripheral.mtu) {
           this.packetSize = Math.max(20, peripheral.mtu - 3);
         }
-        _console.log("connected to bootloader", { packetSize: this.packetSize });
+        logger.log("connected to bootloader", { packetSize: this.packetSize });
         return;
       } catch (error) {
         lastError = error;
-        _console.warn("failed to connect to bootloader", error);
+        logger.warn("failed to connect to bootloader", error);
         this.#cleanup();
         await peripheral.disconnectAsync().catch(() => {});
         await wait(1000);

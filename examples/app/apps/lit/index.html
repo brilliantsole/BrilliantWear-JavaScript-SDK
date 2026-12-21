@@ -1,0 +1,65 @@
+<html class="wa-cloak">
+  <head>
+    <title>Layers | BrilliantWear JavaScript SDK</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <link rel="shortcut icon" type="image/x-icon" href="../../../../favicon.ico" />
+
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/themes/default.css"
+    />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../../../build/browser/brilliantwear.js",
+          "lit": "https://cdn.jsdelivr.net/gh/lit/dist@3.3.3/core/lit-core.min.js"
+        }
+      }
+    </script>
+    <script
+      type="module"
+      src="https://ka-f.webawesome.com/webawesome@3.12.0/webawesome.loader.js"
+    ></script>
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/utilities.css"
+    />
+    <link
+      rel="stylesheet"
+      href="https://ka-f.webawesome.com/webawesome@3.12.0/styles/native.css"
+    />
+
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    html,
+    body {
+      overflow-x: hidden;
+      @supports (-webkit-touch-callout: none) {
+        overscroll-behavior: none;
+      }
+    }
+  </style>
+  <body>
+    <wa-page>
+      <header slot="header">
+        <h1>My App</h1>
+      </header>
+
+      <main>
+        <h2>Hello Web Awesome</h2>
+        <wa-button variant="brand">Click me</wa-button>
+        <wa-input
+          label="Nickname"
+          hint="What would you like people to call you?"
+        ></wa-input>
+      </main>
+
+      <footer slot="footer">Footer content</footer>
+    </wa-page>
+  </body>
+</html>

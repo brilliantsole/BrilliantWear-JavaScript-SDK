@@ -17,7 +17,7 @@ import {
   valueToUInt8ArrayBuffer,
 } from "../../utils/ArrayBufferUtils.ts";
 import { stringToRGB } from "../../utils/ColorUtils.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import {
   assertWireframePointRadii,
   type DisplayPoint,
@@ -58,7 +58,7 @@ import {
   parseSpriteOp,
   serializeSpriteOp,
   spriteOpIndex,
-} from "./DisplaySpriteSheetUtils.ts";
+} from "./DisplaySpriteSheet.ts";
 import {
   assertValidAlignment,
   assertValidColor,
@@ -97,7 +97,7 @@ import {
 } from "../../utils/MathUtils.ts";
 import { enumToArrayBuffer } from "../../utils/ParseUtils.ts";
 
-const _console = createConsole("DisplayContextCommand", { log: false });
+const logger = createLogger("DisplayContextCommand", { log: false });
 
 export const DisplayContextCommandTypes = [
   "show",
@@ -734,7 +734,7 @@ function getRadiiToSend(points: readonly DisplayPoint[], onLineIndices?: number[
   const indices = onLineIndices ?? points.map((_, index) => index);
   return indices.map((index) => {
     const { radius } = points[index];
-    _console.assertWithError(
+    logger.assertWithError(
       radius !== undefined,
       `point #${index} has no radius (the SDK fills them in before sending)`,
     );
@@ -792,7 +792,7 @@ export function serializeDisplayContextCommandData(
         if (typeof color == "string") {
           color = stringToRGB(color);
         }
-        //_console.log(`setting color #${colorIndex}`, color);
+        //logger.log(`setting color #${colorIndex}`, color);
         displayManager.assertValidColorIndex(colorIndex);
         assertValidColor(color);
         dataView = new DataView(new ArrayBuffer(4));
@@ -885,7 +885,7 @@ export function serializeDisplayContextCommandData(
       {
         const { horizontalAlignment } = command;
         assertValidAlignment(horizontalAlignment);
-        //_console.log({ horizontalAlignment });
+        //logger.log({ horizontalAlignment });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayAlignments.indexOf(horizontalAlignment);
         dataView.setUint8(0, alignmentEnum);
@@ -895,7 +895,7 @@ export function serializeDisplayContextCommandData(
       {
         const { verticalAlignment } = command;
         assertValidAlignment(verticalAlignment);
-        //_console.log({ verticalAlignment });
+        //logger.log({ verticalAlignment });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayAlignments.indexOf(verticalAlignment);
         dataView.setUint8(0, alignmentEnum);
@@ -907,7 +907,7 @@ export function serializeDisplayContextCommandData(
         rotation = isRadians ? rotation : degToRad(rotation);
         rotation = normalizeRadians(rotation);
         isRadians = true;
-        // _console.log({ rotation, isRadians });
+        // logger.log({ rotation, isRadians });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, formatRotation(rotation, isRadians), true);
       }
@@ -916,7 +916,7 @@ export function serializeDisplayContextCommandData(
       {
         const { segmentStartCap } = command;
         assertValidSegmentCap(segmentStartCap);
-        //_console.log({ segmentStartCap });
+        //logger.log({ segmentStartCap });
         dataView = new DataView(new ArrayBuffer(1));
         const segmentCapEnum = DisplaySegmentCaps.indexOf(segmentStartCap);
         dataView.setUint8(0, segmentCapEnum);
@@ -926,7 +926,7 @@ export function serializeDisplayContextCommandData(
       {
         const { segmentEndCap } = command;
         assertValidSegmentCap(segmentEndCap);
-        //_console.log({ segmentEndCap });
+        //logger.log({ segmentEndCap });
         dataView = new DataView(new ArrayBuffer(1));
         const segmentCapEnum = DisplaySegmentCaps.indexOf(segmentEndCap);
         dataView.setUint8(0, segmentCapEnum);
@@ -936,7 +936,7 @@ export function serializeDisplayContextCommandData(
       {
         const { segmentCap } = command;
         assertValidSegmentCap(segmentCap);
-        //_console.log({ segmentCap });
+        //logger.log({ segmentCap });
         dataView = new DataView(new ArrayBuffer(1));
         const segmentCapEnum = DisplaySegmentCaps.indexOf(segmentCap);
         dataView.setUint8(0, segmentCapEnum);
@@ -945,7 +945,7 @@ export function serializeDisplayContextCommandData(
     case "setSegmentStartRadius":
       {
         const { segmentStartRadius } = command;
-        //_console.log({ segmentStartRadius });
+        //logger.log({ segmentStartRadius });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, serializeSegmentRadius(segmentStartRadius), true);
       }
@@ -953,7 +953,7 @@ export function serializeDisplayContextCommandData(
     case "setSegmentEndRadius":
       {
         const { segmentEndRadius } = command;
-        //_console.log({ segmentEndRadius });
+        //logger.log({ segmentEndRadius });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, serializeSegmentRadius(segmentEndRadius), true);
       }
@@ -961,7 +961,7 @@ export function serializeDisplayContextCommandData(
     case "setSegmentRadius":
       {
         const { segmentRadius } = command;
-        //_console.log({ segmentRadius });
+        //logger.log({ segmentRadius });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, serializeSegmentRadius(segmentRadius), true);
       }
@@ -969,7 +969,7 @@ export function serializeDisplayContextCommandData(
     case "setCropTop":
       {
         const { cropTop } = command;
-        //_console.log({ cropTop });
+        //logger.log({ cropTop });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, cropTop, true);
       }
@@ -977,7 +977,7 @@ export function serializeDisplayContextCommandData(
     case "setCropRight":
       {
         const { cropRight } = command;
-        //_console.log({ cropRight });
+        //logger.log({ cropRight });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, cropRight, true);
       }
@@ -985,7 +985,7 @@ export function serializeDisplayContextCommandData(
     case "setCropBottom":
       {
         const { cropBottom } = command;
-        //_console.log({ cropBottom });
+        //logger.log({ cropBottom });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, cropBottom, true);
       }
@@ -993,7 +993,7 @@ export function serializeDisplayContextCommandData(
     case "setCropLeft":
       {
         const { cropLeft } = command;
-        //_console.log({ cropLeft });
+        //logger.log({ cropLeft });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, cropLeft, true);
       }
@@ -1001,7 +1001,7 @@ export function serializeDisplayContextCommandData(
     case "setRotationCropTop":
       {
         const { rotationCropTop } = command;
-        // _console.log({ rotationCropTop });
+        // logger.log({ rotationCropTop });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, rotationCropTop, true);
       }
@@ -1009,7 +1009,7 @@ export function serializeDisplayContextCommandData(
     case "setRotationCropRight":
       {
         const { rotationCropRight } = command;
-        //_console.log({ rotationCropRight });
+        //logger.log({ rotationCropRight });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, rotationCropRight, true);
       }
@@ -1017,7 +1017,7 @@ export function serializeDisplayContextCommandData(
     case "setRotationCropBottom":
       {
         const { rotationCropBottom } = command;
-        //_console.log({ rotationCropBottom });
+        //logger.log({ rotationCropBottom });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, rotationCropBottom, true);
       }
@@ -1025,7 +1025,7 @@ export function serializeDisplayContextCommandData(
     case "setRotationCropLeft":
       {
         const { rotationCropLeft } = command;
-        //_console.log({ rotationCropLeft });
+        //logger.log({ rotationCropLeft });
         dataView = new DataView(new ArrayBuffer(2));
         dataView.setUint16(0, rotationCropLeft, true);
       }
@@ -1044,7 +1044,7 @@ export function serializeDisplayContextCommandData(
       {
         const { bitmapColorPairs } = command;
 
-        _console.assertRangeWithError(
+        logger.assertRangeWithError(
           "bitmapColors",
           bitmapColorPairs.length,
           1,
@@ -1110,7 +1110,7 @@ export function serializeDisplayContextCommandData(
     case "selectSpriteColors":
       {
         const { spriteColorPairs } = command;
-        _console.assertRangeWithError(
+        logger.assertRangeWithError(
           "spriteColors",
           spriteColorPairs.length,
           1,
@@ -1175,7 +1175,7 @@ export function serializeDisplayContextCommandData(
       {
         const { spritesDirection } = command;
         assertValidDirection(spritesDirection);
-        _console.log({ spritesDirection });
+        logger.log({ spritesDirection });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayDirections.indexOf(spritesDirection);
         dataView.setUint8(0, alignmentEnum);
@@ -1185,7 +1185,7 @@ export function serializeDisplayContextCommandData(
       {
         const { spritesLineDirection } = command;
         assertValidDirection(spritesLineDirection);
-        _console.log({ spritesLineDirection });
+        logger.log({ spritesLineDirection });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayDirections.indexOf(spritesLineDirection);
         dataView.setUint8(0, alignmentEnum);
@@ -1209,7 +1209,7 @@ export function serializeDisplayContextCommandData(
       {
         const { spritesAlignment } = command;
         assertValidAlignment(spritesAlignment);
-        _console.log({ spritesAlignment });
+        logger.log({ spritesAlignment });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayAlignments.indexOf(spritesAlignment);
         dataView.setUint8(0, alignmentEnum);
@@ -1219,7 +1219,7 @@ export function serializeDisplayContextCommandData(
       {
         const { spritesLineAlignment } = command;
         assertValidAlignment(spritesLineAlignment);
-        _console.log({ spritesLineAlignment });
+        logger.log({ spritesLineAlignment });
         dataView = new DataView(new ArrayBuffer(1));
         const alignmentEnum = DisplayAlignments.indexOf(spritesLineAlignment);
         dataView.setUint8(0, alignmentEnum);
@@ -1369,12 +1369,12 @@ export function serializeDisplayContextCommandData(
     case "drawClosedPath":
       {
         const { curves } = command;
-        // _console.log("curves", curves);
+        // logger.log("curves", curves);
         assertValidPath(curves);
         const typesDataView = new DataView(
           new ArrayBuffer(Math.ceil(curves.length / displayCurveTypesPerByte)),
         );
-        _console.log({ numberOfCurves: curves.length, typesDataView });
+        logger.log({ numberOfCurves: curves.length, typesDataView });
         const controlPointsDataViews: DataView[] = [];
 
         // [pointFormat, numberOfCurves, numberOfPoints, ...curveTypes, ...points, ...radii]
@@ -1392,14 +1392,14 @@ export function serializeDisplayContextCommandData(
         const radii = getRadiiToSend(allControlPoints, onLineIndices);
         const pointDataType = getPointDataType(allControlPoints);
         const allControlPointsLength = allControlPoints.length;
-        _console.log({ pointDataType, allControlPointsLength });
+        logger.log({ pointDataType, allControlPointsLength });
 
         curves.forEach((curve, index) => {
           const { type, controlPoints } = curve;
           const typeByteIndex = Math.floor(index / displayCurveTypesPerByte);
           const typeBitShift =
             (index % displayCurveTypesPerByte) * displayCurveTypeBitWidth;
-          // _console.log({ type, typeByteIndex, typeBitShift });
+          // logger.log({ type, typeByteIndex, typeBitShift });
           let typeValue = typesDataView.getUint8(typeByteIndex) || 0;
           typeValue |= DisplayBezierCurveTypes.indexOf(type) << typeBitShift;
           typesDataView.setUint8(typeByteIndex, typeValue);
@@ -1446,7 +1446,7 @@ export function serializeDisplayContextCommandData(
     case "drawSegments":
       {
         const { points } = command;
-        _console.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
+        logger.assertRangeWithError("numberOfPoints", points.length, 2, maxNumberOfDisplaySegmentsPoints);
         dataView = serializePoints(points, undefined, false, getRadiiToSend(points));
       }
       break;
@@ -1558,14 +1558,14 @@ export function serializeDisplayContextCommandData(
               if (isSpriteOp(spriteIndex)) {
                 entryBytes.push(...serializeSpriteOp(spriteIndex));
               } else {
-                _console.assertWithError(
+                logger.assertWithError(
                   spriteIndex >= 0 && spriteIndex < spriteOpIndex,
                   `invalid spriteIndex ${spriteIndex}`,
                 );
                 entryBytes.push(spriteIndex);
               }
             });
-            _console.assertWithError(
+            logger.assertWithError(
               spriteIndices.length <= 255,
               `too many sprites in a sprite line (${spriteIndices.length}, max 255)`,
             );
@@ -1649,7 +1649,7 @@ export function serializeDisplayContextCommand(
     return;
   }
 
-  _console.assertEnumWithError(DisplayContextCommandTypes, command.type);
+  logger.assertEnumWithError(DisplayContextCommandTypes, command.type);
 
   const serializedContextCommand = serializeDisplayContextCommandData(
     displayManager,
@@ -1671,7 +1671,7 @@ export function serializeDisplayContextCommands(
   const serializedContextCommands = concatenateArrayBuffers(
     serializedContextCommandArray,
   );
-  _console.log(
+  logger.log(
     "serializedContextCommands",
     commands,
     serializedContextCommandArray,
@@ -1684,18 +1684,18 @@ export function parseDisplayContextCommands(
   displayManager: DisplayManagerInterface,
   dataView: DataView,
 ) {
-  _console.log("parseContextCommands", displayManager, dataView);
+  logger.log("parseContextCommands", displayManager, dataView);
   const contextCommands: DisplayContextCommand[] = [];
   let offset = 0;
   while (offset < dataView.byteLength) {
     const commandTypeIndex = dataView.getUint8(offset++);
     const type = DisplayContextCommandTypes[commandTypeIndex];
-    _console.assertWithError(
+    logger.assertWithError(
       type,
       `invalid commandTypeIndex ${commandTypeIndex}`,
     );
     let command: DisplayContextCommand | undefined;
-    _console.log(`parsing "${type}" (${offset}/${dataView.byteLength})`);
+    logger.log(`parsing "${type}" (${offset}/${dataView.byteLength})`);
 
     switch (type) {
       case "show":
@@ -1772,7 +1772,7 @@ export function parseDisplayContextCommands(
       case "setFillRule":
         {
           const fillRule = DisplayFillRules[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayFillRules, fillRule);
+          logger.assertEnumWithError(DisplayFillRules, fillRule);
           command = { type, fillRule };
         }
         break;
@@ -1787,7 +1787,7 @@ export function parseDisplayContextCommands(
         {
           const horizontalAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayAlignments, horizontalAlignment);
+          logger.assertEnumWithError(DisplayAlignments, horizontalAlignment);
           command = { type, horizontalAlignment };
         }
         break;
@@ -1795,7 +1795,7 @@ export function parseDisplayContextCommands(
         {
           const verticalAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayAlignments, verticalAlignment);
+          logger.assertEnumWithError(DisplayAlignments, verticalAlignment);
           command = { type, verticalAlignment };
         }
         break;
@@ -1814,21 +1814,21 @@ export function parseDisplayContextCommands(
         {
           const segmentStartCap =
             DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplaySegmentCaps, segmentStartCap);
+          logger.assertEnumWithError(DisplaySegmentCaps, segmentStartCap);
           command = { type, segmentStartCap };
         }
         break;
       case "setSegmentEndCap":
         {
           const segmentEndCap = DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplaySegmentCaps, segmentEndCap);
+          logger.assertEnumWithError(DisplaySegmentCaps, segmentEndCap);
           command = { type, segmentEndCap };
         }
         break;
       case "setSegmentCap":
         {
           const segmentCap = DisplaySegmentCaps[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplaySegmentCaps, segmentCap);
+          logger.assertEnumWithError(DisplaySegmentCaps, segmentCap);
           command = { type, segmentCap };
         }
         break;
@@ -2000,7 +2000,7 @@ export function parseDisplayContextCommands(
         {
           const spritesDirection =
             DisplayDirections[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayDirections, spritesDirection);
+          logger.assertEnumWithError(DisplayDirections, spritesDirection);
           command = { type, spritesDirection };
         }
         break;
@@ -2008,7 +2008,7 @@ export function parseDisplayContextCommands(
         {
           const spritesLineDirection =
             DisplayDirections[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayDirections, spritesLineDirection);
+          logger.assertEnumWithError(DisplayDirections, spritesLineDirection);
           command = { type, spritesLineDirection };
         }
         break;
@@ -2030,7 +2030,7 @@ export function parseDisplayContextCommands(
         {
           const spritesAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayAlignments, spritesAlignment);
+          logger.assertEnumWithError(DisplayAlignments, spritesAlignment);
           command = { type, spritesAlignment };
         }
         break;
@@ -2038,7 +2038,7 @@ export function parseDisplayContextCommands(
         {
           const spritesLineAlignment =
             DisplayAlignments[dataView.getUint8(offset++)];
-          _console.assertEnumWithError(DisplayAlignments, spritesLineAlignment);
+          logger.assertEnumWithError(DisplayAlignments, spritesLineAlignment);
           command = { type, spritesLineAlignment };
         }
         break;
@@ -2132,7 +2132,7 @@ export function parseDisplayContextCommands(
           offset = parseRadiiInto(dataView, offset, points, radiiFormat);
 
           const numberOfEdges = dataView.getUint8(offset++);
-          _console.assertWithError(
+          logger.assertWithError(
             numberOfEdges >= 2,
             `numberOfEdges ${numberOfEdges} must be at least 2`,
           );
@@ -2195,31 +2195,31 @@ export function parseDisplayContextCommands(
           const pointFormat = parsePointFormat(dataView.getUint8(offset++));
           const pointDataType =
             DisplayPointDataTypes[pointFormat.pointDataTypeIndex];
-          _console.log({ pointDataType });
-          _console.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+          logger.log({ pointDataType });
+          logger.assertEnumWithError(DisplayPointDataTypes, pointDataType);
           const numberOfCurves = dataView.getUint8(offset++);
-          _console.log({ numberOfCurves });
+          logger.log({ numberOfCurves });
           const typesDataViewByteLength = Math.ceil(
             numberOfCurves / displayCurveTypesPerByte,
           );
-          _console.log({ typesDataViewByteLength });
+          logger.log({ typesDataViewByteLength });
           const allControlPointsLength = dataView.getUint8(offset++);
-          _console.log({ allControlPointsLength });
+          logger.log({ allControlPointsLength });
 
           const pathDataLength =
             typesDataViewByteLength +
             allControlPointsLength * displayPointDataTypeToSize[pointDataType];
-          _console.assertWithError(
+          logger.assertWithError(
             offset + pathDataLength <= dataView.byteLength,
             `offset + pathDataLength ${offset + pathDataLength} exceeds dataView.byteLength ${dataView.byteLength}`,
           );
-          _console.log({ pathDataLength });
+          logger.log({ pathDataLength });
 
           const curveTypeDataOffset = offset;
           offset += typesDataViewByteLength;
 
           for (let curveIndex = 0; curveIndex < numberOfCurves; curveIndex++) {
-            _console.log({ curveIndex });
+            logger.log({ curveIndex });
             const typeByteIndex = Math.floor(
               curveIndex / displayCurveTypesPerByte,
             );
@@ -2237,7 +2237,7 @@ export function parseDisplayContextCommands(
             if (curveIndex > 0) {
               numberOfPoints--;
             }
-            _console.log({ type, numberOfPoints });
+            logger.log({ type, numberOfPoints });
 
             const { points: controlPoints, offset: newOffset } = parsePoints(
               dataView,
@@ -2247,7 +2247,7 @@ export function parseDisplayContextCommands(
               numberOfPoints,
             );
             offset = newOffset;
-            _console.log({ type, curveIndex }, controlPoints);
+            logger.log({ type, curveIndex }, controlPoints);
             curves.push({ type, controlPoints });
           }
           // radii: the start, and each curve's end
@@ -2451,20 +2451,20 @@ export function parseDisplayContextCommands(
         }
         break;
       default:
-        _console.error(`uncaught commandType "${type}"`);
+        logger.error(`uncaught commandType "${type}"`);
         break;
     }
 
-    _console.log("command", command);
+    logger.log("command", command);
 
-    _console.assertWithError(
+    logger.assertWithError(
       command,
       `no command found for commandType "${type}"`,
     );
 
     contextCommands.push(command!);
   }
-  _console.log("parsed contextCommands", contextCommands);
+  logger.log("parsed contextCommands", contextCommands);
   return contextCommands;
 }
 
@@ -2649,7 +2649,7 @@ export function serializeContextState(
   }
   const contextCommands: DisplayContextCommand[] = [];
   const differences = diffContextState(state, other);
-  _console.log("serialize displayContextState", other, differences);
+  logger.log("serialize displayContextState", other, differences);
   differences.forEach((difference) => {
     if (state[difference] == undefined) {
       return;
@@ -2950,6 +2950,6 @@ export function serializeContextState(
         break;
     }
   });
-  _console.log("serialized displayContextState", contextCommands);
+  logger.log("serialized displayContextState", contextCommands);
   return contextCommands;
 }

@@ -1,12 +1,11 @@
 /// <reference types="web-bluetooth" />
 /**
- * @copyright Zack Qattan 2024
- * @license MIT
+ * @copyright 2026 Brilliant Sole, Inc.
+ * @license BUSL-1.1 (see LICENSE)
  * @version 0.0.11
  */
 /// <reference types="node" />
 import * as dgram from "dgram";
-import * as Noble from "@stoprocent/noble";
 import { EventEmitter } from "events";
 import { Agent, ClientRequest, ClientRequestArgs, IncomingMessage, OutgoingHttpHeaders, Server as Server$2 } from "http";
 import { Server as Server$3 } from "https";
@@ -16,27 +15,371 @@ import { SecureContextOptions } from "tls";
 import { URL as URL$1 } from "url";
 import { ZlibOptions } from "zlib";
 import "svg-pathdata";
-interface ConsoleLevelFlags {
-  log?: boolean;
-  warn?: boolean;
-  error?: boolean;
-  assert?: boolean;
-  table?: boolean;
-}
-interface ConsoleOptions {
+import * as Noble from "@stoprocent/noble";
+import NobleInstance from "@stoprocent/noble";
+/**
+ * Every module of the SDK that logs, eg "DisplayManager". See LogManager.modules.
+ * Some are only in the browser build or the Node build: settings for one that isn't loaded apply once it is
+ */
+declare const LogModules: readonly ["ArrayBufferUtils", "AudioUtils", "BarometerSensorDataManager", "BaseClient", "BaseConnectionManager", "BaseScanner", "BaseServer", "BluetoothAdapterConnectionManager", "BluetoothAdapterScanner", "BluetoothConnectionManager", "bluetoothUUIDs", "BroadcastClient", "BroadcastManager", "BroadcastServer", "ButtonSensorDataManager", "CameraManager", "CanvasUtils", "ClientConnectionManager", "ClientManager", "ColorUtils", "Device", "DeviceInformationManager", "DeviceManager", "DeviceSharing", "DevicePair", "DevicePairPressureSensorDataManager", "DevicePairSensorDataManager", "DfuPackage", "DfuUtils", "DiscoveredDevice", "DisplayBitmapUtils", "DisplayCanvas", "DisplayCanvasManager", "DisplayCharacters", "DisplayContextCommand", "DisplayContextCommandTrimming", "DisplayContextState", "DisplayContextStateHelper", "DisplayInternalCall", "DisplayManager", "DisplayManagerInterface", "DisplayPointRadii", "DisplayFont", "DisplayShaping", "DisplaySpriteSheet", "DisplayTextLayout", "DisplayUtils", "EdgeImpulse", "EventDispatcher", "EventStream", "EventUtils", "FileTransferManager", "FirmwareManager", "GuardManager", "InformationManager", "LedManager", "LegacyDfu", "LightSensorDataManager", "MathUtils", "MessageIds", "MicrophoneManager", "MicrophonePlayer", "MotionSensorDataManager", "nativescriptAdapter", "NobleDfuTransport", "nobleAdapter", "NullScanner", "Ota", "ParseUtils", "PathUtils", "PpgSensorDataManager", "PressureConfigurationManager", "PressureSensorDataManager", "PubSubManager", "PubSubManagerUtils", "ScannerManager", "SecureDfu", "SensorConfigurationManager", "SensorDataManager", "ServerManager", "ServerUtils", "SingleLineFontUtils", "SvgUtils", "ToggleSensorDataManager", "TemperatureSensorDataManager", "TfliteManager", "TfliteMetadata", "Timer", "TouchSensorDataManager", "TrackpadSensorDataManager", "TransportUtils", "UDPConnectionManager", "UDPServer", "uploadDfuFirmware", "VibrationManager", "VirtualConnectionManager", "WebBluetoothConnectionManager", "WebBluetoothScanner", "WebBluetoothDfuTransport", "WebSocketClient", "WebSocketConnectionManager", "WebSocketServer", "WifiManager", "WindowClient", "WindowManagerClient", "WindowManagerServer", "WindowManagerUtils", "WindowServer"];
+type LogModule = (typeof LogModules)[number];
+/** The kinds of log a module has, like the browser's console.log, console.warn... */
+declare const LogLevels: readonly ["log", "warn", "error", "assert", "table"];
+type LogLevel = (typeof LogLevels)[number];
+/** Which levels a module prints, eg { log: true, warn: true } (levels left out are unchanged) */
+type LogPrintLevels = { [level in LogLevel]?: boolean; };
+interface LogPrintOptions {
   /** local time, eg 13:21:05.123 */
   timestamp?: boolean;
-  /** console type (module name), eg [DisplayManager] */
-  type?: boolean;
-  /** color the prefix per console type (browser devtools only) */
+  /** module name, eg [DisplayManager] */
+  module?: boolean;
+  /** color the prefix per module (browser devtools only) */
   color?: boolean;
   /** append the calling function, eg [DisplayManager.show] (devtools also link to the calling line) */
   callerFunction?: boolean;
 }
-export declare function setConsoleOptions(options: ConsoleOptions): void;
-/** @throws {Error} if no console with type is found */
-export declare function setConsoleLevelFlagsForType(type: string, levelFlags: ConsoleLevelFlags): void;
-export declare function setAllConsoleLevelFlags(levelFlags: ConsoleLevelFlags): void;
+/** One recorded log (see LogManager.startRecording) */
+interface LogEntry {
+  /** when it was logged, in milliseconds since 1970 (like Date.now()) */
+  time: number;
+  /** the module that logged it, eg "DisplayManager" */
+  module: LogModule;
+  level: LogLevel;
+  /** the function that logged it, eg "DisplayManager.show" ("" if unknown; the minified build mangles names) */
+  function: string;
+  /** what was logged, as one line of text */
+  message: string;
+  /**
+   * what was logged, as plain values that survive JSON: objects are copied (up to a few levels deep),
+   * binary data (ArrayBuffer, DataView, typed arrays) becomes an array of numbers, class instances become "[ClassName]"
+   */
+  data: any[];
+}
+interface LogRecordingOptions {
+  /** the modules to record (default: all of them) */
+  modules?: readonly LogModule[];
+  /** the levels to record (default: all of them) */
+  levels?: readonly LogLevel[];
+  /** the most logs kept: older ones are dropped (default 10,000) */
+  maxLogs?: number;
+}
+type ValueOf<T> = T[keyof T];
+/** a union's members as one type with all their properties: A | B -> A & B */
+type UnionToIntersection<U> = (U extends unknown ? (u: U) => void : never) extends ((i: infer I) => void) ? I : never;
+type AddProperty<T, Key extends string, Value> = T & { [K in Key]: Value; };
+type AddKeysAsPropertyToInterface<Interface, Key extends string> = { [Value in keyof Interface]: AddProperty<Interface[Value], Key, Value>; };
+type ExtendInterfaceValues<Interface, T> = { [Key in keyof Interface]: [Interface[Key]] extends [undefined] ? T : Interface[Key] & T; };
+type CapitalizeFirstLetter<S extends string> = S extends `${infer First}${infer Rest}` ? `${Uppercase<First>}${Rest}` : S;
+type AddPrefix<P extends string, S extends string> = `${P}${CapitalizeFirstLetter<S>}`;
+type AddPrefixToInterfaceKeys<Interface, P extends string> = { [Key in keyof Interface as `${AddPrefix<P, Key & string>}`]: Interface[Key]; };
+type IfAny<T, Y, N> = 0 extends 1 & T ? Y : N;
+type OneOrMany<T> = T | T[];
+interface EventStreamSubscribeOptions {
+  /** ends the subscription when it aborts */
+  signal?: AbortSignal;
+  /**
+   * called once when the subscription ends: by an operator (eg `take`), by `until`, by the signal, or by calling the
+   * function `subscribe` returned
+   */
+  onEnd?: () => void;
+}
+interface EventStreamWindowOptions {
+  /** arrays of this many values (only full ones: a partial array when the stream ends is dropped) */
+  count?: number;
+  /** with `count`: how many values to move between arrays (default `count`, so arrays don't overlap; less overlaps) */
+  step?: number;
+  /** or arrays of the values in each period of this many milliseconds (empty periods are skipped) */
+  ms?: number;
+}
+/**
+ * A stream of an object's events, from its `stream()` method (eg `device.stream("pressure")`), that you can filter,
+ * transform and stop, then `subscribe` to, `await` (`first`, `toArray`), or loop over with `for await`.
+ *
+ * - Values are the events' messages (eg `{ pressure, timestamp }`).
+ * - Nothing listens until you subscribe, and each subscription has its own listener. Subscribing doesn't change the
+ *   device: a sensor stream is empty until you turn the sensor on with `setSensorConfiguration`.
+ * - `filter`, `map`, `take` and `toArray` work like the same methods on arrays (and on the web's Observables).
+ * - Every operator returns a new stream: the one you called it on is unchanged.
+ * @demo tflite-training
+ */
+export declare class EventStream<T, EventType extends string = never> {
+  #private;
+  /**
+   * Calls `next` with each value until the stream ends.
+   * @returns a function that ends the subscription
+   */
+  subscribe(next: (value: T) => void, options?: EventStreamSubscribeOptions): () => void;
+  /** only the values `predicate` returns true for */
+  filter<S extends T>(predicate: (value: T, index: number) => value is S): EventStream<S, EventType>;
+  filter(predicate: (value: T, index: number) => boolean): EventStream<T, EventType>;
+  /** each value transformed */
+  map<U>(transform: (value: T, index: number) => U): EventStream<U, EventType>;
+  /** the first `count` values, then it ends */
+  take(count: number): EventStream<T, EventType>;
+  /** resolves with the first value (rejects if the stream ends first, or with the signal's reason if it aborts) */
+  first(options?: {
+    signal?: AbortSignal;
+  }): Promise<T>;
+  /**
+   * resolves with every value once the stream ends - so end it, eg with `take` or `until` (rejects with the signal's
+   * reason if it aborts)
+   */
+  toArray(options?: {
+    signal?: AbortSignal;
+  }): Promise<T[]>;
+  /**
+   * ends the stream when `stop` happens: an event of the same object (eg `"notConnected"`), another stream's first
+   * value, or a signal aborting
+   */
+  until(stop: EventType | EventStream<unknown, any> | AbortSignal): EventStream<T, EventType>;
+  /** at most one value every `ms` milliseconds: the first right away, then the latest (eg for updating a UI) */
+  throttle(ms: number): EventStream<T, EventType>;
+  /**
+   * at most one value per animation frame: the first right away, then the latest (eg for drawing a chart; outside
+   * browsers, about 60 per second)
+   */
+  perFrame(): EventStream<T, EventType>;
+  /**
+   * arrays of values: `{ count: 50 }` (each 50 values), `{ count: 50, step: 10 }` (the last 50, every 10 values), or
+   * `{ ms: 1000 }` (each second's values)
+   */
+  window(options: EventStreamWindowOptions): EventStream<T[], EventType>;
+  /**
+   * after each `trigger` (an event of the same object, eg `"tapDetector"`, or another stream's values), an array of
+   * the next `count` values (a new trigger starts a new array)
+   */
+  after(trigger: EventType | EventStream<unknown, any>, count: number): EventStream<T[], EventType>;
+  /**
+   * the values, for `for await (const value of stream.values())` (stops listening when the loop ends)
+   * @param options.bufferSize how many values to keep while the loop is busy: the oldest are dropped past it
+   * (default 100)
+   */
+  values(options?: {
+    bufferSize?: number;
+    signal?: AbortSignal;
+  }): AsyncIterableIterator<T>;
+  /** `for await (const value of stream)` - the same as `stream.values()` */
+  [Symbol.asyncIterator](): AsyncIterableIterator<T>;
+}
+declare const wildcardEventType: "*";
+type WildcardEventType = typeof wildcardEventType;
+/** what a listener can listen to: an event type, or the wildcard (every event) */
+type ListenerEventType<EventType extends string> = EventType | WildcardEventType;
+type EventMap<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [T in keyof EventMessages]: {
+  type: T;
+  target: Target;
+  message: EventMessages[T];
+}; } & {
+  [wildcardEventType]: { [T in keyof EventMessages]: {
+    type: T;
+    target: Target;
+    message: EventMessages[T];
+  }; }[keyof EventMessages];
+};
+type EventListenerMap<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [T in keyof EventMessages]: (event: {
+  type: T;
+  target: Target;
+  message: EventMessages[T];
+}) => void; } & {
+  [wildcardEventType]: (event: Event$1<Target, EventType, EventMessages>) => void;
+};
+type Event$1<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = EventMap<Target, EventType, EventMessages>[keyof EventMessages];
+/** each event type's event, and every event for the wildcard (an indexed object type: quick for editors to look up) */
+type ListenerEvents<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [K in EventType]: {
+  type: K;
+  target: Target;
+  message: EventMessages[K];
+}; } & {
+  [wildcardEventType]: Event$1<Target, EventType, EventMessages>;
+};
+type ListenerEvent<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>, T extends EventType | WildcardEventType> = ListenerEvents<Target, EventType, EventMessages>[T];
+type BoundEventListener<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>, K extends EventType | typeof wildcardEventType> = (event: ListenerEvent<Target, EventType, EventMessages, K>) => void;
+type BoundEventListeners<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [K in EventType | typeof wildcardEventType]?: OneOrMany<BoundEventListener<Target, EventType, EventMessages, K>>; };
+type EventDispatcherTypes<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = {
+  Event: Event$1<Target, EventType, EventMessages>;
+  EventMap: EventMap<Target, EventType, EventMessages>;
+  EventListenerMap: EventListenerMap<Target, EventType, EventMessages>;
+  BoundEventListeners: BoundEventListeners<Target, EventType, EventMessages>;
+  EventDispatcher: EventDispatcher<Target, EventType, EventMessages>;
+};
+type EventDispatcherOptions = {
+  once?: boolean;
+  immediate?: boolean;
+  signal?: AbortSignal;
+};
+declare class EventDispatcher<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> {
+  #private;
+  get latestEvents(): Partial<{ [K in EventType]: {
+    type: K;
+    target: Target;
+    message: EventMessages[K];
+  }; }>;
+  getLatestMessage<K extends EventType>(type: K): EventMessages[K] | undefined;
+  /**
+   * @param changeKeys events named after a value of the target (eg "name" for `device.name`): each also dispatches a
+   * "change" event, `{ key }`, so one listener can follow every value (validEventTypes must include "change")
+   */
+  constructor(target: Target, validEventTypes: readonly EventType[], changeKeys?: readonly EventType[]);
+  addEventListener<T extends ListenerEventType<EventType>>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void, options?: EventDispatcherOptions): void;
+  removeEventListener<T extends ListenerEventType<EventType>>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void): void;
+  removeEventListeners<T extends ListenerEventType<EventType>>(type: T): void;
+  removeAllEventListeners(): void;
+  dispatchEvent<T extends EventType>(type: T, message: EventMessages[T]): void;
+  /** rejects with the signal's reason if it aborts first (like Node's `events.once()`) */
+  waitForEvent<T extends EventType>(type: T, options?: {
+    immediate?: boolean;
+    signal?: AbortSignal;
+  }): Promise<ListenerEvent<Target, EventType, EventMessages, T>>;
+}
+/**
+ * Something you can listen to: the SDK's classes with events (Device, DeviceManager, the scanners, clients...) extend
+ * it. Each event has a `type`, its `target` (the object) and a `message`.
+ */
+declare abstract class Listenable<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> {
+  #private;
+  /**
+   * Calls `listener` with each event of this `type` (or every event, for `"*"`). Adding a listener that's already
+   * added does nothing.
+   * @param options.once remove the listener after its first event
+   * @param options.immediate also call it now with the latest event of this type, if there's been one (eg to get a
+   * value that was set before you started listening)
+   * @param options.signal remove the listener when this signal aborts (nothing is added if it's already aborted)
+   */
+  addEventListener<T extends ListenerEventType<EventType>>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void, options?: EventDispatcherOptions): void;
+  /** Removes a listener added with {@link addEventListener} */
+  removeEventListener<T extends ListenerEventType<EventType>>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void): void;
+  /** Removes every listener of this `type` */
+  removeEventListeners<T extends ListenerEventType<EventType>>(type: T): void;
+  /** Removes every listener */
+  removeAllEventListeners(): void;
+  /**
+   * Resolves with the next event of this `type`.
+   * @param options.immediate resolve now with the latest event of this type, if there's been one
+   * @param options.signal reject with the signal's reason if it aborts first
+   */
+  waitForEvent<T extends EventType>(type: T, options?: {
+    immediate?: boolean;
+    signal?: AbortSignal;
+  }): Promise<ListenerEvent<Target, EventType, EventMessages, T>>;
+  /**
+   * A stream of this `type`'s event messages, to filter, transform and stop, then subscribe to or loop over (see
+   * {@link EventStream}). Nothing listens until you subscribe.
+   * @param options.immediate start with the latest message of this type, if there's been one (eg the current value)
+   * @example
+   * const values = await device.stream("pressure").take(100).toArray();
+   * device.stream("batteryLevel", { immediate: true }).until("notConnected").subscribe(({ batteryLevel }) => {...});
+   */
+  stream<T extends EventType>(type: T, options?: {
+    immediate?: boolean;
+  }): EventStream<EventMessages[T], EventType>;
+}
+declare const LogManagerEventTypes: readonly ["log", "isRecording"];
+type LogManagerEventType = (typeof LogManagerEventTypes)[number];
+interface LogManagerEventMessages {
+  /** a log was recorded */
+  log: {
+    log: LogEntry;
+  };
+  /** recording started or stopped */
+  isRecording: {
+    isRecording: boolean;
+  };
+}
+type LogManagerEventDispatcherTypes = EventDispatcherTypes<LogManager, LogManagerEventType, LogManagerEventMessages>;
+type LogManagerEvent = LogManagerEventDispatcherTypes["Event"];
+type LogManagerEventMap = LogManagerEventDispatcherTypes["EventMap"];
+type LogManagerEventListenerMap = LogManagerEventDispatcherTypes["EventListenerMap"];
+type BoundLogManagerEventListeners = LogManagerEventDispatcherTypes["BoundEventListeners"];
+type LogExportFormat = "json" | "csv";
+/**
+ * The SDK's logging, in one place: which modules print what to the console, and recording logs (with or without
+ * printing them) to look at or export later.
+ *
+ * Every module of the SDK (eg "DisplayManager") has its own logger, with levels "log", "warn", "error", "assert" and
+ * "table". By default errors, asserts and tables print, and logs and warnings don't (they do in the dev build).
+ *
+ * @example
+ * // print one module's logs
+ * BW.LogManager.setPrintLevels("DisplayManager", { log: true });
+ *
+ * // record every warning and error without printing them, then save them
+ * BW.LogManager.setAllPrintLevels({ log: false, warn: false });
+ * BW.LogManager.startRecording({ levels: ["warn", "error"] });
+ * // ...
+ * BW.LogManager.stopRecording();
+ * const json = BW.LogManager.exportLogs("json");
+ */
+declare class LogManager extends Listenable<LogManager, LogManagerEventType, LogManagerEventMessages> {
+  #private;
+  static readonly shared: LogManager;
+  constructor();
+  /** Every module of the SDK that logs, eg "DisplayManager" */
+  get modules(): readonly LogModule[];
+  /** Every level a module has: "log", "warn", "error", "assert", "table" */
+  get levels(): readonly LogLevel[];
+  /**
+   * What each module prints, eg printLevels.DisplayManager.log (a copy: change them with setPrintLevels)
+   */
+  get printLevels(): Record<LogModule, Required<LogPrintLevels>>;
+  /**
+   * What one module prints, eg getPrintLevels("DisplayManager").log
+   * @throws {Error} if "module" isn't one of LogManager.modules
+   */
+  getPrintLevels(module: LogModule): Required<LogPrintLevels>;
+  /**
+   * Turns levels on or off for one or more modules; levels left out are unchanged
+   * @example
+   * LogManager.setPrintLevels("DisplayManager", { log: true, warn: true });
+   * LogManager.setPrintLevels(["Device", "DeviceManager"], { log: true });
+   * @throws {Error} if a module isn't one of LogManager.modules
+   */
+  setPrintLevels(modules: LogModule | readonly LogModule[], printLevels: LogPrintLevels): void;
+  /**
+   * Turns levels on or off for every module; levels left out are unchanged
+   * @example
+   * LogManager.setAllPrintLevels({ log: false, warn: false }); // only errors, asserts and tables
+   */
+  setAllPrintLevels(printLevels: LogPrintLevels): void;
+  /** How printed logs look (a copy: change them with setPrintOptions) */
+  get printOptions(): Required<LogPrintOptions>;
+  /**
+   * Changes how printed logs look; options left out are unchanged
+   * @example
+   * LogManager.setPrintOptions({ timestamp: false, color: false });
+   */
+  setPrintOptions(options: LogPrintOptions): void;
+  get isRecording(): boolean;
+  /** The current recording's options (undefined when not recording) */
+  get recordingOptions(): Required<LogRecordingOptions> | undefined;
+  /**
+   * Starts recording logs, whether they're printed or not: a log is recorded if its module and level are in
+   * "modules" and "levels". A new recording clears the previous one's logs; calling it while recording changes what's
+   * recorded from then on, and keeps the logs so far.
+   *
+   * Recorded logs print with the SDK's recording function as their source in devtools, instead of the line that
+   * logged them (each log still has its function name)
+   * @example
+   * LogManager.startRecording(); // everything
+   * LogManager.startRecording({ modules: ["Device"], levels: ["warn", "error"] });
+   * @throws {Error} if a module or level isn't valid, or maxLogs isn't a positive number
+   */
+  startRecording(options?: LogRecordingOptions): void;
+  /** Stops recording; the logs stay (see logs) until the next recording or clearLogs() */
+  stopRecording(): void;
+  /** The recorded logs, oldest first (a copy) */
+  get logs(): LogEntry[];
+  /** Removes the recorded logs (recording, if it's on, continues) */
+  clearLogs(): void;
+  /**
+   * The recorded logs as text:
+   * - "json": an array of logs, each { time, module, level, function, message, data }
+   * - "csv": a header row, then a row per log: time (ISO 8601), module, level, function, message
+   * @example
+   * const csv = LogManager.exportLogs("csv");
+   */
+  exportLogs(format?: LogExportFormat): string;
+}
+declare const _default$2: LogManager;
 declare namespace environment_d_exports {
   export { isAndroid, isIOS, isInBluefy, isInBrowser, isInDev, isInIframe, isInNode, isInProduction, isInWKWebView, isInWebBLE, isMac, isSafari };
 }
@@ -44,6 +387,13 @@ declare const isInProduction: boolean;
 declare const isInDev: boolean;
 declare const isInBrowser: boolean;
 declare let isInIframe: boolean;
+declare global {
+  interface Window {
+    webkit?: {
+      messageHandlers?: unknown;
+    };
+  }
+}
 declare const isInWKWebView: boolean;
 declare const isInNode: boolean;
 declare const isInBluefy: boolean;
@@ -52,6 +402,60 @@ declare const isAndroid: boolean;
 declare const isSafari: boolean;
 declare const isIOS: boolean;
 declare const isMac: boolean;
+interface Vector2 {
+  x: number;
+  y: number;
+}
+interface Vector3 extends Vector2 {
+  z: number;
+}
+interface Quaternion {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+}
+/** angles in degrees */
+interface Euler {
+  /** degrees */
+  heading: number;
+  /** degrees */
+  pitch: number;
+  /** degrees */
+  roll: number;
+  /** whether the heading is relative to north (from a magnetometer), or to where it started */
+  absolute?: boolean;
+}
+interface Size2 {
+  width: number;
+  height: number;
+}
+/** returns whether to allow it (every guard has to). A guard that throws refuses (the error is logged) */
+type Guard<TArgs extends unknown[]> = (...args: TArgs) => boolean;
+type GuardManagerOptions = {
+  signal?: AbortSignal;
+};
+type GuardManagerObject<TArgs extends unknown[]> = {
+  guard: Guard<TArgs>;
+  signalAbortController?: AbortController;
+} & GuardManagerOptions;
+declare class GuardManager<TArgs extends unknown[]> {
+  #private;
+  add(guard: Guard<TArgs>, options?: GuardManagerOptions): void;
+  remove(guard: Guard<TArgs>): void;
+  /** whether every guard allows it (a guard that throws refuses: one guard's mistake doesn't stop the messages) */
+  evaluate(...args: TArgs): boolean;
+  clear(): void;
+  get length(): number;
+  get isEmpty(): boolean;
+}
+/** data as an LZ4 frame (independent blocks, content size, no checksums) */
+export declare function compressLz4Frame(data: Uint8Array): Uint8Array;
+interface Range {
+  min: number;
+  max: number;
+  span: number;
+}
 /** The SDK's version - package.json's "version" when it was built, e.g. "0.0.11" ("dev" if running from source) */
 export declare const Version: string;
 /** When this build of the SDK was made (ISO 8601), e.g. "2026-12-14T16:21:00.000Z" ("" if running from source) */
@@ -74,12 +478,7 @@ export declare const BuildTime: string;
  *   "deviceInformation" and "ota" messages (new ones only added at the end)
  * - the OTA channel (its Bluetooth service, and its messages: it has its own version for changes)
  */
-export declare const ProtocolVersion = 2;
-/**
- * The first protocol version whose firmwares have the OTA channel (see firmware-update-protocol.md): over
- * WebSocket/UDP, an older device isn't asked for it (over Bluetooth, the service is there or not)
- */
-export declare const FirstOtaChannelProtocolVersion = 2;
+export declare const ProtocolVersion = 4;
 /**
  * The version of the protocol servers and clients use to talk (window/iframe, broadcast, WebSocket, UDP): their
  * messages, and the device messages relayed between them (with the devices' own two-level ids, see
@@ -88,99 +487,7 @@ export declare const FirstOtaChannelProtocolVersion = 2;
  * A server and client compare both when they connect, and don't talk if either differs (see client.outdated).
  * The "protocol" message (the first server message type) and the transports' framing must stay the same (frozen).
  */
-export declare const ServerProtocolVersion = 1;
-interface Vector2 {
-  x: number;
-  y: number;
-}
-interface Vector3 extends Vector2 {
-  z: number;
-}
-interface Quaternion {
-  x: number;
-  y: number;
-  z: number;
-  w: number;
-}
-interface Euler {
-  heading: number;
-  pitch: number;
-  roll: number;
-  absolute?: boolean;
-}
-interface Size2 {
-  width: number;
-  height: number;
-}
-type ValueOf<T> = T[keyof T];
-type AddProperty<T, Key extends string, Value> = T & { [K in Key]: Value; };
-type AddKeysAsPropertyToInterface<Interface, Key extends string> = { [Value in keyof Interface]: AddProperty<Interface[Value], Key, Value>; };
-type ExtendInterfaceValues<Interface, T> = { [Key in keyof Interface]: [Interface[Key]] extends [undefined] ? T : Interface[Key] & T; };
-type CapitalizeFirstLetter<S extends string> = S extends `${infer First}${infer Rest}` ? `${Uppercase<First>}${Rest}` : S;
-type AddPrefix<P extends string, S extends string> = `${P}${CapitalizeFirstLetter<S>}`;
-type AddPrefixToInterfaceKeys<Interface, P extends string> = { [Key in keyof Interface as `${AddPrefix<P, Key & string>}`]: Interface[Key]; };
-type IfAny<T, Y, N> = 0 extends 1 & T ? Y : N;
-type OneOrMany<T> = T | T[];
-export declare const wildcardEventType: "*";
-type WildcardEventType = typeof wildcardEventType;
-type EventMap<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [T in keyof EventMessages]: {
-  type: T;
-  target: Target;
-  message: EventMessages[T];
-}; } & {
-  [wildcardEventType]: { [T in keyof EventMessages]: {
-    type: T;
-    target: Target;
-    message: EventMessages[T];
-  }; }[keyof EventMessages];
-};
-type EventListenerMap<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [T in keyof EventMessages]: (event: {
-  type: T;
-  target: Target;
-  message: EventMessages[T];
-}) => void; } & {
-  [wildcardEventType]: (event: Event$1<Target, EventType, EventMessages>) => void;
-};
-type Event$1<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = EventMap<Target, EventType, EventMessages>[keyof EventMessages];
-type SpecificEvent<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>, SpecificEventType extends EventType> = {
-  type: SpecificEventType;
-  target: Target;
-  message: EventMessages[SpecificEventType];
-};
-type ListenerEvent<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>, T extends EventType | WildcardEventType> = T extends WildcardEventType ? Event$1<Target, EventType, EventMessages> : SpecificEvent<Target, EventType, EventMessages, T & EventType>;
-type BoundEventListener<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>, K extends EventType | typeof wildcardEventType> = K extends typeof wildcardEventType ? (event: Event$1<Target, EventType, EventMessages>) => void : (event: SpecificEvent<Target, EventType, EventMessages, K & EventType>) => void;
-type BoundEventListeners<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = { [K in EventType | typeof wildcardEventType]?: OneOrMany<BoundEventListener<Target, EventType, EventMessages, K>>; };
-type EventDispatcherTypes<Target, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> = {
-  Event: Event$1<Target, EventType, EventMessages>;
-  EventMap: EventMap<Target, EventType, EventMessages>;
-  EventListenerMap: EventListenerMap<Target, EventType, EventMessages>;
-  BoundEventListeners: BoundEventListeners<Target, EventType, EventMessages>;
-  EventDispatcher: EventDispatcher<Target, EventType, EventMessages>;
-};
-type EventDispatcherOptions = {
-  once?: boolean;
-  immediate?: boolean;
-  signal?: AbortSignal;
-};
-declare class EventDispatcher<Target extends any, EventType extends string, EventMessages extends Partial<Record<EventType, any>>> {
-  #private;
-  get latestEvents(): Partial<{ [K in EventType]: {
-    type: K;
-    target: Target;
-    message: EventMessages[K];
-  }; }>;
-  getLatestMessage<K extends EventType>(type: K): EventMessages[K] | undefined;
-  constructor(target: Target, validEventTypes: readonly EventType[]);
-  addEventListener<T extends EventType | WildcardEventType>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void, options?: EventDispatcherOptions): void;
-  removeEventListener<T extends EventType | WildcardEventType>(type: T, listener: (event: ListenerEvent<Target, EventType, EventMessages, T>) => void): void;
-  removeEventListeners<T extends EventType | WildcardEventType>(type: T): void;
-  removeAllEventListeners(): void;
-  dispatchEvent<T extends EventType>(type: T, message: EventMessages[T]): void;
-  waitForEvent<T extends EventType>(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }): Promise<ListenerEvent<Target, EventType, EventMessages, T>>;
-}
+export declare const ServerProtocolVersion = 4;
 interface PnpId {
   source: "Bluetooth" | "USB";
   vendorId: number;
@@ -224,7 +531,6 @@ interface DeviceInformationEventMessages {
     deviceInformation: DeviceInformation;
   };
 }
-export declare function concatenateArrayBuffers(...arrayBuffers: any[]): ArrayBuffer;
 type FileLike = number[] | ArrayBuffer | DataView | Uint8Array | URL | string | File | Buffer | Blob;
 /**
  * How a device's firmware can be updated
@@ -291,7 +597,7 @@ interface DfuTransport {
   onControl?: (dataView: DataView) => void;
   onDisconnect?: () => void;
 }
-declare const ConnectionTypes: readonly ["none", "bluetooth", "client", "webSocket", "udp"];
+declare const ConnectionTypes: readonly ["none", "bluetooth", "client", "webSocket", "udp", "virtual"];
 type ConnectionType = (typeof ConnectionTypes)[number];
 declare const ClientConnectionTypes: readonly ["bluetooth", "webSocket", "udp"];
 type ClientConnectionType = (typeof ClientConnectionTypes)[number];
@@ -299,10 +605,12 @@ interface BaseConnectOptions {
   type?: ConnectionType;
 }
 interface BluetoothConnectOptions extends BaseConnectOptions {
-  type: "bluetooth";
+  /** (optional: without a type, a device connects the way it last did, or over Bluetooth if it hasn't) */
+  type?: "bluetooth";
 }
 interface BaseWifiConnectOptions extends BaseConnectOptions {
-  ipAddress: string;
+  /** the device's address (default: its own on its Wi-Fi network, device.ipAddress) */
+  ipAddress?: string;
 }
 interface ClientConnectOptions extends BaseConnectOptions {
   type: "client";
@@ -315,11 +623,14 @@ interface UDPConnectOptions extends BaseWifiConnectOptions {
   type: "udp";
   receivePort?: number;
 }
+interface VirtualConnectOptions extends BaseConnectOptions {
+  /** (a virtual device's connection: see DeviceManager.connectVirtualDevice) */
+  type: "virtual";
+}
 type ConnectOptions = {
   reconnect?: boolean;
   signal?: AbortSignal;
-  useAvailableDevice?: boolean;
-} & (BluetoothConnectOptions | WebSocketConnectOptions | UDPConnectOptions | ClientConnectOptions);
+} & (BluetoothConnectOptions | WebSocketConnectOptions | UDPConnectOptions | ClientConnectOptions | VirtualConnectOptions);
 type ConnectionManagerConnectOptions = ConnectOptions;
 export declare const ConnectionStatuses: readonly ["notConnected", "connecting", "connected", "disconnecting"];
 type ConnectionStatus = (typeof ConnectionStatuses)[number];
@@ -352,14 +663,9 @@ interface TxMessage {
   type: TxRxMessageType;
   data?: ArrayBuffer;
 }
-/**
- * The tx/rx messages' groups (see MessageIds): a message's id is [its group's index here, its index in the group].
- * New groups only go at the end, and new messages only at the end of their group (and the same in the firmwares)
- */
-export declare const TxRxMessageGroups: readonly [readonly ["isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated"], readonly ["getSensorConfiguration", "setSensorConfiguration"], readonly ["getSensorPositions", "getSensorScalars", "sensorData"], readonly ["getVibrationLocations", "triggerVibration"], readonly ["getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred"], readonly ["getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference"], readonly ["isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress"], readonly ["cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation"], readonly ["microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation"], readonly ["isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex"], readonly ["getSensorCounts", "getSensorSizes"], readonly ["getLedInformation", "setLeds", "clearLeds"], readonly ["getTrackpadInformation"]];
-export declare const TxRxMessageTypes: readonly ["isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated", "getSensorConfiguration", "setSensorConfiguration", "getSensorPositions", "getSensorScalars", "sensorData", "getVibrationLocations", "triggerVibration", "getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference", "isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress", "cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation", "microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation", "isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "getSensorCounts", "getSensorSizes", "getLedInformation", "setLeds", "clearLeds", "getTrackpadInformation"];
+declare const TxRxMessageTypes: readonly ["isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated", "getAvailableTypes", "getSensorConfiguration", "setSensorConfiguration", "getAvailableSensorTypes", "getSensorScalars", "getSensorPositions", "getSensorCounts", "getSensorSizes", "getSensorRanges", "getMotionAccuracy", "getSensorUnits", "sensorData", "getVibrationLocations", "triggerVibration", "stopVibration", "getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference", "isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress", "cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation", "microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation", "isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "getLedInformation", "setLeds", "clearLeds", "getTrackpadInformation", "getPressureInformation", "getPressureConfiguration", "setPressureConfiguration", "getPressureCalibration", "setPressureCalibration"];
 type TxRxMessageType = (typeof TxRxMessageTypes)[number];
-export declare const ConnectionMessageTypes: readonly ["batteryLevel", "manufacturerName", "modelNumber", "hardwareRevision", "firmwareRevision", "softwareRevision", "pnpId", "serialNumber", "rx", "tx", "isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated", "getSensorConfiguration", "setSensorConfiguration", "getSensorPositions", "getSensorScalars", "sensorData", "getVibrationLocations", "triggerVibration", "getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference", "isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress", "cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation", "microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation", "isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "getSensorCounts", "getSensorSizes", "getLedInformation", "setLeds", "clearLeds", "getTrackpadInformation", "smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota"];
+declare const ConnectionMessageTypes: readonly ["batteryLevel", "manufacturerName", "modelNumber", "hardwareRevision", "firmwareRevision", "softwareRevision", "pnpId", "serialNumber", "rx", "tx", "isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated", "getAvailableTypes", "getSensorConfiguration", "setSensorConfiguration", "getAvailableSensorTypes", "getSensorScalars", "getSensorPositions", "getSensorCounts", "getSensorSizes", "getSensorRanges", "getMotionAccuracy", "getSensorUnits", "sensorData", "getVibrationLocations", "triggerVibration", "stopVibration", "getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference", "isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress", "cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation", "microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation", "isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "getLedInformation", "setLeds", "clearLeds", "getTrackpadInformation", "getPressureInformation", "getPressureConfiguration", "setPressureConfiguration", "getPressureCalibration", "setPressureCalibration", "smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota"];
 type ConnectionMessageType = (typeof ConnectionMessageTypes)[number];
 type ConnectionStatusCallback = (status: ConnectionStatus) => void;
 type MessageReceivedCallback = (messageType: ConnectionMessageType, dataView: DataView<ArrayBuffer>) => void;
@@ -369,6 +675,11 @@ type MessagesSentCallback = (messages: TxMessage[], indirectly?: boolean) => voi
 declare abstract class BaseConnectionManager {
   #private;
   abstract get bluetoothId(): string;
+  /**
+   * whether the device's information (its protocol version...) arrives after the connection is up, as its first
+   * reply (WebSocket, UDP) - over Bluetooth, it's read while connecting
+   */
+  get receivesDeviceInformationAfterConnecting(): boolean;
   onStatusUpdated?: ConnectionStatusCallback;
   onMessageReceived?: MessageReceivedCallback;
   onMessagesReceived?: MessagesReceivedCallback;
@@ -398,7 +709,6 @@ declare abstract class BaseConnectionManager {
   assertIsConnectedAndNotDisconnecting(): void;
   private _signal?;
   protected _checkSignalIfAborted(disconnectIfAborted?: boolean): boolean;
-  protected _useAvailableDevce?: Boolean;
   connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
   get canReconnect(): boolean;
   reconnect(): Promise<boolean>;
@@ -422,10 +732,15 @@ declare abstract class BaseConnectionManager {
   clear(): void;
   remove(): void;
 }
+/** how a Device's managers send their messages to the device */
+type SendMessagesCallback<MessageType extends string> = (messages?: {
+  type: MessageType;
+  data?: ArrayBuffer;
+}[], sendImmediately?: boolean) => Promise<void>;
 export declare const TfliteTasks: readonly ["classification", "regression"];
 type TfliteTask = (typeof TfliteTasks)[number];
 /** Sensor types a model can use (a device may support fewer, see TfliteInformation.sensorTypes) */
-export declare const TfliteSensorTypes: readonly ["pressure", "acceleration", "linearAcceleration", "gyroscope", "magnetometer", "microphone", "camera", "gravity", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration"];
+export declare const TfliteSensorTypes: readonly ["pressure", "pressureRaw", "pressureTotal", "pressureCenter", "acceleration", "linearAcceleration", "gyroscope", "magnetometer", "microphone", "camera", "gravity", "levelGyroscope", "levelLinearAcceleration"];
 type TfliteSensorType = (typeof TfliteSensorTypes)[number];
 declare const TfliteTensorTypes: readonly ["float32", "float16", "int32", "uint8", "int64", "string", "bool", "int16", "complex64", "int8", "float64", "complex128", "uint64", "resource", "variant", "uint32", "uint16", "int4", "bfloat16", "int2", "uint4", "float8_e4m3fn", "float8_e5m2"];
 type TfliteTensorType = (typeof TfliteTensorTypes)[number] | "unknown";
@@ -498,7 +813,7 @@ interface TfliteModelMetadata {
   classes?: string[];
   /** index of an output whose inference isn't reported (classification), e.g. an "idle" or "noise" class */
   idleClass?: number;
-  /** the camera or microphone alone, or motion sensor types, or pressure */
+  /** the camera or microphone alone, or motion sensor types, or pressure types (pressure, pressureRaw, pressureTotal, pressureCenter) */
   sensorTypes: TfliteSensorType[];
   /** ms between motion / pressure samples (a multiple of 5) */
   sampleInterval?: number;
@@ -631,16 +946,16 @@ interface TfliteConfiguration {
   captureDelay: number;
 }
 interface TfliteEventMessages {
-  getTfliteInformation: {
+  tfliteInformation: {
     tfliteInformation: TfliteInformation;
   };
   tfliteStatus: {
     tfliteStatus: TfliteStatus;
   };
-  getTfliteModel: {
+  tfliteModel: {
     tfliteModel?: TfliteModelMetadata;
   };
-  getTfliteConfiguration: {
+  tfliteConfiguration: {
     tfliteConfiguration: TfliteConfiguration;
   };
   tfliteInference: {
@@ -671,6 +986,15 @@ interface TfliteUploadOptions extends Omit<TfliteModelValidationOptions, "inform
    */
   metadata?: TfliteModelMetadata;
 }
+/**
+ * How pixels between palette colors are drawn:
+ * - "none": each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
+ * - "ordered": a fixed 8x8 Bayer pattern mixes neighboring colors (stable between frames, so camera or video frames
+ *   don't shimmer)
+ * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
+ * - "atkinson": spreads only 3/4 of the error (higher contrast, cleaner on very few colors, like the original Mac)
+ */
+type DitherMode = "none" | "ordered" | "floyd-steinberg" | "atkinson";
 export declare const DisplaySegmentCaps: readonly ["flat", "round"];
 type DisplaySegmentCap = (typeof DisplaySegmentCaps)[number];
 /**
@@ -728,206 +1052,6 @@ type DisplayContextState = {
 type DisplayContextStateKey = keyof DisplayContextState;
 type PartialDisplayContextState = Partial<DisplayContextState>;
 /**
- * How pixels between palette colors are drawn:
- * - "none": each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
- * - "ordered": a fixed 8x8 Bayer pattern mixes neighboring colors (stable between frames, so camera or video frames
- *   don't shimmer)
- * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
- * - "atkinson": spreads only 3/4 of the error (higher contrast, cleaner on very few colors, like the original Mac)
- */
-type DitherMode = "none" | "ordered" | "floyd-steinberg" | "atkinson";
-/** how images become bitmaps (all optional; the defaults match how it's always worked) */
-type DisplayImageOptions = {
-  /**
-   * How pixels between the palette's colors are drawn. Sprite sheets are compressed when they're uploaded (if the device
-   * accepts that), and dithering makes them compress less: "ordered" (a repeating pattern) compresses well,
-   * "floyd-steinberg" and "atkinson" (noise-like) much less (eg a photo's 6 KB bitmap: 0.6 KB vs 2.4 KB compressed).
-   * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
-   * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
-   * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
-   * - "atkinson": spreads 3/4 of the error (higher contrast, cleaner with very few colors)
-   */
-  dither?: DitherMode;
-  /**
-   * How images are scaled to the bitmap's size:
-   * "pixelated" (default): nearest pixel, keeps hard edges (pixel art, icons).
-   * "smooth": averages pixels, like a browser shows a resized photo (no jagged or shimmering edges)
-   */
-  resize?: "pixelated" | "smooth";
-  /** what semi-transparent pixels are blended over (default "#000000", the display's off) */
-  background?: string;
-  /**
-   * Mostly transparent pixels (alpha < 128) get color index 0, the background (left out of the palette), eg for
-   * sprites drawn over other things. Default false: they're blended over the background like any pixel
-   */
-  transparent?: boolean;
-  /** draw with these colors (hex) instead of building a palette: each pixel gets the nearest (eg to keep a stream's) */
-  colors?: string[];
-  /**
-   * Keep the palette's colors in the same slots as these (hex, eg the previous frame's colors): each color goes in the
-   * slot of the nearest of them, so a stream of frames doesn't reshuffle its palette (which would show as the colors of
-   * what's on screen changing for a moment). Color 0 is still the one closest to black (the background)
-   */
-  matchColors?: string[];
-};
-/**
- * Reduces RGBA pixels (eg ImageData.data) to numberOfColors colors, or to the given colors: each pixel's index in
- * the returned colors, plus the reduced pixels. No canvas needed (works in workers and Node). Pixels that aren't
- * fully opaque count as black
- */
-declare function _quantizePixels(pixels: Uint8ClampedArray | Uint8Array, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): {
-  /** the quantized image as a PNG (made the first time it's read) */
-  readonly blob: Blob;
-  colors: string[];
-  colorIndices: number[];
-  /** the reduced pixels (RGBA) */
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-};
-declare function _quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): Promise<{
-  /** the quantized image as a PNG (made the first time it's read) */
-  readonly blob: Blob;
-  colors: string[];
-  colorIndices: number[];
-  /** the reduced pixels (RGBA) */
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-}>;
-declare function _resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): Promise<{
-  /** the quantized image as a PNG (made the first time it's read) */
-  readonly blob: Blob;
-  colors: string[];
-  colorIndices: number[];
-  /** the reduced pixels (RGBA) */
-  pixels: Uint8ClampedArray<ArrayBuffer>;
-}>;
-declare function _canvasToBitmaps(canvas: HTMLCanvasElement, numberOfColors: number, mtu: number, options?: DisplayImageOptions): Promise<{
-  bitmapRows: DisplayBitmap[][];
-  colors: string[];
-}>;
-declare function _imageToBitmaps(image: CanvasImageSource, width: number, height: number, numberOfColors: number, mtu: number, options?: DisplayImageOptions): Promise<{
-  bitmapRows: DisplayBitmap[][];
-  colors: string[];
-}>;
-declare function _canvasToSprite(canvas: HTMLCanvasElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): Promise<{
-  sprite: DisplaySprite;
-  blob: Blob;
-}>;
-declare function _imageToSprite(image: CanvasImageSource, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): Promise<{
-  sprite: DisplaySprite;
-  blob: Blob;
-}>;
-declare function _canvasToSpriteSheet(canvas: HTMLCanvasElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): Promise<DisplaySpriteSheet>;
-declare function _imageToSpriteSheet(image: CanvasImageSource, spriteSheetName: string, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): Promise<DisplaySpriteSheet>;
-/** the size to draw an image at (px) */
-type DisplayImageSize = {
-  width: number;
-  height: number;
-};
-type QuantizePixelsOptions = DisplayImageOptions & DisplayImageSize & {
-  /** how many colors (2-16) */
-  numberOfColors: number;
-  /** colors to use (hex), instead of picking the best ones for the image */
-  colors?: string[];
-};
-type QuantizeImageOptions = QuantizePixelsOptions & {
-  /** a canvas to draw on (eg one to show the result); one is made if left out */
-  canvas?: HTMLCanvasElement;
-};
-type ResizeImageOptions = DisplayImageSize & Pick<DisplayImageOptions, "resize"> & {
-  canvas?: HTMLCanvasElement;
-};
-type CanvasToBitmapsOptions = DisplayImageOptions & {
-  numberOfColors: number;
-  /** the largest message (bytes) a bitmap must fit in: the image is split into bitmaps that each fit */
-  mtu: number;
-};
-type ImageToBitmapsOptions = CanvasToBitmapsOptions & DisplayImageSize;
-type CanvasToSpriteOptions = DisplayImageOptions & {
-  /** the sheet to add the sprite to (a sprite with the same name is replaced) */
-  spriteSheet: DisplaySpriteSheet;
-  spriteName: string;
-  numberOfColors: number;
-  /** the sheet's palette to use (made if missing). Default: the sheet's name */
-  paletteName?: string;
-  /** set the palette's colors from this image (default true), or draw it with the palette's current colors */
-  overridePalette?: boolean;
-  /** where in the palette this image's colors start (default 0) */
-  paletteOffset?: number;
-};
-type ImageToSpriteOptions = CanvasToSpriteOptions & DisplayImageSize;
-type CanvasToSpriteSheetOptions = DisplayImageOptions & {
-  /** the sprite sheet's name */
-  name: string;
-  /** the sprite's name (default "image"). An image split to fit maxFileLength is sprites "image0", "image1"... */
-  spriteName?: string;
-  numberOfColors: number;
-  /** default: the sheet's name */
-  paletteName?: string;
-  /** the largest sheet (bytes): bigger images are split into horizontal strips, one sprite each */
-  maxFileLength?: number;
-};
-type ImageToSpriteSheetOptions = CanvasToSpriteSheetOptions & DisplayImageSize;
-/**
- * Reduces RGBA pixels (eg ImageData.data) to a few colors: no canvas needed (works in workers and Node)
- * @example const { colors, colorIndices } = quantizePixels(imageData.data, { width, height, numberOfColors: 4 });
- */
-export declare function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, options: QuantizePixelsOptions): ReturnType<typeof _quantizePixels>;
-/** @deprecated use quantizePixels(pixels, { width, height, numberOfColors, colors, ...options }) */
-export declare function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): ReturnType<typeof _quantizePixels>;
-/**
- * Draws an image at a size, on a canvas (made if not given)
- * @example const canvas = resizeImage(image, { width: 160, height: 100, resize: "smooth" });
- */
-export declare function resizeImage(image: CanvasImageSource, options: ResizeImageOptions): HTMLCanvasElement;
-/** @deprecated use resizeImage(image, { width, height, canvas, resize }) */
-export declare function resizeImage(image: CanvasImageSource, width: number, height: number, canvas?: HTMLCanvasElement, options?: Pick<DisplayImageOptions, "resize">): HTMLCanvasElement;
-/**
- * Draws an image at a size and reduces it to a few colors: each pixel's color index, the colors, and a PNG preview
- * @example const { colors, colorIndices } = await resizeAndQuantizeImage(image, { width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg" });
- */
-export declare function resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): ReturnType<typeof _resizeAndQuantizeImage>;
-/** @deprecated use resizeAndQuantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
-export declare function resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): ReturnType<typeof _resizeAndQuantizeImage>;
-/** the same as resizeAndQuantizeImage */
-export declare function quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): ReturnType<typeof _quantizeImage>;
-/** @deprecated use quantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
-export declare function quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], canvas?: HTMLCanvasElement, options?: DisplayImageOptions): ReturnType<typeof _quantizeImage>;
-/**
- * Reduces a canvas to a few colors, split into bitmaps that each fit in a message of mtu bytes (rows of bitmaps)
- * @example const { bitmapRows, colors } = await canvasToBitmaps(canvas, { numberOfColors: 4, mtu: 247 });
- */
-export declare function canvasToBitmaps(canvas: HTMLCanvasElement, options: CanvasToBitmapsOptions): ReturnType<typeof _canvasToBitmaps>;
-/** @deprecated use canvasToBitmaps(canvas, { numberOfColors, mtu, ...options }) */
-export declare function canvasToBitmaps(canvas: HTMLCanvasElement, numberOfColors: number, mtu: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToBitmaps>;
-/** canvasToBitmaps for an image drawn at a size */
-export declare function imageToBitmaps(image: CanvasImageSource, options: ImageToBitmapsOptions): ReturnType<typeof _imageToBitmaps>;
-/** @deprecated use imageToBitmaps(image, { width, height, numberOfColors, mtu, ...options }) */
-export declare function imageToBitmaps(image: CanvasImageSource, width: number, height: number, numberOfColors: number, mtu: number, options?: DisplayImageOptions): ReturnType<typeof _imageToBitmaps>;
-/**
- * Adds a canvas to a sprite sheet as a sprite (a bitmap, with its colors in one of the sheet's palettes)
- * @example await canvasToSprite(canvas, { spriteSheet, spriteName: "logo", numberOfColors: 4 });
- */
-export declare function canvasToSprite(canvas: HTMLCanvasElement, options: CanvasToSpriteOptions): ReturnType<typeof _canvasToSprite>;
-/** @deprecated use canvasToSprite(canvas, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
-export declare function canvasToSprite(canvas: HTMLCanvasElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToSprite>;
-/** canvasToSprite for an image drawn at a size */
-export declare function imageToSprite(image: CanvasImageSource, options: ImageToSpriteOptions): ReturnType<typeof _imageToSprite>;
-/** @deprecated use imageToSprite(image, { spriteSheet, spriteName, width, height, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
-export declare function imageToSprite(image: CanvasImageSource, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: DisplayImageOptions): ReturnType<typeof _imageToSprite>;
-/**
- * A sprite sheet with a canvas as its sprite (split into strips if it's bigger than maxFileLength)
- * @example const spriteSheet = await canvasToSpriteSheet(canvas, { name: "photo", numberOfColors: 4 });
- */
-export declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, options: CanvasToSpriteSheetOptions): ReturnType<typeof _canvasToSpriteSheet>;
-/** @deprecated use canvasToSpriteSheet(canvas, { name, spriteName, numberOfColors, paletteName, maxFileLength, ...options }) */
-export declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): ReturnType<typeof _canvasToSpriteSheet>;
-/**
- * A sprite sheet with an image drawn at a size as its sprite (split into strips if it's bigger than maxFileLength)
- * @example const spriteSheet = await imageToSpriteSheet(image, { name: "photo", width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg", resize: "smooth" });
- */
-export declare function imageToSpriteSheet(image: CanvasImageSource, options: ImageToSpriteSheetOptions): ReturnType<typeof _imageToSpriteSheet>;
-/** @deprecated use imageToSpriteSheet(image, { name, spriteName, width, height, numberOfColors, paletteName, maxFileLength, ...options }) */
-export declare function imageToSpriteSheet(image: CanvasImageSource, spriteSheetName: string, spriteName: string, width: number, height: number, numberOfColors: number, paletteName: string, maxFileLength?: number, options?: DisplayImageOptions): ReturnType<typeof _imageToSpriteSheet>;
-/**
  * A point of a line (drawSegments, curves, open paths, wireframes), with the line's radius there: the line's width
  * follows them, each segment tapering from its start point's radius to its end point's - e.g. for handwriting or
  * pressure strokes.
@@ -967,234 +1091,8 @@ type DisplayColorRGB = {
 };
 type DisplayColorRGBOrString = DisplayColorRGB | string;
 export declare const displayCurveTypeToNumberOfControlPoints: Record<DisplayBezierCurveType, number>;
-export declare function isWireframePolygon({ points, edges }: DisplayWireframe): Vector2[] | undefined;
 export declare function mergeWireframes(a: DisplayWireframe, b: DisplayWireframe): DisplayWireframe;
 export declare function intersectWireframes(a: DisplayWireframe, b: DisplayWireframe, ignoreDirection?: boolean): DisplayWireframe;
-type DisplayDrawCallback = (displayManager: DisplayManagerInterface) => Promise<void>;
-interface DisplayManagerInterface {
-  get isReady(): boolean;
-  get device(): Device | undefined;
-  get contextState(): DisplayContextState;
-  serializeContextState(other?: PartialDisplayContextState): DisplayContextCommand[];
-  setContextState(newState: PartialDisplayContextState, sendImmediately?: boolean): Promise<void>;
-  parseContextCommands(dataView: DataView): Promise<void>;
-  flushContextCommands(): Promise<void>;
-  get brightness(): number;
-  setBrightness(newDisplayBrightness: number, sendImmediately?: boolean): Promise<void>;
-  setDrawCallback(drawCallback?: DisplayDrawCallback): void;
-  get drawCallback(): DisplayDrawCallback | undefined;
-  draw(): Promise<void>;
-  get isWaitingToDraw(): boolean;
-  get isDrawing(): boolean;
-  show(sendImmediately?: boolean, waitUntilReady?: boolean): Promise<void>;
-  clear(sendImmediately?: boolean, waitUntilReady?: boolean): Promise<void>;
-  get colors(): string[];
-  get numberOfColors(): number;
-  /**
-   * Colors change with the frame: sent before a show, they change when that frame appears (so what's on screen isn't
-   * recolored before it's replaced). Sent without a show (eg sendImmediately, to recolor what's on screen without
-   * redrawing it), they change right away
-   */
-  setColor(colorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
-  serializeColors(other?: string[]): DisplayContextCommand[];
-  assertValidColorIndex(colorIndex: number): void;
-  assertValidLineWidth(lineWidth: number): void;
-  assertValidNumberOfColors(numberOfColors: number): void;
-  assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
-  get opacities(): number[];
-  /** changes with the frame, like setColor */
-  setColorOpacity(colorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
-  /** changes with the frame, like setColor */
-  setOpacity(opacity: number, sendImmediately?: boolean): Promise<void>;
-  serializeOpacities(other?: number[]): DisplayContextCommand[];
-  saveContext(sendImmediately?: boolean): Promise<void>;
-  restoreContext(sendImmediately?: boolean): Promise<void>;
-  selectFillColor(fillColorIndex: number, sendImmediately?: boolean): Promise<void>;
-  selectBackgroundColor(backgroundColorIndex: number, sendImmediately?: boolean): Promise<void>;
-  selectLineColor(lineColorIndex: number, sendImmediately?: boolean): Promise<void>;
-  setLineWidth(lineWidth: number, sendImmediately?: boolean): Promise<void>;
-  setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean): Promise<void>;
-  setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean): Promise<void>;
-  setFillBackground(fillBackground: boolean, sendImmediately?: boolean): Promise<void>;
-  /** how polygons and closed paths decide what's inside: "evenodd" (the default) or "nonzero" (see DisplayFillRules) */
-  setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean): Promise<void>;
-  setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
-  setHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
-  setVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
-  resetAlignment(sendImmediately?: boolean): Promise<void>;
-  setRotation(rotation: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
-  clearRotation(sendImmediately?: boolean): Promise<void>;
-  setSegmentStartCap(segmentStartCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
-  setSegmentEndCap(segmentEndCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
-  setSegmentCap(segmentCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
-  setSegmentStartRadius(segmentStartRadius: number, sendImmediately?: boolean): Promise<void>;
-  setSegmentEndRadius(segmentEndRadius: number, sendImmediately?: boolean): Promise<void>;
-  setSegmentRadius(segmentRadius: number, sendImmediately?: boolean): Promise<void>;
-  setCrop(cropDirection: DisplayCropDirection, crop: number, sendImmediately?: boolean): Promise<void>;
-  setCropTop(cropTop: number, sendImmediately?: boolean): Promise<void>;
-  setCropRight(cropRight: number, sendImmediately?: boolean): Promise<void>;
-  setCropBottom(cropBottom: number, sendImmediately?: boolean): Promise<void>;
-  setCropLeft(cropLeft: number, sendImmediately?: boolean): Promise<void>;
-  clearCrop(sendImmediately?: boolean): Promise<void>;
-  setRotationCrop(cropDirection: DisplayCropDirection, crop: number, sendImmediately?: boolean): Promise<void>;
-  setRotationCropTop(rotationCropTop: number, sendImmediately?: boolean): Promise<void>;
-  setRotationCropRight(rotationCropRight: number, sendImmediately?: boolean): Promise<void>;
-  setRotationCropBottom(rotationCropBottom: number, sendImmediately?: boolean): Promise<void>;
-  setRotationCropLeft(rotationCropLeft: number, sendImmediately?: boolean): Promise<void>;
-  clearRotationCrop(sendImmediately?: boolean): Promise<void>;
-  selectBitmapColor(bitmapColorIndex: number, colorIndex: number, sendImmediately?: boolean): Promise<void>;
-  get bitmapColorIndices(): number[];
-  get bitmapColors(): string[];
-  selectBitmapColors(bitmapColorPairs: DisplayBitmapColorPair[], sendImmediately?: boolean): Promise<void>;
-  setBitmapColor(bitmapColorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
-  setBitmapColorOpacity(bitmapColorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
-  setBitmapScaleDirection(direction: DisplayScaleDirection, bitmapScale: number, sendImmediately?: boolean): Promise<void>;
-  setBitmapScaleX(bitmapScaleX: number, sendImmediately?: boolean): Promise<void>;
-  setBitmapScaleY(bitmapScaleY: number, sendImmediately?: boolean): Promise<void>;
-  setBitmapScale(bitmapScale: number, sendImmediately?: boolean): Promise<void>;
-  resetBitmapScale(sendImmediately?: boolean): Promise<void>;
-  selectSpriteColor(spriteColorIndex: number, colorIndex: number, sendImmediately?: boolean): Promise<void>;
-  get spriteColorIndices(): number[];
-  get spriteColors(): string[];
-  selectSpriteColors(spriteColorPairs: DisplaySpriteColorPair[], sendImmediately?: boolean): Promise<void>;
-  resetSpriteColors(sendImmediately?: boolean): Promise<void>;
-  setSpriteColor(spriteColorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
-  setSpriteColorOpacity(spriteColorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
-  setSpriteScaleDirection(direction: DisplayScaleDirection, spriteScale: number, sendImmediately?: boolean): Promise<void>;
-  setSpriteScaleX(spriteScaleX: number, sendImmediately?: boolean): Promise<void>;
-  setSpriteScaleY(spriteScaleY: number, sendImmediately?: boolean): Promise<void>;
-  setSpriteScale(spriteScale: number, sendImmediately?: boolean): Promise<void>;
-  resetSpriteScale(sendImmediately?: boolean): Promise<void>;
-  setSpritesLineHeight(spritesLineHeight: number, sendImmediately?: boolean): Promise<void>;
-  setSpritesDirectionGeneric(direction: DisplayDirection, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
-  setSpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
-  setSpritesLineDirection(spritesLineDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
-  setSpritesSpacingGeneric(spacing: number, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
-  setSpritesSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
-  setSpritesLineSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
-  setSpritesAlignmentGeneric(alignment: DisplayAlignment, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
-  setSpritesAlignment(spritesAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
-  setSpritesLineAlignment(spritesLineAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
-  clearRect(x: number, y: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
-  drawRect(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
-  drawRoundRect(offsetX: number, offsetY: number, width: number, height: number, borderRadius: number, sendImmediately?: boolean): Promise<void>;
-  drawCircle(offsetX: number, offsetY: number, radius: number, sendImmediately?: boolean): Promise<void>;
-  drawEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, sendImmediately?: boolean): Promise<void>;
-  drawRegularPolygon(offsetX: number, offsetY: number, radius: number, numberOfSides: number, sendImmediately?: boolean): Promise<void>;
-  drawPolygon(points: Vector2[], sendImmediately?: boolean): Promise<void>;
-  drawWireframe(wireframe: DisplayWireframe, sendImmediately?: boolean): Promise<void>;
-  drawCurve(curveType: DisplayBezierCurveType, controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawCurves(curveType: DisplayBezierCurveType, controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawQuadraticBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  _drawPath(isClosed: boolean, curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
-  drawPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
-  drawClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
-  drawSegment(startX: number, startY: number, endX: number, endY: number, sendImmediately?: boolean): Promise<void>;
-  drawSegments(points: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  drawArc(offsetX: number, offsetY: number, radius: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
-  drawArcEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
-  drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean): Promise<void>;
-  runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean): Promise<void>;
-  runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean): Promise<void>;
-  imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
-    blob: Blob;
-    bitmap: DisplayBitmap;
-  }>;
-  quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
-    blob: Blob;
-    colors: string[];
-    colorIndices: number[];
-  }>;
-  resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
-    blob: Blob;
-    colors: string[];
-    colorIndices: number[];
-  }>;
-  uploadSpriteSheet(spriteSheet: DisplaySpriteSheet): Promise<void>;
-  uploadSpriteSheets(spriteSheets: DisplaySpriteSheet[]): Promise<void>;
-  selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean): Promise<void>;
-  drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean): Promise<void>;
-  textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
-  textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
-  drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean): Promise<void>;
-  drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean): Promise<void>;
-  /** @deprecated renamed drawSpriteText */
-  drawSpritesString(...args: Parameters<DisplayManagerInterface["drawSpriteText"]>): Promise<void>;
-  /** @deprecated renamed textToSpriteLines */
-  stringToSpriteLines(...args: Parameters<DisplayManagerInterface["textToSpriteLines"]>): DisplaySpriteLines;
-  /** @deprecated renamed textToSpriteLinesMetrics */
-  stringToSpriteLinesMetrics(...args: Parameters<DisplayManagerInterface["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
-  assertLoadedSpriteSheet(spriteSheetName: string): void;
-  assertSelectedSpriteSheet(spriteSheetName: string): void;
-  assertAnySelectedSpriteSheet(): void;
-  assertSprite(spriteName: string): void;
-  getSprite(spriteName: string): DisplaySprite | undefined;
-  getSpriteSheetPalette(paletteName: string): DisplaySpriteSheetPalette | undefined;
-  drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean): Promise<void>;
-  getSelectedSpriteSheet(): DisplaySpriteSheet | undefined;
-  getSelectedSpriteSheetIndex(): number | undefined;
-  getSelectedSpriteSheetName(): string | undefined;
-  spriteSheets: Record<string, DisplaySpriteSheet>;
-  spriteSheetIndices: Record<string, number>;
-  getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
-  assertSpriteSheetPalette(paletteName: string): void;
-  selectSpriteSheetPalette(paletteName: string, offset?: number, sendImmediately?: boolean): Promise<void>;
-  serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
-  parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
-  startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
-  endSprite(sendImmediately?: boolean): Promise<void>;
-  clearContext(sendImmediately?: boolean): Promise<void>;
-}
-/** drawSpriteText's options (its 4th argument, instead of requireAll, maxLineBreadth and separators) */
-type DrawSpriteTextOptions = {
-  /**
-   * The palette slot (a number, 0 to numberOfColors - 1) the glyphs draw in, for this text only: their color 1 is
-   * mapped to it while drawing, then the mapping goes back. Left out: whatever selectSpriteColor set. The slot's color is
-   * set with setColor (eg setColor(1, "white"), then colorIndex: 1).
-   *
-   * Applying it and putting it back costs a few bytes per frame (strings in a row with the same colorIndex share it).
-   * For text drawn every frame, call selectSpriteColor(1, slot) and setSpritesLineHeight(...) once instead: they stay
-   * set, so later frames send nothing extra.
-   *
-   * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
-   * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
-   * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
-   * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
-   * just map color 0. Text directly over an image or gradient keeps flat-colored holes
-   */
-  colorIndex?: number;
-  /** throw if a character isn't in any uploaded sheet (default false: it's skipped) */
-  requireAll?: boolean;
-  /** wrap lines wider than this (px) */
-  maxLineBreadth?: number;
-  /** where lines may wrap (default: spaces) */
-  separators?: string[];
-  /**
-   * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
-   * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
-   * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
-   * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 55 bytes more
-   * for one highlight on one line), so use it for what's meant to stand out
-   * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
-   */
-  highlights?: DisplaySpritesHighlight[];
-};
-/** @deprecated renamed DrawSpriteTextOptions */
-type DrawSpritesStringOptions = DrawSpriteTextOptions;
-/** part of the text with a background color (drawSpriteText's highlights) */
-type DisplaySpritesHighlight = {
-  /** the first character (a string position, as text.slice(start, end)) */
-  start: number;
-  /** after the last character */
-  end: number;
-  /** the palette slot behind these characters (and inside their holes, like the inside of an "o") */
-  backgroundColorIndex: number;
-  /** the palette slot the characters themselves draw in (default: the rest of the text's) */
-  colorIndex?: number;
-};
 export declare const DisplayContextCommandTypes: readonly ["show", "clear", "setColor", "setColorOpacity", "setOpacity", "selectBackgroundColor", "selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillBackground", "setLineWidth", "setRotation", "clearRotation", "setHorizontalAlignment", "setVerticalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "setSpritesLineHeight", "setSpritesDirection", "setSpritesLineDirection", "setSpritesSpacing", "setSpritesLineSpacing", "setSpritesAlignment", "setSpritesLineAlignment", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawArc", "drawEllipse", "drawArcEllipse", "drawSegment", "drawSegments", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawBitmap", "selectSpriteSheet", "drawSprite", "drawSprites", "startSprite", "endSprite", "clearContext", "setFillRule"];
 type DisplayContextCommandType = (typeof DisplayContextCommandTypes)[number];
 export declare const DisplaySpriteContextCommandTypes: readonly ["selectFillColor", "selectLineColor", "setIgnoreFill", "setIgnoreLine", "setFillRule", "setLineWidth", "setRotation", "clearRotation", "setVerticalAlignment", "setHorizontalAlignment", "resetAlignment", "setSegmentStartCap", "setSegmentEndCap", "setSegmentCap", "setSegmentStartRadius", "setSegmentEndRadius", "setSegmentRadius", "setCropTop", "setCropRight", "setCropBottom", "setCropLeft", "clearCrop", "setRotationCropTop", "setRotationCropRight", "setRotationCropBottom", "setRotationCropLeft", "clearRotationCrop", "selectBitmapColor", "selectBitmapColors", "setBitmapScaleX", "setBitmapScaleY", "setBitmapScale", "resetBitmapScale", "selectSpriteColor", "selectSpriteColors", "resetSpriteColors", "setSpriteScaleX", "setSpriteScaleY", "setSpriteScale", "resetSpriteScale", "clearRect", "drawRect", "drawRoundRect", "drawCircle", "drawEllipse", "drawRegularPolygon", "drawPolygon", "drawWireframe", "drawQuadraticBezierCurve", "drawQuadraticBezierCurves", "drawCubicBezierCurve", "drawCubicBezierCurves", "drawPath", "drawClosedPath", "drawSegment", "drawSegments", "drawArc", "drawArcEllipse", "drawBitmap", "drawSprite"];
@@ -1491,283 +1389,6 @@ interface StartDisplaySpriteCommand extends BaseDisplayCenterRectCommand {
   type: "startSprite";
 }
 type DisplayContextCommand = SimpleDisplayCommand | SetDisplayFillRuleCommand | SetDisplayColorCommand | SetDisplayColorOpacityCommand | SetDisplayOpacityCommand | SelectDisplayBackgroundColorCommand | SelectDisplayFillColorCommand | SelectDisplayLineColorCommand | SetDisplayLineWidthCommand | SetDisplayRotationCommand | SetDisplaySegmentStartCapCommand | SetDisplaySegmentEndCapCommand | SetDisplaySegmentCapCommand | SetDisplaySegmentStartRadiusCommand | SetDisplaySegmentEndRadiusCommand | SetDisplaySegmentRadiusCommand | SetDisplayCropTopCommand | SetDisplayCropRightCommand | SetDisplayCropBottomCommand | SetDisplayCropLeftCommand | SetDisplayRotationCropTopCommand | SetDisplayRotationCropRightCommand | SetDisplayRotationCropBottomCommand | SetDisplayRotationCropLeftCommand | SelectDisplayBitmapColorIndexCommand | SelectDisplayBitmapColorIndicesCommand | SetDisplayBitmapScaleXCommand | SetDisplayBitmapScaleYCommand | SetDisplayBitmapScaleCommand | SelectDisplaySpriteColorIndexCommand | SelectDisplaySpriteColorIndicesCommand | SetDisplaySpriteScaleXCommand | SetDisplaySpriteScaleYCommand | SetDisplaySpriteScaleCommand | ClearDisplayRectCommand | DrawDisplayRectCommand | DrawDisplayRoundedRectCommand | DrawDisplayCircleCommand | DrawDisplayEllipseCommand | DrawDisplayRegularPolygonCommand | DrawDisplayPolygonCommand | DrawDisplaySegmentCommand | DrawDisplaySegmentsCommand | DrawDisplayArcCommand | DrawDisplayArcEllipseCommand | DrawDisplayBitmapCommand | DrawDisplaySpriteCommand | DrawDisplaySpritesCommand | SelectDisplaySpriteSheetCommand | SetDisplayHorizontalAlignmentCommand | SetDisplayVerticalAlignmentCommand | SetDisplaySpritesDirectionCommand | SetDisplaySpritesLineDirectionCommand | SetDisplaySpritesSpacingCommand | SetDisplaySpritesLineSpacingCommand | SetDisplaySpritesAlignmentCommand | SetDisplaySpritesLineAlignmentCommand | SetDisplaySpritesLineHeightCommand | DrawDisplayWireframeCommand | DrawDisplayBezierCurveCommand | DrawDisplayPathCommand | SelectDisplayIgnoreFillCommand | SelectDisplayIgnoreLineCommand | SelectDisplayFillBackgroundCommand | StartDisplaySpriteCommand;
-/******************************************
- * FONT
- ******************************************/
-declare class Font {
-  names: FontNames;
-  unitsPerEm: number;
-  ascender: number;
-  descender: number;
-  createdTimestamp: number;
-  tables: {
-    [tableName: string]: Table;
-  };
-  supported: boolean;
-  glyphs: GlyphSet;
-  encoding: Encoding;
-  substitution: Substitution;
-  readonly defaultRenderOptions: RenderOptions;
-  constructor(options: FontConstructorOptions);
-  charToGlyph(c: string): Glyph;
-  charToGlyphIndex(s: string): number;
-  download(fileName?: string): void;
-  draw(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-  drawMetrics(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-  drawPoints(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-  forEachGlyph(text: string, x: number | undefined, y: number | undefined, fontSize: number | undefined, options: RenderOptions | undefined, callback: (glyph: Glyph, x: number, y: number, fontSize: number, options?: RenderOptions) => void): number;
-  getAdvanceWidth(text: string, fontSize?: number, options?: RenderOptions): number;
-  getEnglishName(name: string): string;
-  getKerningValue(leftGlyph: Glyph | number, rightGlyph: Glyph | number): number;
-  getPath(text: string, x: number, y: number, fontSize: number, options?: RenderOptions): Path;
-  getPaths(text: string, x: number, y: number, fontSize: number, options?: RenderOptions): Path[];
-  glyphIndexToName(gid: number): string;
-  glyphNames: GlyphNames;
-  hasChar(c: string): boolean;
-  kerningPairs: KerningPairs;
-  nameToGlyph(name: string): Glyph;
-  nameToGlyphIndex(name: string): number;
-  numberOfHMetrics: number;
-  numGlyphs: number;
-  outlinesFormat: string;
-  stringToGlyphs(s: string): Glyph[];
-  toArrayBuffer(): ArrayBuffer;
-  toBuffer(): ArrayBuffer;
-  toTables(): Table;
-  validate(): void;
-}
-type FontConstructorOptions = FontConstructorOptionsBase & Partial<FontOptions> & {
-  glyphs: Glyph[];
-};
-interface FontOptions {
-  empty?: boolean | undefined;
-  familyName: string;
-  styleName: string;
-  fullName?: string | undefined;
-  postScriptName?: string | undefined;
-  designer?: string | undefined;
-  designerURL?: string | undefined;
-  manufacturer?: string | undefined;
-  manufacturerURL?: string | undefined;
-  license?: string | undefined;
-  licenseURL?: string | undefined;
-  version?: string | undefined;
-  description?: string | undefined;
-  copyright?: string | undefined;
-  trademark?: string | undefined;
-  unitsPerEm: number;
-  ascender: number;
-  descender: number;
-  createdTimestamp: number;
-  weightClass?: string | undefined;
-  widthClass?: string | undefined;
-  fsSelection?: string | undefined;
-}
-interface FontConstructorOptionsBase {
-  familyName: string;
-  styleName: string;
-  unitsPerEm: number;
-  ascender: number;
-  descender: number;
-}
-interface FontNames {
-  copyright: LocalizedName;
-  description: LocalizedName;
-  designer: LocalizedName;
-  designerURL: LocalizedName;
-  fontFamily: LocalizedName;
-  fontSubfamily: LocalizedName;
-  fullName: LocalizedName;
-  license: LocalizedName;
-  licenseURL: LocalizedName;
-  manufacturer: LocalizedName;
-  manufacturerURL: LocalizedName;
-  postScriptName: LocalizedName;
-  trademark: LocalizedName;
-  version: LocalizedName;
-}
-interface Table {
-  [propName: string]: any;
-  encode(): number[];
-  fields: Field[];
-  sizeOf(): number;
-  tables: Table[];
-  tableName: string;
-}
-interface KerningPairs {
-  [pair: string]: number;
-}
-interface LocalizedName {
-  [lang: string]: string;
-}
-interface Field {
-  name: string;
-  type: string;
-  value: any;
-}
-/******************************************
- * GLYPH
- ******************************************/
-declare class Glyph {
-  index: number;
-  name: string | null;
-  unicode?: number | undefined;
-  unicodes: number[];
-  xMin?: number | undefined;
-  xMax?: number | undefined;
-  yMin?: number | undefined;
-  yMax?: number | undefined;
-  advanceWidth?: number | undefined;
-  leftSideBearing?: number | undefined;
-  path: Path;
-  private bindConstructorValues(options: GlyphOptions): void;
-  constructor(options: GlyphOptions);
-  addUnicode(unicode: number): void;
-  getBoundingBox(): BoundingBox;
-  getPath(x?: number, y?: number, fontSize?: number, options?: RenderOptions, font?: Font): Path;
-  getContours(): Contour;
-  getMetrics(): Metrics;
-  draw(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-  drawPoints(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-  drawMetrics(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
-}
-interface GlyphOptions {
-  index?: number | undefined;
-  name?: string | undefined;
-  unicode?: number | undefined;
-  unicodes?: number[] | undefined;
-  xMin?: number | undefined;
-  yMin?: number | undefined;
-  xMax?: number | undefined;
-  yMax?: number | undefined;
-  advanceWidth?: number | undefined;
-  leftSideBearing?: number | undefined;
-  path?: Path | (() => Path) | undefined;
-}
-declare class GlyphNames {
-  private names;
-  constructor(post: Post);
-  glyphIndexToName(gid: number): string;
-  nameToGlyphIndex(name: string): number;
-}
-declare class GlyphSet {
-  private font;
-  private glyphs;
-  constructor(font: Font, glyphs: Glyph[] | Array<() => Glyph>);
-  get(index: number): Glyph;
-  length: number;
-  push(index: number, loader: () => Glyph): void;
-}
-interface Post {
-  glyphNameIndex?: number[] | undefined;
-  isFixedPitch: number;
-  italicAngle: number;
-  maxMemType1: number;
-  minMemType1: number;
-  maxMemType42: number;
-  minMemType42: number;
-  names?: string[] | undefined;
-  numberOfGlyphs?: number | undefined;
-  offset?: number[] | undefined;
-  underlinePosition: number;
-  underlineThickness: number;
-  version: number;
-}
-interface RenderOptions {
-  script?: string | undefined;
-  language?: string | undefined;
-  kerning?: boolean | undefined;
-  xScale?: number | undefined;
-  yScale?: number | undefined;
-  letterSpacing?: number | undefined;
-  tracking?: number | undefined;
-  features?: {
-    [key: string]: boolean;
-  } | undefined;
-}
-interface Metrics {
-  leftSideBearing: number;
-  rightSideBearing?: number | undefined;
-  xMax: number;
-  xMin: number;
-  yMax: number;
-  yMin: number;
-}
-interface Contour extends Array<Point> {}
-interface Point {
-  lastPointOfContour?: boolean | undefined;
-}
-/******************************************
- * PATH
- ******************************************/
-declare class Path {
-  fill: string | null;
-  stroke: string | null;
-  strokeWidth: number;
-  constructor();
-  bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void;
-  close: () => void;
-  closePath(): void;
-  commands: PathCommand[];
-  curveTo: (x1: number, y1: number, x2: number, y2: number, x: number, y: number) => void;
-  draw(ctx: CanvasRenderingContext2D): void;
-  extend(pathOrCommands: Path | PathCommand[] | BoundingBox): void;
-  getBoundingBox(): BoundingBox;
-  lineTo(x: number, y: number): void;
-  moveTo(x: number, y: number): void;
-  quadraticCurveTo(x1: number, y1: number, x: number, y: number): void;
-  quadTo: (x1: number, y1: number, x: number, y: number) => void;
-  toDOMElement(decimalPlaces: number): SVGPathElement;
-  toPathData(decimalPlaces: number): string;
-  toSVG(decimalPlaces: number): string;
-  unitsPerEm: number;
-}
-type PathCommand = {
-  type: 'M';
-  x: number;
-  y: number;
-} | {
-  type: 'L';
-  x: number;
-  y: number;
-} | {
-  type: 'C';
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  x: number;
-  y: number;
-} | {
-  type: 'Q';
-  x1: number;
-  y1: number;
-  x: number;
-  y: number;
-} | {
-  type: 'Z';
-};
-/******************************************
- * UTIL CLASSES
- ******************************************/
-declare class BoundingBox {
-  x1: number;
-  y1: number;
-  x2: number;
-  y2: number;
-  isEmpty(): boolean;
-  addPoint(x: number, y: number): void;
-  addX(x: number): void;
-  addY(y: number): void;
-  addBezier(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x: number, y: number): void;
-  addQuad(x0: number, y0: number, x1: number, y1: number, x: number, y: number): void;
-}
-interface Encoding {
-  charset: string;
-  charToGlyphIndex(c: string): number;
-  font: Font;
-}
-type Substitution = (font: Font) => any;
 /** offset in unscaled sprite pixels: `along` the sprites direction, `across` toward the next line */
 type DisplaySpriteOffset = {
   along?: number;
@@ -1861,156 +1482,369 @@ type DisplaySpriteSheet = {
   palettes?: DisplaySpriteSheetPalette[];
   sprites: DisplaySprite[];
 };
-type FontToSpriteSheetOptions = {
-  /** px, like the size in ctx.font = "24px Roboto" (required when passing options as the 2nd argument) */
-  fontSize?: number;
-  /** the sprite sheet's name (default: the font's full name) */
-  name?: string;
-  /** only these characters (eg the text you're about to draw), instead of the whole characterSet */
-  characters?: string;
+/** how images become bitmaps (all optional; the defaults match how it's always worked) */
+type DisplayImageOptions = {
   /**
-   * "ascii" (default): printable ASCII (letters, digits, punctuation, space).
-   * "all": every character in the font; narrow it with `characters` or `script`
+   * How pixels between the palette's colors are drawn. Sprite sheets are compressed when they're uploaded (if the device
+   * accepts that), and dithering makes them compress less: "ordered" (a repeating pattern) compresses well,
+   * "floyd-steinberg" and "atkinson" (noise-like) much less (eg a photo's 6 KB bitmap: 0.6 KB vs 2.4 KB compressed).
+   * - "none" (default): each pixel gets its nearest color (crisp: icons, UI, text, pixel art)
+   * - "ordered": a fixed pattern mixes neighboring colors (stable between frames: camera or video frames don't shimmer)
+   * - "floyd-steinberg": each pixel's error spreads to its neighbors (smoothest gradients for still photos)
+   * - "atkinson": spreads 3/4 of the error (higher contrast, cleaner with very few colors)
    */
-  characterSet?: "ascii" | "all";
-  /** only characters of this Unicode script, eg "Latin", "Han", "Arabic" */
-  script?: string;
-  /** with characterSet "all": also include glyphs not mapped to any character (named by their glyph name) */
-  includeUnmapped?: boolean;
-  /** "vector" (default): outlines, scale cleanly. "bitmap": pixels, can be smaller for small, complex glyphs */
-  render?: "vector" | "bitmap";
+  dither?: DitherMode;
   /**
-   * How each glyph sits in its sprite:
-   * "font" (default): placed like ctx.fillText places it, at its left side bearing within its advance width, so text
-   * spaces like the font intends.
-   * "centered": centered in a box as wide as its advance width (the original behavior). A glyph that sticks out of its advance (eg "j" to the left, an italic "f" to the right)
-   * widens its sprite by that much, since sprites can't overlap.
+   * How images are scaled to the bitmap's size:
+   * "pixelated" (default): nearest pixel, keeps hard edges (pixel art, icons).
+   * "smooth": averages pixels, like a browser shows a resized photo (no jagged or shimmering edges)
    */
-  spacing?: "centered" | "font";
+  resize?: "pixelated" | "smooth";
+  /** what semi-transparent pixels are blended over (default "#000000", the display's off) */
+  background?: string;
   /**
-   * Every sprite as wide as the widest included glyph, with each glyph centered in it, so text doesn't shift as
-   * characters change (clocks, counters, scores). Include only the characters you need (eg characters: "0123456789:")
-   * to keep them from being as wide as "W".
+   * Mostly transparent pixels (alpha < 128) get color index 0, the background (left out of the palette), eg for
+   * sprites drawn over other things. Default false: they're blended over the background like any pixel
    */
-  monospace?: boolean;
+  transparent?: boolean;
+  /** draw with these colors (hex) instead of building a palette: each pixel gets the nearest (eg to keep a stream's) */
+  colors?: string[];
   /**
-   * How accented characters (é, ệ, Ñ...) are included:
-   * "decomposed" (default): as their base letter plus separate accent sprites (combining marks) that the display
-   * draws over the letter, like Unicode's NFD form. Far fewer sprites (e.g. Vietnamese needs ~25 instead of ~135),
-   * and each accent adds 1 byte when drawing. Falls back to "precomposed" for characters whose parts the font
-   * doesn't have, and for marks that attach to a side of the letter (the horn in ơ/ư, the ogonek in ą).
-   * "precomposed": one sprite per accented character, like Unicode's NFC form (the original behavior)
+   * Keep the palette's colors in the same slots as these (hex, eg the previous frame's colors): each color goes in the
+   * slot of the nearest of them, so a stream of frames doesn't reshuffle its palette (which would show as the colors of
+   * what's on screen changing for a moment). Color 0 is still the one closest to black (the background)
    */
-  diacritics?: "decomposed" | "precomposed";
-  /**
-   * Store the font's kerning (eg "AV", "To" pulled closer) in the sheet, so drawing text with it nudges those pairs,
-   * like canvas text does. Each nudge costs 2 bytes when drawing (typically 5-10% of character pairs in Latin
-   * text). Default false. Ignored with monospace. Only pairs the font's `kern` table or simple GPOS kerning cover
-   * (opentype.js doesn't read every font's kerning)
-   */
-  kerning?: boolean;
-  /**
-   * Letters that connect to their neighbors (Arabic, Persian, Urdu...) get a sprite for each joined form they need
-   * (initial, medial, final), and drawn text picks the right one, so words are connected like canvas text.
-   * Default true. false: just the separate (isolated) letters - a smaller sheet, with unconnected text.
-   * In the text, a zero-width non-joiner (U+200C) keeps two letters apart, a zero-width joiner (U+200D) connects them
-   */
-  joining?: boolean;
-  /** like ctx.fillText / ctx.strokeText (default "fill"). Single-line fonts (SVG fonts) are always lines */
-  style?: "fill" | "stroke";
-  /**
-   * outline width for style "stroke", like ctx.lineWidth (default 1). For single-line fonts (SVG fonts), the lines'
-   * width (default fontSize / 16, at least 1: about a regular weight) - their widest with taper or nibAngle. Lines
-   * thinner than 3px (without taper or nibAngle) get flat ends and no round joints, which look the same at that width
-   * and draw about twice as fast
-   */
-  lineWidth?: number;
-  /**
-   * single-line fonts (SVG fonts): 0 to 1, how much thinner each stroke gets toward its ends, like a brush pen
-   * (1: to a point). Default 0. Adds about 1 byte per point to the sheet (not to drawing text with it).
-   * render "vector" only
-   */
-  taper?: number;
-  /**
-   * single-line fonts (SVG fonts): a broad-nib (calligraphy) pen held at this angle, in degrees counterclockwise
-   * from horizontal (eg 30): strokes across the nib are lineWidth wide, strokes along it a quarter of that.
-   * Default: none (a round pen). Adds about 1 byte per point to the sheet (not to drawing text with it).
-   * render "vector" only
-   */
-  nibAngle?: number;
-  /**
-   * How tall the sprites are (all sprites in a sheet share a height and baseline):
-   * "font" (default): the font's own ascent and descent (the largest of its listed fonts), like canvas
-   * fontBoundingBoxAscent/Descent, so every sheet made from the same fonts and size lines up, whatever characters
-   * it has (eg a sheet per piece of text, or English and Vietnamese sheets).
-   * "glyphs": just tall enough for the included glyphs, so it depends on which characters you include
-   * (the original behavior: tighter for eg digits only).
-   */
-  verticalMetrics?: "glyphs" | "font";
-  /** px above the baseline to make room for (overrides verticalMetrics) */
-  ascent?: number;
-  /** px below the baseline to make room for, positive (overrides verticalMetrics) */
-  descent?: number;
-  /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
-  maxSpriteHeight?: number;
-  /** @deprecated use `verticalMetrics: "font"` to line sheets up, or `ascent`/`descent` */
-  overrideMaxSpriteHeight?: boolean;
-  /** @deprecated use `characters` */
-  string?: string;
-  /** @deprecated use `characterSet: "ascii"` (englishOnly: true) or `"all"` (false) */
-  englishOnly?: boolean;
-  /** @deprecated use `includeUnmapped` (the opposite) */
-  unicodeOnly?: boolean;
-  /** @deprecated use `render: "vector"` (true) or `"bitmap"` (false) */
-  usePath?: boolean;
-  /** @deprecated use `style: "stroke"` */
-  stroke?: boolean;
-  /** @deprecated use `lineWidth` */
-  strokeWidth?: number;
-  /** @deprecated use `descent` (= -minSpriteY) */
-  minSpriteY?: number;
-  /** @deprecated use `ascent` (= maxSpriteY) */
-  maxSpriteY?: number;
+  matchColors?: string[];
 };
-/** what parseFont takes: the font file's bytes, a File or Blob, a fetch Response, or a URL to fetch it from */
-type FontSource = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
-/**
- * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet. Also single-line (stroke) fonts as SVG fonts, like the
- * Hershey and EMS fonts or Relief SingleLine: their glyphs become lines instead of filled shapes (see lineWidth,
- * taper and nibAngle in fontToSpriteSheet)
- * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
- * @example await parseFont("fonts/HersheyScript1.svg") // a single-line SVG font
- * @example await parseFont(fileInput.files[0]) // a File or Blob
- * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
- */
-export declare function parseFont(source: FontSource): Promise<Font>;
-export declare function getFontUnicodeRange(font: Font): Range | undefined;
-export declare const englishRegex: RegExp;
-type FontMetrics = {
-  /** px above the baseline */
-  ascent: number;
-  /** px below the baseline (positive) */
-  descent: number;
-  maxSpriteHeight: number;
-  /** @deprecated use `ascent` */
-  maxSpriteY: number;
-  /** @deprecated use `descent` (= -minSpriteY) */
-  minSpriteY: number;
+/** the size to draw an image at (px) */
+type DisplayImageSize = {
+  width: number;
+  height: number;
 };
-export declare function getFontMetrics(font: Font | Font[], options: FontToSpriteSheetOptions & {
-  fontSize: number;
-}): FontMetrics;
-export declare function getFontMetrics(font: Font | Font[], fontSize: number, options?: FontToSpriteSheetOptions): FontMetrics;
+type QuantizePixelsOptions = DisplayImageOptions & DisplayImageSize & {
+  /** how many colors (2-16) */
+  numberOfColors: number;
+  /** colors to use (hex), instead of picking the best ones for the image */
+  colors?: string[];
+};
+type QuantizeImageOptions = QuantizePixelsOptions & {
+  /** a canvas to draw on (eg one to show the result); one is made if left out */
+  canvas?: HTMLCanvasElement;
+};
+type ResizeImageOptions = DisplayImageSize & Pick<DisplayImageOptions, "resize"> & {
+  canvas?: HTMLCanvasElement;
+};
+type CanvasToBitmapsOptions = DisplayImageOptions & {
+  numberOfColors: number;
+  /** the largest message (bytes) a bitmap must fit in: the image is split into bitmaps that each fit */
+  mtu: number;
+};
+type ImageToBitmapsOptions = CanvasToBitmapsOptions & DisplayImageSize;
+type CanvasToSpriteOptions = DisplayImageOptions & {
+  /** the sheet to add the sprite to (a sprite with the same name is replaced) */
+  spriteSheet: DisplaySpriteSheet;
+  spriteName: string;
+  numberOfColors: number;
+  /** the sheet's palette to use (made if missing). Default: the sheet's name */
+  paletteName?: string;
+  /** set the palette's colors from this image (default true), or draw it with the palette's current colors */
+  overridePalette?: boolean;
+  /** where in the palette this image's colors start (default 0) */
+  paletteOffset?: number;
+};
+type ImageToSpriteOptions = CanvasToSpriteOptions & DisplayImageSize;
+type CanvasToSpriteSheetOptions = DisplayImageOptions & {
+  /** the sprite sheet's name */
+  name: string;
+  /** the sprite's name (default "image"). An image split to fit maxFileLength is sprites "image0", "image1"... */
+  spriteName?: string;
+  numberOfColors: number;
+  /** default: the sheet's name */
+  paletteName?: string;
+  /** the largest sheet (bytes): bigger images are split into horizontal strips, one sprite each */
+  maxFileLength?: number;
+};
+type ImageToSpriteSheetOptions = CanvasToSpriteSheetOptions & DisplayImageSize;
 /**
- * Turns a font (or a list of fonts, used like CSS font-family fallbacks) into a sprite sheet, one sprite per character.
- * @example fontToSpriteSheet(font, { fontSize: 32, name: "english" })
- * @example fontToSpriteSheet([latinFont, chineseFont], { fontSize: 24, characterSet: "all", characters: "Hello 你好" })
+ * Draws an image at a size, on a canvas (made if not given)
+ * @example const canvas = resizeImage(image, { width: 160, height: 100, resize: "smooth" });
  */
-export declare function fontToSpriteSheet(font: Font | Font[], options: FontToSpriteSheetOptions & {
-  fontSize: number;
-}): Promise<DisplaySpriteSheet>;
-/** the original signature: same as fontToSpriteSheet(font, { fontSize, name, ...options }) */
-export declare function fontToSpriteSheet(font: Font | Font[], fontSize: number, spriteSheetName?: string, options?: FontToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
+export declare function resizeImage(image: CanvasImageSource, options: ResizeImageOptions): HTMLCanvasElement;
+/**
+ * Draws an image at a size and reduces it to a few colors: each pixel's color index, the colors, and a PNG preview
+ * @example const { colors, colorIndices } = await resizeAndQuantizeImage(image, { width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg" });
+ */
+export declare function resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
+  /** the quantized image as a PNG (made the first time it's read) */
+  readonly blob: Blob;
+  colors: string[];
+  colorIndices: number[];
+  /** the reduced pixels (RGBA) */
+  pixels: Uint8ClampedArray<ArrayBuffer>;
+}>;
+/** the same as resizeAndQuantizeImage */
+export declare function quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
+  /** the quantized image as a PNG (made the first time it's read) */
+  readonly blob: Blob;
+  colors: string[];
+  colorIndices: number[];
+  /** the reduced pixels (RGBA) */
+  pixels: Uint8ClampedArray<ArrayBuffer>;
+}>;
+/**
+ * Reduces a canvas to a few colors, split into bitmaps that each fit in a message of mtu bytes (rows of bitmaps)
+ * @example const { bitmapRows, colors } = await canvasToBitmaps(canvas, { numberOfColors: 4, mtu: 247 });
+ */
+export declare function canvasToBitmaps(canvas: HTMLCanvasElement, options: CanvasToBitmapsOptions): Promise<{
+  bitmapRows: DisplayBitmap[][];
+  colors: string[];
+}>;
+/** canvasToBitmaps for an image drawn at a size */
+export declare function imageToBitmaps(image: CanvasImageSource, options: ImageToBitmapsOptions): Promise<{
+  bitmapRows: DisplayBitmap[][];
+  colors: string[];
+}>;
+/**
+ * Adds a canvas to a sprite sheet as a sprite (a bitmap, with its colors in one of the sheet's palettes)
+ * @example await canvasToSprite(canvas, { spriteSheet, spriteName: "logo", numberOfColors: 4 });
+ */
+export declare function canvasToSprite(canvas: HTMLCanvasElement, options: CanvasToSpriteOptions): Promise<{
+  sprite: DisplaySprite;
+  blob: Blob;
+}>;
+/** canvasToSprite for an image drawn at a size */
+export declare function imageToSprite(image: CanvasImageSource, options: ImageToSpriteOptions): Promise<{
+  sprite: DisplaySprite;
+  blob: Blob;
+}>;
+/**
+ * A sprite sheet with a canvas as its sprite (split into strips if it's bigger than maxFileLength)
+ * @example const spriteSheet = await canvasToSpriteSheet(canvas, { name: "photo", numberOfColors: 4 });
+ */
+export declare function canvasToSpriteSheet(canvas: HTMLCanvasElement, options: CanvasToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
+/**
+ * A sprite sheet with an image drawn at a size as its sprite (split into strips if it's bigger than maxFileLength)
+ * @example const spriteSheet = await imageToSpriteSheet(image, { name: "photo", width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg", resize: "smooth" });
+ */
+export declare function imageToSpriteSheet(image: CanvasImageSource, options: ImageToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
+type DisplayDrawCallback = (displayManager: DisplayManagerInterface) => Promise<void>;
+interface DisplayManagerInterface {
+  get isReady(): boolean;
+  get device(): Device | undefined;
+  get contextState(): DisplayContextState;
+  serializeContextState(other?: PartialDisplayContextState): DisplayContextCommand[];
+  setContextState(newState: PartialDisplayContextState, sendImmediately?: boolean): Promise<void>;
+  parseContextCommands(dataView: DataView): Promise<void>;
+  flushContextCommands(): Promise<void>;
+  get brightness(): number;
+  setBrightness(newDisplayBrightness: number, sendImmediately?: boolean): Promise<void>;
+  setDrawCallback(drawCallback?: DisplayDrawCallback): void;
+  get drawCallback(): DisplayDrawCallback | undefined;
+  draw(): Promise<void>;
+  get isWaitingToDraw(): boolean;
+  get isDrawing(): boolean;
+  show(sendImmediately?: boolean, waitUntilReady?: boolean): Promise<void>;
+  clear(sendImmediately?: boolean, waitUntilReady?: boolean): Promise<void>;
+  get colors(): string[];
+  get numberOfColors(): number;
+  /**
+   * Colors change with the frame: sent before a show, they change when that frame appears (so what's on screen isn't
+   * recolored before it's replaced). Sent without a show (eg sendImmediately, to recolor what's on screen without
+   * redrawing it), they change right away
+   */
+  setColor(colorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
+  serializeColors(other?: string[]): DisplayContextCommand[];
+  assertValidColorIndex(colorIndex: number): void;
+  assertValidLineWidth(lineWidth: number): void;
+  assertValidNumberOfColors(numberOfColors: number): void;
+  assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
+  get opacities(): number[];
+  /** changes with the frame, like setColor */
+  setColorOpacity(colorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
+  /** changes with the frame, like setColor */
+  setOpacity(opacity: number, sendImmediately?: boolean): Promise<void>;
+  serializeOpacities(other?: number[]): DisplayContextCommand[];
+  saveContext(sendImmediately?: boolean): Promise<void>;
+  restoreContext(sendImmediately?: boolean): Promise<void>;
+  selectFillColor(fillColorIndex: number, sendImmediately?: boolean): Promise<void>;
+  selectBackgroundColor(backgroundColorIndex: number, sendImmediately?: boolean): Promise<void>;
+  selectLineColor(lineColorIndex: number, sendImmediately?: boolean): Promise<void>;
+  setLineWidth(lineWidth: number, sendImmediately?: boolean): Promise<void>;
+  setIgnoreFill(ignoreFill: boolean, sendImmediately?: boolean): Promise<void>;
+  setIgnoreLine(ignoreLine: boolean, sendImmediately?: boolean): Promise<void>;
+  setFillBackground(fillBackground: boolean, sendImmediately?: boolean): Promise<void>;
+  /** how polygons and closed paths decide what's inside: "evenodd" (the default) or "nonzero" (see DisplayFillRules) */
+  setFillRule(fillRule: DisplayFillRule, sendImmediately?: boolean): Promise<void>;
+  setAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  setHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  setVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  resetAlignment(sendImmediately?: boolean): Promise<void>;
+  setRotation(rotation: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
+  clearRotation(sendImmediately?: boolean): Promise<void>;
+  setSegmentStartCap(segmentStartCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
+  setSegmentEndCap(segmentEndCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
+  setSegmentCap(segmentCap: DisplaySegmentCap, sendImmediately?: boolean): Promise<void>;
+  setSegmentStartRadius(segmentStartRadius: number, sendImmediately?: boolean): Promise<void>;
+  setSegmentEndRadius(segmentEndRadius: number, sendImmediately?: boolean): Promise<void>;
+  setSegmentRadius(segmentRadius: number, sendImmediately?: boolean): Promise<void>;
+  setCrop(cropDirection: DisplayCropDirection, crop: number, sendImmediately?: boolean): Promise<void>;
+  setCropTop(cropTop: number, sendImmediately?: boolean): Promise<void>;
+  setCropRight(cropRight: number, sendImmediately?: boolean): Promise<void>;
+  setCropBottom(cropBottom: number, sendImmediately?: boolean): Promise<void>;
+  setCropLeft(cropLeft: number, sendImmediately?: boolean): Promise<void>;
+  clearCrop(sendImmediately?: boolean): Promise<void>;
+  setRotationCrop(cropDirection: DisplayCropDirection, crop: number, sendImmediately?: boolean): Promise<void>;
+  setRotationCropTop(rotationCropTop: number, sendImmediately?: boolean): Promise<void>;
+  setRotationCropRight(rotationCropRight: number, sendImmediately?: boolean): Promise<void>;
+  setRotationCropBottom(rotationCropBottom: number, sendImmediately?: boolean): Promise<void>;
+  setRotationCropLeft(rotationCropLeft: number, sendImmediately?: boolean): Promise<void>;
+  clearRotationCrop(sendImmediately?: boolean): Promise<void>;
+  selectBitmapColor(bitmapColorIndex: number, colorIndex: number, sendImmediately?: boolean): Promise<void>;
+  get bitmapColorIndices(): number[];
+  get bitmapColors(): string[];
+  selectBitmapColors(bitmapColorPairs: DisplayBitmapColorPair[], sendImmediately?: boolean): Promise<void>;
+  setBitmapColor(bitmapColorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
+  setBitmapColorOpacity(bitmapColorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
+  setBitmapScaleDirection(direction: DisplayScaleDirection, bitmapScale: number, sendImmediately?: boolean): Promise<void>;
+  setBitmapScaleX(bitmapScaleX: number, sendImmediately?: boolean): Promise<void>;
+  setBitmapScaleY(bitmapScaleY: number, sendImmediately?: boolean): Promise<void>;
+  setBitmapScale(bitmapScale: number, sendImmediately?: boolean): Promise<void>;
+  resetBitmapScale(sendImmediately?: boolean): Promise<void>;
+  selectSpriteColor(spriteColorIndex: number, colorIndex: number, sendImmediately?: boolean): Promise<void>;
+  get spriteColorIndices(): number[];
+  get spriteColors(): string[];
+  selectSpriteColors(spriteColorPairs: DisplaySpriteColorPair[], sendImmediately?: boolean): Promise<void>;
+  resetSpriteColors(sendImmediately?: boolean): Promise<void>;
+  setSpriteColor(spriteColorIndex: number, color: DisplayColorRGBOrString, sendImmediately?: boolean): Promise<void>;
+  setSpriteColorOpacity(spriteColorIndex: number, opacity: number, sendImmediately?: boolean): Promise<void>;
+  setSpriteScaleDirection(direction: DisplayScaleDirection, spriteScale: number, sendImmediately?: boolean): Promise<void>;
+  setSpriteScaleX(spriteScaleX: number, sendImmediately?: boolean): Promise<void>;
+  setSpriteScaleY(spriteScaleY: number, sendImmediately?: boolean): Promise<void>;
+  setSpriteScale(spriteScale: number, sendImmediately?: boolean): Promise<void>;
+  resetSpriteScale(sendImmediately?: boolean): Promise<void>;
+  setSpritesLineHeight(spritesLineHeight: number, sendImmediately?: boolean): Promise<void>;
+  setSpritesDirectionGeneric(direction: DisplayDirection, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
+  setSpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
+  setSpritesLineDirection(spritesLineDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
+  setSpritesSpacingGeneric(spacing: number, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
+  setSpritesSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
+  setSpritesLineSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
+  setSpritesAlignmentGeneric(alignment: DisplayAlignment, isOrthogonal: boolean, sendImmediately?: boolean): Promise<void>;
+  setSpritesAlignment(spritesAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  setSpritesLineAlignment(spritesLineAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  clearRect(x: number, y: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
+  drawRect(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
+  drawRoundRect(offsetX: number, offsetY: number, width: number, height: number, borderRadius: number, sendImmediately?: boolean): Promise<void>;
+  drawCircle(offsetX: number, offsetY: number, radius: number, sendImmediately?: boolean): Promise<void>;
+  drawEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, sendImmediately?: boolean): Promise<void>;
+  drawRegularPolygon(offsetX: number, offsetY: number, radius: number, numberOfSides: number, sendImmediately?: boolean): Promise<void>;
+  drawPolygon(points: Vector2[], sendImmediately?: boolean): Promise<void>;
+  drawWireframe(wireframe: DisplayWireframe, sendImmediately?: boolean): Promise<void>;
+  drawCurve(curveType: DisplayBezierCurveType, controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawCurves(curveType: DisplayBezierCurveType, controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawQuadraticBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
+  drawClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
+  drawSegment(startX: number, startY: number, endX: number, endY: number, sendImmediately?: boolean): Promise<void>;
+  drawSegments(points: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawArc(offsetX: number, offsetY: number, radius: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
+  drawArcEllipse(offsetX: number, offsetY: number, radiusX: number, radiusY: number, startAngle: number, angleOffset: number, isRadians?: boolean, sendImmediately?: boolean): Promise<void>;
+  drawBitmap(offsetX: number, offsetY: number, bitmap: DisplayBitmap, sendImmediately?: boolean): Promise<void>;
+  runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean): Promise<void>;
+  runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean): Promise<void>;
+  imageToBitmap(image: CanvasImageSource, width: number, height: number, numberOfColors?: number, options?: DisplayImageOptions): Promise<{
+    blob: Blob;
+    bitmap: DisplayBitmap;
+  }>;
+  /** the same as BW.quantizeImage */
+  quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
+    blob: Blob;
+    colors: string[];
+    colorIndices: number[];
+  }>;
+  /** the same as BW.resizeAndQuantizeImage */
+  resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
+    blob: Blob;
+    colors: string[];
+    colorIndices: number[];
+  }>;
+  uploadSpriteSheet(spriteSheet: DisplaySpriteSheet): Promise<void>;
+  uploadSpriteSheets(spriteSheets: DisplaySpriteSheet[]): Promise<void>;
+  selectSpriteSheet(spriteSheetName: string, sendImmediately?: boolean): Promise<void>;
+  drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean): Promise<void>;
+  textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
+  textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
+  drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean): Promise<void>;
+  drawSpriteText(offsetX: number, offsetY: number, string: string, options?: DrawSpriteTextOptions, sendImmediately?: boolean): Promise<void>;
+  assertLoadedSpriteSheet(spriteSheetName: string): void;
+  assertSelectedSpriteSheet(spriteSheetName: string): void;
+  assertAnySelectedSpriteSheet(): void;
+  assertSprite(spriteName: string): void;
+  getSprite(spriteName: string): DisplaySprite | undefined;
+  getSpriteSheetPalette(paletteName: string): DisplaySpriteSheetPalette | undefined;
+  drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean): Promise<void>;
+  getSelectedSpriteSheet(): DisplaySpriteSheet | undefined;
+  getSelectedSpriteSheetIndex(): number | undefined;
+  getSelectedSpriteSheetName(): string | undefined;
+  spriteSheets: Record<string, DisplaySpriteSheet>;
+  spriteSheetIndices: Record<string, number>;
+  getSpriteSheetByIndex(index: number): DisplaySpriteSheet | undefined;
+  assertSpriteSheetPalette(paletteName: string): void;
+  selectSpriteSheetPalette(paletteName: string, offset?: number, sendImmediately?: boolean): Promise<void>;
+  serializeSpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
+  parseSpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
+  startSprite(offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean): Promise<void>;
+  endSprite(sendImmediately?: boolean): Promise<void>;
+  clearContext(sendImmediately?: boolean): Promise<void>;
+}
+/** drawSpriteText's options (its 4th argument, instead of requireAll, maxLineBreadth and separators) */
+type DrawSpriteTextOptions = {
+  /**
+   * The palette slot (a number, 0 to numberOfColors - 1) the glyphs draw in, for this text only: their color 1 is
+   * mapped to it while drawing, then the mapping goes back. Left out: whatever selectSpriteColor set. The slot's color is
+   * set with setColor (eg setColor(1, "white"), then colorIndex: 1).
+   *
+   * Applying it and putting it back costs a few bytes per frame (strings in a row with the same colorIndex share it).
+   * For text drawn every frame, call selectSpriteColor(1, slot) and setSpritesLineHeight(...) once instead: they stay
+   * set, so later frames send nothing extra.
+   *
+   * Text on a color: glyphs from fontToSpriteSheet draw their holes (the inside of "o", "d") in their color 0, which is
+   * the display's background (slot 0) unless mapped. Outside a sprite, each draw also replaces the box it covers, so
+   * text over a shape needs setFillBackground(true) with the shape's slot as its background color, and its color 0
+   * mapped to that slot too (selectSpriteColor(0, slot)). Inside a sprite (startSprite...endSprite) shapes layer, so
+   * just map color 0. Text directly over an image or gradient keeps flat-colored holes
+   */
+  colorIndex?: number;
+  /** throw if a character isn't in any uploaded sheet (default false: it's skipped) */
+  requireAll?: boolean;
+  /** wrap lines wider than this (px) */
+  maxLineBreadth?: number;
+  /** where lines may wrap (default: spaces) */
+  separators?: string[];
+  /**
+   * Background colors behind parts of the text, like highlighting text with the mouse: each covers the characters
+   * from start to end (string positions, as text.slice(start, end) or a textarea's selection), line by line, tight to
+   * them. Later ones are drawn over earlier ones. Drawn inside a sprite the size of the text (so rotation and scale
+   * keep it together), so not while defining a sprite. Costs more to send than plain text (eg about 55 bytes more
+   * for one highlight on one line), so use it for what's meant to stand out
+   * @example highlights: [{ start: 4, end: 9, backgroundColorIndex: 2 }]
+   */
+  highlights?: DisplaySpritesHighlight[];
+};
+/** part of the text with a background color (drawSpriteText's highlights) */
+type DisplaySpritesHighlight = {
+  /** the first character (a string position, as text.slice(start, end)) */
+  start: number;
+  /** after the last character */
+  end: number;
+  /** the palette slot behind these characters (and inside their holes, like the inside of an "o") */
+  backgroundColorIndex: number;
+  /** the palette slot the characters themselves draw in (default: the rest of the text's) */
+  colorIndex?: number;
+};
 export declare function textToSprites(string: string, spriteSheet: DisplaySpriteSheet, requireAll?: boolean): DisplaySprite[];
 export declare function textToSpriteLines(string: string, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, requireAll?: boolean, maxLineBreadth?: number, separators?: string[],
 /** called for each character no sprite (or base + marks, or joined form) draws */
@@ -2041,8 +1875,6 @@ onMissingCharacter?: (character: string) => void): {
  * const missing = getMissingSpriteCharacters("Hello 你好", { english: englishSheet }); // "你好"
  */
 export declare function getMissingSpriteCharacters(text: string, spriteSheets: Record<string, DisplaySpriteSheet> | DisplaySpriteSheet[]): string;
-export declare function getFontMaxHeight(font: Font, fontSize: number): number;
-export declare function getMaxSpriteSheetSize(spriteSheet: DisplaySpriteSheet): DisplaySize;
 /** a sprite, or a positioning op */
 type DisplayExpandedSpriteLineEntry = DisplaySprite | DisplaySpriteOp;
 /** a rectangle a range of the text covers on one line, in the text block's own coordinates */
@@ -2054,22 +1886,6 @@ type DisplaySpriteRangeRect = {
   y: number;
   width: number;
   height: number;
-};
-/**
- * The rectangles a range of the string covers, one per line it's on: from its first character's start to its last
- * character's end along the line, and the line's height across it. In the text block's own coordinates: from its
- * center, unscaled (as drawn inside a sprite the size of the block), laid out like drawSprites (alignment, direction,
- * spacing, kerning). Ranges are by string index, from textToSpriteLinesWithRanges
- * @example
- * const { spriteLines, ranges } = textToSpriteLinesWithRanges(text, sheets, state);
- * const { rects, localSize } = getSpriteLinesRangeRects(spriteLines, ranges, sheets, state, { start: 4, end: 9 });
- */
-export declare function getSpriteLinesRangeRects(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, range: DisplaySpriteRange): {
-  rects: DisplaySpriteRangeRect[];
-  localSize: {
-    width: number;
-    height: number;
-  };
 };
 /** a run of a line's sprites drawn the same way (eg the highlighted part), and the rectangle it covers */
 type DisplaySpriteLineRun<Key> = {
@@ -2084,19 +1900,6 @@ type DisplaySpriteLineRun<Key> = {
   /** the line's across offset (from shift ops) at its first sprite */
   across: number;
 };
-/**
- * Splits each line into runs of consecutive sprites with the same key (getKey gets each entry's range), in the text
- * block's own coordinates, eg to draw the highlighted part of a line differently. Ops go with the sprite they move
- */
-export declare function getSpriteLinesRuns<Key>(spriteLines: DisplaySpriteLines, ranges: DisplaySpriteLinesRanges, spriteSheets: Record<string, DisplaySpriteSheet>, contextState: DisplayContextState, getKey: (range: DisplaySpriteRange | undefined) => Key): {
-  runs: DisplaySpriteLineRun<Key>[];
-  localSize: {
-    width: number;
-    height: number;
-  };
-  areSpritesDirectionsOrthogonal: boolean;
-  lineBreadths: number[];
-};
 type DisplaySpriteLinesMetrics = {
   localSize: DisplaySize;
   size: DisplaySize;
@@ -2104,12 +1907,8 @@ type DisplaySpriteLinesMetrics = {
   expandedSpritesLines: DisplayExpandedSpriteLineEntry[][];
   numberOfLines: number;
 };
-/** @deprecated renamed textToSprites */
-export declare const stringToSprites: typeof textToSprites;
-/** @deprecated renamed textToSpriteLines */
-export declare const stringToSpriteLines: typeof textToSpriteLines;
-/** @deprecated renamed textToSpriteLinesWithRanges */
-export declare const stringToSpriteLinesWithRanges: typeof textToSpriteLinesWithRanges;
+declare const DisplayCanvasEventTypes: readonly ["contextState", "numberOfColors", "brightness", "color", "colorOpacity", "resize", "update", "ready", "device", "deviceIsConnected", "deviceConnected", "deviceNotConnected", "deviceSpriteSheetUploadStart", "deviceSpriteSheetUploadProgress", "deviceSpriteSheetUploadComplete", "deviceUpdated", "draw"];
+type DisplayCanvasEventType = (typeof DisplayCanvasEventTypes)[number];
 interface DisplayCanvasEventMessages {
   contextState: {
     contextState: DisplayContextState;
@@ -2248,17 +2047,10 @@ declare const DisplaySimulatedLatencyPresets: {
   };
 };
 type DisplaySimulatedLatencyPreset = keyof typeof DisplaySimulatedLatencyPresets;
-declare class DisplayCanvas implements DisplayManagerInterface {
+declare class DisplayCanvas extends Listenable<DisplayCanvas, DisplayCanvasEventType, DisplayCanvasEventMessages> implements DisplayManagerInterface {
   #private;
   private static OnDisplayCanvas;
   constructor();
-  get addEventListener(): <T extends "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "*" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw">(type: T, listener: (event: ListenerEvent<DisplayCanvas, "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw", DisplayCanvasEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "*" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw">(type: T, listener: (event: ListenerEvent<DisplayCanvas, "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw", DisplayCanvasEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<DisplayCanvas, "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw", DisplayCanvasEventMessages, T>>;
-  get removeEventListeners(): <T extends "device" | "deviceConnected" | "deviceNotConnected" | "deviceIsConnected" | "*" | "ready" | "brightness" | "numberOfColors" | "color" | "contextState" | "colorOpacity" | "resize" | "update" | "deviceSpriteSheetUploadStart" | "deviceSpriteSheetUploadProgress" | "deviceSpriteSheetUploadComplete" | "deviceUpdated" | "draw">(type: T) => void;
   removeAllEventListeners(): void;
   get canvas(): HTMLCanvasElement | undefined;
   set canvas(newCanvas: HTMLCanvasElement | undefined);
@@ -2306,10 +2098,6 @@ declare class DisplayCanvas implements DisplayManagerInterface {
   /** shortcut for simulatedLatency.processorSpeed */
   get processorSpeed(): number;
   set processorSpeed(newProcessorSpeed: number);
-  /** @deprecated use simulatedLatency = { baseMs } */
-  get interval(): number;
-  /** @deprecated use simulatedLatency = { baseMs } */
-  set interval(newInterval: number);
   /** the summed weight of the draws in the last frame shown (1 ≈ a 32x32 filled rectangle) */
   get lastFrameDrawWeight(): number;
   /** the latency of the last show()/clear() without a device, in ms */
@@ -2429,7 +2217,6 @@ declare class DisplayCanvas implements DisplayManagerInterface {
   drawQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
   drawCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
   drawCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  _drawPath(isClosed: boolean, curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawSegment(startX: number, startY: number, endX: number, endY: number, sendImmediately?: boolean): Promise<void>;
@@ -2460,22 +2247,14 @@ declare class DisplayCanvas implements DisplayManagerInterface {
   /**
    * Draws text with the uploaded sprite sheets, at (offsetX, offsetY) by the current alignment.
    * @example drawSpriteText(320, 200, "Hello", { colorIndex: 1, maxLineBreadth: 600 })
-   * The 4th argument is an options object (DrawSpriteTextOptions), or the original requireAll (then maxLineBreadth
-   * and separators).
    *
    * Line height: the sheets' own unless setSpritesLineHeight set one, and colorIndex: for this text only. Both are
    * applied and put back, a few bytes per frame. For text drawn every frame, set them once by hand
    * (setSpritesLineHeight, selectSpriteColor): they stay set, so later frames send nothing extra
    */
-  drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean): Promise<void>;
+  drawSpriteText(offsetX: number, offsetY: number, string: string, options?: DrawSpriteTextOptions, sendImmediately?: boolean): Promise<void>;
   textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
   textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
-  /** @deprecated renamed drawSpriteText */
-  drawSpritesString(...args: Parameters<DisplayCanvas["drawSpriteText"]>): Promise<void>;
-  /** @deprecated renamed textToSpriteLines */
-  stringToSpriteLines(...args: Parameters<DisplayCanvas["textToSpriteLines"]>): DisplaySpriteLines;
-  /** @deprecated renamed textToSpriteLinesMetrics */
-  stringToSpriteLinesMetrics(...args: Parameters<DisplayCanvas["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
   get brightness(): number;
   setBrightness(newBrightness: number, sendImmediately?: boolean): Promise<void>;
   runContextCommand(command: DisplayContextCommand, sendImmediately?: boolean): Promise<void>;
@@ -2490,13 +2269,15 @@ declare class DisplayCanvas implements DisplayManagerInterface {
     blob: Blob;
     bitmap: DisplayBitmap;
   }>;
-  quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+  /** the same as BW.quantizeImage */
+  quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
     pixels: Uint8ClampedArray<ArrayBuffer>;
   }>;
-  resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+  /** the same as BW.resizeAndQuantizeImage */
+  resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
@@ -2512,7 +2293,6 @@ declare class DisplayCanvas implements DisplayManagerInterface {
   setDrawCallback(drawCallback?: DisplayDrawCallback): void;
   draw(): Promise<void>;
 }
-export declare const DefaultNumberOfDisplayColors = 16;
 declare const DisplayStatuses: readonly ["awake", "asleep"];
 type DisplayStatus = (typeof DisplayStatuses)[number];
 export declare const DisplayInformationTypes: readonly ["type", "width", "height", "pixelDepth", "brightnessRange"];
@@ -2567,7 +2347,7 @@ type DisplayBezierCurve = {
   /** (a radius only at the points the line passes through, not control handles: see DisplayPoint) */
   controlPoints: DisplayPoint[];
 };
-declare const DisplayEventTypes: readonly ["isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "displayContextState", "displayColor", "displayColorOpacity", "displayOpacity", "displaySpriteSheetUploadStart", "displaySpriteSheetUploadProgress", "displaySpriteSheetUploadComplete", "displayDraw"];
+declare const DisplayEventTypes: readonly ["isDisplayAvailable", "displayStatus", "displayInformation", "displayConfiguration", "displayContextCommands", "displayReady", "displaySpriteSheetName", "displayContextState", "displayColor", "displayColorOpacity", "displayOpacity", "displaySpriteSheetUploadStart", "displaySpriteSheetUploadProgress", "displaySpriteSheetUploadComplete", "displayDraw"];
 type DisplayEventType = (typeof DisplayEventTypes)[number];
 interface DisplayEventMessages {
   isDisplayAvailable: {
@@ -2577,10 +2357,10 @@ interface DisplayEventMessages {
     displayStatus: DisplayStatus;
     previousDisplayStatus: DisplayStatus;
   };
-  getDisplayInformation: {
+  displayInformation: {
     displayInformation: DisplayInformation;
   };
-  getDisplayConfiguration: {
+  displayConfiguration: {
     displayConfiguration: DisplayConfiguration;
   };
   displayContextState: {
@@ -2605,7 +2385,7 @@ interface DisplayEventMessages {
     /** ms since the previous displayReady (eg 1000 / frameInterval = frames per second) */
     frameInterval: number;
   };
-  getDisplaySpriteSheetName: {
+  displaySpriteSheetName: {
     spriteSheetName: string;
   };
   displaySpriteSheetUploadStart: {
@@ -2620,8 +2400,10 @@ interface DisplayEventMessages {
   displaySpriteSheetUploadComplete: {
     spriteSheetName: string;
     spriteSheet: DisplaySpriteSheet;
-    /** false if the device couldn't load it (eg not enough memory) */
+    /** false if the device couldn't load it (eg not enough memory), or the upload was cancelled */
     success: boolean;
+    /** the upload was cancelled (Device.cancelFileTransfer()) */
+    cancelled?: boolean;
   };
   displayDraw: {};
   displayContextCommands: {
@@ -2651,10 +2433,10 @@ declare class DisplayManager implements DisplayManagerInterface {
   get device(): Device;
   sendMessages: SendDisplayMessagesCallback;
   eventDispatcher: DisplayEventDispatcher;
-  get waitForEvent(): <T extends "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex">(type: T, options?: {
+  get waitForEvent(): <T extends "isDisplayAvailable" | "displayStatus" | "displayInformation" | "displayConfiguration" | "displayContextCommands" | "displayReady" | "displaySpriteSheetName" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw">(type: T, options?: {
     immediate?: boolean;
     signal?: AbortSignal;
-  }) => Promise<ListenerEvent<Device, "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex", DisplayEventMessages, T>>;
+  }) => Promise<ListenerEvent<Device, "isDisplayAvailable" | "displayStatus" | "displayInformation" | "displayConfiguration" | "displayContextCommands" | "displayReady" | "displaySpriteSheetName" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw", DisplayEventMessages, T>>;
   get isAvailable(): boolean;
   get contextState(): DisplayContextState;
   get pendingContextState(): DisplayContextState;
@@ -2674,7 +2456,7 @@ declare class DisplayManager implements DisplayManagerInterface {
     width: number;
     height: number;
   };
-  get type(): "none" | "generic" | "monocularLeft" | "monocularRight" | "binocular";
+  get type(): "generic" | "none" | "monocularLeft" | "monocularRight" | "binocular";
   /** the display's settings (brightness, on displays whose brightness can be set) */
   get displayConfiguration(): DisplayConfiguration;
   get brightness(): number;
@@ -2799,7 +2581,6 @@ declare class DisplayManager implements DisplayManagerInterface {
   drawQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
   drawCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
   drawCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
-  _drawPath(isClosed: boolean, curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   drawSegment(startX: number, startY: number, endX: number, endY: number, sendImmediately?: boolean): Promise<void>;
@@ -2813,13 +2594,15 @@ declare class DisplayManager implements DisplayManagerInterface {
     blob: Blob;
     bitmap: DisplayBitmap;
   }>;
-  quantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions): Promise<{
+  /** the same as BW.quantizeImage */
+  quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
     pixels: Uint8ClampedArray<ArrayBuffer>;
   }>;
-  resizeAndQuantizeImage(image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions): Promise<{
+  /** the same as BW.resizeAndQuantizeImage */
+  resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions): Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
@@ -2829,8 +2612,6 @@ declare class DisplayManager implements DisplayManagerInterface {
   runContextCommands(commands: DisplayContextCommand[], sendImmediately?: boolean): Promise<void>;
   parseContextCommands(dataView: DataView, sendImmediately?: boolean): Promise<void>;
   get isReady(): boolean;
-  get minReadyInterval(): number;
-  set minReadyInterval(newMinReadyInterval: number);
   /** ms from the last show()/clear() to the device reporting the frame was on screen */
   get lastDrawTime(): number;
   get spriteSheets(): Record<string, DisplaySpriteSheet>;
@@ -2864,15 +2645,9 @@ declare class DisplayManager implements DisplayManagerInterface {
   drawSprite(offsetX: number, offsetY: number, spriteName: string, sendImmediately?: boolean): Promise<void>;
   drawSprites(offsetX: number, offsetY: number, spriteLines: DisplaySpriteLines, sendImmediately?: boolean): Promise<void>;
   /** see DisplayCanvas.drawSpriteText */
-  drawSpriteText(offsetX: number, offsetY: number, string: string, requireAllOrOptions?: boolean | DrawSpriteTextOptions, maxLineBreadth?: number, separators?: string[], sendImmediately?: boolean): Promise<void>;
+  drawSpriteText(offsetX: number, offsetY: number, string: string, options?: DrawSpriteTextOptions, sendImmediately?: boolean): Promise<void>;
   textToSpriteLines(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLines;
   textToSpriteLinesMetrics(string: string, requireAll?: boolean, maxLineBreadth?: number, separators?: string[]): DisplaySpriteLinesMetrics;
-  /** @deprecated renamed drawSpriteText */
-  drawSpritesString(...args: Parameters<DisplayManager["drawSpriteText"]>): Promise<void>;
-  /** @deprecated renamed textToSpriteLines */
-  stringToSpriteLines(...args: Parameters<DisplayManager["textToSpriteLines"]>): DisplaySpriteLines;
-  /** @deprecated renamed textToSpriteLinesMetrics */
-  stringToSpriteLinesMetrics(...args: Parameters<DisplayManager["textToSpriteLinesMetrics"]>): DisplaySpriteLinesMetrics;
   drawSpriteFromSpriteSheet(offsetX: number, offsetY: number, spriteName: string, spriteSheet: DisplaySpriteSheet, paletteName?: string, sendImmediately?: boolean): Promise<void>;
   parseMessage(messageType: DisplayMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
   assertSpriteSheetPalette(paletteName: string): void;
@@ -2977,7 +2752,6 @@ interface CameraFocusPoint {
 interface CameraImage {
   blob: Blob;
   url: string;
-  _url?: string;
   arrayBuffer: ArrayBuffer;
   timestamp: number;
   latency: number;
@@ -2999,11 +2773,6 @@ interface CameraImageIncomplete {
   footerProgress: number;
   timestamp: number;
 }
-/**
- * How long a streamed picture may go without new data before it's given up on. The firmware retries a chunk it
- * can't send for up to 1 s and then resends the whole picture, so this leaves room for that.
- */
-export declare const DefaultIncompleteImageTimeout = 2000;
 interface CameraImageFrame extends CameraImage {
   duration: number;
   timeOffset: number;
@@ -3013,10 +2782,10 @@ interface CameraEventMessages {
     cameraStatus: CameraStatus;
     previousCameraStatus: CameraStatus;
   };
-  getCameraConfiguration: {
+  cameraConfiguration: {
     cameraConfiguration: CameraConfiguration;
   };
-  getCameraInformation: {
+  cameraInformation: {
     cameraInformation: CameraInformation;
   };
   cameraImageProgress: {
@@ -3034,7 +2803,6 @@ interface CameraEventMessages {
     cameraConfiguration: CameraConfiguration;
     blob: Blob;
     url: string;
-    _url?: string;
   };
   autoPicture: {
     autoPicture: boolean;
@@ -3048,8 +2816,6 @@ interface BaseCameraImageFileConfiguration extends BaseFileConfiguration {
 }
 type CameraImageFileConfiguration = BaseFileConfiguration & BaseCameraImageFileConfiguration;
 type ExtendedCameraImageFileConfiguration = BaseExtendedFileConfiguration & BaseCameraImageFileConfiguration;
-declare const FileTransferMessageTypes: readonly ["getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred"];
-type FileTransferMessageType = (typeof FileTransferMessageTypes)[number];
 /** how a file is sent: "lz4" is an LZ4 frame (storing its size) of the file */
 export declare const FileCompressions: readonly ["none", "lz4"];
 type FileCompression = (typeof FileCompressions)[number];
@@ -3070,8 +2836,6 @@ declare const FileTransferStatuses: readonly ["idle", "sending", "receiving"];
 type FileTransferStatus = (typeof FileTransferStatuses)[number];
 export declare const FileTransferDirections: readonly ["sending", "receiving"];
 type FileTransferDirection = (typeof FileTransferDirections)[number];
-declare const FileTransferEventTypes: readonly ["getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "fileTransferProgress", "fileTransferComplete", "fileReceived", "fileSent"];
-type FileTransferEventType = (typeof FileTransferEventTypes)[number];
 interface BaseFileConfiguration {
   readonly fileType: FileType;
   file: FileLike;
@@ -3087,20 +2851,26 @@ interface BaseExtendedFileConfiguration extends BaseFileConfiguration {
 }
 type FileConfiguration = TfliteFileConfiguration | DisplaySpriteSheetFileConfiguration | CameraImageFileConfiguration;
 type ExtendedFileConfiguration = ExtendedTfliteFileConfiguration | ExtendedDisplaySpriteSheetFileConfiguration | ExtendedCameraImageFileConfiguration;
+interface FileTransferInformation {
+  fileTypes: FileType[];
+  fileTypeCompressions: FileTypeCompressions;
+  maxFileLength: number;
+}
 interface FileTransferEventMessages {
-  getFileTransferInformation: {
+  fileTransferInformation: {
+    fileTransferInformation: FileTransferInformation;
     fileTypes: FileType[];
     fileTypeCompressions: FileTypeCompressions;
     maxFileLength: number;
   };
-  getFileTransferConfiguration: {
+  fileTransferConfiguration: {
     fileTransferConfiguration: FileTransferConfiguration;
   };
   fileTransferStatus: {
     fileType: FileType;
     fileTransferStatus: FileTransferStatus;
   };
-  getFileBlock: {
+  fileBlockReceived: {
     fileTransferBlock: DataView;
   };
   fileTransferProgress: {
@@ -3135,64 +2905,15 @@ interface FileTransferEventMessages {
   fileBytesTransferred: {
     bytesTransferred: number;
   };
+  /** a transfer stopped by cancel() (the device went back to "idle") */
+  fileTransferCancelled: {
+    fileType: FileType;
+  };
 }
 /** the compressions the device can take each of its file types in */
 type FileTypeCompressions = Partial<Record<FileType, FileCompression[]>>;
-type FileTransferEventDispatcher = EventDispatcher<Device, FileTransferEventType, FileTransferEventMessages>;
-type SendFileTransferMessagesCallback = SendMessagesCallback<FileTransferMessageType>;
 type SendFileCallback = (fileType: FileType, file: FileLike, includesHeader?: boolean) => Promise<boolean>;
 type OnParseFileCallback = (fileConfiguration: Partial<FileConfiguration>) => Promise<void>;
-type OnFileConfigurationCallback = (fileConfiguration: ExtendedFileConfiguration) => Promise<void>;
-declare class FileTransferManager {
-  #private;
-  constructor();
-  sendMessages: SendFileTransferMessagesCallback;
-  eventDispatcher: FileTransferEventDispatcher;
-  get addEventListener(): <T extends "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "*" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock">(type: T, listener: (event: ListenerEvent<Device, "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock", FileTransferEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "*" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock">(type: T, listener: (event: ListenerEvent<Device, "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock", FileTransferEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<Device, "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock", FileTransferEventMessages, T>>;
-  /** the compressions the device can take each of its file types in (e.g. { spriteSheet: ["none", "lz4"] }) */
-  get fileTypeCompressions(): Readonly<FileTypeCompressions>;
-  /** the file types the device takes */
-  get fileTypes(): ("cameraImage" | "tflite" | "spriteSheet")[];
-  /** compress files the device can take compressed, when that saves enough (default true) */
-  compressFiles: boolean;
-  static get MaxLength(): number;
-  /** the largest file the device takes (bytes) */
-  get maxLength(): number;
-  /** the whole information as one "getFileTransferInformation" message (e.g. for a server's new client) */
-  serializeInformation(): DataView<ArrayBuffer>;
-  /** the whole configuration as one "getFileTransferConfiguration" message (e.g. for a server's new client) */
-  serializeConfiguration(): DataView<ArrayBuffer>;
-  get type(): "cameraImage" | "tflite" | "spriteSheet" | undefined;
-  /** how the current file transfer's file is compressed */
-  get compression(): "none" | "lz4";
-  /** the current file transfer's length (bytes transferred) */
-  get length(): number;
-  /** the current file transfer's checksum (of the bytes transferred) */
-  get checksum(): number;
-  get configuration(): FileTransferConfiguration;
-  get status(): "idle" | "sending" | "receiving";
-  parseMessage(messageType: FileTransferMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
-  send(type: FileType, file: FileLike, includesHeader?: boolean): Promise<boolean | undefined>;
-  get pendingBufferWithHeader(): ArrayBuffer | undefined;
-  onFileConfiguration: OnFileConfigurationCallback;
-  onParseFile<T extends FileConfiguration>(partialFileConfiguration: Partial<T>): Promise<void>;
-  get bytesTransferred(): number;
-  mtu: number;
-  get indirectSentBlocks(): DataView<ArrayBuffer>[];
-  fileConfigurations: ExtendedFileConfiguration[];
-  getCurrentFileConfiguration(): ExtendedFileConfiguration | undefined;
-  get headerLength(): number | undefined;
-  receive(type: FileType): Promise<boolean>;
-  cancel(): Promise<void>;
-  clear(): void;
-  connectionType?: ConnectionType;
-  get isClientConnectionType(): boolean;
-}
 export declare const MinWifiSSIDLength = 1;
 export declare const MaxWifiSSIDLength = 32;
 export declare const MinWifiPasswordLength = 8;
@@ -3203,14 +2924,6 @@ type WifiMode = (typeof WifiModes)[number];
 /** what the device's Wi-Fi is doing */
 export declare const WifiStatuses: readonly ["disabled", "connecting", "connected", "accessPoint", "noSsid", "notFound", "wrongPassword", "failed"];
 type WifiStatus = (typeof WifiStatuses)[number];
-/** a device's address when it's an access point (wifiMode "accessPoint") */
-export declare const WifiAccessPointIpAddress = "192.168.4.1";
-/**
- * a device's name on the local network: "brilliantsole-<id>.local" (in station and access point mode). It comes from
- * the device's id, so renaming the device doesn't change it. Devices also advertise a "_brilliantsole._tcp" mDNS
- * service, which Node.js and native apps can browse for (browsers can't)
- */
-export declare function getWifiHostname(id: string): string;
 export declare const WifiConfigurationTypes: readonly ["ssid", "password", "enabled", "mode"];
 type WifiConfigurationType = (typeof WifiConfigurationTypes)[number];
 /** the device's Wi-Fi settings (the password itself never leaves the device: only whether it has one) */
@@ -3233,7 +2946,7 @@ interface WifiEventMessages {
   isWifiAvailable: {
     isWifiAvailable: boolean;
   };
-  getWifiConfiguration: {
+  wifiConfiguration: {
     wifiConfiguration: WifiConfiguration;
   };
   wifiStatus: {
@@ -3250,6 +2963,49 @@ declare const TrackpadTapGestures: readonly ["tap"];
 type TrackpadTapGesture = (typeof TrackpadTapGestures)[number];
 declare const TrackpadSwipeGestures: readonly ["swipeLeft", "swipeRight", "swipeUp", "swipeDown"];
 type TrackpadSwipeGesture = (typeof TrackpadSwipeGestures)[number];
+/** a swipe's direction: the nearest to its angle */
+export declare const TrackpadSwipeDirections: readonly ["left", "right", "up", "down"];
+type TrackpadSwipeDirection = (typeof TrackpadSwipeDirections)[number];
+interface TrackpadTapMessage {
+  trackpadIndex: number;
+  gesture: TrackpadTapGesture;
+  /** where it was tapped: a fraction of the pad's width and height (0 to 1), y up */
+  normalizedPosition: Vector2;
+  /** where it was tapped, in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
+  position?: Vector2;
+}
+/**
+ * A swipe. Every swipe has the nearest `direction` (each covers 90°, so one always fires): to accept only straighter
+ * swipes, check `offAxis`, eg `device.stream("trackpadSwipeLeft").filter((swipe) => swipe.offAxis < 20)`.
+ */
+interface TrackpadSwipeMessage {
+  trackpadIndex: number;
+  /** `"swipe"` + the direction (eg "swipeLeft") */
+  gesture: TrackpadSwipeGesture;
+  /** the nearest direction to `angle` */
+  direction: TrackpadSwipeDirection;
+  /** how far it had moved when the device recognized the swipe: a fraction of the pad's width and height, y up */
+  normalizedDelta: Vector2;
+  /**
+   * how far it had moved when the device recognized the swipe, in mm, y up (undefined if the device doesn't send the
+   * pad's size)
+   */
+  delta?: Vector2;
+  /**
+   * degrees, counterclockwise from right: 0 is right, 90 up, -90 down, 180 left (like `Math.atan2`) - the angle of
+   * `delta`, so a 45° swipe is diagonal on your finger (from `normalizedDelta` if the device doesn't send the pad's size)
+   */
+  angle: number;
+  /** degrees away from the direction's axis: 0 is straight, 45 diagonal */
+  offAxis: number;
+  /**
+   * how far it had moved in mm when the device recognized the swipe - not the whole swipe (follow `trackpadTouchMovement`
+   * for that) - so mostly for comparing swipes (undefined if the device doesn't send the pad's size)
+   */
+  distance?: number;
+}
+export declare const TrackpadGestures: readonly ["tap", "swipeLeft", "swipeRight", "swipeUp", "swipeDown"];
+type TrackpadGesture = (typeof TrackpadGestures)[number];
 interface TrackpadInformation {
   index: number;
   bitmapSize?: Size2;
@@ -3260,7 +3016,13 @@ interface TrackpadTouch {
   touchIndex: number;
   value: number;
   isDown: boolean;
+  /** its last position: a fraction of the pad's width and height, y up */
+  normalizedPosition?: Vector2;
+  /** its last position in mm, y up (if the device sends the pad's size) */
   position?: Vector2;
+  /** its last movement: a fraction of the pad's width and height, y up */
+  normalizedDelta?: Vector2;
+  /** its last movement in mm, y up (if the device sends the pad's size) */
   delta?: Vector2;
   area?: number;
   strength?: number;
@@ -3316,22 +3078,20 @@ interface TrackpadSensorEventMessages {
   trackpadTouchMovement: {
     trackpadIndex: number;
     touchIndex: number;
-    delta: Vector2;
+    /** a fraction of the pad's width and height, y up */
+    normalizedDelta: Vector2;
+    /** in mm, y up (undefined if the device doesn't send the pad's size) */
+    delta?: Vector2;
   };
   trackpadTouchPosition: {
     trackpadIndex: number;
     touchIndex: number;
-    position: Vector2;
+    /** a fraction of the pad's width and height (0 to 1), from its bottom left, y up */
+    normalizedPosition: Vector2;
+    /** in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
+    position?: Vector2;
   };
-  trackpadGesture: {
-    trackpadIndex: number;
-    gesture: TrackpadTapGesture;
-    position: Vector2;
-  } | {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
+  trackpadGesture: TrackpadTapMessage | TrackpadSwipeMessage;
   trackpadTouchStrength: {
     trackpadIndex: number;
     touchIndex: number;
@@ -3349,7 +3109,7 @@ interface TrackpadSensorEventMessages {
   trackpadInformation: {
     trackpadInformation: TrackpadInformation;
   };
-  getTrackpadInformation: {
+  trackpadsInformation: {
     trackpadsInformation: TrackpadsInformation;
   };
   trackpadTouchDown: {
@@ -3362,128 +3122,40 @@ interface TrackpadSensorEventMessages {
     touchIndex: number;
     position?: Vector2;
   };
-  trackpadTap: {
-    trackpadIndex: number;
-    gesture: TrackpadTapGesture;
-    position: Vector2;
-  };
-  trackpadSwipe: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeLeft: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeRight: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeUp: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeDown: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
+  trackpadTap: TrackpadTapMessage;
+  trackpadSwipe: TrackpadSwipeMessage;
+  trackpadSwipeLeft: TrackpadSwipeMessage;
+  trackpadSwipeRight: TrackpadSwipeMessage;
+  trackpadSwipeUp: TrackpadSwipeMessage;
+  trackpadSwipeDown: TrackpadSwipeMessage;
 }
-declare namespace bluetoothUUIDs_d_exports {
-  export { BluetoothCharacteristicName, BluetoothServiceName, allCharacteristicNames, allCharacteristicUUIDs, allServiceUUIDs, characteristicNames, characteristicUUIDs, dfuBluetoothUUIDs, getCharacteristicNameFromUUID, getCharacteristicProperties, getServiceNameFromUUID, ignoredServiceNames, optionalCharacteristicNames, optionalServiceUUIDs, serviceDataUUID, serviceUUIDs };
-}
-type BluetoothServiceName = "genericAccess" | "genericAttribute" | "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
-type BluetoothCharacteristicName = DeviceInformationType | "batteryLevel" | "rx" | "tx" | "ota" | "smp" | "dfuButtonless" | "dfuControl" | "dfuPacket" | "legacyDfuControl" | "legacyDfuPacket" | "legacyDfuVersion";
-declare const dfuBluetoothUUIDs: {
-  dfu: {
-    service: string;
-    control: string;
-    packet: string;
-  };
-  legacyDfu: {
-    service: string;
-    control: string;
-    packet: string;
-  };
-};
-/** services that are recognized but skipped (their characteristics aren't discovered, read or subscribed to) */
-declare const ignoredServiceNames: BluetoothServiceName[];
-/** characteristics that are optional (a device doesn't need them to be considered connected) */
-declare const optionalCharacteristicNames: BluetoothCharacteristicName[];
-declare const serviceUUIDs: BluetoothServiceUUID[];
-/** used by Web Bluetooth's requestDevice (legacy dfu is blocklisted by Web Bluetooth, so it isn't requested) */
-declare const optionalServiceUUIDs: BluetoothServiceUUID[];
-declare const allServiceUUIDs: BluetoothServiceUUID[];
-declare function getServiceNameFromUUID(serviceUUID: BluetoothServiceUUID): BluetoothServiceName | undefined;
-declare const characteristicUUIDs: BluetoothCharacteristicUUID[];
-declare const allCharacteristicUUIDs: BluetoothCharacteristicUUID[];
-declare const characteristicNames: BluetoothCharacteristicName[];
-declare const allCharacteristicNames: BluetoothCharacteristicName[];
-declare function getCharacteristicNameFromUUID(characteristicUUID: BluetoothCharacteristicUUID): BluetoothCharacteristicName | undefined;
-declare function getCharacteristicProperties(characteristicName: BluetoothCharacteristicName): BluetoothCharacteristicProperties;
-declare const serviceDataUUID = "0000";
-declare abstract class BluetoothConnectionManager extends BaseConnectionManager {
+declare class UDPConnectionManager extends BaseConnectionManager {
+  #private;
+  get bluetoothId(): string;
+  defaultMtu: number;
+  constructor(ipAddress: string, bluetoothId?: string, receivePort?: number);
   get isAvailable(): boolean;
-  isInRange: boolean;
-  static type: "bluetooth";
-  readonly type: "bluetooth";
-  protected onCharacteristicValueChanged(characteristicName: BluetoothCharacteristicName, dataView: DataView<ArrayBuffer>): void;
-  protected abstract hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
-  get firmwareUpdateTypes(): ("smp" | "dfu" | "legacyDfu" | "ota")[];
-  protected writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
+  static type: "udp";
+  readonly type: "udp";
+  get receivesDeviceInformationAfterConnecting(): boolean;
+  get ipAddress(): string;
+  set ipAddress(newIpAddress: string);
+  get receivePort(): number | undefined;
+  set receivePort(newReceivePort: number | undefined);
+  get socket(): dgram.Socket | undefined;
+  set socket(newSocket: dgram.Socket | undefined);
   sendSmpMessage(data: ArrayBuffer): Promise<void>;
+  sendTxData(data: ArrayBuffer): Promise<void>;
   get mayHaveOtaChannel(): boolean;
   sendOtaMessage(data: ArrayBuffer): Promise<void>;
-  sendDfuMessage(messageType: DfuMessageType, data: ArrayBuffer): Promise<void>;
-  sendTxData(data: ArrayBuffer): Promise<void>;
+  connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
+  disconnect(): Promise<boolean>;
+  get canReconnect(): boolean;
+  reconnect(): Promise<boolean>;
+  clear(): void;
+  remove(): void;
 }
-/**
- * The SDK's noble scanner, so it can be paused while scanning for the bootloader.
- * Passed in rather than imported: importing NobleScanner here creates a circular import
- * (Device -> NobleConnectionManager -> NobleDfuTransport -> NobleScanner -> DeviceManager -> Device)
- */
-interface NobleDfuScanner {
-  readonly isScanning: boolean;
-  startScan(): unknown;
-  stopScan(): unknown;
-}
-interface NobleDfuTransportOptions {
-  type: DfuType;
-  /** connect to this peripheral directly (legacy DFU bootloaders keep the app's address) */
-  peripheral?: Noble.Peripheral;
-  /** otherwise scan for a bootloader, preferring this address (the secure bootloader uses the app's address + 1) */
-  expectedAddress?: string;
-  /** or match a discovered peripheral yourself */
-  match?: (peripheral: Noble.Peripheral) => boolean;
-  scanTimeout?: number;
-  /** paused while scanning for the bootloader, then resumed */
-  scanner?: NobleDfuScanner;
-  packetSize?: number;
-  /** called before connecting/after disconnecting, e.g. so a connection manager can ignore the peripheral meanwhile */
-  onWillConnect?: () => void;
-  onDidDisconnect?: () => void;
-}
-declare class NobleDfuTransport implements DfuTransport {
-  #private;
-  readonly type: DfuType;
-  packetSize: number;
-  onControl?: (dataView: DataView) => void;
-  onDisconnect?: () => void;
-  constructor(options: NobleDfuTransportOptions);
-  get hasDevice(): boolean;
-  get isConnected(): boolean;
-  /** scan for the bootloader */
-  requestDevice(): Promise<void>;
-  connect(attempts?: number): Promise<void>;
-  disconnect(): Promise<void>;
-  writeControl(data: Uint8Array): Promise<void>;
-  writePacket(data: Uint8Array): Promise<void>;
-}
-export declare const DeviceTypes: readonly ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "glasses", "generic", "leftRing", "rightRing"];
+export declare const DeviceTypes: readonly ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "glasses", "generic", "leftRing", "rightRing", "leftWristband", "rightWristband"];
 type DeviceType = (typeof DeviceTypes)[number];
 export declare const Sides: readonly ["left", "right"];
 type Side = (typeof Sides)[number];
@@ -3503,52 +3175,113 @@ interface InformationEventMessages {
     isCharging: boolean;
     chargingStatus: ChargingStatus;
   };
-  getMtu: {
+  mtu: {
     mtu: number;
   };
-  getId: {
+  id: {
     id: string;
   };
-  getName: {
+  name: {
     name: string;
   };
-  getType: {
+  type: {
     type: DeviceType;
-  };
-  getCurrentTime: {
-    currentTime: number;
   };
   isAuthenticated: {
     isAuthenticated: boolean;
   };
+  availableTypes: {
+    availableTypes: DeviceType[];
+  };
 }
-declare const ServerMessageTypes: readonly ["protocol", "isScanningAvailable", "isScanning", "startScan", "stopScan", "discoveredDevice", "discoveredDevices", "expiredDiscoveredDevice", "connectToDevice", "disconnectFromDevice", "connectedDevices", "deviceMessage", "requiredDeviceInformation", "pubSub"];
-type ServerMessageType = (typeof ServerMessageTypes)[number];
-type MessageLike = number | number[] | ArrayBufferLike | DataView<ArrayBuffer> | boolean | string | any;
-interface Message<MessageType extends string> {
-  type: MessageType;
-  data?: MessageLike | MessageLike[];
+/**
+ * The frame every server and client wraps server messages in, whatever carries them (WebSocket, UDP, an iframe's
+ * window, a BroadcastChannel): `[type u8][length u16 (little-endian)][data]`, one or more per packet.
+ *
+ * - `ping`, `pong`: keep-alive (each transport decides when to ping: see its server and client)
+ * - `serverMessage`: server messages (see ServerMessageTypes), one or more
+ * - `setRemoteReceivePort`: UDP only: the port the client listens on (`[port u16 big-endian]`), echoed back
+ * - `sharedDevicesMessage`: server messages the other way round, for the devices a client shares with its server (see
+ *   client.shareDevices): from the client, the server messages a server sends (the client serves its devices); from
+ *   the server, those a client sends (the server uses them)
+ *
+ * Every transport uses the same numbers, so a type a transport doesn't use is simply ignored
+ */
+declare const TransportMessageTypes: readonly ["ping", "pong", "serverMessage", "setRemoteReceivePort", "sharedDevicesMessage"];
+type TransportMessageType = (typeof TransportMessageTypes)[number];
+declare const ScannerEventTypes: readonly ["change", "isScanningAvailable", "isScanning", "discoveredDevice", "discoveredDeviceUpdate", "expiredDiscoveredDevice", "discoveredDevices", "scanningAvailable", "scanningNotAvailable", "scanning", "notScanning"];
+type ScannerEventType = (typeof ScannerEventTypes)[number];
+/** the scanner's values that have an event of the same name: each also dispatches a "change" event */
+export declare const ScannerChangeKeys: readonly ["isScanningAvailable", "isScanning", "discoveredDevices"];
+type ScannerChangeKey = (typeof ScannerChangeKeys)[number];
+interface ScannerEventMessages {
+  /** one of its values changed (see ScannerChangeKeys): read it as `scanner[key]` */
+  change: {
+    key: ScannerChangeKey;
+  };
+  discoveredDevice: {
+    discoveredDevice: DiscoveredDevice;
+  };
+  discoveredDeviceUpdate: {
+    discoveredDevice: DiscoveredDevice;
+    keys: DiscoveredDeviceMetadataKeys;
+  };
+  expiredDiscoveredDevice: {
+    discoveredDevice: DiscoveredDevice;
+  };
+  discoveredDevices: {
+    discoveredDevices: DiscoveredDevicesMap;
+  };
+  isScanningAvailable: {
+    isScanningAvailable: boolean;
+  };
+  isScanning: {
+    isScanning: boolean;
+  };
+  scanning: {};
+  notScanning: {};
+  scanningAvailable: {};
+  scanningNotAvailable: {};
 }
-type MessageOrMessageType<MessageType extends string> = Message<MessageType> | MessageType;
-type ServerMessage = Message<ServerMessageType>;
-type ServerMessageOrMessageType = MessageOrMessageType<ServerMessageType>;
-type DeviceMessage = Message<DeviceEventType>;
-type ClientDeviceMessage = Message<ConnectionMessageType>;
-/** what a server or client says about itself when they connect (the "protocol" message) */
-interface ServerProtocol {
-  /** see BW.ServerProtocolVersion */
-  serverProtocolVersion: number;
-  /** see BW.ProtocolVersion */
-  protocolVersion: number;
-  /** its SDK's version (BW.Version), to say which one to update */
-  version: string;
+declare abstract class BaseScanner extends Listenable<BaseScanner, ScannerEventType, ScannerEventMessages> {
+  #private;
+  private static OnScanner?;
+  /** scanners created before the ScannerManager (eg the platform's, as the SDK loads): it adds them when it's created */
+  private static EarlyScanners;
+  protected get baseConstructor(): typeof BaseScanner;
+  readonly connectionType: ConnectionType;
+  readonly isClient = false;
+  /** @param isListed whether the ScannerManager lists it (not NullScanner, a server's scanner when it has none) */
+  constructor(isListed?: boolean);
+  get isScanningAvailable(): boolean;
+  protected set _isScanningAvailable(newIsScanningAvailable: boolean);
+  get isScanning(): boolean;
+  protected set _isScanning(newIsScanning: boolean);
+  startScan(): boolean;
+  stopScan(): boolean;
+  toggleScan(): boolean;
+  get discoveredDevices(): Readonly<DiscoveredDevicesMap>;
+  get discoveredDevicesArray(): DiscoveredDevice[];
+  protected _parseManufacturerData(dataView: DataView | string): {
+    deviceType: "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | "leftWristband" | "rightWristband" | undefined;
+    ipAddress: string | undefined;
+  };
+  protected _onDiscoveredDevice(discoveredDeviceMetadata: DiscoveredDeviceMetadata): void;
+  static get DiscoveredDeviceExpirationTimeout(): number;
+  connectToDevice(bluetoothId: string, connectionType?: ConnectionType): Promise<void>;
+  disconnectFromDevice(bluetoothId: string): Promise<void>;
+  get canReset(): boolean;
+  reset(): void;
 }
 declare const ClientTypes: readonly ["window", "webSocket", "udp", "broadcast"];
 type ClientType = (typeof ClientTypes)[number];
 declare const ClientConnectionStatuses: readonly ["notConnected", "connecting", "connected", "disconnecting", "incompatible"];
 type ClientConnectionStatus = (typeof ClientConnectionStatuses)[number];
-declare const ClientEventTypes: readonly ["notConnected", "connecting", "connected", "disconnecting", "incompatible", "connectionStatus", "isConnected", "isScanningAvailable", "isScanning", "discoveredDevice", "discoveredDeviceUpdate", "expiredDiscoveredDevice", "discoveredDevices", "scanningAvailable", "scanningNotAvailable", "scanning", "notScanning"];
+declare const ClientEventTypes: readonly ["notConnected", "connecting", "connected", "disconnecting", "incompatible", "connectionStatus", "isConnected", "change", "isScanningAvailable", "isScanning", "discoveredDevice", "discoveredDeviceUpdate", "expiredDiscoveredDevice", "discoveredDevices", "scanningAvailable", "scanningNotAvailable", "scanning", "notScanning", "canConnectViaBluetooth"];
 type ClientEventType = (typeof ClientEventTypes)[number];
+/** the client's values that have an event of the same name: each also dispatches a "change" event */
+export declare const ClientChangeKeys: readonly ["connectionStatus", "isConnected", "isScanningAvailable", "isScanning", "discoveredDevices", "canConnectViaBluetooth"];
+type ClientChangeKey = (typeof ClientChangeKeys)[number];
 interface ClientConnectionEventMessages {
   notConnected: any;
   connecting: any;
@@ -3565,28 +3298,29 @@ interface ClientConnectionEventMessages {
   isConnected: {
     isConnected: boolean;
   };
+  canConnectViaBluetooth: {
+    canConnectViaBluetooth: boolean;
+  };
 }
-type ClientEventMessages = ClientConnectionEventMessages & ScannerEventMessages;
+type ClientEventMessages = ClientConnectionEventMessages & Omit<ScannerEventMessages, "change"> & {
+  /** one of its values changed (see ClientChangeKeys): read it as `client[key]` */
+  change: {
+    key: ClientChangeKey;
+  };
+};
 type ServerURL = string | URL;
-declare abstract class BaseClient {
+declare abstract class BaseClient extends Listenable<BaseClient, ClientEventType, ClientEventMessages> {
   #private;
   static type: ClientType;
   abstract readonly type: ClientType;
   protected get baseConstructor(): typeof BaseClient;
   private static OnClient;
-  constructor();
   readonly isClient = true;
   static get clientMtu(): number;
   get clientMtu(): number;
   get devices(): {
     [bluetoothId: string]: Device;
   };
-  get addEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "*" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, listener: (event: ListenerEvent<BaseClient, "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ClientEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "*" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, listener: (event: ListenerEvent<BaseClient, "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ClientEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<BaseClient, "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ClientEventMessages, T>>;
   abstract isConnected: boolean;
   protected assertConnection(): void;
   abstract isDisconnected: boolean;
@@ -3604,7 +3338,22 @@ declare abstract class BaseClient {
   protected _reconnectOnDisconnection: boolean;
   get reconnectOnDisconnection(): boolean;
   set reconnectOnDisconnection(newReconnectOnDisconnection: boolean);
-  abstract sendToServer(...messages: ServerMessageOrMessageType[]): void;
+  /** sends bytes (transport frames) to the server, however this client reaches it */
+  protected abstract _sendTransportToServer(arrayBuffer: ArrayBuffer): void;
+  /** a frame other than server messages (eg "ping"): by default a ping gets a pong */
+  protected _onTransportMessage(messageType: TransportMessageType, dataView: DataView<ArrayBuffer>): void;
+  /** a packet from the server */
+  protected _receiveFromServer(dataView: DataView<ArrayBuffer>): void;
+  /**
+   * Whether this page shares the devices it connected itself (over Bluetooth, Wi-Fi..., not ones it got from a server)
+   * with its server: the server and its other clients can then use them like the server's own devices, if the server
+   * takes them (see server.acceptsSharedDevices). Off by default. The page keeps using its devices as before
+   */
+  get shareDevices(): boolean;
+  set shareDevices(newShareDevices: boolean);
+  /** a "sharedDevicesMessage" frame from the server */
+  protected _onSharedDevicesMessage(dataView: DataView<ArrayBuffer>): void;
+  sendToServer(...messages: ServerMessageOrMessageType[]): void;
   get hasConnectedOnce(): boolean;
   protected get _connectionStatus(): "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible";
   protected set _connectionStatus(newConnectionStatus: "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible");
@@ -3618,6 +3367,33 @@ declare abstract class BaseClient {
   static RequiredMessageTypes: ServerMessageOrMessageType[];
   protected _sendRequiredMessages(): void;
   protected parseMessage(dataView: DataView<ArrayBuffer>): void;
+  /**
+   * Whether connectViaBluetooth can ask the server to open its Bluetooth device chooser: its page can (see
+   * DeviceManager.canConnectViaBluetooth), and lets this client (see ServerManager.clientToServerGuardManager, for
+   * "connectViaBluetooth" messages). Kept up to date, with its "canConnectViaBluetooth" event.
+   *
+   * For a page that can't open the chooser itself (eg a cross-origin iframe without allow="bluetooth"), so its "Add
+   * Device" button can ask the page around it instead:
+   * ```js
+   * if (BW.DeviceManager.canConnectViaBluetooth) await BW.DeviceManager.connectViaBluetooth();
+   * else if (client.canConnectViaBluetooth) await client.connectViaBluetooth();
+   * ```
+   */
+  get canConnectViaBluetooth(): boolean;
+  /**
+   * Asks the server to open its Bluetooth device chooser (like DeviceManager.connectViaBluetooth, on the server's
+   * page), and resolves to the device the user picks once it's connected - or to undefined when the chooser is
+   * cancelled, the device couldn't connect, or the server doesn't allow it. The device is one of the server's: its
+   * other clients get it too.
+   *
+   * Call it from a user gesture (eg an "Add Device" button's click): browsers open the chooser only right after one.
+   * A click in an iframe counts for the pages around it, so a WindowServer's page can open it; other servers' pages
+   * (another tab's BroadcastServer) usually can't, and Node can't open one at all (see canConnectViaBluetooth).
+   * `signal` stops waiting (the chooser stays open on the server's page)
+   */
+  connectViaBluetooth({ signal }?: {
+    signal?: AbortSignal;
+  }): Promise<Device | undefined>;
   get isScanningAvailable(): boolean;
   protected requestIsScanningAvailable(): void;
   get isScanning(): boolean;
@@ -3647,7 +3423,7 @@ declare class WindowClient extends BaseClient {
   disconnect(): void;
   reconnect(): void;
   toggleConnection(): void;
-  sendToServer(...messages: ServerMessageOrMessageType[]): void;
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer): void;
 }
 /**
  * A client of the broadcast server (another page of this origin), while this page is a broadcast client (see
@@ -3665,7 +3441,7 @@ declare class BroadcastClient extends BaseClient {
   disconnect(): void;
   reconnect(): void;
   toggleConnection(): void;
-  sendToServer(...messages: ServerMessageOrMessageType[]): void;
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer): void;
 }
 declare class WebSocketClient extends BaseClient {
   #private;
@@ -3680,24 +3456,12 @@ declare class WebSocketClient extends BaseClient {
   disconnect(): void;
   reconnect(): void;
   toggleConnection(url?: ServerURL): void;
-  sendToServer(...messages: ServerMessageOrMessageType[]): void;
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer): void;
 }
 declare const platformClients: readonly [typeof WindowClient, typeof WebSocketClient, typeof BroadcastClient];
 type PlatformClient = InstanceType<(typeof platformClients)[number]>;
 export declare const Clients: readonly [];
 type Client = PlatformClient;
-declare class NullScanner extends BaseScanner {
-  #private;
-  static readonly shared: NullScanner;
-  readonly connectionType = "none";
-  get isScanning(): boolean;
-  get isScanningAvailable(): boolean;
-  get canReset(): boolean;
-  get devices(): {
-    [bluetoothId: string]: Device;
-  };
-}
-declare const _default$2: NullScanner;
 type ScannerLike = BaseScanner | Client;
 interface DiscoveredDeviceMetadata {
   bluetoothId: string;
@@ -3707,7 +3471,16 @@ interface DiscoveredDeviceMetadata {
   ipAddress?: string;
 }
 type DiscoveredDeviceMetadataKeys = (keyof DiscoveredDeviceMetadata)[];
+declare const DiscoveredDeviceEventTypes: readonly ["change", "expired", "rssi", "name", "type", "ipAddress", "update", "device", "notConnected", "connecting", "connected", "disconnecting", "incompatible", "connectionStatus", "isConnected"];
+type DiscoveredDeviceEventType = (typeof DiscoveredDeviceEventTypes)[number];
+/** the discovered device's values that have an event of the same name: each also dispatches a "change" event */
+export declare const DiscoveredDeviceChangeKeys: readonly ["name", "type", "rssi", "ipAddress", "device", "connectionStatus", "isConnected"];
+type DiscoveredDeviceChangeKey = (typeof DiscoveredDeviceChangeKeys)[number];
 interface DiscoveredDeviceEventMessages {
+  /** one of its values changed (see DiscoveredDeviceChangeKeys): read it as `discoveredDevice[key]` */
+  change: {
+    key: DiscoveredDeviceChangeKey;
+  };
   expired: {};
   rssi: {
     rssi: number;
@@ -3715,8 +3488,8 @@ interface DiscoveredDeviceEventMessages {
   name: {
     name: string;
   };
-  deviceType: {
-    deviceType: DeviceType;
+  type: {
+    type: DeviceType;
   };
   ipAddress: {
     ipAddress: string;
@@ -3729,6 +3502,10 @@ interface DiscoveredDeviceEventMessages {
   };
   connectionStatus: {
     connectionStatus: DeviceConnectionStatus;
+    device: Device;
+  };
+  isConnected: {
+    isConnected: boolean;
     device: Device;
   };
   connected: {
@@ -3747,12 +3524,13 @@ interface DiscoveredDeviceEventMessages {
     device: Device;
   };
 }
-declare class DiscoveredDevice {
+declare class DiscoveredDevice extends Listenable<DiscoveredDevice, DiscoveredDeviceEventType, DiscoveredDeviceEventMessages> {
   #private;
   scanner: ScannerLike;
   get bluetoothId(): string;
   get name(): string | undefined;
-  get deviceType(): "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | undefined;
+  /** its device type, as it advertises it (like `device.type`) */
+  get type(): "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | "leftWristband" | "rightWristband" | undefined;
   get rssi(): number | undefined;
   get ipAddress(): string | undefined;
   get device(): Device | undefined;
@@ -3762,18 +3540,14 @@ declare class DiscoveredDevice {
   get isConnected(): boolean;
   get connectionStatus(): "connecting" | "connected" | "disconnecting" | "notConnected" | "incompatible";
   connect(connectionType?: ConnectionType): Promise<void>;
-  _expire(): void;
-  update(metadata: DiscoveredDeviceMetadata): DiscoveredDeviceMetadataKeys;
-  get addEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "*" | "name" | "update" | "expired" | "rssi" | "deviceType">(type: T, listener: (event: ListenerEvent<DiscoveredDevice, "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "name" | "update" | "expired" | "rssi" | "deviceType", DiscoveredDeviceEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "*" | "name" | "update" | "expired" | "rssi" | "deviceType">(type: T, listener: (event: ListenerEvent<DiscoveredDevice, "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "name" | "update" | "expired" | "rssi" | "deviceType", DiscoveredDeviceEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "name" | "update" | "expired" | "rssi" | "deviceType">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<DiscoveredDevice, "connecting" | "connected" | "disconnecting" | "device" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "ipAddress" | "name" | "update" | "expired" | "rssi" | "deviceType", DiscoveredDeviceEventMessages, T>>;
+  /** updates the values in metadata (a server's updates only have the ones that changed); returns those that did */
+  update(metadata: Partial<DiscoveredDeviceMetadata> & {
+    bluetoothId: string;
+  }): DiscoveredDeviceMetadataKeys;
   toJSON(): {
     bluetoothId: string;
     name: string | undefined;
-    deviceType: "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | undefined;
+    deviceType: "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | "leftWristband" | "rightWristband" | undefined;
     rssi: number | undefined;
     ipAddress: string | undefined;
   };
@@ -3781,143 +3555,36 @@ declare class DiscoveredDevice {
 type DiscoveredDevicesMap = {
   [bluetoothId: string]: DiscoveredDevice;
 };
-declare const ScannerEventTypes: readonly ["isScanningAvailable", "isScanning", "discoveredDevice", "discoveredDeviceUpdate", "expiredDiscoveredDevice", "discoveredDevices", "scanningAvailable", "scanningNotAvailable", "scanning", "notScanning"];
-type ScannerEventType = (typeof ScannerEventTypes)[number];
-interface ScannerEventMessages {
-  discoveredDevice: {
-    discoveredDevice: DiscoveredDevice;
-  };
-  discoveredDeviceUpdate: {
-    discoveredDevice: DiscoveredDevice;
-    keys: DiscoveredDeviceMetadataKeys;
-  };
-  expiredDiscoveredDevice: {
-    discoveredDevice: DiscoveredDevice;
-  };
-  discoveredDevices: {
-    discoveredDevices: DiscoveredDevicesMap;
-  };
-  isScanningAvailable: {
-    isScanningAvailable: boolean;
-  };
-  isScanning: {
-    isScanning: boolean;
-  };
-  scanning: {};
-  notScanning: {};
-  scanningAvailable: {};
-  scanningNotAvailable: {};
+declare const ServerMessageTypes: readonly ["protocol", "isScanningAvailable", "isScanning", "startScan", "stopScan", "discoveredDevice", "discoveredDevices", "expiredDiscoveredDevice", "connectToDevice", "disconnectFromDevice", "connectedDevices", "deviceMessage", "requiredDeviceInformation", "pubSub", "canConnectViaBluetooth", "connectViaBluetooth"];
+type ServerMessageType = (typeof ServerMessageTypes)[number];
+declare const DeviceMessageTypes: readonly ["connectionStatus", "batteryLevel", "deviceInformation", "rx", "smp"];
+type DeviceMessageType = (typeof DeviceMessageTypes)[number];
+type MessageLike = number | number[] | ArrayBufferLike | DataView<ArrayBuffer> | boolean | string | any;
+interface Message<MessageType extends string> {
+  type: MessageType;
+  data?: MessageLike | MessageLike[];
 }
-declare abstract class BaseScanner {
-  #private;
-  private static OnScanner;
-  protected get baseConstructor(): typeof BaseScanner;
-  readonly connectionType: ConnectionType;
-  readonly isClient = false;
-  constructor();
-  get addEventListener(): <T extends "*" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, listener: (event: ListenerEvent<BaseScanner, "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ScannerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "*" | "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, listener: (event: ListenerEvent<BaseScanner, "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ScannerEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<BaseScanner, "discoveredDevice" | "discoveredDeviceUpdate" | "expiredDiscoveredDevice" | "discoveredDevices" | "isScanningAvailable" | "isScanning" | "scanning" | "notScanning" | "scanningAvailable" | "scanningNotAvailable", ScannerEventMessages, T>>;
-  get isScanningAvailable(): boolean;
-  protected set _isScanningAvailable(newIsScanningAvailable: boolean);
-  get isScanning(): boolean;
-  protected set _isScanning(newIsScanning: boolean);
-  startScan(): boolean;
-  stopScan(): boolean;
-  toggleScan(): boolean;
-  get discoveredDevices(): Readonly<DiscoveredDevicesMap>;
-  get discoveredDevicesArray(): DiscoveredDevice[];
-  protected _parseManufacturerData(dataView: DataView | string): {
-    deviceType: "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | undefined;
-    ipAddress: string | undefined;
-  };
-  protected _onDiscoveredDevice(discoveredDeviceMetadata: DiscoveredDeviceMetadata): void;
-  static get DiscoveredDeviceExpirationTimeout(): number;
-  connectToDevice(bluetoothId: string, connectionType?: ConnectionType): Promise<void>;
-  disconnectFromDevice(bluetoothId: string): Promise<void>;
-  abstract _createConnectionManager(bluetoothId: string): ConnectionManager;
-  get canReset(): boolean;
-  reset(): void;
+type MessageOrMessageType<MessageType extends string> = Message<MessageType> | MessageType;
+type ServerMessage = Message<ServerMessageType>;
+type ServerMessageOrMessageType = MessageOrMessageType<ServerMessageType>;
+/** a device's own messages, plus the server's messages about it (eg "isConnected": whether it's connected) */
+type ServerDeviceMessageType = ConnectionMessageType | DeviceMessageType | "isConnected";
+type DeviceMessage = Message<ServerDeviceMessageType>;
+type ClientDeviceMessage = Message<ConnectionMessageType>;
+/** what a server or client says about itself when they connect (the "protocol" message) */
+interface ServerProtocol {
+  /** see BW.ServerProtocolVersion */
+  serverProtocolVersion: number;
+  /** see BW.ProtocolVersion */
+  protocolVersion: number;
+  /** its SDK's version (BW.Version), to say which one to update */
+  version: string;
 }
-declare class NobleScanner extends BaseScanner {
-  #private;
-  static readonly shared: NobleScanner;
-  readonly connectionType = "bluetooth";
-  constructor();
-  startScan(): boolean;
-  stopScan(): boolean;
-  get canReset(): boolean;
-  reset(): void;
-  connectToDevice(bluetoothId: string, connectionType?: ClientConnectionType): Promise<void>;
-  disconnectFromDevice(bluetoothId: string): Promise<void>;
-  _createConnectionManager(bluetoothId: string): NobleConnectionManager;
-}
-interface HasConnectionManager {
-  connectionManager: NobleConnectionManager | undefined;
-}
-interface NoblePeripheral extends Noble.Peripheral, HasConnectionManager {
-  scanner: NobleScanner;
-  shouldConnect?: boolean;
-}
-interface NobleService extends Noble.Service, HasConnectionManager {
-  name: BluetoothServiceName;
-}
-interface NobleCharacteristic extends Noble.Characteristic, HasConnectionManager {
-  name: BluetoothCharacteristicName;
-}
-declare class NobleConnectionManager extends BluetoothConnectionManager {
-  #private;
-  get bluetoothId(): string;
-  get advertisedName(): string | undefined;
-  protected hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
-  createDfuTransport(type: DfuType): NobleDfuTransport;
-  get isConnected(): boolean;
-  constructor(noblePeripheral?: NoblePeripheral);
-  connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
-  disconnect(): Promise<boolean>;
-  writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
-  get canReconnect(): boolean;
-  reconnect(): Promise<boolean>;
-  get noblePeripheral(): NoblePeripheral | undefined;
-  set noblePeripheral(newNoblePeripheral: NoblePeripheral | undefined);
-  onNoblePeripheralConnect(noblePeripheral: NoblePeripheral): Promise<void>;
-  onNoblePeripheralDisconnect(noblePeripheral: NoblePeripheral): Promise<void>;
-  onNoblePeripheralRssiUpdate(noblePeripheral: NoblePeripheral, rssi: number): Promise<void>;
-  onNoblePeripheralServicesDiscover(noblePeripheral: NoblePeripheral, services: NobleService[]): Promise<void>;
-  onNobleServiceCharacteristicsDiscover(service: NobleService, characteristics: NobleCharacteristic[]): Promise<void>;
-  onNobleCharacteristicData(characteristic: NobleCharacteristic, data: Buffer, isNotification: boolean): void;
-  onNobleCharacteristicWrite(characteristic: NobleCharacteristic): void;
-  onNobleCharacteristicNotify(characteristic: NobleCharacteristic, isSubscribed: boolean): void;
-  remove(): void;
-}
-declare class UDPConnectionManager extends BaseConnectionManager {
-  #private;
-  get bluetoothId(): string;
-  defaultMtu: number;
-  constructor(ipAddress: string, bluetoothId?: string, receivePort?: number);
-  get isAvailable(): boolean;
-  static type: "udp";
-  readonly type: "udp";
-  get ipAddress(): string;
-  set ipAddress(newIpAddress: string);
-  get receivePort(): number | undefined;
-  set receivePort(newReceivePort: number | undefined);
-  get socket(): dgram.Socket | undefined;
-  set socket(newSocket: dgram.Socket | undefined);
-  sendSmpMessage(data: ArrayBuffer): Promise<void>;
-  sendTxData(data: ArrayBuffer): Promise<void>;
-  get mayHaveOtaChannel(): boolean;
-  sendOtaMessage(data: ArrayBuffer): Promise<void>;
-  connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
-  disconnect(): Promise<boolean>;
-  get canReconnect(): boolean;
-  reconnect(): Promise<boolean>;
-  clear(): void;
-  remove(): void;
-}
+declare const ServerTypes: readonly ["window", "webSocket", "udp", "broadcast"];
+type ServerType = (typeof ServerTypes)[number];
+/** a server's own events (BaseServer's, and ServerManager's "server…" events) */
+declare const ServerEventTypes: readonly ["clientConnected", "clientNotConnected"];
+type ServerEventType = (typeof ServerEventTypes)[number];
 type SendClientMessageCallback = (...messages: ClientDeviceMessage[]) => void;
 type SendClientConnectMessageCallback = (connectionType?: ClientConnectionType) => void;
 declare class ClientConnectionManager extends BaseConnectionManager {
@@ -3945,6 +3612,59 @@ declare class ClientConnectionManager extends BaseConnectionManager {
   sendOtaMessage(data: ArrayBuffer): Promise<void>;
   sendTxData(data: ArrayBuffer): Promise<void>;
   onClientMessage(dataView: DataView<ArrayBuffer>): void;
+}
+declare namespace bluetoothUUIDs_d_exports {
+  export { BluetoothCharacteristicName, BluetoothServiceName, allCharacteristicNames, allCharacteristicUUIDs, allServiceUUIDs, characteristicNames, characteristicUUIDs, dfuBluetoothUUIDs, getCharacteristicNameFromUUID, getCharacteristicProperties, getServiceNameFromUUID, ignoredServiceNames, manufacturerIds, optionalCharacteristicNames, optionalServiceUUIDs, serviceDataUUID, serviceUUIDs };
+}
+type BluetoothServiceName = "genericAccess" | "genericAttribute" | "deviceInformation" | "battery" | "main" | "smp" | "dfu" | "legacyDfu";
+type BluetoothCharacteristicName = DeviceInformationType | "batteryLevel" | "rx" | "tx" | "ota" | "smp" | "dfuButtonless" | "dfuControl" | "dfuPacket" | "legacyDfuControl" | "legacyDfuPacket" | "legacyDfuVersion";
+declare const dfuBluetoothUUIDs: {
+  dfu: {
+    service: string;
+    control: string;
+    packet: string;
+  };
+  legacyDfu: {
+    service: string;
+    control: string;
+    packet: string;
+  };
+};
+/** services that are recognized but skipped (their characteristics aren't discovered, read or subscribed to) */
+declare const ignoredServiceNames: BluetoothServiceName[];
+/** characteristics that are optional (a device doesn't need them to be considered connected) */
+declare const optionalCharacteristicNames: BluetoothCharacteristicName[];
+declare const serviceUUIDs: BluetoothServiceUUID[];
+/**
+ * the company ids the firmware advertises its manufacturer data with (Espressif and Nordic): its first byte is the
+ * device type. Web Bluetooth's requestDevice asks for them, or the browser hides them from the page
+ */
+declare const manufacturerIds: number[];
+/** used by Web Bluetooth's requestDevice (legacy dfu is blocklisted by Web Bluetooth, so it isn't requested) */
+declare const optionalServiceUUIDs: BluetoothServiceUUID[];
+declare const allServiceUUIDs: BluetoothServiceUUID[];
+declare function getServiceNameFromUUID(serviceUUID: BluetoothServiceUUID): BluetoothServiceName | undefined;
+declare const characteristicUUIDs: BluetoothCharacteristicUUID[];
+declare const allCharacteristicUUIDs: BluetoothCharacteristicUUID[];
+declare const characteristicNames: BluetoothCharacteristicName[];
+declare const allCharacteristicNames: BluetoothCharacteristicName[];
+declare function getCharacteristicNameFromUUID(characteristicUUID: BluetoothCharacteristicUUID): BluetoothCharacteristicName | undefined;
+declare function getCharacteristicProperties(characteristicName: BluetoothCharacteristicName): BluetoothCharacteristicProperties;
+declare const serviceDataUUID = "0000";
+declare abstract class BluetoothConnectionManager extends BaseConnectionManager {
+  get isAvailable(): boolean;
+  isInRange: boolean;
+  static type: "bluetooth";
+  readonly type: "bluetooth";
+  protected onCharacteristicValueChanged(characteristicName: BluetoothCharacteristicName, dataView: DataView<ArrayBuffer>): void;
+  protected abstract hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
+  get firmwareUpdateTypes(): ("smp" | "dfu" | "legacyDfu" | "ota")[];
+  protected writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
+  sendSmpMessage(data: ArrayBuffer): Promise<void>;
+  get mayHaveOtaChannel(): boolean;
+  sendOtaMessage(data: ArrayBuffer): Promise<void>;
+  sendDfuMessage(messageType: DfuMessageType, data: ArrayBuffer): Promise<void>;
+  sendTxData(data: ArrayBuffer): Promise<void>;
 }
 type WebBluetoothLike = {
   requestDevice(options: RequestDeviceOptions): Promise<BluetoothDevice>;
@@ -3993,14 +3713,14 @@ declare class WebBluetoothConnectionManager extends BluetoothConnectionManager {
   get isConnected(): boolean;
   get deviceMap(): Map<BluetoothDevice, WebBluetoothConnectionManager>;
   connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
-  disconnect(): Promise<boolean>;
-  writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
   /**
    * a device chosen before, not connected now. Whether it's in range is only known by trying (isInRange: the last
    * attempt's result), so it doesn't stop reconnecting: the device may come back in range
    */
   get canReconnect(): boolean;
   reconnect(): Promise<boolean>;
+  disconnect(): Promise<boolean>;
+  writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
   remove(): void;
 }
 declare class WebSocketConnectionManager extends BaseConnectionManager {
@@ -4011,6 +3731,7 @@ declare class WebSocketConnectionManager extends BaseConnectionManager {
   get isAvailable(): boolean;
   static type: "webSocket";
   readonly type: "webSocket";
+  get receivesDeviceInformationAfterConnecting(): boolean;
   get webSocket(): WebSocket | undefined;
   set webSocket(newWebSocket: WebSocket | undefined);
   get ipAddress(): string;
@@ -4026,50 +3747,88 @@ declare class WebSocketConnectionManager extends BaseConnectionManager {
   sendOtaMessage(data: ArrayBuffer): Promise<void>;
   remove(): void;
 }
-export declare const ConnectionManagers: readonly [typeof BluetoothConnectionManager, typeof WebBluetoothConnectionManager, typeof WebSocketConnectionManager, typeof ClientConnectionManager, typeof NobleConnectionManager, typeof UDPConnectionManager];
-type ConnectionManager = InstanceType<NonNullable<(typeof ConnectionManagers)[number]>>;
-declare class RangeHelper2 {
-  #private;
-  get updatedAtLeastOnce(): boolean;
-  reset(): void;
-  update(vector2: Vector2): void;
-  getNormalization(vector2: Vector2, weightByRange?: boolean, clampValue?: boolean): Vector2;
-  updateAndGetNormalization(vector2: Vector2, weightByRange?: boolean): Vector2;
-}
 type CenterOfPressure = Vector2;
+/**
+ * What a device with pressure sensors sends, each a sensor type with its own rate. The device calibrates them (each
+ * sensor's baseline, learned while it's awake - see device.pressureCalibration), so every app and client gets the same
+ * values:
+ * - "pressure": each sensor's load, its reading above its baseline x its gain, in the event's `unit` (0 to 1 when
+ *   "relative", the default; newtons for a device with calibrated load cells - see PressureLoadUnits)
+ * - "pressureRaw": the readings (0 to 1 of the ADC's range)
+ * - "pressureTotal": "relative": the loads averaged, weighted by each sensor's area (0 to 1); "newton": the total force
+ * - "pressureCenter": where the loads are (0 to 1 of the layout's area), only while down - needs positions
+ * - "pressureContactArea": how many sensors have a load
+ * - "pressureContact": down or up, when it changes (and once when it's turned on)
+ */
+export declare const PressureSensorTypes: readonly ["pressure", "pressureRaw", "pressureTotal", "pressureCenter", "pressureContactArea", "pressureContact"];
+type PressureSensorType = (typeof PressureSensorTypes)[number];
+/**
+ * the units of the pressure loads ("pressure" and "pressureTotal"), which depend on the hardware - the device says
+ * which (the first is the default, for a device that doesn't):
+ * - "relative": 0 to 1 of the sensor's full scale (eg an FSR insole's, after its calibration)
+ * - "newton": force (eg a calibrated load cell's)
+ *
+ * New units are added at the end (the device sends their index)
+ */
+export declare const PressureLoadUnits: readonly ["relative", "newton"];
+type PressureLoadUnit = (typeof PressureLoadUnits)[number];
 type PressureSensorPosition = Vector2;
 interface PressureSensorValue {
-  /** undefined if the device doesn't say where its sensors are */
+  /** the sensor's reading above its baseline, x its gain, in the event's `unit` (0 to 1 when "relative") */
+  load: number;
+  /** the load relative to its recent peak (0 to 1; see autoRange) */
+  autoRangedLoad: number;
+  /** where the sensor is: a fraction of the layout's width and height (undefined if the device doesn't say) */
+  normalizedPosition?: PressureSensorPosition;
+  /** where the sensor is, in mm (undefined if the device doesn't say, or doesn't send the layout's size) */
   position?: PressureSensorPosition;
-  rawValue: number;
-  /** rawValue, scaled by the device's pressure scalar and divided by the number of sensors */
-  scaledValue: number;
-  /** scaledValue above the sensor's baseline (what it reads with no weight on it - see PressureData.isCalibrated) */
-  truncatedScaledValue: number;
-  /** truncatedScaledValue relative to its recent peak (0 to 1) */
-  normalizedValue: number;
-  /** the sensor's share of scaledSum (0 if there's no center) */
-  weightedValue: number;
+}
+/** where the load is (the center of pressure) */
+interface PressureCenter {
+  /** a fraction of the layout's width and height (0 to 1), from its bottom left, y up */
+  normalizedPosition: CenterOfPressure;
+  /** in mm from the layout's bottom left, y up (undefined if the device doesn't send the layout's size) */
+  position?: CenterOfPressure;
+  /** relative to the range the center has been in so far (0 to 1; see autoRange) */
+  autoRangedPosition: CenterOfPressure;
 }
 interface PressureData {
   sensors: PressureSensorValue[];
-  /** the sum of the sensors' truncatedScaledValues */
-  scaledSum: number;
-  /** scaledSum relative to its recent peak (0 to 1) */
-  normalizedSum: number;
-  /**
-   * whether the sensors' baselines have been found (they're learned while the foot is unloaded, e.g. between steps -
-   * until then they're 0, so a tight shoe's pressure counts as load)
-   */
-  isCalibrated: boolean;
-  /** where the pressure is, from the sensors' positions (if the device has them, and there's enough pressure) */
-  center?: CenterOfPressure;
-  /** center, normalized by the range it's been in (see autoRange) */
-  normalizedCenter?: CenterOfPressure;
+}
+/** how many of the sensors have a load */
+interface PressureContactArea {
+  count: number;
+  /** count / the number of sensors (0 to 1) */
+  fraction: number;
 }
 interface PressureDataEventMessages {
   pressure: {
     pressure: PressureData;
+    /** the loads' unit (undefined: a unit added after this SDK version) */
+    unit?: PressureLoadUnit;
+  };
+  /** each sensor's reading, 0 to 1 of the ADC's range */
+  pressureRaw: {
+    pressureRaw: number[];
+  };
+  /** pressureTotal: in the event's `unit` (0 to 1 when "relative"); autoRangedTotal: relative to its recent peak (see autoRange) */
+  pressureTotal: {
+    pressureTotal: number;
+    autoRangedTotal: number;
+    /** the total's unit (undefined: a unit added after this SDK version) */
+    unit?: PressureLoadUnit;
+  };
+  /** where the load is (only sent while down) */
+  pressureCenter: {
+    pressureCenter: PressureCenter;
+  };
+  pressureContactArea: {
+    pressureContactArea: PressureContactArea;
+  };
+  pressureContact: {
+    pressureContact: {
+      isDown: boolean;
+    };
   };
 }
 interface PressureSensorEventMessages {
@@ -4078,6 +3837,8 @@ interface PressureSensorEventMessages {
   pressureAutoRange: {
     pressureAutoRange: boolean;
   };
+  pressureDown: {};
+  pressureUp: {};
 }
 export declare const DefaultNumberOfPressureSensors = 8;
 interface Activity {
@@ -4088,8 +3849,16 @@ interface Activity {
   vehicle: boolean;
   tilting: boolean;
 }
-declare const DeviceOrientations: readonly ["portraitUpright", "landscapeLeft", "portraitUpsideDown", "landscapeRight", "faceUp", "faceDown", "unknown"];
-type DeviceOrientation = (typeof DeviceOrientations)[number];
+/** what the device's posture is, roughly (like a phone's): which way its screen or face points */
+export declare const Postures: readonly ["portraitUpright", "landscapeLeft", "portraitUpsideDown", "landscapeRight", "faceUp", "faceDown", "unknown"];
+type Posture = (typeof Postures)[number];
+/** an orientation, as a quaternion and as Euler angles */
+interface Orientation {
+  /** a unit quaternion (each part -1 to 1), like three.js's: apply it to an object to turn it like the device */
+  quaternion: Quaternion;
+  /** the same, as degrees: heading (about the vertical), then pitch, then roll (three.js's "YXZ" order) */
+  euler: Euler;
+}
 interface MotionSensorDataEventMessages {
   acceleration: {
     acceleration: Vector3;
@@ -4106,16 +3875,13 @@ interface MotionSensorDataEventMessages {
   magnetometer: {
     magnetometer: Vector3;
   };
-  gameRotation: {
-    gameRotation: Quaternion;
-    gameRotationEuler: Euler;
-  };
-  rotation: {
-    rotation: Quaternion;
-    rotationEuler: Euler;
-  };
+  /** in the world frame: heading relative to where it started (no magnetometer) */
   orientation: {
-    orientation: Euler;
+    orientation: Orientation;
+  };
+  /** in the earth frame: heading relative to north (with the magnetometer) */
+  earthOrientation: {
+    earthOrientation: Orientation;
   };
   stepDetector: {
     stepDetector: Object;
@@ -4126,47 +3892,47 @@ interface MotionSensorDataEventMessages {
   activity: {
     activity: Activity;
   };
-  deviceOrientation: {
-    deviceOrientation: DeviceOrientation;
+  posture: {
+    posture: Posture;
   };
   tapDetector: {
     tapDetector: Object;
   };
-  gameRotatedLinearAcceleration: {
-    gameRotatedLinearAcceleration: Vector3;
+  worldLinearAcceleration: {
+    /** g (1 g = 9.80665 m/s²) */
+    worldLinearAcceleration: Vector3;
   };
-  rotatedLinearAcceleration: {
-    rotatedLinearAcceleration: Vector3;
+  worldGyroscope: {
+    /** degrees per second */
+    worldGyroscope: Vector3;
   };
-  gameRotatedGyroscope: {
-    gameRotatedGyroscope: Vector3;
+  worldMagnetometer: {
+    /** microtesla (µT) */
+    worldMagnetometer: Vector3;
   };
-  rotatedGyroscope: {
-    rotatedGyroscope: Vector3;
+  earthLinearAcceleration: {
+    /** g (1 g = 9.80665 m/s²) */
+    earthLinearAcceleration: Vector3;
   };
-  gameRotatedMagnetometer: {
-    gameRotatedMagnetometer: Vector3;
+  earthGyroscope: {
+    /** degrees per second */
+    earthGyroscope: Vector3;
   };
-  rotatedMagnetometer: {
-    rotatedMagnetometer: Vector3;
+  earthMagnetometer: {
+    /** microtesla (µT) */
+    earthMagnetometer: Vector3;
   };
-  tiltCompensatedGameRotatedGyroscope: {
-    tiltCompensatedGameRotatedGyroscope: Vector3;
+  levelLinearAcceleration: {
+    /** g (1 g = 9.80665 m/s²) */
+    levelLinearAcceleration: Vector3;
   };
-  tiltCompensatedRotatedGyroscope: {
-    tiltCompensatedRotatedGyroscope: Vector3;
+  levelGyroscope: {
+    /** degrees per second */
+    levelGyroscope: Vector3;
   };
-  tiltCompensatedGameRotatedLinearAcceleration: {
-    tiltCompensatedGameRotatedLinearAcceleration: Vector3;
-  };
-  tiltCompensatedRotatedLinearAcceleration: {
-    tiltCompensatedRotatedLinearAcceleration: Vector3;
-  };
-  tiltCompensatedGameRotatedMagnetometer: {
-    tiltCompensatedGameRotatedMagnetometer: Vector3;
-  };
-  tiltCompensatedRotatedMagnetometer: {
-    tiltCompensatedRotatedMagnetometer: Vector3;
+  levelMagnetometer: {
+    /** microtesla (µT) */
+    levelMagnetometer: Vector3;
   };
 }
 interface PpgSensorDataEventMessages {
@@ -4227,7 +3993,10 @@ interface PpgSensorDataEventMessages {
 }
 interface BarometerSensorDataEventMessages {
   barometer: {
-    barometer: number;
+    barometer: {
+      /** pascals (Pa) */
+      pressure: number;
+    };
   };
 }
 interface Button {
@@ -4280,28 +4049,31 @@ interface TouchSensorEventMessages {
     duration: number;
   };
 }
-interface Switch {
+interface Toggle {
   index: number;
+  /** the raw reading (0 = off) */
   value: number;
-  isDown: boolean;
+  isOn: boolean;
 }
-interface SwitchSensorDataEventMessages {
-  switches: {
-    switches: Switch[];
+interface ToggleSensorDataEventMessages {
+  toggles: {
+    toggles: Toggle[];
   };
 }
-interface SwitchSensorEventMessages {
-  numberOfSwitches: {
-    numberOfSwitches: number;
+interface ToggleSensorEventMessages {
+  numberOfToggles: {
+    numberOfToggles: number;
   };
-  switch: {
-    switch: Switch;
+  /** every reading, on or off */
+  toggle: {
+    toggle: Toggle;
   };
-  switchDown: {
-    switch: Switch;
+  toggleOn: {
+    toggle: Toggle;
   };
-  switchUp: {
-    switch: Switch;
+  /** duration: how long it was on (ms), 0 if it wasn't seen turning on */
+  toggleOff: {
+    toggle: Toggle;
     duration: number;
   };
 }
@@ -4313,74 +4085,649 @@ interface LightSensorDataEventMessages {
 }
 interface TemperatureSensorDataEventMessages {
   temperature: {
-    /** celsius */
+    /** °C (celsius) */
     temperature: number;
   };
 }
-export declare const SensorTypes: readonly ["pressure", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "gameRotation", "rotation", "orientation", "activity", "stepCounter", "stepDetector", "deviceOrientation", "tapDetector", "barometer", "camera", "microphone", "buttons", "touches", "light", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "temperature", "switches", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgIsWearing", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion", "gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration", "tiltCompensatedGameRotatedMagnetometer", "tiltCompensatedRotatedMagnetometer"];
+export declare const SensorTypes: readonly ["pressure", "pressureRaw", "pressureTotal", "pressureCenter", "pressureContactArea", "pressureContact", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "orientation", "earthOrientation", "worldLinearAcceleration", "worldGyroscope", "worldMagnetometer", "earthLinearAcceleration", "earthGyroscope", "earthMagnetometer", "levelLinearAcceleration", "levelGyroscope", "levelMagnetometer", "activity", "stepCounter", "stepDetector", "posture", "tapDetector", "barometer", "temperature", "light", "camera", "microphone", "buttons", "touches", "toggles", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgIsWearing", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion"];
 type SensorType = (typeof SensorTypes)[number];
-export declare const ContinuousSensorTypes: readonly ["pressure", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "gameRotation", "rotation", "orientation", "barometer", "light", "temperature", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion", "gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration", "tiltCompensatedGameRotatedMagnetometer", "tiltCompensatedRotatedMagnetometer"];
+export declare const ContinuousSensorTypes: readonly ["pressure", "pressureRaw", "pressureTotal", "pressureCenter", "pressureContactArea", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "orientation", "earthOrientation", "worldLinearAcceleration", "worldGyroscope", "worldMagnetometer", "earthLinearAcceleration", "earthGyroscope", "earthMagnetometer", "levelLinearAcceleration", "levelGyroscope", "levelMagnetometer", "barometer", "light", "temperature", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion"];
 type ContinuousSensorType = (typeof ContinuousSensorTypes)[number];
 interface BaseSensorDataEventMessage {
   timestamp: number;
-  isLast: boolean;
 }
-type BaseSensorDataEventMessages = BarometerSensorDataEventMessages & MotionSensorDataEventMessages & PressureDataEventMessages & ButtonSensorDataEventMessages & TouchSensorDataEventMessages & LightSensorDataEventMessages & TrackpadSensorDataEventMessages & TemperatureSensorDataEventMessages & SwitchSensorDataEventMessages & PpgSensorDataEventMessages;
+type BaseSensorDataEventMessages = BarometerSensorDataEventMessages & MotionSensorDataEventMessages & PressureDataEventMessages & ButtonSensorDataEventMessages & TouchSensorDataEventMessages & LightSensorDataEventMessages & TrackpadSensorDataEventMessages & TemperatureSensorDataEventMessages & ToggleSensorDataEventMessages & PpgSensorDataEventMessages;
 type _SensorDataEventMessages = ExtendInterfaceValues<AddKeysAsPropertyToInterface<BaseSensorDataEventMessages, "sensorType">, BaseSensorDataEventMessage>;
-type SensorDataEventMessage = ValueOf<_SensorDataEventMessages>;
+/**
+ * one update of the device's sensor data (everything it sent with the same timestamp): each sensor type's values, under
+ * the same names as its own event's (eg `orientation`, `pressureTotal` and `normalizedTotal`), for the types it has
+ */
+type SensorDataUpdate = {
+  timestamp: number;
+  /** the sensor types in this update */
+  sensorTypes: SensorType[];
+  /**
+   * false if the device split the update into several messages and the rest of it never came (eg a UDP packet that
+   * was lost): it has what did
+   */
+  isComplete: boolean;
+} & Partial<Omit<UnionToIntersection<ValueOf<BaseSensorDataEventMessages>>, "sensorType" | "timestamp">>;
 interface AnySensorDataEventMessages {
-  sensorData: SensorDataEventMessage;
-  isLast: boolean;
+  sensorData: SensorDataUpdate;
 }
-type SensorDataEventMessages = (_SensorDataEventMessages & AnySensorDataEventMessages) & PressureSensorEventMessages & ButtonSensorEventMessages & TouchSensorEventMessages & TrackpadSensorEventMessages & TemperatureSensorDataEventMessages & SwitchSensorEventMessages & PpgSensorDataEventMessages;
-interface SensorMetaDataEventMessages {}
+type SensorDataEventMessages = (_SensorDataEventMessages & AnySensorDataEventMessages) & PressureSensorEventMessages & ButtonSensorEventMessages & TouchSensorEventMessages & TrackpadSensorEventMessages & TemperatureSensorDataEventMessages & ToggleSensorEventMessages & PpgSensorDataEventMessages;
+/**
+ * how far something can be trusted, like Android's sensor accuracy (and the IMUs' own reports): "unreliable" (starting
+ * up, or disturbed: don't use it), "low" (usable, may drift), "medium" (mostly settled), "high" (calibrated)
+ */
+export declare const MotionAccuracyLevels: readonly ["unreliable", "low", "medium", "high"];
+type MotionAccuracyLevel = (typeof MotionAccuracyLevels)[number];
+/**
+ * the parts of an IMU whose accuracy is reported: "gyroscope" (its bias), "accelerometer" and "magnetometer" (their
+ * calibration), "orientation" (the fused orientation, without north) and "heading" (relative to north)
+ */
+export declare const MotionAccuracyParts: readonly ["gyroscope", "accelerometer", "magnetometer", "orientation", "heading"];
+type MotionAccuracyPart = (typeof MotionAccuracyParts)[number];
+/**
+ * how far each part of the IMU can be trusted, for the parts it reports that a sensor type being sent is built from
+ * (a part it doesn't report is missing), and how far the heading may be off, in degrees, when it knows
+ */
+type MotionAccuracy = Partial<Record<MotionAccuracyPart, MotionAccuracyLevel>> & {
+  headingError?: number;
+};
+/** the parts each motion sensor type is built from (see Device.getSensorAccuracy) */
+export declare const MotionSensorAccuracyParts: Partial<Record<SensorType, readonly MotionAccuracyPart[]>>;
+/**
+ * The units each sensor type whose unit depends on the hardware can be in (the first is its default, for a device that
+ * doesn't say). Every other sensor type has one fixed unit, converted by the firmware if needed (eg temperature, in
+ * celsius): see its event's types
+ */
+export declare const SensorTypeUnits: {
+  readonly pressure: readonly ["relative", "newton"];
+  readonly pressureTotal: readonly ["relative", "newton"];
+};
+type SensorTypeWithUnits = keyof typeof SensorTypeUnits;
+/** the units a sensor type can be in (never for one with a fixed unit) */
+type SensorTypeUnit<T extends SensorType> = T extends SensorTypeWithUnits ? (typeof SensorTypeUnits)[T][number] : never;
+/** a sensor type's range, in its units (eg g for acceleration, degrees per second for the gyroscope) */
+interface SensorRange {
+  min: number;
+  max: number;
+}
+interface SensorMetaDataEventMessages {
+  motionAccuracy: {
+    motionAccuracy: MotionAccuracy;
+  };
+}
 type SensorConfiguration = { [sensorType in SensorType]?: number; };
 export declare const MaxSensorRate: number;
 export declare const SensorRateStep = 5;
 interface SensorConfigurationEventMessages {
-  getSensorConfiguration: {
+  sensorConfiguration: {
     sensorConfiguration: SensorConfiguration;
   };
+  availableSensorTypes: {
+    availableSensorTypes: SensorType[];
+  };
 }
-export declare const VibrationWaveformEffects: readonly ["none", "strongClick100", "strongClick60", "strongClick30", "sharpClick100", "sharpClick60", "sharpClick30", "softBump100", "softBump60", "softBump30", "doubleClick100", "doubleClick60", "tripleClick100", "softFuzz60", "strongBuzz100", "alert750ms", "alert1000ms", "strongClick1_100", "strongClick2_80", "strongClick3_60", "strongClick4_30", "mediumClick100", "mediumClick80", "mediumClick60", "sharpTick100", "sharpTick80", "sharpTick60", "shortDoubleClickStrong100", "shortDoubleClickStrong80", "shortDoubleClickStrong60", "shortDoubleClickStrong30", "shortDoubleClickMedium100", "shortDoubleClickMedium80", "shortDoubleClickMedium60", "shortDoubleSharpTick100", "shortDoubleSharpTick80", "shortDoubleSharpTick60", "longDoubleSharpClickStrong100", "longDoubleSharpClickStrong80", "longDoubleSharpClickStrong60", "longDoubleSharpClickStrong30", "longDoubleSharpClickMedium100", "longDoubleSharpClickMedium80", "longDoubleSharpClickMedium60", "longDoubleSharpTick100", "longDoubleSharpTick80", "longDoubleSharpTick60", "buzz100", "buzz80", "buzz60", "buzz40", "buzz20", "pulsingStrong100", "pulsingStrong60", "pulsingMedium100", "pulsingMedium60", "pulsingSharp100", "pulsingSharp60", "transitionClick100", "transitionClick80", "transitionClick60", "transitionClick40", "transitionClick20", "transitionClick10", "transitionHum100", "transitionHum80", "transitionHum60", "transitionHum40", "transitionHum20", "transitionHum10", "transitionRampDownLongSmooth2_100", "transitionRampDownLongSmooth1_100", "transitionRampDownMediumSmooth1_100", "transitionRampDownMediumSmooth2_100", "transitionRampDownShortSmooth1_100", "transitionRampDownShortSmooth2_100", "transitionRampDownLongSharp1_100", "transitionRampDownLongSharp2_100", "transitionRampDownMediumSharp1_100", "transitionRampDownMediumSharp2_100", "transitionRampDownShortSharp1_100", "transitionRampDownShortSharp2_100", "transitionRampUpLongSmooth1_100", "transitionRampUpLongSmooth2_100", "transitionRampUpMediumSmooth1_100", "transitionRampUpMediumSmooth2_100", "transitionRampUpShortSmooth1_100", "transitionRampUpShortSmooth2_100", "transitionRampUpLongSharp1_100", "transitionRampUpLongSharp2_100", "transitionRampUpMediumSharp1_100", "transitionRampUpMediumSharp2_100", "transitionRampUpShortSharp1_100", "transitionRampUpShortSharp2_100", "transitionRampDownLongSmooth1_50", "transitionRampDownLongSmooth2_50", "transitionRampDownMediumSmooth1_50", "transitionRampDownMediumSmooth2_50", "transitionRampDownShortSmooth1_50", "transitionRampDownShortSmooth2_50", "transitionRampDownLongSharp1_50", "transitionRampDownLongSharp2_50", "transitionRampDownMediumSharp1_50", "transitionRampDownMediumSharp2_50", "transitionRampDownShortSharp1_50", "transitionRampDownShortSharp2_50", "transitionRampUpLongSmooth1_50", "transitionRampUpLongSmooth2_50", "transitionRampUpMediumSmooth1_50", "transitionRampUpMediumSmooth2_50", "transitionRampUpShortSmooth1_50", "transitionRampUpShortSmooth2_50", "transitionRampUpLongSharp1_50", "transitionRampUpLongSharp2_50", "transitionRampUpMediumSharp1_50", "transitionRampUpMediumSharp2_50", "transitionRampUpShortSharp1_50", "transitionRampUpShortSharp2_50", "longBuzz100", "smoothHum50", "smoothHum40", "smoothHum30", "smoothHum20", "smoothHum10"];
-type VibrationWaveformEffect = (typeof VibrationWaveformEffects)[number];
+/**
+ * The built-in vibration effects (the DRV2605 motor driver's effect library, in its order; the number is the effect's
+ * strength in %). A device with a DRV2605 plays them itself; one with a plain motor plays close approximations
+ */
+export declare const VibrationEffects: readonly ["strongClick100", "strongClick60", "strongClick30", "sharpClick100", "sharpClick60", "sharpClick30", "softBump100", "softBump60", "softBump30", "doubleClick100", "doubleClick60", "tripleClick100", "softFuzz60", "strongBuzz100", "alert750ms", "alert1000ms", "strongClick1_100", "strongClick2_80", "strongClick3_60", "strongClick4_30", "mediumClick100", "mediumClick80", "mediumClick60", "sharpTick100", "sharpTick80", "sharpTick60", "shortDoubleClickStrong100", "shortDoubleClickStrong80", "shortDoubleClickStrong60", "shortDoubleClickStrong30", "shortDoubleClickMedium100", "shortDoubleClickMedium80", "shortDoubleClickMedium60", "shortDoubleSharpTick100", "shortDoubleSharpTick80", "shortDoubleSharpTick60", "longDoubleSharpClickStrong100", "longDoubleSharpClickStrong80", "longDoubleSharpClickStrong60", "longDoubleSharpClickStrong30", "longDoubleSharpClickMedium100", "longDoubleSharpClickMedium80", "longDoubleSharpClickMedium60", "longDoubleSharpTick100", "longDoubleSharpTick80", "longDoubleSharpTick60", "buzz100", "buzz80", "buzz60", "buzz40", "buzz20", "pulsingStrong100", "pulsingStrong60", "pulsingMedium100", "pulsingMedium60", "pulsingSharp100", "pulsingSharp60", "transitionClick100", "transitionClick80", "transitionClick60", "transitionClick40", "transitionClick20", "transitionClick10", "transitionHum100", "transitionHum80", "transitionHum60", "transitionHum40", "transitionHum20", "transitionHum10", "transitionRampDownLongSmooth2_100", "transitionRampDownLongSmooth1_100", "transitionRampDownMediumSmooth1_100", "transitionRampDownMediumSmooth2_100", "transitionRampDownShortSmooth1_100", "transitionRampDownShortSmooth2_100", "transitionRampDownLongSharp1_100", "transitionRampDownLongSharp2_100", "transitionRampDownMediumSharp1_100", "transitionRampDownMediumSharp2_100", "transitionRampDownShortSharp1_100", "transitionRampDownShortSharp2_100", "transitionRampUpLongSmooth1_100", "transitionRampUpLongSmooth2_100", "transitionRampUpMediumSmooth1_100", "transitionRampUpMediumSmooth2_100", "transitionRampUpShortSmooth1_100", "transitionRampUpShortSmooth2_100", "transitionRampUpLongSharp1_100", "transitionRampUpLongSharp2_100", "transitionRampUpMediumSharp1_100", "transitionRampUpMediumSharp2_100", "transitionRampUpShortSharp1_100", "transitionRampUpShortSharp2_100", "transitionRampDownLongSmooth1_50", "transitionRampDownLongSmooth2_50", "transitionRampDownMediumSmooth1_50", "transitionRampDownMediumSmooth2_50", "transitionRampDownShortSmooth1_50", "transitionRampDownShortSmooth2_50", "transitionRampDownLongSharp1_50", "transitionRampDownLongSharp2_50", "transitionRampDownMediumSharp1_50", "transitionRampDownMediumSharp2_50", "transitionRampDownShortSharp1_50", "transitionRampDownShortSharp2_50", "transitionRampUpLongSmooth1_50", "transitionRampUpLongSmooth2_50", "transitionRampUpMediumSmooth1_50", "transitionRampUpMediumSmooth2_50", "transitionRampUpShortSmooth1_50", "transitionRampUpShortSmooth2_50", "transitionRampUpLongSharp1_50", "transitionRampUpLongSharp2_50", "transitionRampUpMediumSharp1_50", "transitionRampUpMediumSharp2_50", "transitionRampUpShortSharp1_50", "transitionRampUpShortSharp2_50", "longBuzz100", "smoothHum50", "smoothHum40", "smoothHum30", "smoothHum20", "smoothHum10"];
+type VibrationEffect = (typeof VibrationEffects)[number];
 export declare const VibrationLocations: readonly ["front", "rear", "left", "right"];
 type VibrationLocation = (typeof VibrationLocations)[number];
-export declare const VibrationTypes: readonly ["waveformEffect", "waveform"];
-type VibrationType = (typeof VibrationTypes)[number];
-interface VibrationWaveformEffectSegment {
-  effect?: VibrationWaveformEffect;
-  delay?: number;
-  loopCount?: number;
-}
-interface VibrationWaveformSegment {
+/** the most steps in one vibration (a pattern's steps, or effects and pauses) */
+export declare const MaxVibrationSteps = 32;
+/** the longest step or pause, in ms */
+export declare const MaxVibrationDuration = 65535;
+/** the most times a vibration, or an effect in it, can play */
+export declare const MaxVibrationTimes = 255;
+/** A pattern step: an intensity (0 to 1, default 1) for a while, or a pause */
+type VibrationPatternStep = {
   /** in ms */
   duration: number;
-  /** [0, 1] */
-  amplitude: number;
+  /** from 0 (off) to 1 (full strength), default 1 */
+  intensity?: number;
+  /**
+   * true: ramps from the level it's at to "intensity" over "duration" (from 0 at the start and after a pause; when
+   * the pattern repeats, from where it ended). false (default): jumps to "intensity" and holds it
+   */
+  ramp?: boolean;
+} | {
+  /** off, for this many ms */
+  pause: number;
+};
+/**
+ * What device.vibrate() plays:
+ * - a number: full strength for that many ms, eg 200
+ * - numbers: on and off, in turn, like the browser's navigator.vibrate(), eg [200, 100, 200]
+ * - steps, eg [{ intensity: 0.5, duration: 300 }, { pause: 100 }, { duration: 100 }], or with ramps (fades):
+ *   [{ intensity: 1, duration: 500, ramp: true }, { intensity: 0, duration: 500, ramp: true }]
+ */
+type VibrationPattern = number | readonly number[] | readonly VibrationPatternStep[];
+/** An effect step: an effect (once, or "times" in a row), or a pause */
+type VibrationEffectStep = VibrationEffect | {
+  effect: VibrationEffect;
+  /** plays in a row (default 1) */
+  times?: number;
+} | {
+  /** off, for this many ms */
+  pause: number;
+};
+interface VibrationOptions {
+  /** where to vibrate (default: all of the device's vibrationLocations) */
+  locations?: readonly VibrationLocation[];
+  /** how many times to play it all (default 1) */
+  times?: number;
+  /** false: send it with the next messages (default true) */
+  sendImmediately?: boolean;
 }
-export declare const MaxNumberOfVibrationWaveformEffectSegments = 8;
-export declare const MaxVibrationWaveformSegmentDuration = 2550;
-export declare const MaxVibrationWaveformEffectSegmentDelay = 1270;
-export declare const MaxVibrationWaveformEffectSegmentLoopCount = 3;
-export declare const MaxNumberOfVibrationWaveformSegments = 20;
-export declare const MaxVibrationWaveformEffectSequenceLoopCount = 6;
-interface BaseVibrationConfiguration {
-  type: VibrationType;
-  locations?: VibrationLocation[];
+interface StopVibrationOptions {
+  /** where to stop (default: everywhere) */
+  locations?: readonly VibrationLocation[];
+  /** false: send it with the next messages (default true) */
+  sendImmediately?: boolean;
 }
-interface VibrationWaveformEffectConfiguration extends BaseVibrationConfiguration {
-  type: "waveformEffect";
-  segments: VibrationWaveformEffectSegment[];
-  loopCount?: number;
+/** A vibration as the device gets it (what server guards see): every step written out */
+type Vibration = {
+  type: "pattern";
+  locations: VibrationLocation[];
+  times: number;
+  steps: {
+    intensity: number;
+    duration: number;
+    ramp: boolean;
+  }[];
+} | {
+  type: "effects";
+  locations: VibrationLocation[];
+  times: number;
+  steps: ({
+    effect: VibrationEffect;
+    times: number;
+  } | {
+    pause: number;
+  })[];
+};
+type VibrationType = Vibration["type"];
+export declare const LedTypes: readonly ["digitalSingle", "analogSingle", "digitalRGB", "analogRGB"];
+type LedType = (typeof LedTypes)[number];
+export declare const LedValueTypes: readonly ["color", "brightness"];
+type LedValueType = (typeof LedValueTypes)[number];
+type LedValue = DisplayColorRGB | number;
+type Led = {
+  index: number;
+  type: LedType;
+  color: DisplayColorRGB;
+  maxColor: DisplayColorRGB;
+  isSingle: boolean;
+  isRGB: boolean;
+  isAnalog: boolean;
+  isDigital: boolean;
+};
+interface LedEventMessages {
+  leds: {
+    leds: Led[];
+  };
+  led: {
+    ledIndex: number;
+    led: Led;
+  };
 }
-interface VibrationWaveformConfiguration extends BaseVibrationConfiguration {
-  type: "waveform";
-  segments: VibrationWaveformSegment[];
+interface LedColorConfiguration {
+  index: number;
+  color: DisplayColorRGBOrString;
 }
-type VibrationConfiguration = VibrationWaveformEffectConfiguration | VibrationWaveformConfiguration;
-/** the channel versions this SDK can use (the device reports its own in "info") */
-export declare const OtaChannelVersion = 1;
+interface LedBrightnessConfiguration {
+  index: number;
+  brightness: number;
+}
+type LedConfiguration = LedColorConfiguration | LedBrightnessConfiguration;
+/**
+ * A sensor type's value, as a virtual device gives it - the same units as the device's events:
+ * - "pressure", "pressureRaw": each sensor's value, 0 to 1
+ * - "pressureTotal": 0 to 1; "pressureCenter": { x, y } (0 to 1, like pressureSensorPositions);
+ *   "pressureContactArea": how many sensors are touching; "pressureContact": whether it's down
+ * - motion vectors ("acceleration", "gyroscope"...): { x, y, z } in g, degrees per second, or microtesla
+ * - "orientation", "earthOrientation": a quaternion { x, y, z, w }, or Euler angles { heading, pitch, roll } in degrees
+ * - "stepCounter": the steps so far; "stepDetector", "tapDetector": true (a step or tap now)
+ * - "activity": { still: true, walking: false... } (the ones left out are false); "posture": e.g. "sitting"
+ * - "barometer": pascals; "temperature": °C; "light": lux
+ * - "buttons", "touches", "toggles": each one's value (true/false, or 0 to 255) by index - a sparse array, eg
+ *   [, true], reports only those given
+ * - any sensor type: an ArrayBuffer (or typed array / DataView) is sent as is, in the device's format
+ */
+type VirtualSensorValue = number | boolean | readonly number[] | readonly (boolean | number | null | undefined)[] | Vector2 | Vector3 | Quaternion | Euler | Partial<Activity> | Posture | {
+  pressure: number;
+} | ArrayBuffer | ArrayBufferView;
+type VirtualSensorValues = { [sensorType in SensorType]?: VirtualSensorValue; };
+export declare const MicrophoneCommands: readonly ["start", "stop", "vad", "inferencing", "resetConfiguration"];
+type MicrophoneCommand = (typeof MicrophoneCommands)[number];
+declare const MicrophoneStatuses: readonly ["idle", "streaming", "vad", "inferencing", "disabled"];
+type MicrophoneStatus = (typeof MicrophoneStatuses)[number];
+export declare const MicrophoneConfigurationTypes: readonly ["sampleRate", "compression", "gain", "vadSensitivity", "vadHangover"];
+type MicrophoneConfigurationType = (typeof MicrophoneConfigurationTypes)[number];
+/** how the device encodes its samples: 16-bit, 8-bit mu-law, or 4-bit IMA ADPCM */
+export declare const MicrophoneCompressions: readonly ["none", "mulaw", "adpcm"];
+type MicrophoneCompression = (typeof MicrophoneCompressions)[number];
+/**
+ * how readily voice detection (the "vad" command) calls a sound voice: "high" catches quieter speech and also more
+ * noise, "veryLow" ignores more noise and can miss quiet speech
+ */
+export declare const MicrophoneVadSensitivities: readonly ["high", "medium", "low", "veryLow"];
+type MicrophoneVadSensitivity = (typeof MicrophoneVadSensitivities)[number];
+export declare const MicrophoneInformationTypes: readonly ["sampleRates", "compressions", "vad", "gainRange", "resetConfiguration", "vadSensitivities", "vadHangoverRange"];
+type MicrophoneInformationType = (typeof MicrophoneInformationTypes)[number];
+type MicrophoneConfiguration = {
+  /** Hz (one of microphoneInformation.sampleRates) */
+  sampleRate?: number;
+  /** one of microphoneInformation.compressions */
+  compression?: MicrophoneCompression;
+  /** the device's gain in dB, in 0.5dB steps (within microphoneInformation.gainRange) */
+  gain?: number;
+  /** how readily voice detection calls a sound voice (one of microphoneInformation.vadSensitivities). Applies right away */
+  vadSensitivity?: MicrophoneVadSensitivity;
+  /**
+   * ms voice detection waits after speech stops before it ends (within microphoneInformation.vadHangoverRange): longer
+   * keeps short pauses in one clip. Applies right away
+   */
+  vadHangover?: number;
+};
+/** what the device's microphone can do (anything it doesn't say is left out) */
+type MicrophoneInformation = {
+  /** Hz, low to high. A sampleRate it doesn't have is set to the closest one (between two as close, the higher one) */
+  sampleRates?: number[];
+  compressions?: MicrophoneCompression[];
+  /** whether it can detect voice (the "vad" command) */
+  vad?: boolean;
+  /** dB */
+  gainRange?: {
+    min: number;
+    max: number;
+  };
+  /** whether resetMicrophoneConfiguration() is available */
+  resetConfiguration?: boolean;
+  /** the vadSensitivity values it takes */
+  vadSensitivities?: MicrophoneVadSensitivity[];
+  /** ms (vadHangover) */
+  vadHangoverRange?: {
+    min: number;
+    max: number;
+  };
+};
+interface MicrophoneRecordingConfiguration {
+  sampleOffset: number;
+  microphoneConfiguration: Readonly<MicrophoneConfiguration>;
+}
+interface MicrophoneEventMessages {
+  microphoneStatus: {
+    microphoneStatus: MicrophoneStatus;
+    previousMicrophoneStatus: MicrophoneStatus;
+  };
+  microphoneConfiguration: {
+    microphoneConfiguration: MicrophoneConfiguration;
+  };
+  microphoneInformation: {
+    microphoneInformation: MicrophoneInformation;
+  };
+  microphoneData: {
+    samples: Float32Array;
+    sampleRate: number;
+    /** samples missing right before this packet (lost packets, fifo overruns, or VAD silence) */
+    skippedSamples: number;
+    /** the microphone's configuration for this packet (how it was recorded and sent) */
+    microphoneConfiguration: Readonly<MicrophoneConfiguration>;
+  };
+  isRecordingMicrophone: {
+    isRecordingMicrophone: boolean;
+  };
+  microphoneRecording: {
+    samples: Float32Array;
+    /** the recording's rate (its first samples' rate: later samples at another rate are resampled to it) */
+    sampleRate: number;
+    /**
+     * the microphone's configurations during the recording: each from its sampleOffset (in the recording's samples)
+     * on - one, at 0, unless the configuration changed while recording
+     */
+    microphoneConfigurations: MicrophoneRecordingConfiguration[];
+    blob: Blob;
+    url: string;
+  };
+  startRecordingMicrophone: {};
+  stopRecordingMicrophone: {};
+}
+/** What a virtual device's microphone offers (see VirtualDeviceAdapter.microphone) */
+interface VirtualMicrophoneOptions {
+  /** Hz, in any order (default [16000]) */
+  sampleRates?: number[];
+  /** the one it starts with (default: the highest) */
+  sampleRate?: number;
+  /** how it can encode its samples (default all: "none", "mulaw", "adpcm") */
+  compressions?: MicrophoneCompression[];
+  /** dB (default -20 to 20) */
+  gainRange?: {
+    min: number;
+    max: number;
+  };
+}
+/** the microphone status of a virtual device: it streams or it doesn't (no voice detection or inferencing) */
+type VirtualMicrophoneStatus = "idle" | "streaming";
+/** an LED a virtual device has: its type, and for single-color LEDs, its color at full brightness (default white) */
+type VirtualLed = LedType | {
+  type: LedType;
+  maxColor?: DisplayColorRGB;
+};
+/** What a virtual device is (see VirtualDeviceAdapter) - what update() can change */
+interface VirtualDeviceProperties {
+  /** default "Virtual Device" */
+  name?: string;
+  /** default "generic" */
+  type?: DeviceType;
+  /** the types it can be set to (device.setType), default [type] */
+  availableTypes?: DeviceType[];
+  /** default: a random one, made when the adapter is */
+  id?: string;
+  /** 0 to 100 (default 100) */
+  batteryLevel?: number;
+  /** left out: the device doesn't say whether it's charging */
+  isCharging?: boolean;
+  /** what device.deviceInformation shows (its softwareRevision is the SDK's protocol version) */
+  deviceInformation?: Partial<Pick<DeviceInformation, "manufacturerName" | "modelNumber" | "hardwareRevision" | "firmwareRevision" | "serialNumber">>;
+  /** the sensor types it has (device.sensorTypes) */
+  sensorTypes?: SensorType[];
+  /** its pressure sensors' positions (0 to 1, like device.pressureSensorPositions): how many it has */
+  pressureSensorPositions?: Vector2[];
+  /** how many pressure sensors it has, without positions (default: pressureSensorPositions' length) */
+  numberOfPressureSensors?: number;
+  numberOfButtons?: number;
+  numberOfTouches?: number;
+  numberOfToggles?: number;
+  /** where it can vibrate (device.vibrationLocations): its vibrations go to onVibration */
+  vibrationLocations?: VibrationLocation[];
+  /** its LEDs (device.leds): their colors go to onLeds */
+  leds?: VirtualLed[];
+  /**
+   * what its microphone offers, with "microphone" in sensorTypes (default: 16000 Hz, every compression, -20 to 20 dB).
+   * Its samples come from getMicrophoneData, or VirtualConnectionManager.setMicrophoneData
+   */
+  microphone?: VirtualMicrophoneOptions;
+}
+/**
+ * A virtual device: a device made in code, that the rest of the SDK (and the app, and servers sharing it) can't tell
+ * from a real one - a phone's sensors as a device, a prototype, recorded data played back, a test...
+ *
+ * It says what it is (VirtualDeviceProperties), gives its sensors' values, and gets what the app sends it. Its
+ * sensors' values come from getSensorData (pulled, at the rates the app sets), or from
+ * VirtualConnectionManager.setSensorData (pushed) - either, or both.
+ *
+ * Every method is optional: what it leaves out, it doesn't have (or ignores).
+ */
+interface VirtualDeviceAdapter extends VirtualDeviceProperties {
+  /**
+   * A sensor type's value now (see VirtualSensorValue), or undefined for none. Called at the sensor type's rate while
+   * it's on (see onSensorConfiguration). The pressure types the device works out from "pressure" ("pressureTotal",
+   * "pressureCenter"...) don't need their own
+   */
+  getSensorData?(sensorType: SensorType, context: {
+    timestamp: number;
+  }): VirtualSensorValue | undefined;
+  /** the sensors' rates changed (ms, 0: off) - eg to start or stop the sensors the values come from */
+  onSensorConfiguration?(sensorConfiguration: SensorConfiguration): void;
+  /** the app wants it to vibrate (see device.vibrate): each of its vibrations, with every step written out */
+  onVibration?(vibrations: Vibration[]): void;
+  /** the app wants it to stop vibrating there */
+  onStopVibration?(locations: VibrationLocation[]): void;
+  /** its LEDs' colors changed: every LED's color, by index */
+  onLeds?(colors: DisplayColorRGB[]): void;
+  /**
+   * The microphone's next samples (-1 to 1, `sampleCount` of them at `sampleRate`), while the app has it streaming:
+   * called every 20 ms or so. Undefined or empty: none (the app sees a gap). Without it, push them with
+   * VirtualConnectionManager.setMicrophoneData
+   */
+  getMicrophoneData?(sampleCount: number, context: {
+    sampleRate: number;
+    timestamp: number;
+  }): ArrayLike<number> | undefined;
+  /** the app started or stopped the microphone - eg to open the real microphone only while it's streaming */
+  onMicrophoneStatus?(status: VirtualMicrophoneStatus): void;
+  /** the app changed the microphone's settings (sampleRate, compression, gain) */
+  onMicrophoneConfiguration?(microphoneConfiguration: MicrophoneConfiguration): void;
+  /** the app renamed it (device.setName) */
+  onSetName?(name: string): void;
+  /** the app changed its type (device.setType) */
+  onSetType?(type: DeviceType): void;
+  /**
+   * Every message the app sends it, before the device handles it - for what the adapter does itself. Return true when
+   * it's handled (the device then ignores it); `sendMessage` answers (see VirtualConnectionManager.sendMessage)
+   */
+  onMessage?(messageType: TxRxMessageType, data: DataView<ArrayBuffer>, sendMessage: (messageType: TxRxMessageType, data?: ArrayBuffer | ArrayBufferView) => void): boolean | void;
+}
+/**
+ * The connection to a virtual device (see VirtualDeviceAdapter): it acts as the device's firmware, so the device works
+ * like any other - including through servers, which pass it on to their clients.
+ *
+ * ```js
+ * const device = await DeviceManager.connectVirtualDevice({
+ *   name: "Virtual Insole",
+ *   type: "leftInsole",
+ *   sensorTypes: ["pressure", "pressureCenter", "acceleration"],
+ *   pressureSensorPositions: [{ x: 0.3, y: 0.1 }, { x: 0.6, y: 0.9 }],
+ *   getSensorData(sensorType, { timestamp }) {
+ *     if (sensorType == "pressure") return [Math.random(), Math.random()];
+ *     if (sensorType == "acceleration") return { x: 0, y: -1, z: 0 };
+ *   },
+ * });
+ * ```
+ * To push values, change it while it's connected, or answer messages, keep the connection:
+ * `const connection = new VirtualConnectionManager(adapter)`, then `DeviceManager.connectVirtualDevice(connection)`
+ */
+declare class VirtualConnectionManager extends BaseConnectionManager {
+  #private;
+  static type: "virtual";
+  readonly type: "virtual";
+  get bluetoothId(): string;
+  get isAvailable(): boolean;
+  get receivesDeviceInformationAfterConnecting(): boolean;
+  get canReconnect(): boolean;
+  defaultMtu: number;
+  /** what the device is now, and its callbacks (the adapter it was made with, with update()'s changes) */
+  get adapter(): Readonly<VirtualDeviceAdapter>;
+  constructor(adapter?: VirtualDeviceAdapter);
+  /**
+   * Changes what the device is (and its callbacks): while it's connected, the app sees the changes right away, like a
+   * real device's (eg device.batteryLevel, device.sensorTypes). Sensor types it no longer has are turned off
+   */
+  update(changes: Partial<VirtualDeviceAdapter>): void;
+  connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
+  reconnect(): Promise<boolean>;
+  disconnect(): Promise<boolean>;
+  protected set status(newStatus: "connecting" | "connected" | "disconnecting" | "notConnected");
+  get status(): "connecting" | "connected" | "disconnecting" | "notConnected";
+  /**
+   * Sends a message from the device to the app, as its firmware would (eg an answer in onMessage, or what the device
+   * does on its own). It's sent with the device's other messages, a moment later
+   */
+  sendMessage(messageType: TxRxMessageType, data?: ArrayBuffer | ArrayBufferView): void;
+  sendTxData(data: ArrayBuffer): Promise<void>;
+  /** the sensors' rates now (ms; the ones left out are off) */
+  get sensorConfiguration(): SensorConfiguration;
+  /**
+   * Gives the sensors' values (see VirtualSensorValue), for the ones that are on: values of events ("stepDetector",
+   * "buttons"...) are sent right away, the others are the sensor's value from now on, sent at its rate (unless
+   * getSensorData gives one). Values of sensor types that are off are ignored
+   *
+   * ```js
+   * connection.setSensorData({ acceleration: { x: 0, y: -1, z: 0 }, buttons: [true] });
+   * ```
+   * @throws {Error} if a value isn't one its sensor type takes, or the device doesn't have the sensor type
+   */
+  setSensorData(values: VirtualSensorValues): void;
+  /**
+   * Gives the microphone's samples (-1 to 1) at `sampleRate` (default: the rate the app set, see
+   * microphoneConfiguration), from any source at its own pace (eg the browser's microphone): while the app has it
+   * streaming, they're sent in 20 ms packets, resampled to the app's rate. Ignored while it isn't streaming, and when
+   * the adapter has getMicrophoneData (one or the other)
+   *
+   * ```js
+   * connection.setMicrophoneData(audioBuffer.getChannelData(0), audioBuffer.sampleRate);
+   * ```
+   */
+  setMicrophoneData(samples: ArrayLike<number>, sampleRate?: number): void;
+  /** the microphone's status: "streaming" while the app has it on */
+  get microphoneStatus(): VirtualMicrophoneStatus;
+  /** the microphone's settings, as the app set them (sampleRate, compression, gain) */
+  get microphoneConfiguration(): MicrophoneConfiguration;
+  remove(): void;
+}
+export declare const ConnectionManagers: readonly [typeof BluetoothConnectionManager, typeof WebBluetoothConnectionManager, typeof WebSocketConnectionManager, typeof ClientConnectionManager, typeof VirtualConnectionManager, typeof UDPConnectionManager];
+type ConnectionManager = InstanceType<NonNullable<(typeof ConnectionManagers)[number]>>;
+export declare const PressureInformationTypes: readonly ["numberOfInputs", "maxNumberOfSensors"];
+export declare const PressureConfigurationTypes: readonly ["inputs", "positions", "size", "isDefault", "reset", "temporary", "gains", "areas"];
+export declare const PressureCalibrationTypes: readonly ["isCalibrated", "baselines", "statuses", "zero", "reset", "isZeroing"];
+/**
+ * - "ok"
+ * - "stuck": its baseline is near the top of the range, so it can't show load (eg it reads high when nothing touches it)
+ * - "dead": its reading hasn't changed over many steps while the others' have
+ *
+ * A flagged sensor stays in the values (its load stays near 0): leave it out with a gain of 0
+ */
+export declare const PressureSensorStatuses: readonly ["ok", "stuck", "dead"];
+type PressureSensorStatus = (typeof PressureSensorStatuses)[number];
+/**
+ * The device's calibration of its pressure sensors: each sensor's baseline (its reading with nothing on it), learned
+ * while the device is awake - from the short unloaded moments of steps (on an insole, confirmed by the accelerometer),
+ * or set with zeroPressure(). It belongs to the device, so a zero or a reset applies to every app and client
+ */
+interface PressureCalibration {
+  /** after two steps, or a zero: until then the baselines are 0, so loads are the raw readings */
+  isCalibrated: boolean;
+  /** each sensor's baseline, 0 to 1 of the ADC's range (like "pressureRaw") */
+  baselines: number[];
+  statuses: PressureSensorStatus[];
+  /** while a zero (zeroPressure()) is averaging the readings, about half a second */
+  isZeroing: boolean;
+}
+/** what the device's board can read */
+interface PressureInformation {
+  /** a sensor's input is 0 to numberOfInputs - 1 (eg a 16-channel multiplexer: 0 to 15) */
+  numberOfInputs: number;
+  maxNumberOfSensors: number;
+}
+/** a sensor's position, from 0 to 1 across the layout's size (0, 0 is the top left) */
+interface PressureSensorPosition2D {
+  x: number;
+  y: number;
+}
+interface PressureConfiguration {
+  /** each sensor's input on the board, in order: sensor i's values come from inputs[i] */
+  inputs: number[];
+  /** each sensor's position (one for each input) */
+  positions: PressureSensorPosition2D[];
+  /** the area the positions are in, in mm (to 0.1 mm) */
+  size: {
+    width: number;
+    height: number;
+  };
+  /** true when it's the firmware's default layout (nothing has been set) */
+  isDefault: boolean;
+  /** each sensor's gain (1 by default; 0 leaves the sensor out of the loads, total, center and contact area) */
+  gains: number[];
+  /** each sensor's area in mm^2 (0 = unknown): with every sensor's, the total and center are weighted by them */
+  areas: number[];
+}
+/** what setPressureConfiguration takes: any of these, applied together */
+interface PressureConfigurationUpdate {
+  /** each sensor's input (1 to maxNumberOfSensors of them, each once). Changing how many needs their positions too */
+  inputs?: number[];
+  positions?: PressureSensorPosition2D[];
+  /** in mm, to 0.1 mm (more decimals are rounded), up to 6553.5 */
+  size?: {
+    width: number;
+    height: number;
+  };
+  /**
+   * each sensor's gain, to even out sensors of different sensitivity (to 0.001, up to 65.535; 0 leaves the sensor out).
+   * Changing the number of sensors without them sets them to 1
+   */
+  gains?: number[];
+  /** each sensor's area in mm^2 (to 0.1 mm^2, up to 6553.5; 0 = unknown) */
+  areas?: number[];
+  /**
+   * true: the device uses it without saving it, until it restarts (eg while finding which input each sensor is). By
+   * default the device keeps it
+   */
+  temporary?: boolean;
+}
+/** (a set's reply comes as "getPressureConfiguration") */
+export declare const PressureEventTypes: readonly ["pressureInformation", "pressureConfiguration", "pressureCalibration"];
+interface PressureEventMessages {
+  pressureInformation: {
+    pressureInformation: PressureInformation;
+  };
+  pressureConfiguration: {
+    pressureConfiguration: PressureConfiguration;
+  };
+  pressureCalibration: {
+    pressureCalibration: PressureCalibration;
+  };
+}
+/** a moment of the gain calibration: each sensor's load (0 to 1, as sent), and the foot's tilt (eg roll and pitch) */
+interface PressureGainSample {
+  loads: number[];
+  tilt: Vector2;
+}
+interface PressureGainFit {
+  /**
+   * the gains to set (eg device.setPressureConfiguration({ gains })): the current gains, corrected. Their average over
+   * the sensors that had a load stays the same. A sensor with little coverage stays near its gain, and a quiet one
+   * keeps it
+   */
+  gains: number[];
+  /**
+   * how much of the time each sensor carried a real share of the load, 0 to 1: the gains of sensors under
+   * minimumCoverage are guesses, so lean further toward them (and record again)
+   */
+  coverage: number[];
+  /**
+   * the sensors that never had a load while others did: dead, or never leaned on (their gains stay). The fit expects
+   * every sensor to work (a dead one's share is missing from the total), so with a dead sensor its gains are unreliable
+   */
+  quietSensors: number[];
+  /** how many samples were left out because a sensor was at its maximum (saturated: its load is unknown) */
+  numberOfSaturatedSamples: number;
+  /** how much the total load wandered while leaning, as a share of it (it should stay the same: the same weight) */
+  totalVariation: number;
+  /** ...with the gains as they were */
+  totalVariationBefore: number;
+  /** how well the center follows the tilt, 0 to 1 */
+  tiltFit: number;
+  /** ...with the gains as they were */
+  tiltFitBefore: number;
+  /** how many samples had enough load to count */
+  numberOfSamples: number;
+}
+/** the share of samples a sensor should carry the load in, for its gain to be trusted */
+declare const minimumCoverage = 0.05;
+/**
+ * Fits each pressure sensor's gain from a recording of the wearer standing and leaning around (heel to toe, edge to
+ * edge, slowly, covering the whole foot): their weight stays the same, so the total should too, and the center of
+ * pressure should follow the foot's tilt. Relative: it evens out the sensors' sensitivities, it doesn't give newtons.
+ *
+ * It expects working sensors: check `quietSensors` (and the device's sensor statuses) before using the gains. Samples
+ * with a saturated sensor are left out.
+ *
+ * `x` holds each sensor's load × area (`areas` default to 1). Alternates between fitting how tilt maps to the center
+ * (affine, per axis) and the gains that keep the total steady and the center on that map.
+ */
+interface PressureGainFitOptions {
+  /** each sensor's area (any unit: only their ratios count). Default, or with any 0 (unknown): all the same */
+  areas?: number[];
+  /** the gains the loads were recorded with (default 1s): the fit's gains are these, corrected */
+  gains?: number[];
+}
+export declare function fitPressureGains(samples: PressureGainSample[], positions: Vector2[], options?: PressureGainFitOptions): PressureGainFit;
 export declare const OtaStatuses: readonly ["idle", "receiving", "restarting"];
 type OtaStatus = (typeof OtaStatuses)[number];
 /** why an update failed (the device says) */
@@ -4400,10 +4747,6 @@ interface OtaInfo {
   firmwareRevision: string;
   softwareRevision: string;
 }
-declare const FirmwareMessageTypes: readonly ["smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota"];
-type FirmwareMessageType = (typeof FirmwareMessageTypes)[number];
-declare const FirmwareEventTypes: readonly ["smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota", "firmwareImages", "otaInfo", "firmwareUploadProgress", "firmwareStatus", "firmwareUploadComplete"];
-type FirmwareEventType = (typeof FirmwareEventTypes)[number];
 export declare const FirmwareStatuses: readonly ["idle", "uploading", "uploaded", "pending", "testing", "erasing", "enteringBootloader", "waitingForBootloader", "connectingToBootloader"];
 type FirmwareStatus = (typeof FirmwareStatuses)[number];
 interface FirmwareImage {
@@ -4446,8 +4789,6 @@ interface FirmwareEventMessages {
     firmwareStatus: FirmwareStatus;
   };
 }
-type FirmwareEventDispatcher = EventDispatcher<Device, FirmwareEventType, FirmwareEventMessages>;
-type SendDfuMessageCallback = (messageType: DfuMessageType, data: ArrayBuffer) => Promise<void>;
 interface FirmwareUploadOptions {
   /** defaults to the package's type (.zip) or "smp" (.bin) */
   type?: FirmwareUpdateType;
@@ -4460,243 +4801,43 @@ interface FirmwareUploadOptions {
   /** dfu only: milliseconds to wait after creating each data object before sending it (default 300, like nRF Connect) */
   dataObjectPreparationDelay?: number;
 }
-declare class FirmwareManager {
-  #private;
-  sendMessages: SendSmpMessageCallback;
-  sendDfuMessage: SendDfuMessageCallback;
-  getFirmwareUpdateTypes: () => FirmwareUpdateType[];
-  createDfuTransport: (type: DfuType) => DfuTransport | undefined;
-  /** resolves when the device disconnects (or times out) */
-  waitForDisconnection: (timeout: number) => Promise<void>;
-  /** sends a message over the OTA channel (see firmware-update-protocol.md) */
-  sendOtaMessage?: (message: ArrayBuffer) => Promise<void> | void;
-  /** a lower limit on OTA block lengths than the device's (e.g. a server relay's) */
-  getMaxOtaBlockLength?: () => number | undefined;
-  /** the device stops/starts reconnecting while it's in its bootloader */
-  onDfuStart?: () => void;
-  onDfuEnd?: (didSucceed: boolean) => void;
-  get firmwareUpdateTypes(): ("smp" | "dfu" | "legacyDfu" | "ota")[];
-  /** the preferred way to update the firmware ("smp", "dfu" or "legacyDfu"), if any */
-  get firmwareUpdateType(): FirmwareUpdateType | undefined;
-  constructor();
-  eventDispatcher: FirmwareEventDispatcher;
-  get addEventListenter(): <T extends "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "*" | "firmwareUploadComplete">(type: T, listener: (event: ListenerEvent<Device, "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "*" | "firmwareUploadComplete">(type: T, listener: (event: ListenerEvent<Device, "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<Device, "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete", FirmwareEventMessages, T>>;
-  parseMessage(messageType: FirmwareMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
-  /**
-   * - "smp" devices: a .bin (MCUboot image), uploaded to slot 1 (then use testImage/confirmImage/reset)
-   * - "ota" devices (ESP32): the app .bin (.pio/build/<env>/firmware.bin), or a merged image (the app is extracted
-   *   from it). The device verifies it, restarts into it, and keeps it once a client reconnects (otherwise it rolls
-   *   back)
-   * - "dfu"/"legacyDfu" devices: a Nordic DFU package (.zip). The device reboots into its bootloader,
-   *   which is then connected to and updated. In the browser, call this from a user gesture (e.g. a click):
-   *   the Bluetooth chooser opens so you can pick the bootloader ("DfuTarg")
-   */
-  uploadFirmware(file: FileLike, options?: FirmwareUploadOptions): Promise<void>;
-  get status(): "idle" | "uploading" | "uploaded" | "pending" | "testing" | "erasing" | "enteringBootloader" | "waitingForBootloader" | "connectingToBootloader";
-  /** what the device said about its OTA channel (undefined until it has, or if it has none) */
-  get otaInfo(): OtaInfo | undefined;
-  /** the device's last "info" message, as it sent it (for a server to pass on to clients) */
-  get otaInfoMessage(): DataView<ArrayBuffer> | undefined;
-  clearOta(): void;
-  /** asks the device for its OTA channel's info ("otaInfo" event) */
-  requestOtaInfo(): Promise<void>;
-  /** the connection was lost: an "ota" upload stops (the device keeps its firmware) */
-  onDisconnected(): void;
-  /** from the legacy DFU "version" characteristic (1 = the app) */
-  get legacyDfuVersion(): number | undefined;
-  get isUpdatingViaDfu(): boolean;
-  /**
-   * stop an upload: "ota" cancels it (the device keeps its firmware). "dfu": the device may stay in its bootloader until
-   * it times out, or until you upload again
-   */
-  abortFirmwareUpload(): void;
-  get isWaitingForBootloader(): boolean;
-  /**
-   * While the status is "waitingForBootloader" (browser only): pick the bootloader ("DfuTarg") in the Bluetooth chooser.
-   * Call this from a user gesture (e.g. a click)
-   */
-  connectToBootloader(): Promise<void>;
-  get images(): FirmwareImage[];
-  getImages(): Promise<void>;
-  testImage(imageIndex?: number): Promise<void>;
-  eraseImage(): Promise<void>;
-  confirmImage(imageIndex?: number): Promise<void>;
-  echo(string: string): Promise<void>;
-  reset(): Promise<void>;
-  get mtu(): number;
-  set mtu(newMtu: number);
-}
-export declare const MicrophoneCommands: readonly ["start", "stop", "vad", "inferencing", "resetConfiguration"];
-type MicrophoneCommand = (typeof MicrophoneCommands)[number];
-declare const MicrophoneStatuses: readonly ["idle", "streaming", "vad", "inferencing", "disabled"];
-type MicrophoneStatus = (typeof MicrophoneStatuses)[number];
-export declare const MicrophoneConfigurationTypes: readonly ["sampleRate", "compression", "gain", "vadSensitivity", "vadHangover"];
-type MicrophoneConfigurationType = (typeof MicrophoneConfigurationTypes)[number];
-/** how the device encodes its samples: 16-bit, 8-bit mu-law, or 4-bit IMA ADPCM */
-export declare const MicrophoneCompressions: readonly ["none", "mulaw", "adpcm"];
-type MicrophoneCompression = (typeof MicrophoneCompressions)[number];
-/**
- * how readily voice detection (the "vad" command) calls a sound voice: "high" catches quieter speech and also more
- * noise, "veryLow" ignores more noise and can miss quiet speech
- */
-export declare const MicrophoneVadSensitivities: readonly ["high", "medium", "low", "veryLow"];
-type MicrophoneVadSensitivity = (typeof MicrophoneVadSensitivities)[number];
-export declare const MicrophoneInformationTypes: readonly ["sampleRates", "compressions", "vad", "gainRange", "resetConfiguration", "vadSensitivities", "vadHangoverRange"];
-type MicrophoneInformationType = (typeof MicrophoneInformationTypes)[number];
-type MicrophoneConfiguration = {
-  /** Hz (one of microphoneInformation.sampleRates) */
-  sampleRate?: number;
-  /** one of microphoneInformation.compressions */
-  compression?: MicrophoneCompression;
-  /** the device's gain in dB, in 0.5dB steps (within microphoneInformation.gainRange) */
-  gain?: number;
-  /** how readily voice detection calls a sound voice (one of microphoneInformation.vadSensitivities). Applies right away */
-  vadSensitivity?: MicrophoneVadSensitivity;
-  /**
-   * ms voice detection waits after speech stops before it ends (within microphoneInformation.vadHangoverRange): longer
-   * keeps short pauses in one clip. Applies right away
-   */
-  vadHangover?: number;
-};
-/** what the device's microphone can do (anything it doesn't say is left out) */
-type MicrophoneInformation = {
-  /** Hz */
-  sampleRates?: number[];
-  compressions?: MicrophoneCompression[];
-  /** whether it can detect voice (the "vad" command) */
-  vad?: boolean;
-  /** dB */
-  gainRange?: {
-    min: number;
-    max: number;
-  };
-  /** whether resetMicrophoneConfiguration() is available */
-  resetConfiguration?: boolean;
-  /** the vadSensitivity values it takes */
-  vadSensitivities?: MicrophoneVadSensitivity[];
-  /** ms (vadHangover) */
-  vadHangoverRange?: {
-    min: number;
-    max: number;
-  };
-};
-interface MicrophoneRecordingConfiguration {
-  sampleOffset: number;
-  microphoneConfiguration: Readonly<MicrophoneConfiguration>;
-}
-interface MicrophoneEventMessages {
-  microphoneStatus: {
-    microphoneStatus: MicrophoneStatus;
-    previousMicrophoneStatus: MicrophoneStatus;
-  };
-  getMicrophoneConfiguration: {
-    microphoneConfiguration: MicrophoneConfiguration;
-  };
-  getMicrophoneInformation: {
-    microphoneInformation: MicrophoneInformation;
-  };
-  microphoneData: {
-    samples: Float32Array;
-    sampleRate: number;
-    /** samples missing right before this packet (lost packets, fifo overruns, or VAD silence) */
-    skippedSamples: number;
-    /** the microphone's configuration for this packet (how it was recorded and sent) */
-    microphoneConfiguration: Readonly<MicrophoneConfiguration>;
-  };
-  isRecordingMicrophone: {
-    isRecordingMicrophone: boolean;
-  };
-  microphoneRecording: {
-    samples: Float32Array;
-    /** the recording's rate (its first samples' rate: later samples at another rate are resampled to it) */
-    sampleRate: number;
-    /**
-     * the microphone's configurations during the recording: each from its sampleOffset (in the recording's samples)
-     * on - one, at 0, unless the configuration changed while recording
-     */
-    microphoneConfigurations: MicrophoneRecordingConfiguration[];
-    blob: Blob;
-    url: string;
-    _url?: string;
-  };
-  startRecordingMicrophone: {};
-  stopRecordingMicrophone: {};
-}
-export declare const LedTypes: readonly ["digitalSingle", "analogSingle", "digitalRGB", "analogRGB"];
-type LedType = (typeof LedTypes)[number];
-export declare const LedValueTypes: readonly ["color", "brightness"];
-type LedValueType = (typeof LedValueTypes)[number];
-type LedValue = DisplayColorRGB | number;
-type Led = {
-  index: number;
-  type: LedType;
-  color: DisplayColorRGB;
-  maxColor: DisplayColorRGB;
-  isSingle: boolean;
-  isRGB: boolean;
-  isAnalog: boolean;
-  isDigital: boolean;
-};
-interface LedEventMessages {
-  getLedInformation: {
-    leds: Led[];
-  };
-  setLed: {
-    ledIndex: number;
-    led: Led;
-  };
-}
-interface LedColorConfiguration {
-  index: number;
-  color: DisplayColorRGBOrString;
-}
-interface LedBrightnessConfiguration {
-  index: number;
-  brightness: number;
-}
-type LedConfiguration = LedColorConfiguration | LedBrightnessConfiguration;
-export declare const DeviceEventTypes: readonly ["connectionMessage", "notConnected", "connecting", "connected", "disconnecting", "incompatible", "connectionStatus", "isConnected", "rx", "tx", "batteryLevel", "isCharging", "getMtu", "getId", "getName", "setName", "getType", "setType", "getCurrentTime", "setCurrentTime", "getRequiredInformation", "isAuthenticated", "manufacturerName", "modelNumber", "hardwareRevision", "firmwareRevision", "softwareRevision", "pnpId", "serialNumber", "deviceInformation", "getSensorConfiguration", "setSensorConfiguration", "getSensorPositions", "getSensorScalars", "sensorData", "pressure", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "gameRotation", "rotation", "orientation", "activity", "stepCounter", "stepDetector", "deviceOrientation", "tapDetector", "barometer", "camera", "microphone", "buttons", "touches", "light", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "temperature", "switches", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgIsWearing", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion", "gameRotatedLinearAcceleration", "rotatedLinearAcceleration", "gameRotatedGyroscope", "rotatedGyroscope", "gameRotatedMagnetometer", "rotatedMagnetometer", "tiltCompensatedGameRotatedGyroscope", "tiltCompensatedRotatedGyroscope", "tiltCompensatedGameRotatedLinearAcceleration", "tiltCompensatedRotatedLinearAcceleration", "tiltCompensatedGameRotatedMagnetometer", "tiltCompensatedRotatedMagnetometer", "pressureAutoRangeEnabled", "pressureAutoRangeDisabled", "pressureAutoRange", "numberOfButtons", "button", "buttonDown", "buttonUp", "numberOfTouches", "touch", "touchDown", "touchUp", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "getTrackpadInformation", "trackpadInformation", "trackpadBitmap", "trackpadTouch", "trackpadTouchMovement", "trackpadTouchPosition", "trackpadGesture", "trackpadTouchStrength", "trackpadTouchArea", "trackpadHeatmap", "trackpadTouchDown", "trackpadTouchUp", "trackpadTap", "trackpadSwipe", "trackpadSwipeLeft", "trackpadSwipeRight", "trackpadSwipeUp", "trackpadSwipeDown", "numberOfSwitches", "switch", "switchDown", "switchUp", "ppgWearing", "ppgNotWearing", "getVibrationLocations", "triggerVibration", "getFileTransferInformation", "getFileTransferConfiguration", "setFileTransferConfiguration", "fileTransferCommand", "fileTransferStatus", "getFileBlock", "setFileBlock", "fileBytesTransferred", "fileTransferProgress", "fileTransferComplete", "fileReceived", "fileSent", "getTfliteInformation", "tfliteStatus", "getTfliteModel", "getTfliteConfiguration", "setTfliteConfiguration", "tfliteInference", "isWifiAvailable", "getWifiConfiguration", "setWifiConfiguration", "wifiStatus", "ipAddress", "isWifiConnected", "cameraStatus", "cameraCommand", "getCameraConfiguration", "setCameraConfiguration", "cameraData", "getCameraInformation", "cameraImageProgress", "cameraImage", "cameraImageIncomplete", "isRecordingCamera", "startRecordingCamera", "stopRecordingCamera", "cameraRecording", "autoPicture", "microphoneStatus", "microphoneCommand", "getMicrophoneConfiguration", "setMicrophoneConfiguration", "microphoneData", "getMicrophoneInformation", "isRecordingMicrophone", "startRecordingMicrophone", "stopRecordingMicrophone", "microphoneRecording", "isDisplayAvailable", "displayStatus", "getDisplayInformation", "displayCommand", "getDisplayConfiguration", "setDisplayConfiguration", "displayContextCommands", "displayReady", "getDisplaySpriteSheetName", "setDisplaySpriteSheetName", "displaySpriteSheetIndex", "displayContextState", "displayColor", "displayColorOpacity", "displayOpacity", "displaySpriteSheetUploadStart", "displaySpriteSheetUploadProgress", "displaySpriteSheetUploadComplete", "displayDraw", "getSensorCounts", "getSensorSizes", "getLedInformation", "setLeds", "clearLeds", "setLed", "smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota", "firmwareImages", "otaInfo", "firmwareUploadProgress", "firmwareStatus", "firmwareUploadComplete"];
+export declare const DeviceEventTypes: readonly ["change", "connectionMessage", "notConnected", "connecting", "connected", "disconnecting", "incompatible", "connectionStatus", "isConnected", "batteryLevel", "isCharging", "mtu", "id", "name", "type", "isAuthenticated", "availableTypes", "manufacturerName", "modelNumber", "hardwareRevision", "firmwareRevision", "softwareRevision", "pnpId", "serialNumber", "deviceInformation", "sensorConfiguration", "availableSensorTypes", "sensorData", "pressure", "pressureRaw", "pressureTotal", "pressureCenter", "pressureContactArea", "pressureContact", "acceleration", "gravity", "linearAcceleration", "gyroscope", "magnetometer", "orientation", "earthOrientation", "worldLinearAcceleration", "worldGyroscope", "worldMagnetometer", "earthLinearAcceleration", "earthGyroscope", "earthMagnetometer", "levelLinearAcceleration", "levelGyroscope", "levelMagnetometer", "activity", "stepCounter", "stepDetector", "posture", "tapDetector", "barometer", "temperature", "light", "camera", "microphone", "buttons", "touches", "toggles", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "ppgGreen", "ppgRed", "ppgIr", "ppgHeartRate", "ppgPulseInterval", "ppgSpo2", "ppgSpo2R", "ppgIsWearing", "ppgGreenPerfusion", "ppgRedPerfusion", "ppgIrPerfusion", "pressureAutoRangeEnabled", "pressureAutoRangeDisabled", "pressureAutoRange", "pressureDown", "pressureUp", "numberOfButtons", "button", "buttonDown", "buttonUp", "numberOfTouches", "touch", "touchDown", "touchUp", "trackpadBitmaps", "trackpadTouches", "trackpadTouchMovements", "trackpadTouchPositions", "trackpadGestures", "trackpadTouchStrengths", "trackpadTouchAreas", "trackpadHeatmaps", "trackpadsInformation", "trackpadInformation", "trackpadBitmap", "trackpadTouch", "trackpadTouchMovement", "trackpadTouchPosition", "trackpadGesture", "trackpadTouchStrength", "trackpadTouchArea", "trackpadHeatmap", "trackpadTouchDown", "trackpadTouchUp", "trackpadTap", "trackpadSwipe", "trackpadSwipeLeft", "trackpadSwipeRight", "trackpadSwipeUp", "trackpadSwipeDown", "numberOfToggles", "toggle", "toggleOn", "toggleOff", "ppgWearing", "ppgNotWearing", "vibrationLocations", "fileTransferInformation", "fileTransferConfiguration", "fileTransferStatus", "fileBlockReceived", "fileBlockSent", "fileBytesTransferred", "fileTransferProgress", "fileTransferComplete", "fileReceived", "fileSent", "fileTransferCancelled", "tfliteInformation", "tfliteStatus", "tfliteModel", "tfliteConfiguration", "tfliteInference", "isWifiAvailable", "wifiConfiguration", "wifiStatus", "ipAddress", "isWifiConnected", "cameraStatus", "cameraConfiguration", "cameraInformation", "cameraImageProgress", "cameraImage", "cameraImageIncomplete", "isRecordingCamera", "startRecordingCamera", "stopRecordingCamera", "cameraRecording", "autoPicture", "microphoneStatus", "microphoneConfiguration", "microphoneData", "microphoneInformation", "isRecordingMicrophone", "startRecordingMicrophone", "stopRecordingMicrophone", "microphoneRecording", "isDisplayAvailable", "displayStatus", "displayInformation", "displayConfiguration", "displayContextCommands", "displayReady", "displaySpriteSheetName", "displayContextState", "displayColor", "displayColorOpacity", "displayOpacity", "displaySpriteSheetUploadStart", "displaySpriteSheetUploadProgress", "displaySpriteSheetUploadComplete", "displayDraw", "motionAccuracy", "leds", "led", "pressureInformation", "pressureConfiguration", "pressureCalibration", "smp", "dfuButtonless", "legacyDfuControl", "legacyDfuVersion", "ota", "firmwareImages", "otaInfo", "firmwareUploadProgress", "firmwareStatus", "firmwareUploadComplete"];
 type DeviceEventType = (typeof DeviceEventTypes)[number];
-interface DeviceEventMessages extends DeviceConnectionStatusEventMessages, DeviceInformationEventMessages, InformationEventMessages, SensorDataEventMessages, SensorConfigurationEventMessages, TfliteEventMessages, FileTransferEventMessages, WifiEventMessages, CameraEventMessages, MicrophoneEventMessages, DisplayEventMessages, SensorMetaDataEventMessages, LedEventMessages, FirmwareEventMessages {
+/**
+ * the device's values that have an event of the same name (eg "name" for `device.name`): each also dispatches a
+ * "change" event with its key, so one listener can follow them all
+ */
+export declare const DeviceChangeKeys: readonly ["connectionStatus", "isConnected", "batteryLevel", "isCharging", "mtu", "id", "name", "type", "isAuthenticated", "availableTypes", "deviceInformation", "sensorConfiguration", "availableSensorTypes", "numberOfButtons", "numberOfTouches", "numberOfToggles", "trackpadsInformation", "vibrationLocations", "fileTransferInformation", "fileTransferConfiguration", "fileTransferStatus", "tfliteInformation", "tfliteStatus", "tfliteModel", "tfliteConfiguration", "isWifiAvailable", "wifiConfiguration", "wifiStatus", "ipAddress", "isWifiConnected", "cameraStatus", "cameraConfiguration", "cameraInformation", "isRecordingCamera", "autoPicture", "microphoneStatus", "microphoneConfiguration", "microphoneInformation", "isRecordingMicrophone", "isDisplayAvailable", "displayStatus", "displayInformation", "displayConfiguration", "displayContextState", "leds", "pressureInformation", "pressureConfiguration", "pressureCalibration", "motionAccuracy", "firmwareImages", "otaInfo", "firmwareStatus"];
+type DeviceChangeKey = (typeof DeviceChangeKeys)[number];
+interface DeviceEventMessages extends DeviceConnectionStatusEventMessages, DeviceInformationEventMessages, InformationEventMessages, SensorDataEventMessages, SensorConfigurationEventMessages, TfliteEventMessages, FileTransferEventMessages, WifiEventMessages, CameraEventMessages, MicrophoneEventMessages, DisplayEventMessages, SensorMetaDataEventMessages, LedEventMessages, PressureEventMessages, FirmwareEventMessages {
   batteryLevel: {
-    batteryLevel: number;
+    batteryLevel?: number;
+  };
+  /** one of the device's values changed (see DeviceChangeKeys): read it as `device[key]` */
+  change: {
+    key: DeviceChangeKey;
   };
   connectionMessage: {
     messageType: ConnectionMessageType;
     dataView: DataView<ArrayBuffer>;
   };
 }
-type SendMessagesCallback<MessageType extends string> = (messages?: {
-  type: MessageType;
-  data?: ArrayBuffer;
-}[], sendImmediately?: boolean) => Promise<void>;
-type SendSmpMessageCallback = (data: ArrayBuffer) => Promise<void>;
 type DeviceEventDispatcherTypes = EventDispatcherTypes<Device, DeviceEventType, DeviceEventMessages>;
 type DeviceEvent = DeviceEventDispatcherTypes["Event"];
 type DeviceEventMap = DeviceEventDispatcherTypes["EventMap"];
 type DeviceEventListenerMap = DeviceEventDispatcherTypes["EventListenerMap"];
 type BoundDeviceEventListeners = DeviceEventDispatcherTypes["BoundEventListeners"];
-declare class Device {
+declare class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
   #private;
   private static OnDevice;
   private static OnDeviceConnectionStatusUpdated;
   get bluetoothId(): string | undefined;
   get isAvailable(): boolean | undefined;
   constructor();
-  get addEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "*" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete">(type: T, listener: (event: ListenerEvent<Device, "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete", DeviceEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "*" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete">(type: T, listener: (event: ListenerEvent<Device, "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete", DeviceEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<Device, "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete", DeviceEventMessages, T>>;
-  get removeEventListeners(): <T extends "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "*" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete">(type: T) => void;
   removeAllEventListeners(): void;
+  /** the connection in use (the last one used, when it's not connected) */
   get connectionManager(): ConnectionManager | undefined;
+  /** (the SDK's scanners and clients set it) makes this connection the one used - undefined: removes them all */
   set connectionManager(newConnectionManager: ConnectionManager | undefined);
   /**
    * whether the device takes commands and settings - a device that requires authentication (REQUIRE_AUTH in its firmware)
@@ -4704,13 +4845,16 @@ declare class Device {
    */
   get isAuthenticated(): boolean;
   private sendTxMessages;
-  connect(options?: ConnectOptions): Promise<boolean | undefined>;
-  get isConnected(): boolean;
   /**
-   * @private the message types the device sent as its required information (what a server passes on to its clients,
-   * with their latest values)
+   * Connects (resolves once it's connected, with whether it did). The type is how: without one, it connects the way it
+   * last did, or over Bluetooth. `ipAddress` (WebSocket, UDP) defaults to the device's own on its Wi-Fi network
+   * (device.ipAddress).
+   *
+   * Already connected another way, it switches: the device has one connection at a time, so the current one ends
+   * first - and if the new one doesn't connect, it goes back to it (and resolves false)
    */
-  get _requiredInformationMessageTypes(): ReadonlySet<ConnectionMessageType>;
+  connect(options?: ConnectOptions): Promise<boolean>;
+  get isConnected(): boolean;
   /** the default connectionTimeout (ms) for new devices */
   static get DefaultConnectionTimeout(): number;
   static set DefaultConnectionTimeout(newDefaultConnectionTimeout: number);
@@ -4723,13 +4867,11 @@ declare class Device {
   connectionTimeout: number;
   get canReconnect(): boolean | undefined;
   reconnect(): Promise<boolean | undefined>;
-  static CanConnect(): Promise<boolean>;
-  static Connect(options?: ConnectOptions): Promise<Device | undefined>;
   static get ReconnectOnDisconnection(): boolean;
   static set ReconnectOnDisconnection(newReconnectOnDisconnection: boolean);
   get reconnectOnDisconnection(): boolean;
   set reconnectOnDisconnection(newReconnectOnDisconnection: boolean);
-  get connectionType(): "udp" | "webSocket" | "bluetooth" | "client" | "none";
+  get connectionType(): ConnectionType;
   disconnect(): Promise<void>;
   toggleConnection(options: ConnectOptions): Promise<void>;
   toggleConnection(reconnect?: boolean): Promise<void>;
@@ -4741,7 +4883,6 @@ declare class Device {
   get isConnectionBusy(): boolean;
   get connectionAbortSignal(): AbortSignal;
   get connectionAbortSignalObject(): EventDispatcherOptions;
-  _onRemoteConnectionMessageSent(messageType: ConnectionMessageType, dataView: DataView<ArrayBuffer>, isSending?: boolean): void;
   latestConnectionMessages: Map<ConnectionMessageType, DataView>;
   /**
    * The version of the protocol the device's firmware uses (its softwareRevision), to compare with this SDK's
@@ -4756,7 +4897,8 @@ declare class Device {
    */
   get outdated(): "firmware" | "sdk" | undefined;
   get deviceInformation(): DeviceInformation;
-  get batteryLevel(): number;
+  /** 0-100, or undefined until the device sends it */
+  get batteryLevel(): number | undefined;
   private _informationManager;
   get id(): string;
   /** true only while it's charging (false if the device can't tell: see chargingStatus) */
@@ -4766,33 +4908,77 @@ declare class Device {
    * doesn't know yet). Updated with the "isCharging" event
    */
   get chargingStatus(): "notCharging" | "charging" | "notSupported" | "unknown";
-  get name(): string;
-  get setName(): (newName: string) => Promise<void>;
-  get type(): "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing";
-  get setType(): (newType: DeviceType) => Promise<void>;
+  /** undefined until the device (or its advertisement) says it */
+  get name(): string | undefined;
+  setName(newName: string): Promise<void>;
+  get type(): "leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | "leftWristband" | "rightWristband";
+  /** the types the device can be set to (its firmware decides), the default first, eg ["generic", "leftInsole", ...] */
+  get availableTypes(): ("leftInsole" | "rightInsole" | "leftGlove" | "rightGlove" | "glasses" | "generic" | "leftRing" | "rightRing" | "leftWristband" | "rightWristband")[];
+  /** whether the device's type can be changed (it has more than one available type) */
+  get canSetType(): boolean;
+  /**
+   * Sets the device's type (it keeps it)
+   * @throws {Error} if "newType" isn't one of availableTypes
+   */
+  setType(newType: DeviceType): Promise<void>;
   get isInsole(): boolean;
   get isGlove(): boolean;
   get isRing(): boolean;
+  get isWristband(): boolean;
   get isGlasses(): boolean;
   get isGeneric(): boolean;
   get side(): "left" | "right";
   get mtu(): number;
   get sensorTypes(): SensorType[];
-  get continuousSensorTypes(): ("barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "light" | "temperature" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion")[];
-  get sensorScalars(): Map<"barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "camera" | "microphone", number>;
-  get sensorCounts(): Map<"barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "camera" | "microphone", number>;
+  get continuousSensorTypes(): ("pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "barometer" | "temperature" | "light" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion")[];
+  get sensorScalars(): Map<"pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion", number>;
+  get sensorCounts(): Map<"pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion", number>;
   /**
    * the size in mm of each instance of each sensor type that has them, by index: e.g. `get("pressure")[0]` for all the
-   * pressure sensors (their positions are relative to it), or `get("trackpadTouches")[trackpadIndex]` for a trackpad
+   * pressure sensors (their positions are relative to it), or `get("trackpadTouches")[trackpadIndex]` for a trackpad.
+   * Missing (undefined) for one the device doesn't send a size for
    */
-  get sensorSizes(): Map<"barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "camera" | "microphone", Size2[]>;
+  get sensorSizes(): Map<"pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion", (Size2 | undefined)[]>;
+  /**
+   * each sensor type's range, in its units (after its scalar: eg g for acceleration, degrees per second for the
+   * gyroscope, -1 to 1 for a quaternion, 0 to 1 for pressure), for those the device knows: `get("gyroscope")` →
+   * `{ min: -2000, max: 2000 }`
+   */
+  get sensorRanges(): Map<"pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion", SensorRange>;
+  /**
+   * the units the device says its sensor types are in, for those whose unit depends on the hardware (see SensorTypeUnits):
+   * eg `get("pressure")` → "newton" for calibrated load cells. Most code doesn't need it: use getSensorUnit, or the
+   * `unit` of each sensor data event
+   */
+  get sensorUnits(): Map<"pressure" | "pressureTotal", "relative" | "newton" | undefined>;
+  /**
+   * a sensor type's unit: the device's, or its default (the first in SensorTypeUnits: "relative" for "pressure" and
+   * "pressureTotal") - undefined for a sensor type with one fixed unit (eg temperature, in celsius: see its event's types)
+   */
+  getSensorUnit<T extends SensorType>(sensorType: T): SensorTypeUnit<T> | undefined;
+  /**
+   * how far each part of the IMU can be trusted, for the parts it reports that a sensor type being sent is built from:
+   * `{ gyroscope: "high", orientation: "medium", heading: "low", headingError: 12.5 }`. Each is "unreliable" (starting
+   * up, or disturbed: don't use it), "low" (usable, may drift), "medium" (mostly settled) or "high" (calibrated);
+   * `headingError` is how far the heading may be off, in degrees, when the device knows. The device sends it again
+   * whenever it changes (the "motionAccuracy" event); it empties when the device disconnects
+   */
+  get motionAccuracy(): MotionAccuracy;
+  /** asks the device for its motion accuracy (it also sends it on its own when it changes) */
+  getMotionAccuracy(sendImmediately?: boolean): Promise<MotionAccuracy>;
+  /**
+   * how far a sensor type's values can be trusted: the lowest accuracy of the parts it's built from (eg
+   * "worldLinearAcceleration": orientation, gyroscope, accelerometer) that the device reports - undefined if it
+   * reports none of them
+   */
+  getSensorAccuracy(sensorType: SensorType): "unreliable" | "low" | "medium" | "high" | undefined;
   get sensorConfiguration(): SensorConfiguration;
   get setSensorConfiguration(): (newSensorConfiguration: SensorConfiguration, clearRest?: boolean, sendImmediately?: boolean) => Promise<void>;
   get toggleSensor(): (sensorType: SensorType, sensorRate: number, clearRest?: boolean, sendImmediately?: boolean) => Promise<void>;
-  get availableSensorTypes(): ("barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "camera" | "microphone")[];
-  get hasSensorType(): (sensorType: SensorType) => boolean;
-  get hasSensorTypes(): (sensorTypes: SensorType[]) => boolean;
-  get getLatestMessage(): <K extends "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "barometer" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "gameRotation" | "rotation" | "orientation" | "stepDetector" | "stepCounter" | "activity" | "deviceOrientation" | "tapDetector" | "gameRotatedLinearAcceleration" | "rotatedLinearAcceleration" | "gameRotatedGyroscope" | "rotatedGyroscope" | "gameRotatedMagnetometer" | "rotatedMagnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "tiltCompensatedRotatedLinearAcceleration" | "tiltCompensatedGameRotatedMagnetometer" | "tiltCompensatedRotatedMagnetometer" | "pressure" | "buttons" | "touches" | "light" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "temperature" | "switches" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "batteryLevel" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "manufacturerName" | "modelNumber" | "softwareRevision" | "hardwareRevision" | "firmwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "isCharging" | "getMtu" | "getId" | "getName" | "getType" | "getCurrentTime" | "isAuthenticated" | "sensorData" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadInformation" | "getTrackpadInformation" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfSwitches" | "switch" | "switchDown" | "switchUp" | "getSensorConfiguration" | "getTfliteInformation" | "tfliteStatus" | "getTfliteModel" | "getTfliteConfiguration" | "tfliteInference" | "getFileTransferInformation" | "getFileTransferConfiguration" | "fileTransferStatus" | "getFileBlock" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileBytesTransferred" | "isWifiAvailable" | "getWifiConfiguration" | "wifiStatus" | "isWifiConnected" | "ipAddress" | "cameraStatus" | "getCameraConfiguration" | "getCameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "cameraRecording" | "autoPicture" | "startRecordingCamera" | "stopRecordingCamera" | "microphoneStatus" | "getMicrophoneConfiguration" | "getMicrophoneInformation" | "microphoneData" | "isRecordingMicrophone" | "microphoneRecording" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "isDisplayAvailable" | "displayStatus" | "getDisplayInformation" | "getDisplayConfiguration" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displayReady" | "getDisplaySpriteSheetName" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "displayContextCommands" | "getLedInformation" | "setLed" | "otaInfo" | "firmwareImages" | "firmwareUploadProgress" | "firmwareStatus" | "rx" | "tx" | "setName" | "setType" | "setCurrentTime" | "getRequiredInformation" | "setSensorConfiguration" | "getSensorPositions" | "getSensorScalars" | "camera" | "microphone" | "ppgWearing" | "ppgNotWearing" | "getVibrationLocations" | "triggerVibration" | "setFileTransferConfiguration" | "fileTransferCommand" | "setFileBlock" | "setTfliteConfiguration" | "setWifiConfiguration" | "cameraCommand" | "setCameraConfiguration" | "cameraData" | "microphoneCommand" | "setMicrophoneConfiguration" | "displayCommand" | "setDisplayConfiguration" | "setDisplaySpriteSheetName" | "displaySpriteSheetIndex" | "getSensorCounts" | "getSensorSizes" | "setLeds" | "clearLeds" | "firmwareUploadComplete">(type: K) => DeviceEventMessages[K] | undefined;
+  get availableSensorTypes(): ("pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion")[];
+  hasSensorType(sensorType: SensorType): boolean;
+  hasSensorTypes(sensorTypes: SensorType[]): boolean;
+  get getLatestMessage(): <K extends "type" | "connecting" | "connected" | "disconnecting" | "smp" | "ota" | "dfuButtonless" | "legacyDfuControl" | "legacyDfuVersion" | "change" | "connectionMessage" | "notConnected" | "incompatible" | "connectionStatus" | "isConnected" | "batteryLevel" | "isCharging" | "mtu" | "id" | "name" | "isAuthenticated" | "availableTypes" | "manufacturerName" | "modelNumber" | "hardwareRevision" | "firmwareRevision" | "softwareRevision" | "pnpId" | "serialNumber" | "deviceInformation" | "sensorConfiguration" | "availableSensorTypes" | "sensorData" | "pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "pressureContactArea" | "pressureContact" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "orientation" | "earthOrientation" | "worldLinearAcceleration" | "worldGyroscope" | "worldMagnetometer" | "earthLinearAcceleration" | "earthGyroscope" | "earthMagnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "levelMagnetometer" | "activity" | "stepCounter" | "stepDetector" | "posture" | "tapDetector" | "barometer" | "temperature" | "light" | "camera" | "microphone" | "buttons" | "touches" | "toggles" | "trackpadBitmaps" | "trackpadTouches" | "trackpadTouchMovements" | "trackpadTouchPositions" | "trackpadGestures" | "trackpadTouchStrengths" | "trackpadTouchAreas" | "trackpadHeatmaps" | "ppgGreen" | "ppgRed" | "ppgIr" | "ppgHeartRate" | "ppgPulseInterval" | "ppgSpo2" | "ppgSpo2R" | "ppgIsWearing" | "ppgGreenPerfusion" | "ppgRedPerfusion" | "ppgIrPerfusion" | "pressureAutoRangeEnabled" | "pressureAutoRangeDisabled" | "pressureAutoRange" | "pressureDown" | "pressureUp" | "numberOfButtons" | "button" | "buttonDown" | "buttonUp" | "numberOfTouches" | "touch" | "touchDown" | "touchUp" | "trackpadsInformation" | "trackpadInformation" | "trackpadBitmap" | "trackpadTouch" | "trackpadTouchMovement" | "trackpadTouchPosition" | "trackpadGesture" | "trackpadTouchStrength" | "trackpadTouchArea" | "trackpadHeatmap" | "trackpadTouchDown" | "trackpadTouchUp" | "trackpadTap" | "trackpadSwipe" | "trackpadSwipeLeft" | "trackpadSwipeRight" | "trackpadSwipeUp" | "trackpadSwipeDown" | "numberOfToggles" | "toggle" | "toggleOn" | "toggleOff" | "ppgWearing" | "ppgNotWearing" | "vibrationLocations" | "fileTransferInformation" | "fileTransferConfiguration" | "fileTransferStatus" | "fileBlockReceived" | "fileBlockSent" | "fileBytesTransferred" | "fileTransferProgress" | "fileTransferComplete" | "fileReceived" | "fileSent" | "fileTransferCancelled" | "tfliteInformation" | "tfliteStatus" | "tfliteModel" | "tfliteConfiguration" | "tfliteInference" | "isWifiAvailable" | "wifiConfiguration" | "wifiStatus" | "ipAddress" | "isWifiConnected" | "cameraStatus" | "cameraConfiguration" | "cameraInformation" | "cameraImageProgress" | "cameraImage" | "cameraImageIncomplete" | "isRecordingCamera" | "startRecordingCamera" | "stopRecordingCamera" | "cameraRecording" | "autoPicture" | "microphoneStatus" | "microphoneConfiguration" | "microphoneData" | "microphoneInformation" | "isRecordingMicrophone" | "startRecordingMicrophone" | "stopRecordingMicrophone" | "microphoneRecording" | "isDisplayAvailable" | "displayStatus" | "displayInformation" | "displayConfiguration" | "displayContextCommands" | "displayReady" | "displaySpriteSheetName" | "displayContextState" | "displayColor" | "displayColorOpacity" | "displayOpacity" | "displaySpriteSheetUploadStart" | "displaySpriteSheetUploadProgress" | "displaySpriteSheetUploadComplete" | "displayDraw" | "motionAccuracy" | "leds" | "led" | "pressureInformation" | "pressureConfiguration" | "pressureCalibration" | "firmwareImages" | "otaInfo" | "firmwareUploadProgress" | "firmwareStatus" | "firmwareUploadComplete">(type: K) => DeviceEventMessages[K] | undefined;
   clearSensorConfiguration(): Promise<void>;
   static get ClearSensorConfigurationOnLeave(): boolean;
   static set ClearSensorConfigurationOnLeave(newClearSensorConfigurationOnLeave: boolean);
@@ -4803,32 +4989,96 @@ declare class Device {
   get autoPressureRange(): boolean;
   get setPressureAutoRange(): (newAutoRange: boolean) => void;
   get togglePressureAutoRange(): () => void;
+  /**
+   * forgets the recent peaks and range that the normalized pressure values are relative to (this app's only: the
+   * device's baselines stay - see resetPressureCalibration)
+   */
   get resetPressureRange(): () => void;
+  /**
+   * the device's calibration of its pressure sensors: whether it's calibrated, each sensor's baseline and status
+   * (undefined without pressure sensors). It's the device's, so every app and client shares it
+   */
+  get pressureCalibration(): PressureCalibration | undefined;
+  /** asks the device for its calibration, eg for the latest baselines (they're only sent when asked) */
+  getPressureCalibration(sendImmediately?: boolean): Promise<PressureCalibration>;
+  /**
+   * Takes the pressure sensors' current readings as their baselines: do it with nothing on them (the foot lifted, the
+   * glove off). Resolves once the device is done (about half a second)
+   */
+  zeroPressure(sendImmediately?: boolean): Promise<PressureCalibration>;
+  /** forgets the pressure sensors' baselines and statuses: the device learns them again (on an insole, in a few steps) */
+  resetPressureCalibration(sendImmediately?: boolean): Promise<PressureCalibration>;
+  /** what the device's board can read: its number of inputs, and the most sensors a layout can have */
+  get pressureInformation(): PressureInformation | undefined;
+  /**
+   * the device's pressure layout: each sensor's input on the board, its position, the size of the area the positions
+   * are in, and whether it's the firmware's default (undefined without pressure sensors)
+   */
+  get pressureConfiguration(): PressureConfiguration | undefined;
+  /** whether the device's pressure layout can be set (see setPressureConfiguration) */
+  get canSetPressureConfiguration(): boolean;
+  /**
+   * Sets the device's pressure layout, for a device that takes different pressure-sensitive materials (an insole, a
+   * glove...): which input each sensor is, their positions, and the size they're in. The device keeps it, and sends
+   * its new sensor counts and positions (so pressure data, the center of pressure and models follow)
+   */
+  setPressureConfiguration(pressureConfigurationUpdate: PressureConfigurationUpdate, sendImmediately?: boolean): Promise<PressureConfiguration>;
+  /** goes back to the firmware's default pressure layout */
+  resetPressureConfiguration(sendImmediately?: boolean): Promise<PressureConfiguration>;
+  /**
+   * Works out each pressure sensor's gain, so their different sensitivities even out: record while the wearer stands
+   * and slowly leans around (heel to toe, edge to edge, covering the whole foot). Their weight stays the same, so the
+   * total should too, and the center should follow the foot's tilt (from "gravity", or "orientation").
+   *
+   * It turns on "pressure" and the tilt's sensor for the recording, then puts the sensor configuration back. It doesn't
+   * change the gains: check the fit (coverage, quietSensors), then set them with setPressureConfiguration({ gains }).
+   * Needs a layout with positions, and every sensor working
+   */
+  calibratePressureGains(options?: {
+    /** how long to record (default 20 s) */
+    durationMs?: number;
+    /** stops the recording early (the fit uses what was recorded) */
+    signal?: AbortSignal;
+    /** how often to sample (default 20 ms) */
+    sensorRate?: number;
+  }): Promise<PressureGainFit>;
   get hasButtons(): boolean;
   get numberOfButtons(): number;
   get hasTouches(): boolean;
   get numberOfTouches(): number;
-  get hasSwitches(): boolean;
-  get numberOfSwitches(): number;
+  get hasToggles(): boolean;
+  get numberOfToggles(): number;
   get numberOfGreenPPGSensors(): number;
   get numberOfRedPPGSensors(): number;
   get numberOfIrPPGSensors(): number;
   get vibrationLocations(): ("left" | "right" | "front" | "rear")[];
   get hasVibration(): boolean;
-  get triggerVibration(): {
-    (vibrationConfiguration: VibrationConfiguration, sendImmediately?: boolean): Promise<void>;
-    (vibrationConfigurations: VibrationConfiguration[], sendImmediately?: boolean): Promise<void>;
-  };
-  /** @private (for the server) */
-  get _firmwareManager(): FirmwareManager;
-  get _fileTransferManager(): FileTransferManager;
   /**
-   * The latest of a message, for a server's new client: messages that are pieces of state (settings and information,
-   * which the device can send in parts - e.g. a "set" reply has only what changed) are built from the current state,
-   * as one whole message; the others are the last one the device sent
+   * Vibrates in a pattern: how strong, for how long. Replaces whatever its locations were playing
+   * @example
+   * device.vibrate(200); // 200 ms
+   * device.vibrate([200, 100, 200]); // on, off, on
+   * device.vibrate([{ intensity: 0.5, duration: 300 }, { pause: 100 }, { duration: 100 }], { times: 3 });
+   * device.vibrate([{ intensity: 1, duration: 500, ramp: true }, { intensity: 0, duration: 500, ramp: true }]); // fade in, out
+   * @throws {Error} if the pattern or options aren't valid, or the device has no vibration
    */
-  _getLatestConnectionMessage(messageType: ConnectionMessageType): DataView<ArrayBufferLike> | undefined;
+  vibrate(pattern: VibrationPattern, options?: VibrationOptions): Promise<void>;
+  /**
+   * Plays built-in effects (VibrationEffects), with pauses. Replaces whatever its locations were playing
+   * @example
+   * device.playVibrationEffects(["doubleClick100"]);
+   * device.playVibrationEffects(["strongClick100", { pause: 200 }, { effect: "softBump60", times: 2 }], { times: 2 });
+   * @throws {Error} if an effect or option isn't valid, or the device has no vibration
+   */
+  playVibrationEffects(effects: readonly VibrationEffectStep[], options?: VibrationOptions): Promise<void>;
+  /**
+   * Stops vibrating (everywhere, or at { locations })
+   * @throws {Error} if the device has no vibration, or a location isn't one of its vibrationLocations
+   */
+  stopVibration(options?: StopVibrationOptions): Promise<void>;
   get fileTypes(): ("cameraImage" | "tflite" | "spriteSheet")[];
+  /** the file types, their compressions and the maximum file length, together (updated with the event of the same name) */
+  get fileTransferInformation(): FileTransferInformation;
   get maxFileLength(): number;
   /** send files LZ4-compressed when the device accepts their type compressed and it saves at least 10% (default true) */
   get compressFiles(): boolean;
@@ -4855,33 +5105,33 @@ declare class Device {
   get tfliteName(): string | undefined;
   get tfliteClasses(): string[] | undefined;
   get tfliteTask(): "classification" | "regression" | undefined;
-  get tfliteSensorTypes(): ("acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "pressure" | "camera" | "microphone")[];
+  get tfliteSensorTypes(): ("pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "camera" | "microphone")[];
   /** the device's sensor types that models can use */
-  get allowedTfliteSensorTypes(): ("acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "tiltCompensatedGameRotatedGyroscope" | "tiltCompensatedGameRotatedLinearAcceleration" | "pressure" | "camera" | "microphone")[];
+  get allowedTfliteSensorTypes(): ("pressure" | "pressureRaw" | "pressureTotal" | "pressureCenter" | "acceleration" | "gravity" | "linearAcceleration" | "gyroscope" | "magnetometer" | "levelLinearAcceleration" | "levelGyroscope" | "camera" | "microphone")[];
   /**
    * Uploads a model that has "bw_tflite" metadata (or pass { metadata } to embed it), and resolves once the device
    * has loaded it. Throws a TfliteModelError if the device couldn't run it.
    */
-  get uploadTfliteModel(): (file: FileLike, options?: TfliteUploadOptions) => Promise<"ready">;
+  uploadTfliteModel(file: FileLike, options?: TfliteUploadOptions): Promise<"ready">;
   /** checks a model against what this device supports, without uploading it */
-  get validateTfliteModel(): (model: ArrayBuffer | ArrayBufferView, metadata?: TfliteModelMetadata, options?: Omit<TfliteModelValidationOptions, "information">) => {
+  validateTfliteModel(model: ArrayBuffer | ArrayBufferView, metadata?: TfliteModelMetadata, options?: Omit<TfliteModelValidationOptions, "information">): {
     status: TfliteStatus;
     issues: TfliteModelIssue[];
     summary: TfliteModelSummary;
   };
   get tfliteConfiguration(): Readonly<TfliteConfiguration>;
-  get setTfliteConfiguration(): (newConfiguration: Partial<TfliteConfiguration>, sendImmediately?: boolean) => Promise<Readonly<TfliteConfiguration>>;
+  setTfliteConfiguration(newConfiguration: Partial<TfliteConfiguration>, sendImmediately?: boolean): Promise<Readonly<TfliteConfiguration>>;
   get tfliteInferencingEnabled(): boolean;
-  get setTfliteInferencingEnabled(): (enabled: boolean, sendImmediately?: boolean) => Promise<void>;
+  setTfliteInferencingEnabled(enabled: boolean, sendImmediately?: boolean): Promise<void>;
   enableTfliteInferencing(): Promise<void>;
   disableTfliteInferencing(): Promise<void>;
-  get toggleTfliteInferencing(): () => Promise<void>;
+  toggleTfliteInferencing(): Promise<void>;
   get tfliteThreshold(): number;
-  get setTfliteThreshold(): (threshold: number, sendImmediately?: boolean) => Promise<void>;
+  setTfliteThreshold(threshold: number, sendImmediately?: boolean): Promise<void>;
   get tfliteInferenceInterval(): number;
-  get setTfliteInferenceInterval(): (inferenceInterval: number, sendImmediately?: boolean) => Promise<void>;
+  setTfliteInferenceInterval(inferenceInterval: number, sendImmediately?: boolean): Promise<void>;
   get tfliteCaptureDelay(): number;
-  get setTfliteCaptureDelay(): (captureDelay: number, sendImmediately?: boolean) => Promise<void>;
+  setTfliteCaptureDelay(captureDelay: number, sendImmediately?: boolean): Promise<void>;
   get canUpdateFirmware(): boolean;
   private sendSmpMessage;
   /**
@@ -4901,9 +5151,9 @@ declare class Device {
    */
   get uploadFirmware(): (file: FileLike, options?: FirmwareUploadOptions) => Promise<void>;
   /** browser only: if firmwareStatus is "waitingForBootloader", call this from a user gesture to choose the bootloader */
-  get connectToBootloader(): () => Promise<void>;
+  connectToBootloader(): Promise<void>;
   get isWaitingForBootloader(): boolean;
-  get abortFirmwareUpload(): () => void;
+  abortFirmwareUpload(): void;
   get canReset(): boolean;
   reset(): Promise<boolean>;
   get firmwareStatus(): "idle" | "uploading" | "uploaded" | "pending" | "testing" | "erasing" | "enteringBootloader" | "waitingForBootloader" | "connectingToBootloader";
@@ -4916,7 +5166,7 @@ declare class Device {
   /** the device's Wi-Fi settings: ssid, hasPassword (the password itself can't be read back), enabled, mode */
   get wifiConfiguration(): WifiConfiguration;
   /** changes some of the Wi-Fi settings together (one reconnect): ssid, password, enabled, mode */
-  get setWifiConfiguration(): (newWifiConfiguration: WifiConfigurationUpdate, sendImmediately?: boolean) => Promise<WifiConfiguration>;
+  setWifiConfiguration(newWifiConfiguration: WifiConfigurationUpdate, sendImmediately?: boolean): Promise<WifiConfiguration>;
   get wifiSSID(): string;
   setWifiSSID(newWifiSSID: string): Promise<void>;
   /** whether the device has a wifi password (it can't be read back) */
@@ -4933,15 +5183,13 @@ declare class Device {
   get wifiHostname(): string | undefined;
   /** "station" (join wifiSSID) or "accessPoint" (be its own network) */
   get wifiMode(): "accessPoint" | "station";
-  get setWifiMode(): (newWifiMode: WifiMode, sendImmediately?: boolean) => Promise<void>;
+  setWifiMode(newWifiMode: WifiMode, sendImmediately?: boolean): Promise<void>;
   get ipAddress(): string | undefined;
   get wifiConnectionEnabled(): boolean;
-  get enableWifiConnection(): () => Promise<void>;
-  get setWifiConnectionEnabled(): (newWifiConnectionEnabled: boolean, sendImmediately?: boolean) => Promise<void>;
-  get disableWifiConnection(): () => Promise<void>;
-  get toggleWifiConnection(): () => Promise<void>;
-  reconnectViaWebSockets(): Promise<void>;
-  reconnectViaUDP(): Promise<void>;
+  enableWifiConnection(): Promise<void>;
+  setWifiConnectionEnabled(newWifiConnectionEnabled: boolean, sendImmediately?: boolean): Promise<void>;
+  disableWifiConnection(): Promise<void>;
+  toggleWifiConnection(): Promise<void>;
   private get _cameraManager();
   get hasCamera(): boolean;
   get isCameraDisabled(): boolean;
@@ -4964,25 +5212,25 @@ declare class Device {
   /** the values each number setting takes on this device (min, max, step, or a list of values) */
   get cameraConfigurationRanges(): CameraConfigurationRanges;
   /** the closest value this device takes for a number setting (e.g. getClosestCameraConfigurationValue("width", 720)) */
-  get getClosestCameraConfigurationValue(): (type: CameraConfigurationNumberType, value: number) => number;
+  getClosestCameraConfigurationValue(type: CameraConfigurationNumberType, value: number): number;
   /**
    * cameraConfiguration with each number setting from 0 to 1 across this device's range (-1 to 1 for brightness,
    * contrast, saturation, sharpness and autoExposureLevel) - width stays in pixels
    */
   get normalizedCameraConfiguration(): CameraConfiguration;
   /** setCameraConfiguration with normalized values (see normalizedCameraConfiguration) */
-  get setNormalizedCameraConfiguration(): (newNormalizedCameraConfiguration: CameraConfiguration, sendImmediately?: boolean) => Promise<CameraConfiguration>;
+  setNormalizedCameraConfiguration(newNormalizedCameraConfiguration: CameraConfiguration, sendImmediately?: boolean): Promise<CameraConfiguration>;
   /** the names each list setting (whiteBalancePreset, metering, imageFormat) takes on this device */
   get cameraConfigurationOptions(): CameraConfigurationOptionsOnDevice;
   /** what the camera can do: aspectRatio and ranges */
   get cameraInformation(): CameraInformation;
   /** the image height for cameraConfiguration.width (if the device says its aspect ratio) */
   get cameraHeight(): number | undefined;
-  get setCameraConfiguration(): (newCameraConfiguration: CameraConfiguration, sendImmediately?: boolean) => Promise<CameraConfiguration>;
+  setCameraConfiguration(newCameraConfiguration: CameraConfiguration, sendImmediately?: boolean): Promise<CameraConfiguration>;
   get isRecordingCamera(): boolean;
-  get startRecordingCamera(): (audioStream?: MediaStream) => void;
-  get stopRecordingCamera(): () => Promise<void>;
-  get toggleCameraRecording(): (audioStream?: MediaStream) => void;
+  startRecordingCamera(audioStream?: MediaStream): void;
+  stopRecordingCamera(): Promise<void>;
+  toggleCameraRecording(audioStream?: MediaStream): void;
   get hasMicrophone(): boolean;
   get isMicrophoneDisabled(): boolean;
   get microphoneStatus(): "idle" | "disabled" | "streaming" | "vad" | "inferencing";
@@ -4996,7 +5244,7 @@ declare class Device {
   get availableMicrophoneConfigurationTypes(): ("gain" | "sampleRate" | "compression" | "vadSensitivity" | "vadHangover")[];
   /** what the microphone can do: sampleRates, compressions, vad (voice detection), gainRange, vadSensitivities, vadHangoverRange */
   get microphoneInformation(): MicrophoneInformation;
-  get setMicrophoneConfiguration(): (newMicrophoneConfiguration: MicrophoneConfiguration) => Promise<MicrophoneConfiguration>;
+  setMicrophoneConfiguration(newMicrophoneConfiguration: MicrophoneConfiguration): Promise<MicrophoneConfiguration>;
   get audioContext(): AudioContext | undefined;
   set audioContext(newAudioContext: AudioContext | undefined);
   get microphoneMediaStreamDestination(): MediaStreamAudioDestinationNode;
@@ -5023,24 +5271,24 @@ declare class Device {
   get displayBitmapColors(): string[];
   get displayBitmapColorIndices(): number[];
   get displayColorOpacities(): number[];
-  get displayStatus(): "asleep" | "awake";
-  get displayBrightness(): number;
+  get displayStatus(): "asleep" | "awake" | undefined;
+  get displayBrightness(): number | undefined;
   get setDisplayBrightness(): (newDisplayBrightness: number, sendImmediately?: boolean) => Promise<void>;
   /** the display's settings (brightness, on displays whose brightness can be set) */
-  get displayConfiguration(): DisplayConfiguration;
+  get displayConfiguration(): DisplayConfiguration | undefined;
   get setDisplayConfiguration(): (newDisplayConfiguration: DisplayConfiguration, sendImmediately?: boolean) => Promise<DisplayConfiguration>;
   get pendingDisplaySpriteSheetName(): string | undefined;
-  get parseDisplaySpriteSheet(): (dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean) => DisplaySpriteSheet;
-  get displayInformation(): DisplayInformation;
-  get numberOfDisplayColors(): number;
+  parseDisplaySpriteSheet(dataView: DataView<ArrayBuffer>, name?: string, includesHeader?: boolean): DisplaySpriteSheet;
+  get displayInformation(): DisplayInformation | undefined;
+  get numberOfDisplayColors(): number | undefined;
   get wakeDisplay(): () => Promise<void>;
   get sleepDisplay(): () => Promise<void>;
   get toggleDisplay(): () => Promise<void>;
-  get isDisplayAwake(): boolean;
+  get isDisplayAwake(): boolean | undefined;
   get showDisplay(): (sendImmediately?: boolean, waitUntilReady?: boolean) => Promise<void>;
   get clearDisplay(): (sendImmediately?: boolean, waitUntilReady?: boolean) => Promise<void>;
-  get isWaitingToDrawDisplay(): boolean;
-  get isDrawingDisplay(): boolean;
+  get isWaitingToDrawDisplay(): boolean | undefined;
+  get isDrawingDisplay(): boolean | undefined;
   get drawDisplay(): () => Promise<void>;
   get setDrawDisplayCallback(): (drawCallback?: DisplayDrawCallback) => void;
   get drawDisplayCallback(): DisplayDrawCallback | undefined;
@@ -5096,13 +5344,13 @@ declare class Device {
     blob: Blob;
     bitmap: DisplayBitmap;
   }>;
-  get quantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, options?: DisplayImageOptions) => Promise<{
+  get quantizeDisplayImage(): (image: CanvasImageSource, options: QuantizeImageOptions) => Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
     pixels: Uint8ClampedArray<ArrayBuffer>;
   }>;
-  get resizeAndQuantizeDisplayImage(): (image: CanvasImageSource, width: number, height: number, numberOfColors: number, colors?: string[], options?: DisplayImageOptions) => Promise<{
+  get resizeAndQuantizeDisplayImage(): (image: CanvasImageSource, options: QuantizeImageOptions) => Promise<{
     readonly blob: Blob;
     colors: string[];
     colorIndices: number[];
@@ -5137,50 +5385,60 @@ declare class Device {
   get startDisplaySprite(): (offsetX: number, offsetY: number, width: number, height: number, sendImmediately?: boolean) => Promise<void>;
   get endDisplaySprite(): (sendImmediately?: boolean) => Promise<void>;
   get displaySpriteSheets(): Record<string, DisplaySpriteSheet>;
-  get serializeDisplaySpriteSheet(): (spriteSheet: DisplaySpriteSheet, includeHeader?: boolean) => ArrayBuffer;
-  get setDisplayAlignment(): (alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean) => Promise<void>;
-  get setDisplayVerticalAlignment(): (verticalAlignment: DisplayAlignment, sendImmediately?: boolean) => Promise<void>;
-  get setDisplayHorizontalAlignment(): (horizontalAlignment: DisplayAlignment, sendImmediately?: boolean) => Promise<void>;
-  get resetDisplayAlignment(): (sendImmediately?: boolean) => Promise<void>;
-  get setDisplaySpritesDirection(): (spritesDirection: DisplayDirection, sendImmediately?: boolean) => Promise<void>;
-  get setDisplaySpritesLineDirection(): (spritesLineDirection: DisplayDirection, sendImmediately?: boolean) => Promise<void>;
-  get setDisplaySpritesSpacing(): (spritesSpacing: number, sendImmediately?: boolean) => Promise<void>;
-  get setDisplaySpritesLineSpacing(): (spritesSpacing: number, sendImmediately?: boolean) => Promise<void>;
-  get setDisplaySpritesAlignment(): (spritesAlignment: DisplayAlignment, sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayQuadraticBezierCurve(): (controlPoints: DisplayPoint[], sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayQuadraticBezierCurves(): (controlPoints: DisplayPoint[], sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayCubicBezierCurve(): (controlPoints: DisplayPoint[], sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayCubicBezierCurves(): (controlPoints: DisplayPoint[], sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayPath(): (curves: DisplayBezierCurve[], sendImmediately?: boolean) => Promise<void>;
-  get drawDisplayClosedPath(): (curves: DisplayBezierCurve[], sendImmediately?: boolean) => Promise<void>;
+  serializeDisplaySpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean): ArrayBuffer;
+  setDisplayAlignment(alignmentDirection: DisplayAlignmentDirection, alignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  setDisplayVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  setDisplayHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  resetDisplayAlignment(sendImmediately?: boolean): Promise<void>;
+  setDisplaySpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
+  setDisplaySpritesLineDirection(spritesLineDirection: DisplayDirection, sendImmediately?: boolean): Promise<void>;
+  setDisplaySpritesSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
+  setDisplaySpritesLineSpacing(spritesSpacing: number, sendImmediately?: boolean): Promise<void>;
+  setDisplaySpritesAlignment(spritesAlignment: DisplayAlignment, sendImmediately?: boolean): Promise<void>;
+  drawDisplayQuadraticBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawDisplayQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawDisplayCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawDisplayCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean): Promise<void>;
+  drawDisplayPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
+  drawDisplayClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean): Promise<void>;
   get leds(): Led[];
   get hasLeds(): boolean;
-  get setLed(): (ledConfiguration: LedConfiguration, sendImmediately?: boolean) => Promise<void>;
-  get setLeds(): (ledConfigurations: LedConfiguration[], sendImmediately?: boolean) => Promise<void>;
-  get clearLeds(): (sendImmediately?: boolean) => Promise<void>;
+  setLed(ledConfiguration: LedConfiguration, sendImmediately?: boolean): Promise<void>;
+  setLeds(ledConfigurations: LedConfiguration[], sendImmediately?: boolean): Promise<void>;
+  clearLeds(sendImmediately?: boolean): Promise<void>;
   get hasTrackpad(): boolean;
   get trackpadsInformation(): TrackpadsInformation;
   get trackpadTouches(): TrackpadTouch[][];
-}
-interface LocalStorageDeviceInformation {
-  type: DeviceType;
-  id: string;
-  name: string;
-  bluetoothId: string;
-  ipAddress?: string;
-  /** when the device has Wi-Fi (see device.wifiHostname) */
-  wifiHostname?: string;
 }
 interface BaseDeviceManagerDeviceEventMessage {
   device: Device;
 }
 type DeviceManagerDeviceEventMessages = ExtendInterfaceValues<AddPrefixToInterfaceKeys<DeviceEventMessages, "device">, BaseDeviceManagerDeviceEventMessage>;
 declare const wildcardDeviceEventType: "device*";
+/**
+ * one physical device, in DeviceManager.devices: its Device (once there is one) and/or its DiscoveredDevice (while a
+ * scanner sees it)
+ */
+interface DeviceEntry {
+  /** stays the same while the entry is in the list, even when the entry's device or discovered device changes (eg for keyed lists in a UI) */
+  readonly key: string;
+  /** the device's hardware id: the same over every connection type (known once it has connected) */
+  readonly id?: string;
+  /** the Device: the connected one, if there's more than one (eg one over Bluetooth and one through a server) */
+  readonly device?: Device;
+  /** every Device for this physical device */
+  readonly devices: readonly Device[];
+  /** its DiscoveredDevice, while a scanner sees it */
+  readonly discoveredDevice?: DiscoveredDevice;
+}
 type WildcardDeviceEventMessage<BaseMessage> = { [K in DeviceEventType]: BaseMessage & (K extends keyof DeviceEventMessages ? IfAny<DeviceEventMessages[K], {}, DeviceEventMessages[K]> : {}) & {
   deviceEventType: K;
   device: Device;
 }; }[DeviceEventType];
 interface BaseDeviceManagerEventMessages {
+  devices: {
+    devices: DeviceEntry[];
+  };
   availableDevice: {
     device: Device;
   };
@@ -5193,9 +5451,12 @@ interface BaseDeviceManagerEventMessages {
   connectedDevices: {
     connectedDevices: Device[];
   };
+  canConnectViaBluetooth: {
+    canConnectViaBluetooth: boolean;
+  };
   [wildcardDeviceEventType]: WildcardDeviceEventMessage<BaseDeviceManagerDeviceEventMessage>;
 }
-declare const DeviceManagerEventTypes: readonly [...("deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus")[], "availableDevice", "unavailableDevice", "availableDevices", "connectedDevices", "device*"];
+declare const DeviceManagerEventTypes: readonly [...("deviceType" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceChange" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceBatteryLevel" | "deviceIsCharging" | "deviceMtu" | "deviceId" | "deviceName" | "deviceIsAuthenticated" | "deviceAvailableTypes" | "deviceManufacturerName" | "deviceModelNumber" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "deviceSoftwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceSensorConfiguration" | "deviceAvailableSensorTypes" | "deviceSensorData" | "devicePressure" | "devicePressureRaw" | "devicePressureTotal" | "devicePressureCenter" | "devicePressureContactArea" | "devicePressureContact" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceOrientation" | "deviceEarthOrientation" | "deviceWorldLinearAcceleration" | "deviceWorldGyroscope" | "deviceWorldMagnetometer" | "deviceEarthLinearAcceleration" | "deviceEarthGyroscope" | "deviceEarthMagnetometer" | "deviceLevelLinearAcceleration" | "deviceLevelGyroscope" | "deviceLevelMagnetometer" | "deviceActivity" | "deviceStepCounter" | "deviceStepDetector" | "devicePosture" | "deviceTapDetector" | "deviceBarometer" | "deviceTemperature" | "deviceLight" | "deviceButtons" | "deviceTouches" | "deviceToggles" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "devicePressureDown" | "devicePressureUp" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadsInformation" | "deviceTrackpadInformation" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfToggles" | "deviceToggle" | "deviceToggleOn" | "deviceToggleOff" | "deviceFileTransferInformation" | "deviceFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceFileBlockReceived" | "deviceFileBytesTransferred" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileTransferCancelled" | "deviceTfliteInformation" | "deviceTfliteStatus" | "deviceTfliteModel" | "deviceTfliteConfiguration" | "deviceTfliteInference" | "deviceIsWifiAvailable" | "deviceWifiConfiguration" | "deviceWifiStatus" | "deviceIpAddress" | "deviceIsWifiConnected" | "deviceCameraStatus" | "deviceCameraConfiguration" | "deviceCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceMicrophoneStatus" | "deviceMicrophoneConfiguration" | "deviceMicrophoneData" | "deviceMicrophoneInformation" | "deviceIsRecordingMicrophone" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceDisplayInformation" | "deviceDisplayConfiguration" | "deviceDisplayContextCommands" | "deviceDisplayReady" | "deviceDisplaySpriteSheetName" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceMotionAccuracy" | "deviceLeds" | "deviceLed" | "devicePressureInformation" | "devicePressureConfiguration" | "devicePressureCalibration" | "deviceFirmwareImages" | "deviceOtaInfo" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus")[], "devices", "availableDevice", "unavailableDevice", "availableDevices", "connectedDevices", "canConnectViaBluetooth", "device*"];
 type DeviceManagerEventType = (typeof DeviceManagerEventTypes)[number];
 type DeviceManagerEventMessages = DeviceManagerDeviceEventMessages & BaseDeviceManagerEventMessages;
 type DeviceManagerEventDisptcherTypes = EventDispatcherTypes<DeviceManager, DeviceManagerEventType, DeviceManagerEventMessages>;
@@ -5203,19 +5464,35 @@ type DeviceManagerEvent = DeviceManagerEventDisptcherTypes["Event"];
 type DeviceManagerEventMap = DeviceManagerEventDisptcherTypes["EventMap"];
 type DeviceManagerEventListenerMap = DeviceManagerEventDisptcherTypes["EventListenerMap"];
 type BoundDeviceManagerEventListeners = DeviceManagerEventDisptcherTypes["BoundEventListeners"];
-declare class DeviceManager {
+declare class DeviceManager extends Listenable<DeviceManager, DeviceManagerEventType, DeviceManagerEventMessages> {
   #private;
   static readonly shared: DeviceManager;
   constructor();
+  /**
+   * every device the SDK knows about, one entry per physical device: its Device and/or its DiscoveredDevice.
+   *
+   * A device is the same entry over every connection type once it has connected (they're matched by their hardware
+   * id), and before that by its bluetoothId. Updated with the "devices" event. (a copy: changing it doesn't change the
+   * SDK's list)
+   */
+  get devices(): DeviceEntry[];
   private _onDevice;
-  _onDeviceConnectionStatusUpdated(device: Device, connectionStatus: ConnectionStatus): void;
   get connectedDevices(): Device[];
-  get useLocalStorage(): boolean;
-  set useLocalStorage(newUseLocalStorage: boolean);
-  get canUseLocalStorage(): boolean;
+  /**
+   * A stream from each connected device - the ones connected now and the ones that connect later - with the device
+   * each value came from. Each device's stream ends when it disconnects (and starts again if it reconnects).
+   * @param streamOf the stream to follow for each device
+   * @example
+   * BW.DeviceManager.forEachDevice((device) => device.stream("batteryLevel", { immediate: true }))
+   *   .subscribe(({ device, value }) => console.log(device.name, value.batteryLevel));
+   */
+  forEachDevice<T>(streamOf: (device: Device) => EventStream<T, any>): EventStream<{
+    device: Device;
+    value: T;
+  }, DeviceManagerEventType>;
   /**
    * the addresses connectViaWifi tries by default: the hostnames of the devices with Wi-Fi this browser has connected
-   * to over Bluetooth (most recent last), then the access point address (192.168.4.1)
+   * to (most recent first), then the access point address (192.168.4.1)
    */
   get wifiAddresses(): string[];
   /**
@@ -5223,8 +5500,8 @@ declare class DeviceManager {
    * trying them one at a time, and resolves to that device - or to undefined when none answers (each gets `timeout` ms).
    * A device on other firmware resolves too, with connectionStatus "incompatible" (only its firmware can be updated).
    *
-   * With no addresses, it tries wifiAddresses: the devices this browser has connected to over Bluetooth, then the
-   * access point address.
+   * With no addresses, it tries wifiAddresses: the devices with Wi-Fi this browser has connected to, then the access
+   * point address.
    *
    * _Browsers can't search the network, so only these addresses are tried. From a page served over https, Chrome asks
    * for local network access first; other browsers only allow it from pages served over http, or from localhost_
@@ -5232,33 +5509,63 @@ declare class DeviceManager {
   connectViaWifi(addresses?: string | string[], { timeout }?: {
     timeout?: number;
   }): Promise<Device | undefined>;
+  /**
+   * Whether connectViaBluetooth can open the browser's device chooser: the browser has Web Bluetooth (not eg Firefox
+   * or Safari), and a Bluetooth adapter (it becomes false when the browser says it has none, and follows it if that
+   * changes - see the "canConnectViaBluetooth" event).
+   *
+   * Without it, devices are found by scanning (ScannerManager), eg in Node or a Capacitor app.
+   *
+   * It's also false in a page that isn't allowed to use Bluetooth: a cross-origin iframe without allow="bluetooth", or a
+   * sandboxed one (its client can ask the page around it instead: see client.canConnectViaBluetooth). It starts as
+   * whether the browser has Web Bluetooth, and is corrected once the browser says (right after loading): follow its
+   * event rather than reading it once
+   */
+  get canConnectViaBluetooth(): boolean;
+  /**
+   * Opens the browser's Bluetooth device chooser, and connects to the device the user picks (call it from a user
+   * gesture, eg an "Add Device" button's click). Resolves to that device once it's connected - or to undefined when
+   * the user cancels the chooser, or it couldn't connect. A device on other firmware resolves too, with
+   * connectionStatus "incompatible" (only its firmware can be updated).
+   *
+   * Picking a device the app already has resolves to that Device (reconnecting it if it isn't connected).
+   *
+   * The device reaches the rest of the app the same way as any other: DeviceManager's events (eg "deviceConnected")
+   * and lists. `signal` cancels connecting. See canConnectViaBluetooth (throws without it: in Node, or a browser
+   * without Web Bluetooth, devices are found by scanning - see ScannerManager)
+   */
+  connectViaBluetooth({ signal }?: {
+    signal?: AbortSignal;
+  }): Promise<Device | undefined>;
+  /**
+   * Connects a virtual device: a device made in code (a phone's sensors, a prototype, recorded data played back, a
+   * test...), which the app - and servers, which pass it on to their clients - use like any other. The adapter says
+   * what it is and gives its sensors' values (see VirtualDeviceAdapter). Resolves to the device once it's connected.
+   *
+   * To push values, change it while it's connected, or answer messages, pass a VirtualConnectionManager made from the
+   * adapter, and keep it (see VirtualConnectionManager). Passing one again connects the same device again.
+   *
+   * ```js
+   * const device = await DeviceManager.connectVirtualDevice({
+   *   name: "Virtual Insole",
+   *   type: "leftInsole",
+   *   sensorTypes: ["pressure"],
+   *   numberOfPressureSensors: 2,
+   *   getSensorData: (sensorType) => [Math.random(), Math.random()],
+   * });
+   * ```
+   */
+  connectVirtualDevice(adapterOrConnection: VirtualDeviceAdapter | VirtualConnectionManager, { signal }?: {
+    signal?: AbortSignal;
+  }): Promise<Device>;
   get availableDevices(): Device[];
   getAvailableDeviceByBluetoothId(bluetoothId: string, connectionType?: ConnectionType): Device | undefined;
-  bluetoothDeviceMap: Record<string, Device>;
-  get canGetDevices(): false | (() => Promise<BluetoothDevice[]>);
-  /**
-   * retrieves devices already connected via web bluetooth in other tabs/windows
-   *
-   * _only available on web-bluetooth enabled browsers_
-   */
-  getDevices(): Promise<Device[] | undefined>;
-  get addEventListener(): <T extends "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices" | "*">(type: T, listener: (event: ListenerEvent<DeviceManager, "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices", DeviceManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices" | "*">(type: T, listener: (event: ListenerEvent<DeviceManager, "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices", DeviceManagerEventMessages, T>) => void) => void;
-  get removeEventListeners(): <T extends "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices" | "*">(type: T) => void;
-  get waitForEvent(): <T extends "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<DeviceManager, "device*" | "deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "availableDevice" | "unavailableDevice" | "availableDevices" | "connectedDevices", DeviceManagerEventMessages, T>>;
   private _checkDeviceAvailability;
 }
 declare const _default$1: DeviceManager;
-declare const ServerTypes: readonly ["window", "webSocket", "udp", "broadcast"];
-type ServerType = (typeof ServerTypes)[number];
 interface BaseServerClient {
   readonly type: ServerType;
 }
-declare const ServerEventTypes: readonly ["clientConnected", "clientNotConnected"];
-type ServerEventType = (typeof ServerEventTypes)[number];
 interface BaseServerEventMessages<ServerClient extends BaseServerClient> {
   clientConnected: {
     client: ServerClient;
@@ -5270,11 +5577,10 @@ interface BaseServerEventMessages<ServerClient extends BaseServerClient> {
 type BaseServerEventDispatcherTypes<ServerClient extends BaseServerClient> = EventDispatcherTypes<BaseServer<ServerClient>, ServerEventType, BaseServerEventMessages<ServerClient>>;
 interface BaseServerClientContext<ServerClient extends BaseServerClient> {
   client: ServerClient;
+  /** the server messages to send back to the client */
   responseMessages: (ArrayBuffer | undefined)[];
-  localBroadcastMessages: (ArrayBuffer | undefined)[];
-  broadcastMessages: (ArrayBuffer | undefined)[];
 }
-declare abstract class BaseServer<ServerClient extends BaseServerClient> {
+declare abstract class BaseServer<ServerClient extends BaseServerClient> extends Listenable<BaseServer<ServerClient>, ServerEventType, BaseServerEventMessages<ServerClient>> {
   #private;
   get scanner(): BaseScanner;
   set scanner(newScanner: BaseScanner);
@@ -5283,15 +5589,9 @@ declare abstract class BaseServer<ServerClient extends BaseServerClient> {
   protected get baseConstructor(): typeof BaseServer;
   static get clientMtu(): number;
   get clientMtu(): number;
-  get addEventListener(): <T extends "*" | "clientConnected" | "clientNotConnected">(type: T, listener: (event: ListenerEvent<BaseServer<ServerClient>, "clientConnected" | "clientNotConnected", BaseServerEventMessages<ServerClient>, T>) => void, options?: EventDispatcherOptions) => void;
-  protected get dispatchEvent(): <T extends "clientConnected" | "clientNotConnected">(type: T, message: BaseServerEventMessages<ServerClient>[T]) => void;
-  get removeEventListener(): <T extends "*" | "clientConnected" | "clientNotConnected">(type: T, listener: (event: ListenerEvent<BaseServer<ServerClient>, "clientConnected" | "clientNotConnected", BaseServerEventMessages<ServerClient>, T>) => void) => void;
-  get waitForEvent(): <T extends "clientConnected" | "clientNotConnected">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<BaseServer<ServerClient>, "clientConnected" | "clientNotConnected", BaseServerEventMessages<ServerClient>, T>>;
-  private static OnServer;
-  constructor();
+  constructor({ internal }?: {
+    internal?: boolean;
+  });
   clients: ServerClient[];
   static get ClearSensorConfigurationsWhenNoClients(): boolean;
   static set ClearSensorConfigurationsWhenNoClients(newValue: boolean);
@@ -5299,14 +5599,32 @@ declare abstract class BaseServer<ServerClient extends BaseServerClient> {
   set clearSensorConfigurationsWhenNoClients(newValue: boolean);
   protected _onClientConnected(client: ServerClient): void;
   protected _onClientNotConnected(client: ServerClient): void;
-  _sendToClient(client: ServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
+  /** sends bytes (transport frames) to the client, however this server reaches it: false if they weren't sent */
+  protected _sendTransportToClient(client: ServerClient, arrayBuffer: ArrayBuffer): boolean;
+  /**
+   * a frame other than a server message (eg "ping"), returning any frame to send back. By default a ping gets a pong;
+   * a server overrides this for its own frames (eg UDP's "setRemoteReceivePort")
+   */
+  protected _onTransportMessage(client: ServerClient, messageType: TransportMessageType, dataView: DataView<ArrayBuffer>): ArrayBuffer | undefined;
+  /** a packet from the client: its frames are handled, and the replies sent back together */
+  protected _receiveFromClient(client: ServerClient, dataView: DataView<ArrayBuffer>): void;
   protected _onSendToClient(client: ServerClient): void;
-  broadcast(arrayBuffer: ArrayBuffer, clients?: ServerClient[], excludeClients?: ServerClient[], isWrapped?: boolean): void;
+  /** sends server messages to the connected clients (all of them by default) */
+  broadcast(arrayBuffer: ArrayBuffer, clients?: ServerClient[], excludeClients?: ServerClient[]): void;
+  /** the default acceptsSharedDevices for new servers */
+  static get DefaultAcceptsSharedDevices(): boolean;
+  static set DefaultAcceptsSharedDevices(newValue: boolean);
+  /**
+   * Whether this server takes the devices its clients share (see client.shareDevices): they're then devices of this
+   * page (in DeviceManager, like a client's), and shared with its other clients. Off by default
+   */
+  get acceptsSharedDevices(): boolean;
+  set acceptsSharedDevices(newValue: boolean);
+  /** whether clients see this device when it's connected (every device, but eg not another client's: see DeviceSharing.ts) */
+  protected _shouldShareDevice(device: Device): boolean;
   protected parseClientMessage(client: ServerClient, dataView: DataView<ArrayBuffer>): BaseServerClientContext<BaseServerClient> | undefined;
-  protected sendClientContext(clientContext: BaseServerClientContext<ServerClient>): void;
 }
-export declare function wait(delay: number, signal?: AbortSignal): Promise<void>;
-export declare class Timer {
+declare class Timer {
   #private;
   get callback(): Function;
   set callback(newCallback: Function);
@@ -5656,7 +5974,7 @@ declare class WebSocketServer extends BaseServer<WebSocketServerClient> {
   readonly type: "webSocket";
   get server(): WebSocketServer$1 | undefined;
   set server(newServer: WebSocketServer$1 | undefined);
-  _sendToClient(client: WebSocketServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
+  protected _sendTransportToClient(client: WebSocketServerClient, arrayBuffer: ArrayBuffer): boolean;
 }
 interface UDPServerClient extends dgram.RemoteInfo, BaseServerClient {
   type: "udp";
@@ -5671,7 +5989,8 @@ declare class UDPServer extends BaseServer<UDPServerClient> {
   readonly type: "udp";
   get socket(): dgram.Socket | undefined;
   set socket(newSocket: dgram.Socket | undefined);
-  _sendToClient(client: UDPServerClient, arrayBuffer: ArrayBuffer, isWrapped?: boolean): boolean;
+  protected _onTransportMessage(client: UDPServerClient, messageType: TransportMessageType, dataView: DataView<ArrayBuffer>): ArrayBuffer | undefined;
+  protected _sendTransportToClient(client: UDPServerClient, arrayBuffer: ArrayBuffer): boolean;
 }
 interface WindowManagerServerClient {
   type: "window";
@@ -5704,24 +6023,6 @@ type ServerEventMap = ServerEventDispatcherTypes["EventMap"];
 type ServerEventListenerMap = ServerEventDispatcherTypes["EventListenerMap"];
 type ServerEventDispatcher = ServerEventDispatcherTypes["EventDispatcher"];
 type BoundServerEventListeners = ServerEventDispatcherTypes["BoundEventListeners"];
-type Guard<TArgs extends unknown[]> = (...args: TArgs) => boolean;
-type GuardManagerOptions = {
-  signal?: AbortSignal;
-};
-export declare const DefaultGuardManagerOptions: GuardManagerOptions;
-type GuardManagerObject<TArgs extends unknown[]> = {
-  guard: Guard<TArgs>;
-  signalAbortController?: AbortController;
-} & GuardManagerOptions;
-declare class GuardManager<TArgs extends unknown[]> {
-  #private;
-  add(guard: Guard<TArgs>, options?: GuardManagerOptions): void;
-  remove(guard: Guard<TArgs>): void;
-  evaluate(...args: TArgs): boolean;
-  clear(): void;
-  get length(): number;
-  get isEmpty(): boolean;
-}
 interface BaseServerManagerServerEventMessage {
   server: Server;
 }
@@ -5740,15 +6041,25 @@ interface BaseServerManagerEventMessages {
   };
   [wildcardServerEventType]: WildcardServerEventMessage<BaseServerManagerServerEventMessage>;
 }
+declare const ServerManagerEventTypes: readonly [...("serverClientConnected" | "serverClientNotConnected")[], "server", "servers", "server*"];
+type ServerManagerEventType = (typeof ServerManagerEventTypes)[number];
 type ServerManagerEventMessages = ServerManagerServerEventMessages & BaseServerManagerEventMessages;
 interface BaseServerClientGuardManagerArg {
   client: ServerClient;
+  /**
+   * the server message (eg { type: "startScan" }); undefined: the client at all (whether it may send or get anything) -
+   * so check it with `message?.type`, and allow when there's none unless the client should get nothing
+   */
   message?: ServerMessage;
   server: Server;
 }
 interface BaseServerClientDeviceGuardManagerArg {
   device: Device;
   client: ServerClient;
+  /**
+   * the device message (eg { type: "cameraCommand", data }, or { type: "cameraData", data }); undefined: the device at
+   * all, for this client - so check it with `message?.type`
+   */
   message?: DeviceMessage;
   server: Server;
 }
@@ -5772,10 +6083,11 @@ interface BaseServerClientDeviceDisplayContextCommandGuardManagerArg {
   displayContextCommand: DisplayContextCommand;
   server: Server;
 }
-interface BaseServerClientDeviceVibrationConfigurationGuardManagerArg {
+interface BaseServerClientDeviceVibrationGuardManagerArg {
   device: Device;
   client: ServerClient;
-  vibrationConfiguration: VibrationConfiguration;
+  /** a vibration the client sent (with every step written out) */
+  vibration: Vibration;
   server: Server;
 }
 interface BaseServerClientDeviceFileGuardManagerArg {
@@ -5784,25 +6096,38 @@ interface BaseServerClientDeviceFileGuardManagerArg {
   fileConfiguration: ExtendedFileConfiguration;
   server: Server;
 }
-declare class ServerManager {
+declare class ServerManager extends Listenable<ServerManager, ServerManagerEventType, ServerManagerEventMessages> {
   #private;
   static readonly shared: ServerManager;
   constructor();
   get servers(): Server[];
   getServerByClient(client: ServerClient): Server | undefined;
-  get addEventListener(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T, listener: (event: ListenerEvent<ServerManager, "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers", ServerManagerEventMessages, T>) => void) => void;
-  get removeEventListeners(): <T extends "*" | "server*" | "server" | "serverClientConnected" | "serverClientNotConnected" | "servers">(type: T) => void;
+  /** (each server adds itself when it's created) */
+  private _onServer;
+  /** sends server messages to every server's clients (each server wraps them for its own transport) */
   private broadcast;
+  /** server messages from clients (eg "startScan", "connectToDevice", "connectViaBluetooth") */
   clientToServerGuardManager: GuardManager<[BaseServerClientGuardManagerArg]>;
+  /** server messages to clients (eg "discoveredDevice") */
   serverToClientGuardManager: GuardManager<[BaseServerClientGuardManagerArg]>;
+  /** device messages from clients to a device (eg "cameraCommand": taking pictures, "microphoneCommand", "setName") */
   clientToDeviceGuardManager: GuardManager<[BaseServerClientDeviceGuardManagerArg]>;
+  /**
+   * device messages from a device to clients (eg "cameraData": pictures, whichever client asked for them,
+   * "microphoneData", "sensorData")
+   */
   deviceToClientGuardManager: GuardManager<[BaseServerClientDeviceGuardManagerArg]>;
+  /** each sensor type's data to clients (after deviceToClientGuardManager lets a client have "sensorData") */
   deviceSensorDataToClientGuardManager: GuardManager<[BaseServerClientDeviceSensorDataGuardManagerArg]>;
+  /** each sensor's rate a client sets (the refused ones are left out; with none left, the client gets the current ones) */
   clientSensorConfigurationToDeviceGuardManager: GuardManager<[BaseServerClientDeviceSensorConfigurationGuardManagerArg]>;
+  /** each display command a client draws with */
   clientDisplayContextCommandToDeviceGuardManager: GuardManager<[BaseServerClientDeviceDisplayContextCommandGuardManagerArg]>;
+  /** each display command the device draws (eg from this page's app) that clients get, to show the same display */
   deviceDisplayContextCommandToClientGuardManager: GuardManager<[BaseServerClientDeviceDisplayContextCommandGuardManagerArg]>;
-  clientVibrationConfigurationToDeviceGuardManager: GuardManager<[BaseServerClientDeviceVibrationConfigurationGuardManagerArg]>;
+  /** each vibration a client sends */
+  clientVibrationToDeviceGuardManager: GuardManager<[BaseServerClientDeviceVibrationGuardManagerArg]>;
+  /** each of the device's files (eg sprite sheets) a client gets */
   deviceFileToClientGuardManager: GuardManager<[BaseServerClientDeviceFileGuardManagerArg]>;
 }
 declare const _default$5: ServerManager;
@@ -5824,18 +6149,19 @@ interface BaseClientManagerEventMessages {
   };
   [wildcardClientEventType]: WildcardClientEventMessage<BaseClientManagerClientEventMessage>;
 }
+declare const ClientManagerEventTypes: readonly [...("clientConnected" | "clientNotConnected" | "clientConnecting" | "clientDisconnecting" | "clientChange" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientIsScanningAvailable" | "clientIsScanning" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clientScanning" | "clientNotScanning" | "clientCanConnectViaBluetooth")[], "client", "clients", "client*"];
+type ClientManagerEventType = (typeof ClientManagerEventTypes)[number];
 type ClientManagerEventMessages = ClientManagerClientEventMessages & BaseClientManagerEventMessages;
-declare class ClientManager {
+declare class ClientManager extends Listenable<ClientManager, ClientManagerEventType, ClientManagerEventMessages> {
   #private;
   static readonly shared: ClientManager;
   constructor();
   get clients(): BaseClient[];
-  get addEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientIsScanningAvailable" | "clientIsScanning" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clients">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientIsScanningAvailable" | "clientIsScanning" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clients", ClientManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientIsScanningAvailable" | "clientIsScanning" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clients">(type: T, listener: (event: ListenerEvent<ClientManager, "client" | "clientConnected" | "clientNotConnected" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientIsScanningAvailable" | "clientIsScanning" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clients", ClientManagerEventMessages, T>) => void) => void;
-  get removeEventListeners(): <T extends "*" | "client" | "clientConnected" | "clientNotConnected" | "client*" | "clientConnecting" | "clientDisconnecting" | "clientIncompatible" | "clientConnectionStatus" | "clientIsConnected" | "clientDiscoveredDevice" | "clientDiscoveredDeviceUpdate" | "clientExpiredDiscoveredDevice" | "clientDiscoveredDevices" | "clientIsScanningAvailable" | "clientIsScanning" | "clientScanning" | "clientNotScanning" | "clientScanningAvailable" | "clientScanningNotAvailable" | "clients">(type: T) => void;
 }
 declare const _default: ClientManager;
 type PubSubPeer = ServerClient | Client;
+declare const PubSubManagerEventTypes: readonly ["peerConnected", "peerNotConnected", "subscribed", "unsubscribed", "peerSubscribed", "peerUnsubscribed", "published", "peerPublished"];
+type PubSubManagerEventType = (typeof PubSubManagerEventTypes)[number];
 interface PubSubManagerEventMessages {
   peerConnected: {
     peer: PubSubPeer;
@@ -5915,37 +6241,23 @@ interface PubSubManagerPeerSubscriptionGuardManagerArg {
   data: DataView;
   sendingPeer?: PubSubPeer;
 }
-declare class PubSubManager {
+declare class PubSubManager extends Listenable<PubSubManager, PubSubManagerEventType, PubSubManagerEventMessages> {
   #private;
-  get addEventListener(): <T extends "*" | "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished">(type: T, listener: (event: ListenerEvent<PubSubManager, "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished", PubSubManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "*" | "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished">(type: T, listener: (event: ListenerEvent<PubSubManager, "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished", PubSubManagerEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<PubSubManager, "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished", PubSubManagerEventMessages, T>>;
-  get removeEventListeners(): <T extends "*" | "peerConnected" | "peerNotConnected" | "subscribed" | "unsubscribed" | "peerSubscribed" | "peerUnsubscribed" | "published" | "peerPublished">(type: T) => void;
-  get removeAllEventListeners(): () => void;
+  constructor();
   static readonly shared: PubSubManager;
-  protected _init(): void;
   get peers(): PubSubPeer[];
   /**
    * Listen for a type from peers (other windows, iframes, the parent page, servers) and from this page's channels.
    * Never from the manager's own publish: like everyone here, the manager doesn't hear itself
    */
   subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions): void;
-  /** @internal (a channel's subscribe) */
-  _subscribe(type: string, listener: PubSubListener, options?: PubSubManagerListenerOptions, channel?: PubSubChannel): void;
   /** removes a listener added with subscribe (a channel's are removed with its own unsubscribe or close) */
   unsubscribe(type: string, listener: PubSubListener): void;
-  /** @internal (a channel's unsubscribe) */
-  _unsubscribe(type: string, listener: PubSubListener, channel?: PubSubChannel): void;
   /**
    * Send a type to every peer that subscribed to it, and to this page's channels (a moment later, as messages from
    * peers arrive). Not to the manager's own listeners: nobody hears itself. Returns the peers it was sent to
    */
   publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions): PubSubPeer[];
-  /** @internal (a channel's publish: its own listeners don't get it) */
-  _publish(type: string, data: DataView | ArrayBuffer, options?: PubSubManagerPublishOptions, channel?: PubSubChannel): PubSubPeer[];
   /** the channels that are open */
   get channels(): PubSubChannel[];
   /**
@@ -5955,8 +6267,6 @@ declare class PubSubManager {
    * its listeners. Each call gives a new channel
    */
   createChannel(): PubSubChannel;
-  /** @internal (PubSubChannel.close) */
-  _closeChannel(channel: PubSubChannel): void;
   private _parsePeerMessage;
   peerSubscriptionGuardManager: GuardManager<[PubSubManagerPeerSubscriptionGuardManagerArg]>;
 }
@@ -5998,28 +6308,30 @@ interface BaseScannerManagerEventMessages {
   };
   [wildcardScannerEventType]: WildcardScannerEventMessage<BaseScannerManagerScannerEventMessage>;
 }
+declare const ScannerManagerEventTypes: readonly [...("scannerChange" | "scannerDiscoveredDevice" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scannerScanning" | "scannerNotScanning")[], "scanner", "scanners", "discoveredDevices", "scanner*"];
+type ScannerManagerEventType = (typeof ScannerManagerEventTypes)[number];
 type ScannerManagerEventMessages = ScannerManagerScannerEventMessages & BaseScannerManagerEventMessages;
-declare class ScannerManager {
+declare class ScannerManager extends Listenable<ScannerManager, ScannerManagerEventType, ScannerManagerEventMessages> {
   #private;
   static readonly shared: ScannerManager;
   constructor();
+  /** the SDK's own scanners (eg Web Bluetooth's, Node's noble), then those of the clients of servers */
   get scanners(): ScannerLike[];
-  get discoveredDevices(): DiscoveredDevicesMap;
+  get discoveredDevices(): {
+    [bluetoothId: string]: DiscoveredDevice;
+  };
   private _onScanner;
-  get addEventListener(): <T extends "*" | "discoveredDevices" | "scanner*" | "scanner" | "scannerDiscoveredDevice" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerScanning" | "scannerNotScanning" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scanners">(type: T, listener: (event: ListenerEvent<ScannerManager, "discoveredDevices" | "scanner*" | "scanner" | "scannerDiscoveredDevice" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerScanning" | "scannerNotScanning" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scanners", ScannerManagerEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "*" | "discoveredDevices" | "scanner*" | "scanner" | "scannerDiscoveredDevice" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerScanning" | "scannerNotScanning" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scanners">(type: T, listener: (event: ListenerEvent<ScannerManager, "discoveredDevices" | "scanner*" | "scanner" | "scannerDiscoveredDevice" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerScanning" | "scannerNotScanning" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scanners", ScannerManagerEventMessages, T>) => void) => void;
-  get removeEventListeners(): <T extends "*" | "discoveredDevices" | "scanner*" | "scanner" | "scannerDiscoveredDevice" | "scannerDiscoveredDeviceUpdate" | "scannerExpiredDiscoveredDevice" | "scannerDiscoveredDevices" | "scannerIsScanningAvailable" | "scannerIsScanning" | "scannerScanning" | "scannerNotScanning" | "scannerScanningAvailable" | "scannerScanningNotAvailable" | "scanners">(type: T) => void;
 }
 declare const _default$4: ScannerManager;
 /**
- * A Bluetooth library (e.g. a Capacitor or React Native Bluetooth plugin), as the SDK uses it: plain calls into the
+ * A Bluetooth library (e.g. a Capacitor or React Native Bluetooth plugin, or noble in Node), as the SDK uses it: plain calls into the
  * library, with no SDK logic. BluetoothAdapterScanner and its connection manager do the rest (finding the device's
  * characteristics, connecting, messages, firmware updates), so an adapter only needs to change when the library does.
  *
  * Data is DataView in both directions, and UUIDs are strings (any case; full or 16-bit). Calls are made one at a time
  * (each waits for the last to finish), so the library doesn't need to queue them.
  *
- * See capacitorCommunityAdapter and capgoAdapter for adapters of 2 Capacitor plugins.
+ * See capacitorCommunityAdapter and capgoAdapter for adapters of 2 Capacitor plugins, and nobleAdapter (Node).
  */
 interface BluetoothAdapter {
   /** for logs */
@@ -6050,14 +6362,20 @@ interface BluetoothAdapter {
    * known. Leave it out where the library or platform negotiates it (e.g. iOS)
    */
   requestMtu?(deviceId: string, mtu: number): Promise<number | void>;
+  /** why Bluetooth can't be used at all, if it can't (e.g. a package that isn't installed): startScan throws it */
+  unavailableError?(): Error | undefined;
+  /** resets the Bluetooth library (see BaseScanner.reset) */
+  reset?(): void;
   /**
-   * the devices among `deviceIds` (ones connected to before) that can be connected to without scanning first, e.g.
-   * the community plugin's getDevices. Leave it out if the library can't
+   * a connection to the device's bootloader, for a Nordic DFU firmware update (`type` "dfu" or "legacyDfu"), once the
+   * app has rebooted into it. `scanner` is paused while the bootloader is scanned for. Leave it out if the library
+   * can't: the device then only offers its other firmware updates
    */
-  getKnownDevices?(deviceIds: string[]): Promise<{
-    deviceId: string;
-    name?: string;
-  }[]>;
+  createDfuTransport?(type: DfuType, deviceId: string, scanner: {
+    readonly isScanning: boolean;
+    startScan(): unknown;
+    stopScan(): unknown;
+  }): DfuTransport | undefined;
 }
 interface BluetoothAdapterScanResult {
   deviceId: string;
@@ -6083,30 +6401,6 @@ interface BluetoothAdapterCharacteristic {
 }
 /** [company id u16 (little-endian)][data], as BluetoothAdapterScanResult.manufacturerData */
 export declare function manufacturerDataToDataView(companyId: number, data: DataView | ArrayBuffer | ArrayLike<number>): DataView<ArrayBuffer>;
-/** what the connection manager needs from its scanner (BluetoothAdapterScanner) */
-interface BluetoothAdapterConnectionManagerScanner {
-  readonly adapter: BluetoothAdapter;
-  /** runs `operation` once the ones before it are done (one Bluetooth call at a time) */
-  _queue<T>(operation: () => Promise<T>): Promise<T>;
-  /** the device was connected to: remembered for next time */
-  _onConnected(connectionManager: BluetoothAdapterConnectionManager): void;
-  /** the name the device advertised, if it was discovered */
-  _getAdvertisedName(deviceId: string): string | undefined;
-}
-/** A device connected to through a BluetoothAdapter (see BluetoothAdapterScanner) */
-declare class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
-  #private;
-  get bluetoothId(): string;
-  constructor(scanner: BluetoothAdapterConnectionManagerScanner, deviceId: string);
-  get advertisedName(): string | undefined;
-  protected hasCharacteristic(characteristicName: BluetoothCharacteristicName): boolean;
-  get firmwareUpdateTypes(): ("smp" | "ota")[];
-  connect(options?: ConnectionManagerConnectOptions): Promise<boolean>;
-  get canReconnect(): boolean;
-  reconnect(): Promise<boolean>;
-  writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer): Promise<void>;
-  disconnect(): Promise<boolean>;
-}
 /**
  * Scans for and connects to devices through a BluetoothAdapter: a Bluetooth library the SDK doesn't use directly (e.g.
  * a Capacitor plugin). Created with useBluetoothAdapter: there's one, like the other scanners
@@ -6115,17 +6409,16 @@ declare class BluetoothAdapterScanner extends BaseScanner {
   #private;
   readonly connectionType = "bluetooth";
   get adapter(): BluetoothAdapter;
-  constructor(adapter: BluetoothAdapter);
+  /** @param start whether to start the adapter now (otherwise when it's first used: see Node's scanner) */
+  constructor(adapter: BluetoothAdapter, { start }?: {
+    start?: boolean | undefined;
+  });
   get ready(): Promise<void>;
-  /** @private runs `operation` once the ones before it are done (some libraries fail on overlapping calls) */
-  _queue<T>(operation: () => Promise<T>): Promise<T>;
+  get isScanningAvailable(): boolean;
   startScan(): boolean;
   stopScan(): boolean;
-  /** @private */
-  _getAdvertisedName(deviceId: string): string | undefined;
-  _createConnectionManager(bluetoothId: string): BluetoothAdapterConnectionManager;
-  /** @private */
-  _onConnected(connectionManager: BluetoothAdapterConnectionManager): void;
+  get canReset(): boolean;
+  reset(): void;
 }
 /**
  * Scans for and connects to devices with a Bluetooth library the SDK doesn't use directly, e.g. in a Capacitor app:
@@ -6133,7 +6426,10 @@ declare class BluetoothAdapterScanner extends BaseScanner {
  *     BW.useBluetoothAdapter(BW.capacitorCommunityAdapter(BleClient));
  *
  * Creates the scanner (BluetoothAdapterScanner) once, and returns it. It's one of ScannerManager's scanners, like the
- * others: scan with it, and connect to its discovered devices. Calling it again with another adapter throws
+ * others: scan with it, and connect to its discovered devices. Calling it again with another adapter throws.
+ *
+ * In Node, it's Node's Bluetooth scanner (with noble: see nobleAdapter) that gets the adapter, eg noble with other
+ * bindings - before Bluetooth is first used
  */
 declare function useBluetoothAdapter(adapter: BluetoothAdapter): BluetoothAdapterScanner;
 interface CommunityBleClient {
@@ -6163,10 +6459,6 @@ interface CommunityBleClient {
   read(deviceId: string, service: string, characteristic: string): Promise<DataView>;
   write(deviceId: string, service: string, characteristic: string, value: DataView): Promise<void>;
   writeWithoutResponse(deviceId: string, service: string, characteristic: string, value: DataView): Promise<void>;
-  getDevices(deviceIds: string[]): Promise<{
-    deviceId: string;
-    name?: string;
-  }[]>;
 }
 /**
  * An adapter for @capacitor-community/bluetooth-le, from its BleClient:
@@ -6324,72 +6616,104 @@ interface NativeScriptBluetooth {
  * seconds.)
  */
 export declare function nativescriptAdapter(bluetooth: NativeScriptBluetooth): BluetoothAdapter;
-/** data as an LZ4 frame (independent blocks, content size, no checksums) */
-export declare function compressLz4Frame(data: Uint8Array): Uint8Array;
-/** whether the bytes start like an LZ4 frame */
-export declare function isLz4Frame(data: Uint8Array): boolean;
-/** an LZ4 frame's data (any block options; checksums are skipped, not checked) */
-export declare function decompressLz4Frame(frame: Uint8Array): Uint8Array;
-/**
- * Import an Edge Impulse deployment ("Custom block" export: its deployment-metadata.json and trained.tflite) as a model
- * with "bw_tflite" metadata, so the device runs it with the same settings Edge Impulse trained it with.
- */
-/** the parts of Edge Impulse's deployment-metadata.json that are used */
-interface EdgeImpulseDeploymentMetadata {
-  classes: string[];
-  frequency: number;
-  sensor?: string;
-  project?: {
-    name?: string;
-  };
-  impulse: {
-    inputBlocks: {
-      type: string;
-      windowSizeMs?: number;
-      frequencyHz?: number;
-      resizeMode?: string;
-      imageWidth?: number;
-      imageHeight?: number;
-    }[];
-    dspBlocks: {
-      type: string;
-      axes?: string[];
-      implementationVersion?: number;
-      metadata?: {
-        dspConfig?: {
-          options?: Record<string, unknown>;
-          normalizeData?: string;
-        };
-      };
-      config?: Record<string, unknown>;
-    }[];
-    learnBlocks: {
-      type: string;
-      thresholds?: {
-        minConfidenceRating?: number;
-      };
-    }[];
-  };
-}
-interface EdgeImpulseImportOptions extends TfliteModelValidationOptions {
-  /** a class (name or output index) whose inferences aren't reported, e.g. "idle" or "noise" */
-  idleClass?: string | number;
-  /** replaces the project's name */
-  name?: string;
-  /** replaces the learn block's minimum confidence */
-  threshold?: number;
+/** one side's latest "pressureTotal", and "pressureCenter" while it's down */
+interface DevicePairSidePressure {
+  total: number;
+  /** the side's center (its `pressureCenter.normalizedPosition`): a fraction of its layout */
+  normalizedCenter?: CenterOfPressure;
 }
 /**
- * The "bw_tflite" metadata for an Edge Impulse deployment (deployment-metadata.json, as an object or JSON text).
- * Throws for impulses the device can't run (e.g. spectral analysis, or axes it doesn't send in that order).
+ * Both insoles' pressure together, from each side's "pressureTotal" (and "pressureCenter" while it's down): enable
+ * those sensor types on both
  */
-export declare function getEdgeImpulseTfliteMetadata(deploymentMetadata: EdgeImpulseDeploymentMetadata | string, { idleClass, name, threshold }?: Omit<EdgeImpulseImportOptions, keyof TfliteModelValidationOptions>): TfliteModelMetadata;
-/**
- * The trained model (trained.tflite from Edge Impulse's "Custom block" export) with "bw_tflite" metadata from its
- * deployment-metadata.json, ready for uploadTfliteModel. Validates it like createTfliteModel (pass the device's
- * information to check against what it supports).
- */
-export declare function importEdgeImpulseModel(deploymentMetadata: EdgeImpulseDeploymentMetadata | string, model: TfliteModelSource, { idleClass, name, threshold, ...validationOptions }?: EdgeImpulseImportOptions): ArrayBuffer;
+interface DevicePairPressureData {
+  sides: { [side in Side]: DevicePairSidePressure; };
+  /** both sides' totals averaged (0 to 1) */
+  total: number;
+  /** total relative to the range it's been in (see autoRange) */
+  autoRangedTotal: number;
+  /**
+   * fractions (0 to 1) - x: the right side's share of the total (0: all on the left foot, 1: all on the right). y: the
+   * down sides' centers, weighted by their totals (so standing on one foot gives that foot's center)
+   */
+  normalizedCenter?: CenterOfPressure;
+  /** normalizedCenter relative to the range it's been in (see autoRange) */
+  autoRangedCenter?: CenterOfPressure;
+}
+interface DevicePairPressureDataEventMessage {
+  pressure: DevicePairPressureData;
+}
+interface DevicePairPressureDataEventMessages {
+  pressure: DevicePairPressureDataEventMessage;
+}
+type DevicePairSensorDataTimestamps = { [side in Side]: number; };
+interface BaseDevicePairSensorDataEventMessage {
+  timestamps: DevicePairSensorDataTimestamps;
+}
+type BaseDevicePairSensorDataEventMessages = DevicePairPressureDataEventMessages;
+type _DevicePairSensorDataEventMessages = ExtendInterfaceValues<AddKeysAsPropertyToInterface<BaseDevicePairSensorDataEventMessages, "sensorType">, BaseDevicePairSensorDataEventMessage>;
+type DevicePairSensorDataEventMessage = ValueOf<_DevicePairSensorDataEventMessages>;
+interface AnyDevicePairSensorDataEventMessages {
+  sensorData: DevicePairSensorDataEventMessage;
+}
+type DevicePairSensorDataEventMessages = _DevicePairSensorDataEventMessages & AnyDevicePairSensorDataEventMessages;
+interface BaseDevicePairDeviceEventMessage {
+  device: Device;
+  side: Side;
+}
+type DevicePairDeviceEventMessages = ExtendInterfaceValues<AddPrefixToInterfaceKeys<DeviceEventMessages, "device" | Side>, BaseDevicePairDeviceEventMessage>;
+/** a left and a right device's messages, matched up (each with the device it came from) */
+type DevicePairSides<Message> = { [side in Side]: Message & BaseDevicePairDeviceEventMessage; };
+interface BaseDevicePairEventMessages {
+  isConnected: {
+    isConnected: boolean;
+  };
+  [wildcardDeviceEventType]: WildcardDeviceEventMessage<BaseDevicePairDeviceEventMessage>;
+}
+declare const DevicePairEventTypes: readonly ["isConnected", "device*", "pressure", "sensorData", ...("deviceType" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceChange" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceBatteryLevel" | "deviceIsCharging" | "deviceMtu" | "deviceId" | "deviceName" | "deviceIsAuthenticated" | "deviceAvailableTypes" | "deviceManufacturerName" | "deviceModelNumber" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "deviceSoftwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceSensorConfiguration" | "deviceAvailableSensorTypes" | "deviceSensorData" | "devicePressure" | "devicePressureRaw" | "devicePressureTotal" | "devicePressureCenter" | "devicePressureContactArea" | "devicePressureContact" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceOrientation" | "deviceEarthOrientation" | "deviceWorldLinearAcceleration" | "deviceWorldGyroscope" | "deviceWorldMagnetometer" | "deviceEarthLinearAcceleration" | "deviceEarthGyroscope" | "deviceEarthMagnetometer" | "deviceLevelLinearAcceleration" | "deviceLevelGyroscope" | "deviceLevelMagnetometer" | "deviceActivity" | "deviceStepCounter" | "deviceStepDetector" | "devicePosture" | "deviceTapDetector" | "deviceBarometer" | "deviceTemperature" | "deviceLight" | "deviceButtons" | "deviceTouches" | "deviceToggles" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "devicePressureDown" | "devicePressureUp" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadsInformation" | "deviceTrackpadInformation" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfToggles" | "deviceToggle" | "deviceToggleOn" | "deviceToggleOff" | "deviceFileTransferInformation" | "deviceFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceFileBlockReceived" | "deviceFileBytesTransferred" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileTransferCancelled" | "deviceTfliteInformation" | "deviceTfliteStatus" | "deviceTfliteModel" | "deviceTfliteConfiguration" | "deviceTfliteInference" | "deviceIsWifiAvailable" | "deviceWifiConfiguration" | "deviceWifiStatus" | "deviceIpAddress" | "deviceIsWifiConnected" | "deviceCameraStatus" | "deviceCameraConfiguration" | "deviceCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceMicrophoneStatus" | "deviceMicrophoneConfiguration" | "deviceMicrophoneData" | "deviceMicrophoneInformation" | "deviceIsRecordingMicrophone" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceDisplayInformation" | "deviceDisplayConfiguration" | "deviceDisplayContextCommands" | "deviceDisplayReady" | "deviceDisplaySpriteSheetName" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceMotionAccuracy" | "deviceLeds" | "deviceLed" | "devicePressureInformation" | "devicePressureConfiguration" | "devicePressureCalibration" | "deviceFirmwareImages" | "deviceOtaInfo" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftType" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftChange" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftBatteryLevel" | "leftIsCharging" | "leftMtu" | "leftId" | "leftName" | "leftIsAuthenticated" | "leftAvailableTypes" | "leftManufacturerName" | "leftModelNumber" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftSoftwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftSensorConfiguration" | "leftAvailableSensorTypes" | "leftSensorData" | "leftPressure" | "leftPressureRaw" | "leftPressureTotal" | "leftPressureCenter" | "leftPressureContactArea" | "leftPressureContact" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftOrientation" | "leftEarthOrientation" | "leftWorldLinearAcceleration" | "leftWorldGyroscope" | "leftWorldMagnetometer" | "leftEarthLinearAcceleration" | "leftEarthGyroscope" | "leftEarthMagnetometer" | "leftLevelLinearAcceleration" | "leftLevelGyroscope" | "leftLevelMagnetometer" | "leftActivity" | "leftStepCounter" | "leftStepDetector" | "leftPosture" | "leftTapDetector" | "leftBarometer" | "leftTemperature" | "leftLight" | "leftButtons" | "leftTouches" | "leftToggles" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftPressureDown" | "leftPressureUp" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadsInformation" | "leftTrackpadInformation" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfToggles" | "leftToggle" | "leftToggleOn" | "leftToggleOff" | "leftFileTransferInformation" | "leftFileTransferConfiguration" | "leftFileTransferStatus" | "leftFileBlockReceived" | "leftFileBytesTransferred" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileTransferCancelled" | "leftTfliteInformation" | "leftTfliteStatus" | "leftTfliteModel" | "leftTfliteConfiguration" | "leftTfliteInference" | "leftIsWifiAvailable" | "leftWifiConfiguration" | "leftWifiStatus" | "leftIpAddress" | "leftIsWifiConnected" | "leftCameraStatus" | "leftCameraConfiguration" | "leftCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftMicrophoneStatus" | "leftMicrophoneConfiguration" | "leftMicrophoneData" | "leftMicrophoneInformation" | "leftIsRecordingMicrophone" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftMicrophoneRecording" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftDisplayInformation" | "leftDisplayConfiguration" | "leftDisplayContextCommands" | "leftDisplayReady" | "leftDisplaySpriteSheetName" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftMotionAccuracy" | "leftLeds" | "leftLed" | "leftPressureInformation" | "leftPressureConfiguration" | "leftPressureCalibration" | "leftFirmwareImages" | "leftOtaInfo" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightType" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightChange" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightBatteryLevel" | "rightIsCharging" | "rightMtu" | "rightId" | "rightName" | "rightIsAuthenticated" | "rightAvailableTypes" | "rightManufacturerName" | "rightModelNumber" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightSoftwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightSensorConfiguration" | "rightAvailableSensorTypes" | "rightSensorData" | "rightPressure" | "rightPressureRaw" | "rightPressureTotal" | "rightPressureCenter" | "rightPressureContactArea" | "rightPressureContact" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightOrientation" | "rightEarthOrientation" | "rightWorldLinearAcceleration" | "rightWorldGyroscope" | "rightWorldMagnetometer" | "rightEarthLinearAcceleration" | "rightEarthGyroscope" | "rightEarthMagnetometer" | "rightLevelLinearAcceleration" | "rightLevelGyroscope" | "rightLevelMagnetometer" | "rightActivity" | "rightStepCounter" | "rightStepDetector" | "rightPosture" | "rightTapDetector" | "rightBarometer" | "rightTemperature" | "rightLight" | "rightButtons" | "rightTouches" | "rightToggles" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightPressureDown" | "rightPressureUp" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadsInformation" | "rightTrackpadInformation" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfToggles" | "rightToggle" | "rightToggleOn" | "rightToggleOff" | "rightFileTransferInformation" | "rightFileTransferConfiguration" | "rightFileTransferStatus" | "rightFileBlockReceived" | "rightFileBytesTransferred" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileTransferCancelled" | "rightTfliteInformation" | "rightTfliteStatus" | "rightTfliteModel" | "rightTfliteConfiguration" | "rightTfliteInference" | "rightIsWifiAvailable" | "rightWifiConfiguration" | "rightWifiStatus" | "rightIpAddress" | "rightIsWifiConnected" | "rightCameraStatus" | "rightCameraConfiguration" | "rightCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightMicrophoneStatus" | "rightMicrophoneConfiguration" | "rightMicrophoneData" | "rightMicrophoneInformation" | "rightIsRecordingMicrophone" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightMicrophoneRecording" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightDisplayInformation" | "rightDisplayConfiguration" | "rightDisplayContextCommands" | "rightDisplayReady" | "rightDisplaySpriteSheetName" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightMotionAccuracy" | "rightLeds" | "rightLed" | "rightPressureInformation" | "rightPressureConfiguration" | "rightPressureCalibration" | "rightFirmwareImages" | "rightOtaInfo" | "rightFirmwareUploadProgress" | "rightFirmwareStatus")[]];
+type DevicePairEventType = (typeof DevicePairEventTypes)[number];
+type DevicePairEventMessages = BaseDevicePairEventMessages & DevicePairSensorDataEventMessages & DevicePairDeviceEventMessages;
+type DevicePairEventDispatcherTypes = EventDispatcherTypes<DevicePair, DevicePairEventType, DevicePairEventMessages>;
+type DevicePairEvent = DevicePairEventDispatcherTypes["Event"];
+type DevicePairEventMap = DevicePairEventDispatcherTypes["EventMap"];
+type DevicePairEventListenerMap = DevicePairEventDispatcherTypes["EventListenerMap"];
+type BoundDevicePairEventListeners = DevicePairEventDispatcherTypes["BoundEventListeners"];
+export declare const DevicePairTypes: readonly ["insoles", "gloves", "rings", "wristbands"];
+type DevicePairType = (typeof DevicePairTypes)[number];
+declare class DevicePair extends Listenable<DevicePair, DevicePairEventType, DevicePairEventMessages> {
+  #private;
+  constructor(type: DevicePairType);
+  get sides(): readonly ["left", "right"];
+  get type(): "insoles" | "gloves" | "rings" | "wristbands";
+  get left(): Device | undefined;
+  get right(): Device | undefined;
+  get isConnected(): boolean;
+  get isPartiallyConnected(): boolean;
+  get isHalfConnected(): boolean;
+  assignDevice(device: Device): Device | undefined;
+  setSensorConfiguration(sensorConfiguration: SensorConfiguration): Promise<void>;
+  /**
+   * A stream of the left and right devices' `type` events matched up: `{ left, right }`, once each side has a new
+   * message since the last pair. When one side sends more often, its latest message is used. (For pressure, the
+   * pair's own `"pressure"` stream also combines the two sides.)
+   * @example
+   * pair.streamSides("linearAcceleration").subscribe(({ left, right }) => {...});
+   */
+  streamSides<T extends keyof DeviceEventMessages & DeviceEventType>(type: T): EventStream<DevicePairSides<DeviceEventMessages[T]>, DevicePairEventType>;
+  resetPressureRange(resetSides?: boolean): void;
+  setPressureAutoRange(newPressureAutoRange: boolean): void;
+  togglePressureAutoRange(): void;
+  /** device.vibrate() on both devices (the ones that are connected and have vibration) */
+  vibrate(pattern: VibrationPattern, options?: VibrationOptions): Promise<PromiseSettledResult<void>[]>;
+  /** device.playVibrationEffects() on both devices (the ones that are connected and have vibration) */
+  playVibrationEffects(effects: readonly VibrationEffectStep[], options?: VibrationOptions): Promise<PromiseSettledResult<void>[]>;
+  /** device.stopVibration() on both devices (the ones that are connected and have vibration) */
+  stopVibration(options?: StopVibrationOptions): Promise<PromiseSettledResult<void>[]>;
+  static get insoles(): DevicePair;
+  static get gloves(): DevicePair;
+  static get rings(): DevicePair;
+  static get wristbands(): DevicePair;
+}
 /** how an SVG is sized and placed */
 type ParseSvgOptions = {
   /** crop to the shapes (removes empty space around them). Default false */
@@ -6465,41 +6789,29 @@ type SvgToSpriteSheetOptions = ParseSvgOptions & SvgRenderOptions & {
    */
   colors?: string[];
 };
-declare function _svgToDisplayContextCommands(svgString: string | SVGSVGElement, numberOfColors: number, paletteOffset: number, colors?: string[], options?: ParseSvgOptions): Promise<{
+/**
+ * An SVG as display commands (eg a sprite's), with the colors they use (index 0 is the background)
+ * @example const { commands, colors, width, height } = await svgToDisplayContextCommands(svg, { numberOfColors: 4, height: 100 });
+ */
+export declare function svgToDisplayContextCommands(svg: string | SVGSVGElement, options: SvgToDisplayContextCommandsOptions): Promise<{
   commands: DisplayContextCommand[];
   colors: string[];
   width: number;
   height: number;
   approximations: Set<"simplified" | "text">;
 }>;
-declare function _svgToSprite(svgString: string | SVGSVGElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: ParseSvgOptions, renderOptions?: SvgRenderOptions): Promise<DisplaySprite>;
-declare function _svgToSpriteSheet(svgString: string | SVGSVGElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, options?: ParseSvgOptions, colors?: string[], renderOptions?: SvgRenderOptions & {
-  maxFileLength?: number;
-}): Promise<DisplaySpriteSheet>;
-/**
- * An SVG as display commands (eg a sprite's), with the colors they use (index 0 is the background)
- * @example const { commands, colors, width, height } = await svgToDisplayContextCommands(svg, { numberOfColors: 4, height: 100 });
- */
-export declare function svgToDisplayContextCommands(svg: string | SVGSVGElement, options: SvgToDisplayContextCommandsOptions): ReturnType<typeof _svgToDisplayContextCommands>;
-/** @deprecated use svgToDisplayContextCommands(svg, { numberOfColors, paletteOffset, colors, ...options }) */
-export declare function svgToDisplayContextCommands(svg: string | SVGSVGElement, numberOfColors: number, paletteOffset: number, colors?: string[], options?: ParseSvgOptions): ReturnType<typeof _svgToDisplayContextCommands>;
 /**
  * Adds an SVG to a sprite sheet as a sprite (its colors in the sheet's palette, unless overridePalette is false)
  * @example await svgToSprite(svg, { spriteSheet, spriteName: "icon", numberOfColors: 4, height: 50 });
  */
-export declare function svgToSprite(svg: string | SVGSVGElement, options: SvgToSpriteOptions): ReturnType<typeof _svgToSprite>;
-/** @deprecated use svgToSprite(svg, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette }) */
-export declare function svgToSprite(svg: string | SVGSVGElement, spriteName: string, numberOfColors: number, paletteName: string, overridePalette: boolean, spriteSheet: DisplaySpriteSheet, paletteOffset?: number, options?: ParseSvgOptions): ReturnType<typeof _svgToSprite>;
+export declare function svgToSprite(svg: string | SVGSVGElement, options: SvgToSpriteOptions): Promise<DisplaySprite>;
 /**
  * An SVG as a sprite sheet with one sprite
  * @example const spriteSheet = await svgToSpriteSheet(svg, { name: "logo", numberOfColors: 4, height: 100 });
  * @example // white on the display's black, whatever the SVG's colors
  * const spriteSheet = await svgToSpriteSheet(svg, { name: "music", numberOfColors: 2, colors: ["black", "white"] });
  */
-export declare function svgToSpriteSheet(svg: string | SVGSVGElement, options: SvgToSpriteSheetOptions): ReturnType<typeof _svgToSpriteSheet>;
-/** @deprecated use svgToSpriteSheet(svg, { name, spriteName, numberOfColors, paletteName, ...options }) */
-export declare function svgToSpriteSheet(svg: string | SVGSVGElement, spriteSheetName: string, spriteName: string, numberOfColors: number, paletteName: string, options?: ParseSvgOptions): ReturnType<typeof _svgToSpriteSheet>;
-export declare function getSvgStringFromDataUrl(string: string): string;
+export declare function svgToSpriteSheet(svg: string | SVGSVGElement, options: SvgToSpriteSheetOptions): Promise<DisplaySpriteSheet>;
 /** whether the string parses as SVG markup (no DOM needed) */
 export declare function isValidSVG(svgString: string): boolean;
 /**
@@ -6510,21 +6822,283 @@ export declare function isValidSVG(svgString: string): boolean;
 export declare function simplifyPoints(points: Vector2[], tolerance?: number, closed?: boolean): Vector2[];
 /** points -> a smooth run of cubic curves near them (least-squares fitting, Schneider's algorithm): the control points */
 export declare function simplifyPointsAsCubicCurveControlPoints(points: Vector2[], error?: number): Vector2[];
-/**
- * The same path in fewer, simpler curves, within `epsilon` px:
- * - curves that stay within epsilon of the straight line between their ends become segments (worked out exactly,
- *   from where the curve is farthest from it)
- * - cubic curves within epsilon of a quadratic one become that quadratic: a control point less to send, and the display
- *   flattens a quadratic into fewer edges (it allows a quadratic's edges up to its curve tolerance from the curve, about
- *   twice what it allows a cubic's), so it fills faster. Large arcs look more faceted: speed over smoothness
- * - runs of segments lose the points that keep them within epsilon / 2 of where they were (Douglas-Peucker), so straight
- *   runs drawn as many short segments become a few, and nearly straight joins merge
- * - zero-length curves are dropped
- * - `closed`: the path is filled as a closed shape, so a last segment back to the start point is dropped (the display
- *   closes it)
- * Returns the curves unchanged if nothing would be left
- */
-export declare function simplifyCurves(curves: DisplayBezierCurve[], epsilon?: number, closed?: boolean): DisplayBezierCurve[];
+/******************************************
+ * FONT
+ ******************************************/
+declare class Font {
+  names: FontNames;
+  unitsPerEm: number;
+  ascender: number;
+  descender: number;
+  createdTimestamp: number;
+  tables: {
+    [tableName: string]: Table;
+  };
+  supported: boolean;
+  glyphs: GlyphSet;
+  encoding: Encoding;
+  substitution: Substitution;
+  readonly defaultRenderOptions: RenderOptions;
+  constructor(options: FontConstructorOptions);
+  charToGlyph(c: string): Glyph;
+  charToGlyphIndex(s: string): number;
+  download(fileName?: string): void;
+  draw(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+  drawMetrics(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+  drawPoints(ctx: CanvasRenderingContext2D, text: string, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+  forEachGlyph(text: string, x: number | undefined, y: number | undefined, fontSize: number | undefined, options: RenderOptions | undefined, callback: (glyph: Glyph, x: number, y: number, fontSize: number, options?: RenderOptions) => void): number;
+  getAdvanceWidth(text: string, fontSize?: number, options?: RenderOptions): number;
+  getEnglishName(name: string): string;
+  getKerningValue(leftGlyph: Glyph | number, rightGlyph: Glyph | number): number;
+  getPath(text: string, x: number, y: number, fontSize: number, options?: RenderOptions): Path;
+  getPaths(text: string, x: number, y: number, fontSize: number, options?: RenderOptions): Path[];
+  glyphIndexToName(gid: number): string;
+  glyphNames: GlyphNames;
+  hasChar(c: string): boolean;
+  kerningPairs: KerningPairs;
+  nameToGlyph(name: string): Glyph;
+  nameToGlyphIndex(name: string): number;
+  numberOfHMetrics: number;
+  numGlyphs: number;
+  outlinesFormat: string;
+  stringToGlyphs(s: string): Glyph[];
+  toArrayBuffer(): ArrayBuffer;
+  toBuffer(): ArrayBuffer;
+  toTables(): Table;
+  validate(): void;
+}
+type FontConstructorOptions = FontConstructorOptionsBase & Partial<FontOptions> & {
+  glyphs: Glyph[];
+};
+interface FontOptions {
+  empty?: boolean | undefined;
+  familyName: string;
+  styleName: string;
+  fullName?: string | undefined;
+  postScriptName?: string | undefined;
+  designer?: string | undefined;
+  designerURL?: string | undefined;
+  manufacturer?: string | undefined;
+  manufacturerURL?: string | undefined;
+  license?: string | undefined;
+  licenseURL?: string | undefined;
+  version?: string | undefined;
+  description?: string | undefined;
+  copyright?: string | undefined;
+  trademark?: string | undefined;
+  unitsPerEm: number;
+  ascender: number;
+  descender: number;
+  createdTimestamp: number;
+  weightClass?: string | undefined;
+  widthClass?: string | undefined;
+  fsSelection?: string | undefined;
+}
+interface FontConstructorOptionsBase {
+  familyName: string;
+  styleName: string;
+  unitsPerEm: number;
+  ascender: number;
+  descender: number;
+}
+interface FontNames {
+  copyright: LocalizedName;
+  description: LocalizedName;
+  designer: LocalizedName;
+  designerURL: LocalizedName;
+  fontFamily: LocalizedName;
+  fontSubfamily: LocalizedName;
+  fullName: LocalizedName;
+  license: LocalizedName;
+  licenseURL: LocalizedName;
+  manufacturer: LocalizedName;
+  manufacturerURL: LocalizedName;
+  postScriptName: LocalizedName;
+  trademark: LocalizedName;
+  version: LocalizedName;
+}
+interface Table {
+  [propName: string]: any;
+  encode(): number[];
+  fields: Field[];
+  sizeOf(): number;
+  tables: Table[];
+  tableName: string;
+}
+interface KerningPairs {
+  [pair: string]: number;
+}
+interface LocalizedName {
+  [lang: string]: string;
+}
+interface Field {
+  name: string;
+  type: string;
+  value: any;
+}
+/******************************************
+ * GLYPH
+ ******************************************/
+declare class Glyph {
+  index: number;
+  name: string | null;
+  unicode?: number | undefined;
+  unicodes: number[];
+  xMin?: number | undefined;
+  xMax?: number | undefined;
+  yMin?: number | undefined;
+  yMax?: number | undefined;
+  advanceWidth?: number | undefined;
+  leftSideBearing?: number | undefined;
+  path: Path;
+  private bindConstructorValues(options: GlyphOptions): void;
+  constructor(options: GlyphOptions);
+  addUnicode(unicode: number): void;
+  getBoundingBox(): BoundingBox;
+  getPath(x?: number, y?: number, fontSize?: number, options?: RenderOptions, font?: Font): Path;
+  getContours(): Contour;
+  getMetrics(): Metrics;
+  draw(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+  drawPoints(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+  drawMetrics(ctx: CanvasRenderingContext2D, x?: number, y?: number, fontSize?: number, options?: RenderOptions): void;
+}
+interface GlyphOptions {
+  index?: number | undefined;
+  name?: string | undefined;
+  unicode?: number | undefined;
+  unicodes?: number[] | undefined;
+  xMin?: number | undefined;
+  yMin?: number | undefined;
+  xMax?: number | undefined;
+  yMax?: number | undefined;
+  advanceWidth?: number | undefined;
+  leftSideBearing?: number | undefined;
+  path?: Path | (() => Path) | undefined;
+}
+declare class GlyphNames {
+  private names;
+  constructor(post: Post);
+  glyphIndexToName(gid: number): string;
+  nameToGlyphIndex(name: string): number;
+}
+declare class GlyphSet {
+  private font;
+  private glyphs;
+  constructor(font: Font, glyphs: Glyph[] | Array<() => Glyph>);
+  get(index: number): Glyph;
+  length: number;
+  push(index: number, loader: () => Glyph): void;
+}
+interface Post {
+  glyphNameIndex?: number[] | undefined;
+  isFixedPitch: number;
+  italicAngle: number;
+  maxMemType1: number;
+  minMemType1: number;
+  maxMemType42: number;
+  minMemType42: number;
+  names?: string[] | undefined;
+  numberOfGlyphs?: number | undefined;
+  offset?: number[] | undefined;
+  underlinePosition: number;
+  underlineThickness: number;
+  version: number;
+}
+interface RenderOptions {
+  script?: string | undefined;
+  language?: string | undefined;
+  kerning?: boolean | undefined;
+  xScale?: number | undefined;
+  yScale?: number | undefined;
+  letterSpacing?: number | undefined;
+  tracking?: number | undefined;
+  features?: {
+    [key: string]: boolean;
+  } | undefined;
+}
+interface Metrics {
+  leftSideBearing: number;
+  rightSideBearing?: number | undefined;
+  xMax: number;
+  xMin: number;
+  yMax: number;
+  yMin: number;
+}
+interface Contour extends Array<Point> {}
+interface Point {
+  lastPointOfContour?: boolean | undefined;
+}
+/******************************************
+ * PATH
+ ******************************************/
+declare class Path {
+  fill: string | null;
+  stroke: string | null;
+  strokeWidth: number;
+  constructor();
+  bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number): void;
+  close: () => void;
+  closePath(): void;
+  commands: PathCommand[];
+  curveTo: (x1: number, y1: number, x2: number, y2: number, x: number, y: number) => void;
+  draw(ctx: CanvasRenderingContext2D): void;
+  extend(pathOrCommands: Path | PathCommand[] | BoundingBox): void;
+  getBoundingBox(): BoundingBox;
+  lineTo(x: number, y: number): void;
+  moveTo(x: number, y: number): void;
+  quadraticCurveTo(x1: number, y1: number, x: number, y: number): void;
+  quadTo: (x1: number, y1: number, x: number, y: number) => void;
+  toDOMElement(decimalPlaces: number): SVGPathElement;
+  toPathData(decimalPlaces: number): string;
+  toSVG(decimalPlaces: number): string;
+  unitsPerEm: number;
+}
+type PathCommand = {
+  type: 'M';
+  x: number;
+  y: number;
+} | {
+  type: 'L';
+  x: number;
+  y: number;
+} | {
+  type: 'C';
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  x: number;
+  y: number;
+} | {
+  type: 'Q';
+  x1: number;
+  y1: number;
+  x: number;
+  y: number;
+} | {
+  type: 'Z';
+};
+/******************************************
+ * UTIL CLASSES
+ ******************************************/
+declare class BoundingBox {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  isEmpty(): boolean;
+  addPoint(x: number, y: number): void;
+  addX(x: number): void;
+  addY(y: number): void;
+  addBezier(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x: number, y: number): void;
+  addQuad(x0: number, y0: number, x1: number, y1: number, x: number, y: number): void;
+}
+interface Encoding {
+  charset: string;
+  charToGlyphIndex(c: string): number;
+  font: Font;
+}
+type Substitution = (font: Font) => any;
 /**
  * Where the browser loads HarfBuzz from: harfbuzzjs's dist/index.mjs, with harfbuzz.js and harfbuzz.wasm next to
  * it (eg to self-host it). Node uses the "harfbuzzjs" package instead
@@ -6532,6 +7106,134 @@ export declare function simplifyCurves(curves: DisplayBezierCurve[], epsilon?: n
 export declare function setHarfBuzzUrl(url: string): void;
 /** a font read from an SVG font by parseFont: its glyphs are lines, not outlines */
 export declare function isSingleLineFont(font: Font): boolean;
+type FontToSpriteSheetOptions = {
+  /** px, like the size in ctx.font = "24px Roboto" (required when passing options as the 2nd argument) */
+  fontSize?: number;
+  /** the sprite sheet's name (default: the font's full name) */
+  name?: string;
+  /** only these characters (eg the text you're about to draw), instead of the whole characterSet */
+  characters?: string;
+  /**
+   * "ascii" (default): printable ASCII (letters, digits, punctuation, space).
+   * "all": every character in the font; narrow it with `characters` or `script`
+   */
+  characterSet?: "ascii" | "all";
+  /** only characters of this Unicode script, eg "Latin", "Han", "Arabic" */
+  script?: string;
+  /** with characterSet "all": also include glyphs not mapped to any character (named by their glyph name) */
+  includeUnmapped?: boolean;
+  /** "vector" (default): outlines, scale cleanly. "bitmap": pixels, can be smaller for small, complex glyphs */
+  render?: "vector" | "bitmap";
+  /**
+   * How each glyph sits in its sprite:
+   * "font" (default): placed like ctx.fillText places it, at its left side bearing within its advance width, so text
+   * spaces like the font intends.
+   * "centered": centered in a box as wide as its advance width (the original behavior). A glyph that sticks out of its advance (eg "j" to the left, an italic "f" to the right)
+   * widens its sprite by that much, since sprites can't overlap.
+   */
+  spacing?: "centered" | "font";
+  /**
+   * Every sprite as wide as the widest included glyph, with each glyph centered in it, so text doesn't shift as
+   * characters change (clocks, counters, scores). Include only the characters you need (eg characters: "0123456789:")
+   * to keep them from being as wide as "W".
+   */
+  monospace?: boolean;
+  /**
+   * How accented characters (é, ệ, Ñ...) are included:
+   * "decomposed" (default): as their base letter plus separate accent sprites (combining marks) that the display
+   * draws over the letter, like Unicode's NFD form. Far fewer sprites (e.g. Vietnamese needs ~25 instead of ~135),
+   * and each accent adds 1 byte when drawing. Falls back to "precomposed" for characters whose parts the font
+   * doesn't have, and for marks that attach to a side of the letter (the horn in ơ/ư, the ogonek in ą).
+   * "precomposed": one sprite per accented character, like Unicode's NFC form (the original behavior)
+   */
+  diacritics?: "decomposed" | "precomposed";
+  /**
+   * Store the font's kerning (eg "AV", "To" pulled closer) in the sheet, so drawing text with it nudges those pairs,
+   * like canvas text does. Each nudge costs 2 bytes when drawing (typically 5-10% of character pairs in Latin
+   * text). Default false. Ignored with monospace. Only pairs the font's `kern` table or simple GPOS kerning cover
+   * (opentype.js doesn't read every font's kerning)
+   */
+  kerning?: boolean;
+  /**
+   * Letters that connect to their neighbors (Arabic, Persian, Urdu...) get a sprite for each joined form they need
+   * (initial, medial, final), and drawn text picks the right one, so words are connected like canvas text.
+   * Default true. false: just the separate (isolated) letters - a smaller sheet, with unconnected text.
+   * In the text, a zero-width non-joiner (U+200C) keeps two letters apart, a zero-width joiner (U+200D) connects them
+   */
+  joining?: boolean;
+  /** like ctx.fillText / ctx.strokeText (default "fill"). Single-line fonts (SVG fonts) are always lines */
+  style?: "fill" | "stroke";
+  /**
+   * outline width for style "stroke", like ctx.lineWidth (default 1). For single-line fonts (SVG fonts), the lines'
+   * width (default fontSize / 16, at least 1: about a regular weight) - their widest with taper or nibAngle. Lines
+   * thinner than 3px (without taper or nibAngle) get flat ends and no round joints, which look the same at that width
+   * and draw about twice as fast
+   */
+  lineWidth?: number;
+  /**
+   * single-line fonts (SVG fonts): 0 to 1, how much thinner each stroke gets toward its ends, like a brush pen
+   * (1: to a point). Default 0. Adds about 1 byte per point to the sheet (not to drawing text with it).
+   * render "vector" only
+   */
+  taper?: number;
+  /**
+   * single-line fonts (SVG fonts): a broad-nib (calligraphy) pen held at this angle, in degrees counterclockwise
+   * from horizontal (eg 30): strokes across the nib are lineWidth wide, strokes along it a quarter of that.
+   * Default: none (a round pen). Adds about 1 byte per point to the sheet (not to drawing text with it).
+   * render "vector" only
+   */
+  nibAngle?: number;
+  /**
+   * How tall the sprites are (all sprites in a sheet share a height and baseline):
+   * "font" (default): the font's own ascent and descent (the largest of its listed fonts), like canvas
+   * fontBoundingBoxAscent/Descent, so every sheet made from the same fonts and size lines up, whatever characters
+   * it has (eg a sheet per piece of text, or English and Vietnamese sheets).
+   * "glyphs": just tall enough for the included glyphs, so it depends on which characters you include
+   * (the original behavior: tighter for eg digits only).
+   */
+  verticalMetrics?: "glyphs" | "font";
+  /** px above the baseline to make room for (overrides verticalMetrics) */
+  ascent?: number;
+  /** px below the baseline to make room for, positive (overrides verticalMetrics) */
+  descent?: number;
+};
+/** what parseFont takes: the font file's bytes, a File or Blob, a fetch Response, or a URL to fetch it from */
+type FontSource = ArrayBuffer | ArrayBufferView | Blob | Response | string | URL;
+/**
+ * Reads a font (TTF, OTF, WOFF or WOFF2) for fontToSpriteSheet. Also single-line (stroke) fonts as SVG fonts, like the
+ * Hershey and EMS fonts or Relief SingleLine: their glyphs become lines instead of filled shapes (see lineWidth,
+ * taper and nibAngle in fontToSpriteSheet)
+ * @example await parseFont("fonts/Roboto.ttf") // a URL (fetched)
+ * @example await parseFont("fonts/HersheyScript1.svg") // a single-line SVG font
+ * @example await parseFont(fileInput.files[0]) // a File or Blob
+ * @example await parseFont(arrayBuffer) // the file's bytes (eg fs.readFileSync(path) in Node)
+ */
+export declare function parseFont(source: FontSource): Promise<Font>;
+export declare function getFontUnicodeRange(font: Font): Range | undefined;
+type FontMetrics = {
+  /** px above the baseline */
+  ascent: number;
+  /** px below the baseline (positive) */
+  descent: number;
+  /** the sprites' height: ascent + descent (+ the line width when stroked) */
+  maxSpriteHeight: number;
+};
+/**
+ * A font's (or fonts') vertical metrics at a size, with fontToSpriteSheet's options: what its sprite sheet's will be
+ * @example const { ascent, descent } = getFontMetrics(font, { fontSize: 24 });
+ */
+export declare function getFontMetrics(font: Font | Font[], _options: FontToSpriteSheetOptions & {
+  fontSize: number;
+}): FontMetrics;
+/**
+ * Turns a font (or a list of fonts, used like CSS font-family fallbacks) into a sprite sheet, one sprite per character.
+ * @example fontToSpriteSheet(font, { fontSize: 32, name: "english" })
+ * @example fontToSpriteSheet([latinFont, chineseFont], { fontSize: 24, characterSet: "all", characters: "Hello 你好" })
+ */
+export declare function fontToSpriteSheet(font: Font | Font[], _options: FontToSpriteSheetOptions & {
+  fontSize: number;
+}): Promise<DisplaySpriteSheet>;
+export declare function getFontMaxHeight(font: Font, fontSize: number): number;
 /**
  * A canvas with a 2D context (getContext("2d"), getImageData...), in a browser, a worker, or Node (with
  * @napi-rs/canvas installed). Typed as a <canvas> for convenience: only use what all three have
@@ -6542,92 +7244,95 @@ export declare function createCanvas(width?: number, height?: number): Promise<H
  * browsers and workers, an @napi-rs/canvas Image in Node (where a URL can also be a file path)
  */
 export declare function loadImage(source: string | URL | ArrayBuffer | Uint8Array | Blob): Promise<CanvasImageSource>;
-export declare function hexToRGB(hex: string): DisplayColorRGB;
-export declare function projectColor(color: DisplayColorRGB, maxColor: DisplayColorRGB): number;
-export declare function rgbToHex({ r, g, b }: DisplayColorRGB): string;
-interface DevicePairPressureData {
-  sides: { [key in Side]: PressureData; };
-  sensors: { [key in Side]: PressureSensorValue[]; };
-  scaledSum: number;
-  normalizedSum: number;
-  /** whether both sides are calibrated (see PressureData.isCalibrated) */
-  isCalibrated: boolean;
-  center?: CenterOfPressure;
-  normalizedCenter?: CenterOfPressure;
-}
-interface DevicePairPressureDataEventMessage {
-  pressure: DevicePairPressureData;
-}
-interface DevicePairPressureDataEventMessages {
-  pressure: DevicePairPressureDataEventMessage;
-}
-type DevicePairSensorDataTimestamps = { [side in Side]: number; };
-interface BaseDevicePairSensorDataEventMessage {
-  timestamps: DevicePairSensorDataTimestamps;
-}
-type BaseDevicePairSensorDataEventMessages = DevicePairPressureDataEventMessages;
-type _DevicePairSensorDataEventMessages = ExtendInterfaceValues<AddKeysAsPropertyToInterface<BaseDevicePairSensorDataEventMessages, "sensorType">, BaseDevicePairSensorDataEventMessage>;
-type DevicePairSensorDataEventMessage = ValueOf<_DevicePairSensorDataEventMessages>;
-interface AnyDevicePairSensorDataEventMessages {
-  sensorData: DevicePairSensorDataEventMessage;
-}
-type DevicePairSensorDataEventMessages = _DevicePairSensorDataEventMessages & AnyDevicePairSensorDataEventMessages;
-interface BaseDevicePairDeviceEventMessage {
-  device: Device;
-  side: Side;
-}
-type DevicePairDeviceEventMessages = ExtendInterfaceValues<AddPrefixToInterfaceKeys<DeviceEventMessages, "device" | Side>, BaseDevicePairDeviceEventMessage>;
-interface BaseDevicePairEventMessages {
-  isConnected: {
-    isConnected: boolean;
+/**
+ * Import an Edge Impulse deployment ("Custom block" export: its deployment-metadata.json and trained.tflite) as a model
+ * with "bw_tflite" metadata, so the device runs it with the same settings Edge Impulse trained it with.
+ */
+/** the parts of Edge Impulse's deployment-metadata.json that are used */
+interface EdgeImpulseDeploymentMetadata {
+  classes: string[];
+  frequency: number;
+  sensor?: string;
+  project?: {
+    name?: string;
   };
-  [wildcardDeviceEventType]: WildcardDeviceEventMessage<BaseDevicePairDeviceEventMessage>;
+  impulse: {
+    inputBlocks: {
+      type: string;
+      windowSizeMs?: number;
+      frequencyHz?: number;
+      resizeMode?: string;
+      imageWidth?: number;
+      imageHeight?: number;
+    }[];
+    dspBlocks: {
+      type: string;
+      axes?: string[];
+      implementationVersion?: number;
+      metadata?: {
+        dspConfig?: {
+          options?: Record<string, unknown>;
+          normalizeData?: string;
+        };
+      };
+      config?: Record<string, unknown>;
+    }[];
+    learnBlocks: {
+      type: string;
+      thresholds?: {
+        minConfidenceRating?: number;
+      };
+    }[];
+  };
 }
-declare const DevicePairEventTypes: readonly ["isConnected", "device*", "pressure", "sensorData", ...("deviceOrientation" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus")[]];
-type DevicePairEventType = (typeof DevicePairEventTypes)[number];
-type DevicePairEventMessages = BaseDevicePairEventMessages & DevicePairSensorDataEventMessages & DevicePairDeviceEventMessages;
-type DevicePairEventDispatcherTypes = EventDispatcherTypes<DevicePair, DevicePairEventType, DevicePairEventMessages>;
-type DevicePairEvent = DevicePairEventDispatcherTypes["Event"];
-type DevicePairEventMap = DevicePairEventDispatcherTypes["EventMap"];
-type DevicePairEventListenerMap = DevicePairEventDispatcherTypes["EventListenerMap"];
-type BoundDevicePairEventListeners = DevicePairEventDispatcherTypes["BoundEventListeners"];
-export declare const DevicePairTypes: readonly ["insoles", "gloves", "rings"];
-type DevicePairType = (typeof DevicePairTypes)[number];
-declare class DevicePair {
-  #private;
-  constructor(type: DevicePairType);
-  get sides(): readonly ["left", "right"];
-  get type(): "insoles" | "gloves" | "rings";
-  get addEventListener(): <T extends "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "*" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus">(type: T, listener: (event: ListenerEvent<DevicePair, "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus", DevicePairEventMessages, T>) => void, options?: EventDispatcherOptions) => void;
-  get removeEventListener(): <T extends "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "*" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus">(type: T, listener: (event: ListenerEvent<DevicePair, "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus", DevicePairEventMessages, T>) => void) => void;
-  get waitForEvent(): <T extends "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus">(type: T, options?: {
-    immediate?: boolean;
-    signal?: AbortSignal;
-  }) => Promise<ListenerEvent<DevicePair, "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus", DevicePairEventMessages, T>>;
-  get removeEventListeners(): <T extends "device*" | "deviceOrientation" | "pressure" | "isConnected" | "sensorData" | "deviceConnecting" | "deviceConnected" | "deviceDisconnecting" | "deviceSmp" | "deviceOta" | "deviceDfuButtonless" | "deviceLegacyDfuControl" | "deviceLegacyDfuVersion" | "deviceBarometer" | "deviceAcceleration" | "deviceGravity" | "deviceLinearAcceleration" | "deviceGyroscope" | "deviceMagnetometer" | "deviceGameRotation" | "deviceRotation" | "deviceStepDetector" | "deviceStepCounter" | "deviceActivity" | "deviceDeviceOrientation" | "deviceTapDetector" | "deviceGameRotatedLinearAcceleration" | "deviceRotatedLinearAcceleration" | "deviceGameRotatedGyroscope" | "deviceRotatedGyroscope" | "deviceGameRotatedMagnetometer" | "deviceRotatedMagnetometer" | "deviceTiltCompensatedGameRotatedGyroscope" | "deviceTiltCompensatedRotatedGyroscope" | "deviceTiltCompensatedGameRotatedLinearAcceleration" | "deviceTiltCompensatedRotatedLinearAcceleration" | "deviceTiltCompensatedGameRotatedMagnetometer" | "deviceTiltCompensatedRotatedMagnetometer" | "devicePressure" | "deviceButtons" | "deviceTouches" | "deviceLight" | "deviceTrackpadBitmaps" | "deviceTrackpadTouches" | "deviceTrackpadTouchMovements" | "deviceTrackpadTouchPositions" | "deviceTrackpadGestures" | "deviceTrackpadTouchStrengths" | "deviceTrackpadTouchAreas" | "deviceTrackpadHeatmaps" | "deviceTemperature" | "deviceSwitches" | "devicePpgGreen" | "devicePpgRed" | "devicePpgIr" | "devicePpgHeartRate" | "devicePpgPulseInterval" | "devicePpgSpo2" | "devicePpgSpo2R" | "devicePpgIsWearing" | "devicePpgGreenPerfusion" | "devicePpgRedPerfusion" | "devicePpgIrPerfusion" | "deviceBatteryLevel" | "deviceConnectionMessage" | "deviceNotConnected" | "deviceIncompatible" | "deviceConnectionStatus" | "deviceIsConnected" | "deviceManufacturerName" | "deviceModelNumber" | "deviceSoftwareRevision" | "deviceHardwareRevision" | "deviceFirmwareRevision" | "devicePnpId" | "deviceSerialNumber" | "deviceDeviceInformation" | "deviceIsCharging" | "deviceGetMtu" | "deviceGetId" | "deviceGetName" | "deviceGetType" | "deviceGetCurrentTime" | "deviceIsAuthenticated" | "deviceSensorData" | "deviceIsLast" | "devicePressureAutoRangeEnabled" | "devicePressureAutoRangeDisabled" | "devicePressureAutoRange" | "deviceNumberOfButtons" | "deviceButton" | "deviceButtonDown" | "deviceButtonUp" | "deviceNumberOfTouches" | "deviceTouch" | "deviceTouchDown" | "deviceTouchUp" | "deviceTrackpadBitmap" | "deviceTrackpadTouch" | "deviceTrackpadTouchMovement" | "deviceTrackpadTouchPosition" | "deviceTrackpadGesture" | "deviceTrackpadTouchStrength" | "deviceTrackpadTouchArea" | "deviceTrackpadHeatmap" | "deviceTrackpadInformation" | "deviceGetTrackpadInformation" | "deviceTrackpadTouchDown" | "deviceTrackpadTouchUp" | "deviceTrackpadTap" | "deviceTrackpadSwipe" | "deviceTrackpadSwipeLeft" | "deviceTrackpadSwipeRight" | "deviceTrackpadSwipeUp" | "deviceTrackpadSwipeDown" | "deviceNumberOfSwitches" | "deviceSwitch" | "deviceSwitchDown" | "deviceSwitchUp" | "deviceGetSensorConfiguration" | "deviceGetTfliteInformation" | "deviceTfliteStatus" | "deviceGetTfliteModel" | "deviceGetTfliteConfiguration" | "deviceTfliteInference" | "deviceGetFileTransferInformation" | "deviceGetFileTransferConfiguration" | "deviceFileTransferStatus" | "deviceGetFileBlock" | "deviceFileTransferProgress" | "deviceFileTransferComplete" | "deviceFileReceived" | "deviceFileSent" | "deviceFileBytesTransferred" | "deviceIsWifiAvailable" | "deviceGetWifiConfiguration" | "deviceWifiStatus" | "deviceIsWifiConnected" | "deviceIpAddress" | "deviceCameraStatus" | "deviceGetCameraConfiguration" | "deviceGetCameraInformation" | "deviceCameraImageProgress" | "deviceCameraImage" | "deviceCameraImageIncomplete" | "deviceIsRecordingCamera" | "deviceCameraRecording" | "deviceAutoPicture" | "deviceStartRecordingCamera" | "deviceStopRecordingCamera" | "deviceMicrophoneStatus" | "deviceGetMicrophoneConfiguration" | "deviceGetMicrophoneInformation" | "deviceMicrophoneData" | "deviceIsRecordingMicrophone" | "deviceMicrophoneRecording" | "deviceStartRecordingMicrophone" | "deviceStopRecordingMicrophone" | "deviceIsDisplayAvailable" | "deviceDisplayStatus" | "deviceGetDisplayInformation" | "deviceGetDisplayConfiguration" | "deviceDisplayContextState" | "deviceDisplayColor" | "deviceDisplayColorOpacity" | "deviceDisplayOpacity" | "deviceDisplayReady" | "deviceGetDisplaySpriteSheetName" | "deviceDisplaySpriteSheetUploadStart" | "deviceDisplaySpriteSheetUploadProgress" | "deviceDisplaySpriteSheetUploadComplete" | "deviceDisplayDraw" | "deviceDisplayContextCommands" | "deviceGetLedInformation" | "deviceSetLed" | "deviceOtaInfo" | "deviceFirmwareImages" | "deviceFirmwareUploadProgress" | "deviceFirmwareStatus" | "*" | "leftConnecting" | "leftConnected" | "leftDisconnecting" | "leftSmp" | "leftOta" | "leftDfuButtonless" | "leftLegacyDfuControl" | "leftLegacyDfuVersion" | "leftBarometer" | "leftAcceleration" | "leftGravity" | "leftLinearAcceleration" | "leftGyroscope" | "leftMagnetometer" | "leftGameRotation" | "leftRotation" | "leftOrientation" | "leftStepDetector" | "leftStepCounter" | "leftActivity" | "leftDeviceOrientation" | "leftTapDetector" | "leftGameRotatedLinearAcceleration" | "leftRotatedLinearAcceleration" | "leftGameRotatedGyroscope" | "leftRotatedGyroscope" | "leftGameRotatedMagnetometer" | "leftRotatedMagnetometer" | "leftTiltCompensatedGameRotatedGyroscope" | "leftTiltCompensatedRotatedGyroscope" | "leftTiltCompensatedGameRotatedLinearAcceleration" | "leftTiltCompensatedRotatedLinearAcceleration" | "leftTiltCompensatedGameRotatedMagnetometer" | "leftTiltCompensatedRotatedMagnetometer" | "leftPressure" | "leftButtons" | "leftTouches" | "leftLight" | "leftTrackpadBitmaps" | "leftTrackpadTouches" | "leftTrackpadTouchMovements" | "leftTrackpadTouchPositions" | "leftTrackpadGestures" | "leftTrackpadTouchStrengths" | "leftTrackpadTouchAreas" | "leftTrackpadHeatmaps" | "leftTemperature" | "leftSwitches" | "leftPpgGreen" | "leftPpgRed" | "leftPpgIr" | "leftPpgHeartRate" | "leftPpgPulseInterval" | "leftPpgSpo2" | "leftPpgSpo2R" | "leftPpgIsWearing" | "leftPpgGreenPerfusion" | "leftPpgRedPerfusion" | "leftPpgIrPerfusion" | "leftBatteryLevel" | "leftConnectionMessage" | "leftNotConnected" | "leftIncompatible" | "leftConnectionStatus" | "leftIsConnected" | "leftManufacturerName" | "leftModelNumber" | "leftSoftwareRevision" | "leftHardwareRevision" | "leftFirmwareRevision" | "leftPnpId" | "leftSerialNumber" | "leftDeviceInformation" | "leftIsCharging" | "leftGetMtu" | "leftGetId" | "leftGetName" | "leftGetType" | "leftGetCurrentTime" | "leftIsAuthenticated" | "leftSensorData" | "leftIsLast" | "leftPressureAutoRangeEnabled" | "leftPressureAutoRangeDisabled" | "leftPressureAutoRange" | "leftNumberOfButtons" | "leftButton" | "leftButtonDown" | "leftButtonUp" | "leftNumberOfTouches" | "leftTouch" | "leftTouchDown" | "leftTouchUp" | "leftTrackpadBitmap" | "leftTrackpadTouch" | "leftTrackpadTouchMovement" | "leftTrackpadTouchPosition" | "leftTrackpadGesture" | "leftTrackpadTouchStrength" | "leftTrackpadTouchArea" | "leftTrackpadHeatmap" | "leftTrackpadInformation" | "leftGetTrackpadInformation" | "leftTrackpadTouchDown" | "leftTrackpadTouchUp" | "leftTrackpadTap" | "leftTrackpadSwipe" | "leftTrackpadSwipeLeft" | "leftTrackpadSwipeRight" | "leftTrackpadSwipeUp" | "leftTrackpadSwipeDown" | "leftNumberOfSwitches" | "leftSwitch" | "leftSwitchDown" | "leftSwitchUp" | "leftGetSensorConfiguration" | "leftGetTfliteInformation" | "leftTfliteStatus" | "leftGetTfliteModel" | "leftGetTfliteConfiguration" | "leftTfliteInference" | "leftGetFileTransferInformation" | "leftGetFileTransferConfiguration" | "leftFileTransferStatus" | "leftGetFileBlock" | "leftFileTransferProgress" | "leftFileTransferComplete" | "leftFileReceived" | "leftFileSent" | "leftFileBytesTransferred" | "leftIsWifiAvailable" | "leftGetWifiConfiguration" | "leftWifiStatus" | "leftIsWifiConnected" | "leftIpAddress" | "leftCameraStatus" | "leftGetCameraConfiguration" | "leftGetCameraInformation" | "leftCameraImageProgress" | "leftCameraImage" | "leftCameraImageIncomplete" | "leftIsRecordingCamera" | "leftCameraRecording" | "leftAutoPicture" | "leftStartRecordingCamera" | "leftStopRecordingCamera" | "leftMicrophoneStatus" | "leftGetMicrophoneConfiguration" | "leftGetMicrophoneInformation" | "leftMicrophoneData" | "leftIsRecordingMicrophone" | "leftMicrophoneRecording" | "leftStartRecordingMicrophone" | "leftStopRecordingMicrophone" | "leftIsDisplayAvailable" | "leftDisplayStatus" | "leftGetDisplayInformation" | "leftGetDisplayConfiguration" | "leftDisplayContextState" | "leftDisplayColor" | "leftDisplayColorOpacity" | "leftDisplayOpacity" | "leftDisplayReady" | "leftGetDisplaySpriteSheetName" | "leftDisplaySpriteSheetUploadStart" | "leftDisplaySpriteSheetUploadProgress" | "leftDisplaySpriteSheetUploadComplete" | "leftDisplayDraw" | "leftDisplayContextCommands" | "leftGetLedInformation" | "leftSetLed" | "leftOtaInfo" | "leftFirmwareImages" | "leftFirmwareUploadProgress" | "leftFirmwareStatus" | "rightConnecting" | "rightConnected" | "rightDisconnecting" | "rightSmp" | "rightOta" | "rightDfuButtonless" | "rightLegacyDfuControl" | "rightLegacyDfuVersion" | "rightBarometer" | "rightAcceleration" | "rightGravity" | "rightLinearAcceleration" | "rightGyroscope" | "rightMagnetometer" | "rightGameRotation" | "rightRotation" | "rightOrientation" | "rightStepDetector" | "rightStepCounter" | "rightActivity" | "rightDeviceOrientation" | "rightTapDetector" | "rightGameRotatedLinearAcceleration" | "rightRotatedLinearAcceleration" | "rightGameRotatedGyroscope" | "rightRotatedGyroscope" | "rightGameRotatedMagnetometer" | "rightRotatedMagnetometer" | "rightTiltCompensatedGameRotatedGyroscope" | "rightTiltCompensatedRotatedGyroscope" | "rightTiltCompensatedGameRotatedLinearAcceleration" | "rightTiltCompensatedRotatedLinearAcceleration" | "rightTiltCompensatedGameRotatedMagnetometer" | "rightTiltCompensatedRotatedMagnetometer" | "rightPressure" | "rightButtons" | "rightTouches" | "rightLight" | "rightTrackpadBitmaps" | "rightTrackpadTouches" | "rightTrackpadTouchMovements" | "rightTrackpadTouchPositions" | "rightTrackpadGestures" | "rightTrackpadTouchStrengths" | "rightTrackpadTouchAreas" | "rightTrackpadHeatmaps" | "rightTemperature" | "rightSwitches" | "rightPpgGreen" | "rightPpgRed" | "rightPpgIr" | "rightPpgHeartRate" | "rightPpgPulseInterval" | "rightPpgSpo2" | "rightPpgSpo2R" | "rightPpgIsWearing" | "rightPpgGreenPerfusion" | "rightPpgRedPerfusion" | "rightPpgIrPerfusion" | "rightBatteryLevel" | "rightConnectionMessage" | "rightNotConnected" | "rightIncompatible" | "rightConnectionStatus" | "rightIsConnected" | "rightManufacturerName" | "rightModelNumber" | "rightSoftwareRevision" | "rightHardwareRevision" | "rightFirmwareRevision" | "rightPnpId" | "rightSerialNumber" | "rightDeviceInformation" | "rightIsCharging" | "rightGetMtu" | "rightGetId" | "rightGetName" | "rightGetType" | "rightGetCurrentTime" | "rightIsAuthenticated" | "rightSensorData" | "rightIsLast" | "rightPressureAutoRangeEnabled" | "rightPressureAutoRangeDisabled" | "rightPressureAutoRange" | "rightNumberOfButtons" | "rightButton" | "rightButtonDown" | "rightButtonUp" | "rightNumberOfTouches" | "rightTouch" | "rightTouchDown" | "rightTouchUp" | "rightTrackpadBitmap" | "rightTrackpadTouch" | "rightTrackpadTouchMovement" | "rightTrackpadTouchPosition" | "rightTrackpadGesture" | "rightTrackpadTouchStrength" | "rightTrackpadTouchArea" | "rightTrackpadHeatmap" | "rightTrackpadInformation" | "rightGetTrackpadInformation" | "rightTrackpadTouchDown" | "rightTrackpadTouchUp" | "rightTrackpadTap" | "rightTrackpadSwipe" | "rightTrackpadSwipeLeft" | "rightTrackpadSwipeRight" | "rightTrackpadSwipeUp" | "rightTrackpadSwipeDown" | "rightNumberOfSwitches" | "rightSwitch" | "rightSwitchDown" | "rightSwitchUp" | "rightGetSensorConfiguration" | "rightGetTfliteInformation" | "rightTfliteStatus" | "rightGetTfliteModel" | "rightGetTfliteConfiguration" | "rightTfliteInference" | "rightGetFileTransferInformation" | "rightGetFileTransferConfiguration" | "rightFileTransferStatus" | "rightGetFileBlock" | "rightFileTransferProgress" | "rightFileTransferComplete" | "rightFileReceived" | "rightFileSent" | "rightFileBytesTransferred" | "rightIsWifiAvailable" | "rightGetWifiConfiguration" | "rightWifiStatus" | "rightIsWifiConnected" | "rightIpAddress" | "rightCameraStatus" | "rightGetCameraConfiguration" | "rightGetCameraInformation" | "rightCameraImageProgress" | "rightCameraImage" | "rightCameraImageIncomplete" | "rightIsRecordingCamera" | "rightCameraRecording" | "rightAutoPicture" | "rightStartRecordingCamera" | "rightStopRecordingCamera" | "rightMicrophoneStatus" | "rightGetMicrophoneConfiguration" | "rightGetMicrophoneInformation" | "rightMicrophoneData" | "rightIsRecordingMicrophone" | "rightMicrophoneRecording" | "rightStartRecordingMicrophone" | "rightStopRecordingMicrophone" | "rightIsDisplayAvailable" | "rightDisplayStatus" | "rightGetDisplayInformation" | "rightGetDisplayConfiguration" | "rightDisplayContextState" | "rightDisplayColor" | "rightDisplayColorOpacity" | "rightDisplayOpacity" | "rightDisplayReady" | "rightGetDisplaySpriteSheetName" | "rightDisplaySpriteSheetUploadStart" | "rightDisplaySpriteSheetUploadProgress" | "rightDisplaySpriteSheetUploadComplete" | "rightDisplayDraw" | "rightDisplayContextCommands" | "rightGetLedInformation" | "rightSetLed" | "rightOtaInfo" | "rightFirmwareImages" | "rightFirmwareUploadProgress" | "rightFirmwareStatus">(type: T) => void;
-  get removeAllEventListeners(): () => void;
-  get left(): Device | undefined;
-  get right(): Device | undefined;
-  get isConnected(): boolean;
-  get isPartiallyConnected(): boolean;
-  get isHalfConnected(): boolean;
-  assignDevice(device: Device): Device | undefined;
-  setSensorConfiguration(sensorConfiguration: SensorConfiguration): Promise<void>;
-  resetPressureRange(resetSides?: boolean): void;
-  setPressureAutoRange(newPressureAutoRange: boolean): void;
-  togglePressureAutoRange(): void;
-  triggerVibration(vibrationConfigurations: VibrationConfiguration[], sendImmediately?: boolean): Promise<PromiseSettledResult<void | undefined>[]>;
-  static get insoles(): DevicePair;
-  static get gloves(): DevicePair;
-  static get rings(): DevicePair;
+interface EdgeImpulseImportOptions extends TfliteModelValidationOptions {
+  /** a class (name or output index) whose inferences aren't reported, e.g. "idle" or "noise" */
+  idleClass?: string | number;
+  /** replaces the project's name */
+  name?: string;
+  /** replaces the learn block's minimum confidence */
+  threshold?: number;
 }
-type BoundGenericEventListeners = {
-  [eventType: string]: Function | Function[];
-};
-declare function addEventListeners(target: any, boundEventListeners: BoundGenericEventListeners, options?: AddEventListenerOptions): void;
-declare function removeEventListeners(target: any, boundEventListeners: BoundGenericEventListeners): void;
-declare function throttle<T extends (...args: any[]) => void>(fn: T, interval: number, trailing?: boolean): (...args: Parameters<T>) => void;
-declare function debounce<T extends (...args: any[]) => void>(fn: T, interval: number, callImmediately?: boolean): (...args: Parameters<T>) => void;
+/**
+ * The "bw_tflite" metadata for an Edge Impulse deployment (deployment-metadata.json, as an object or JSON text).
+ * Throws for impulses the device can't run (e.g. spectral analysis, or axes it doesn't send in that order).
+ */
+export declare function getEdgeImpulseTfliteMetadata(deploymentMetadata: EdgeImpulseDeploymentMetadata | string, { idleClass, name, threshold }?: Omit<EdgeImpulseImportOptions, keyof TfliteModelValidationOptions>): TfliteModelMetadata;
+/**
+ * The trained model (trained.tflite from Edge Impulse's "Custom block" export) with "bw_tflite" metadata from its
+ * deployment-metadata.json, ready for uploadTfliteModel. Validates it like createTfliteModel (pass the device's
+ * information to check against what it supports).
+ */
+export declare function importEdgeImpulseModel(deploymentMetadata: EdgeImpulseDeploymentMetadata | string, model: TfliteModelSource, { idleClass, name, threshold, ...validationOptions }?: EdgeImpulseImportOptions): ArrayBuffer;
+interface EspAppImageInfo {
+  chipId: number;
+  /** e.g. "ESP32-S3" */
+  chip: string;
+  version: string;
+  projectName: string;
+  /**
+   * time and date from the app description, e.g. "14:02:03 Dec 14 2026".
+   * Arduino builds embed when the Arduino core was built, not the sketch
+   */
+  buildTime: string;
+  idfVersion: string;
+}
+/** returns undefined if it isn't an ESP32 app image (e.g. a merged or bootloader image, or a .zip) */
+export declare function parseEspAppImage(data: ArrayBuffer | Uint8Array): EspAppImageInfo | undefined;
+export declare function isEspAppImage(data: ArrayBuffer | Uint8Array): boolean;
+interface ExtractedEspAppImage {
+  /** the app image to send */
+  image: Uint8Array;
+  info: EspAppImageInfo;
+  /** where the app was in the file (0 unless it's a merged image) */
+  offset: number;
+  isMerged: boolean;
+}
+/**
+ * Get the app image from an app .bin (returned as is) or a merged image (bootloader + partition table + app).
+ * Returns undefined if there's no app image in it.
+ */
+export declare function extractEspAppImage(data: ArrayBuffer | Uint8Array): ExtractedEspAppImage | undefined;
 /** zip files start with "PK\x03\x04" */
 export declare function isZip(data: ArrayBuffer | Uint8Array): boolean;
 /**
@@ -6658,60 +7363,66 @@ interface UploadDfuFirmwareOptions extends DfuTransferOptions {
  * In Node.js, it scans for the first bootloader it finds.
  */
 export declare function uploadDfuFirmware(file: FileLike | DfuPackage, options?: UploadDfuFirmwareOptions): Promise<void>;
-interface EspAppImageInfo {
-  chipId: number;
-  /** e.g. "ESP32-S3" */
-  chip: string;
-  version: string;
-  projectName: string;
-  /**
-   * time and date from the app description, e.g. "14:02:03 Dec 14 2026".
-   * Arduino builds embed when the Arduino core was built, not the sketch
-   */
-  buildTime: string;
-  idfVersion: string;
-}
-/** returns undefined if it isn't an ESP32 app image (e.g. a merged or bootloader image, or a .zip) */
-export declare function parseEspAppImage(data: ArrayBuffer | Uint8Array): EspAppImageInfo | undefined;
-export declare function isEspAppImage(data: ArrayBuffer | Uint8Array): boolean;
-interface ExtractedEspAppImage {
-  /** the app image to send */
-  image: Uint8Array;
-  info: EspAppImageInfo;
-  /** where the app was in the file (0 unless it's a merged image) */
-  offset: number;
-  isMerged: boolean;
-}
 /**
- * Get the app image from an app .bin (returned as is) or a merged image (bootloader + partition table + app).
- * Returns undefined if there's no app image in it.
+ * The SDK's Bluetooth scanner, so it can be paused while scanning for the bootloader. Passed in (by nobleAdapter)
+ * rather than imported, so this doesn't import the scanners
  */
-export declare function extractEspAppImage(data: ArrayBuffer | Uint8Array): ExtractedEspAppImage | undefined;
-interface Range {
-  min: number;
-  max: number;
-  span: number;
+interface NobleDfuScanner {
+  readonly isScanning: boolean;
+  startScan(): unknown;
+  stopScan(): unknown;
 }
-declare class RangeHelper {
+interface NobleDfuTransportOptions {
+  type: DfuType;
+  /** connect to this peripheral directly (legacy DFU bootloaders keep the app's address) */
+  peripheral?: Noble.Peripheral;
+  /** otherwise scan for a bootloader, preferring this address (the secure bootloader uses the app's address + 1) */
+  expectedAddress?: string;
+  /** or match a discovered peripheral yourself */
+  match?: (peripheral: Noble.Peripheral) => boolean;
+  scanTimeout?: number;
+  /** the noble instance to scan with (the app's, if it isn't noble's default: see nobleAdapter) */
+  noble?: typeof NobleInstance;
+  /** paused while scanning for the bootloader, then resumed */
+  scanner?: NobleDfuScanner;
+  packetSize?: number;
+  /** called before connecting/after disconnecting, e.g. so a connection manager can ignore the peripheral meanwhile */
+  onWillConnect?: () => void;
+  onDidDisconnect?: () => void;
+}
+declare class NobleDfuTransport implements DfuTransport {
   #private;
-  get updatedAtLeastOnce(): boolean;
-  get min(): number;
-  get max(): number;
-  get span(): number;
-  get range(): Range;
-  set min(newMin: number);
-  set max(newMax: number);
-  reset(): void;
-  update(value: number): void;
-  getNormalization(value: number, weightByRange?: boolean, clampValue?: boolean): number;
-  updateAndGetNormalization(value: number, weightByRange?: boolean): number;
+  readonly type: DfuType;
+  packetSize: number;
+  onControl?: (dataView: DataView) => void;
+  onDisconnect?: () => void;
+  constructor(options: NobleDfuTransportOptions);
+  get hasDevice(): boolean;
+  get isConnected(): boolean;
+  /** scan for the bootloader */
+  requestDevice(): Promise<void>;
+  connect(attempts?: number): Promise<void>;
+  disconnect(): Promise<void>;
+  writeControl(data: Uint8Array): Promise<void>;
+  writePacket(data: Uint8Array): Promise<void>;
 }
-export declare const EventUtils: {
-  addEventListeners: typeof addEventListeners;
-  removeEventListeners: typeof removeEventListeners;
-};
-export declare const ThrottleUtils: {
-  throttle: typeof throttle;
-  debounce: typeof debounce;
-};
-export { BaseScanner, type BluetoothAdapter, type BluetoothAdapterCharacteristic, type BluetoothAdapterScanResult, BluetoothAdapterScanner, type BluetoothAdapterService, BluetoothConnectionManager, bluetoothUUIDs_d_exports as BluetoothUUIDs, type BoundDeviceEventListeners, type BoundDeviceManagerEventListeners, type BoundDevicePairEventListeners, type BoundServerEventListeners, type CameraCommand, type CameraConfiguration, type CameraConfigurationBooleanType, type CameraConfigurationCenteredType, type CameraConfigurationNumberType, type CameraConfigurationOptionType, type CameraConfigurationOptionsOnDevice, type CameraConfigurationRange, type CameraConfigurationRanges, type CameraConfigurationType, type CameraFocusPoint, type CameraImageFormat, type CameraImageIncomplete, type CameraInformation, type CameraInformationType, type CameraMeteringMode, type CameraWhiteBalancePreset, type CanvasToBitmapsOptions, type CanvasToSpriteOptions, type CanvasToSpriteSheetOptions, type CenterOfPressure, type ChargingStatus, type Client, _default as ClientManager, type ConnectionEventType, type ConnectionManager, type ConnectionManagerConnectOptions, type ConnectionMessageType, type ConnectionStatus, type ConsoleOptions, type ContinuousSensorType, Device, type DeviceConnectionStatus, type DeviceEvent, type DeviceEventListenerMap, type DeviceEventMap, type DeviceEventType, type DeviceInformation, _default$1 as DeviceManager, type DeviceManagerEvent, type DeviceManagerEventListenerMap, type DeviceManagerEventMap, DevicePair, type DevicePairEvent, type DevicePairEventListenerMap, type DevicePairEventMap, type DevicePairType, type DeviceType, type DfuImage, type DfuImageType, type DfuPackage, type DfuProgress, type DfuTransport, type DfuType, DiscoveredDevice, type DiscoveredDeviceMetadata, type DisplayAlignment, type DisplayBezierCurveType, type DisplayBitmap, type DisplayBitmapColorPair, type DisplayColorRGB, type DisplayColorRGBOrString, type DisplayConfiguration, type DisplayConfigurationType, type DisplayContextCommand, type DisplayContextCommandType, type DisplayDirection, type DisplayFillRule, type DisplayImageOptions, type DisplayImageSize, type DisplayInformation, type DisplayManagerInterface, type DisplayPoint, type DisplaySegmentCap, type DisplaySize, type DisplaySprite, type DisplaySpriteAttachOp, type DisplaySpriteColorPair, type DisplaySpriteContextCommandType, type DisplaySpriteLine, type DisplaySpriteLineEntry, type DisplaySpriteLineRun, type DisplaySpriteLines, type DisplaySpriteLinesRanges, type DisplaySpriteOffset, type DisplaySpriteOp, type DisplaySpriteRange, type DisplaySpriteRangeRect, type DisplaySpriteSheet, type DisplaySpriteSheetKerning, type DisplaySpriteSheetMetrics, type DisplaySpriteSheetPalette, type DisplaySpriteShiftOp, type DisplaySpriteSubLine, type DisplaySpritesHighlight, type DisplayWireframe, type DisplayWireframeEdge, type DitherMode, type DrawSpriteTextOptions, type DrawSpritesStringOptions, type EdgeImpulseDeploymentMetadata, type EdgeImpulseImportOptions, environment_d_exports as Environment, type EspAppImageInfo, type Euler, type EventDispatcherOptions, type ExtractedEspAppImage, type FileCompression, type FileTransferConfiguration, type FileTransferDirection, type FileType, type FileTypeCompressions, type FirmwareImage, type FirmwareStatus, type FirmwareUpdateType, type FirmwareUploadOptions, type FontMetrics, type FontSource, type FontToSpriteSheetOptions, type Guard, GuardManager, type GuardManagerObject, type GuardManagerOptions, type ImageToBitmapsOptions, type ImageToSpriteOptions, type ImageToSpriteSheetOptions, type Led, type LedBrightnessConfiguration, type LedColorConfiguration, type LedConfiguration, type LedType, type LedValue, type LedValueType, type LocalStorageDeviceInformation, type MicrophoneCommand, type MicrophoneCompression, type MicrophoneConfiguration, type MicrophoneConfigurationType, type MicrophoneInformation, type MicrophoneInformationType, type MicrophoneRecordingConfiguration, type MicrophoneVadSensitivity, NobleDfuTransport, _default$2 as NullScanner, type OtaError, type OtaInfo, type OtaStatus, type ParseSvgOptions, type PressureData, type PressureSensorPosition, type PressureSensorValue, type PubSubEvent, type PubSubEventMessage, type PubSubListener, _default$3 as PubSubManager, type PubSubPeerOrType, type QuantizeImageOptions, type QuantizePixelsOptions, type Quaternion, type Range, RangeHelper, RangeHelper2, type ResizeImageOptions, type ScannerLike, _default$4 as ScannerManager, type SensorConfiguration, type SensorType, type Server, type ServerClient, type ServerEvent, type ServerEventDispatcher, type ServerEventDispatcherTypes, type ServerEventListenerMap, type ServerEventMap, _default$5 as ServerManager, type Side, type SvgRenderMode, type SvgRenderOptions, type SvgToDisplayContextCommandsOptions, type SvgToSpriteOptions, type SvgToSpriteSheetOptions, type TfliteColorDepth, type TfliteConfiguration, type TfliteConfigurationType, type TfliteFileConfiguration, type TfliteInference, type TfliteInformation, type TfliteModelInfo, type TfliteModelIssue, type TfliteModelMetadata, type TfliteModelMetadataType, type TfliteModelSummary, type TfliteModelValidationOptions, type TflitePreprocessing, type TfliteResizeMode, type TfliteSensorType, type TfliteStatus, type TfliteTask, type TfliteTensorInfo, type TfliteUploadOptions, type TxRxMessageType, UDPServer, type UploadDfuFirmwareOptions, type Vector2, type Vector3, type VibrationConfiguration, type VibrationLocation, type VibrationType, type VibrationWaveformConfiguration, type VibrationWaveformEffect, type VibrationWaveformEffectConfiguration, type VibrationWaveformEffectSegment, type VibrationWaveformSegment, WebBluetoothDfuTransport, WebSocketServer, type WifiConfiguration, type WifiConfigurationType, type WifiConfigurationUpdate, type WifiMode, type WifiStatus, type WildcardEventType, useBluetoothAdapter };
+/** noble's bindings ("default": the platform's) and their options, as for noble's withBindings() */
+type NobleAdapterOptions = {
+  bindings?: Noble.BindingType;
+} & Noble.WithBindingsOptions;
+/**
+ * Node's Bluetooth: the "@stoprocent/noble" package, as a BluetoothAdapter (so Node uses the same scanner and
+ * connections as the other Bluetooth libraries). The SDK uses it automatically in Node, with noble's default instance.
+ *
+ * For other bindings or options (another HCI adapter, a UART dongle, the HCI user channel, BLE 5 extended mode...),
+ * create one with them, before Bluetooth is first used (eg right after loading the SDK):
+ *
+ *     BW.useBluetoothAdapter(BW.nobleAdapter({ bindings: "hci", deviceId: 1 }));
+ *
+ * (noble's environment variables, eg NOBLE_HCI_DEVICE_ID, work too.)
+ *
+ * Linux (noble's HCI socket bindings): scanning isn't filtered by service (it then misses devices), so the
+ * advertisements are filtered here, and a device is connected to when its next advertisement arrives while scanning
+ */
+export declare function nobleAdapter(options?: NobleAdapterOptions): BluetoothAdapter;
+export { BaseScanner, type BluetoothAdapter, type BluetoothAdapterCharacteristic, type BluetoothAdapterScanResult, BluetoothAdapterScanner, type BluetoothAdapterService, BluetoothConnectionManager, bluetoothUUIDs_d_exports as BluetoothUUIDs, type BoundDeviceEventListeners, type BoundDeviceManagerEventListeners, type BoundDevicePairEventListeners, type BoundLogManagerEventListeners, type BoundServerEventListeners, type CameraCommand, type CameraConfiguration, type CameraConfigurationBooleanType, type CameraConfigurationCenteredType, type CameraConfigurationNumberType, type CameraConfigurationOptionType, type CameraConfigurationOptionsOnDevice, type CameraConfigurationRange, type CameraConfigurationRanges, type CameraConfigurationType, type CameraFocusPoint, type CameraImageFormat, type CameraImageIncomplete, type CameraInformation, type CameraInformationType, type CameraMeteringMode, type CameraWhiteBalancePreset, type CanvasToBitmapsOptions, type CanvasToSpriteOptions, type CanvasToSpriteSheetOptions, type CenterOfPressure, type ChargingStatus, type Client, type ClientChangeKey, _default as ClientManager, type ConnectionEventType, type ConnectionManager, type ConnectionManagerConnectOptions, type ConnectionMessageType, type ConnectionStatus, type ContinuousSensorType, Device, type DeviceChangeKey, type DeviceConnectionStatus, type DeviceEntry, type DeviceEvent, type DeviceEventListenerMap, type DeviceEventMap, type DeviceEventType, type DeviceInformation, _default$1 as DeviceManager, type DeviceManagerEvent, type DeviceManagerEventListenerMap, type DeviceManagerEventMap, DevicePair, type DevicePairEvent, type DevicePairEventListenerMap, type DevicePairEventMap, type DevicePairPressureData, type DevicePairSidePressure, type DevicePairSides, type DevicePairType, type DeviceType, type DfuImage, type DfuImageType, type DfuPackage, type DfuProgress, type DfuTransport, type DfuType, DiscoveredDevice, type DiscoveredDeviceChangeKey, type DiscoveredDeviceMetadata, type DisplayAlignment, type DisplayBezierCurveType, type DisplayBitmap, type DisplayBitmapColorPair, type DisplayColorRGB, type DisplayColorRGBOrString, type DisplayConfiguration, type DisplayConfigurationType, type DisplayContextCommand, type DisplayContextCommandType, type DisplayDirection, type DisplayDrawCallback, type DisplayFillRule, type DisplayImageOptions, type DisplayImageSize, type DisplayInformation, type DisplayManagerInterface, type DisplayPoint, type DisplaySegmentCap, type DisplaySize, type DisplaySprite, type DisplaySpriteAttachOp, type DisplaySpriteColorPair, type DisplaySpriteContextCommandType, type DisplaySpriteLine, type DisplaySpriteLineEntry, type DisplaySpriteLineRun, type DisplaySpriteLines, type DisplaySpriteLinesRanges, type DisplaySpriteOffset, type DisplaySpriteOp, type DisplaySpriteRange, type DisplaySpriteRangeRect, type DisplaySpriteSheet, type DisplaySpriteSheetKerning, type DisplaySpriteSheetMetrics, type DisplaySpriteSheetPalette, type DisplaySpriteShiftOp, type DisplaySpriteSubLine, type DisplaySpritesHighlight, type DisplayWireframe, type DisplayWireframeEdge, type DitherMode, type DrawSpriteTextOptions, type EdgeImpulseDeploymentMetadata, type EdgeImpulseImportOptions, environment_d_exports as Environment, type EspAppImageInfo, type Euler, type EventDispatcherOptions, type EventStreamSubscribeOptions, type EventStreamWindowOptions, type ExtractedEspAppImage, type FileCompression, type FileTransferConfiguration, type FileTransferDirection, type FileTransferInformation, type FileType, type FileTypeCompressions, type FirmwareImage, type FirmwareStatus, type FirmwareUpdateType, type FirmwareUploadOptions, type FontMetrics, type FontSource, type FontToSpriteSheetOptions, type Guard, GuardManager, type GuardManagerObject, type GuardManagerOptions, type ImageToBitmapsOptions, type ImageToSpriteOptions, type ImageToSpriteSheetOptions, type Led, type LedBrightnessConfiguration, type LedColorConfiguration, type LedConfiguration, type LedType, type LedValue, type LedValueType, type LogEntry, type LogExportFormat, type LogLevel, _default$2 as LogManager, type LogManagerEvent, type LogManagerEventListenerMap, type LogManagerEventMap, type LogModule, type LogPrintLevels, type LogPrintOptions, type LogRecordingOptions, type MicrophoneCommand, type MicrophoneCompression, type MicrophoneConfiguration, type MicrophoneConfigurationType, type MicrophoneInformation, type MicrophoneInformationType, type MicrophoneRecordingConfiguration, type MicrophoneVadSensitivity, type MotionAccuracy, type MotionAccuracyLevel, type MotionAccuracyPart, type NobleAdapterOptions, NobleDfuTransport, type Orientation, type OtaError, type OtaInfo, type OtaStatus, type ParseSvgOptions, type Posture, type PressureCalibration, type PressureCenter, type PressureConfiguration, type PressureConfigurationUpdate, type PressureContactArea, type PressureData, type PressureGainFit, type PressureGainFitOptions, type PressureGainSample, type PressureInformation, type PressureLoadUnit, type PressureSensorPosition, type PressureSensorPosition2D, type PressureSensorStatus, type PressureSensorType, type PressureSensorValue, type PubSubEvent, type PubSubEventMessage, type PubSubListener, _default$3 as PubSubManager, type PubSubPeerOrType, type QuantizeImageOptions, type QuantizePixelsOptions, type Quaternion, type Range, type ResizeImageOptions, type ScannerChangeKey, type ScannerLike, _default$4 as ScannerManager, type SensorConfiguration, type SensorRange, type SensorType, type SensorTypeUnit, type SensorTypeWithUnits, type Server, type ServerClient, type ServerEvent, type ServerEventDispatcher, type ServerEventDispatcherTypes, type ServerEventListenerMap, type ServerEventMap, _default$5 as ServerManager, type Side, type StopVibrationOptions, type SvgRenderMode, type SvgRenderOptions, type SvgToDisplayContextCommandsOptions, type SvgToSpriteOptions, type SvgToSpriteSheetOptions, type TfliteColorDepth, type TfliteConfiguration, type TfliteConfigurationType, type TfliteFileConfiguration, type TfliteInference, type TfliteInformation, type TfliteModelInfo, type TfliteModelIssue, type TfliteModelMetadata, type TfliteModelMetadataType, type TfliteModelSummary, type TfliteModelValidationOptions, type TflitePreprocessing, type TfliteResizeMode, type TfliteSensorType, type TfliteStatus, type TfliteTask, type TfliteTensorInfo, type TfliteUploadOptions, type TrackpadGesture, type TrackpadSwipeDirection, type TrackpadSwipeMessage, type TrackpadTapMessage, type TxRxMessageType, UDPServer, type UploadDfuFirmwareOptions, type Vector2, type Vector3, type Vibration, type VibrationEffect, type VibrationEffectStep, type VibrationLocation, type VibrationOptions, type VibrationPattern, type VibrationPatternStep, type VibrationType, VirtualConnectionManager, type VirtualDeviceAdapter, type VirtualDeviceProperties, type VirtualLed, type VirtualMicrophoneOptions, type VirtualMicrophoneStatus, type VirtualSensorValue, type VirtualSensorValues, WebBluetoothDfuTransport, WebSocketServer, type WifiConfiguration, type WifiConfigurationType, type WifiConfigurationUpdate, type WifiMode, type WifiStatus, type WildcardEventType, minimumCoverage as minimumPressureGainCoverage, useBluetoothAdapter };

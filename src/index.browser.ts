@@ -25,6 +25,10 @@ import {
 } from "./broadcast/BroadcastManager.ts";
 export { BroadcastManager, type BroadcastRole, type BroadcastManagerClient };
 
+// the devices this browser remembers, found by their advertisements (see WebBluetoothScanner)
+import { default as WebBluetoothScanner } from "./scanner/WebBluetoothScanner.ts";
+export { WebBluetoothScanner };
+
 import { default as BroadcastServer } from "./server/broadcast/BroadcastServer.ts";
 export { BroadcastServer };
 

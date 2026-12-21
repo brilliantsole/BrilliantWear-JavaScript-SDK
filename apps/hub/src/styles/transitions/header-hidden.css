@@ -1,0 +1,388 @@
+/* View transitions: hiding and showing the header */
+
+html:active-view-transition-type(header-visible, header-hidden) {
+  --animation-duration: var(--header-hidden-transition-duration);
+  --animation-timing-function: var(--header-hidden-transition-timing-function);
+}
+html:active-view-transition-type(header-visible, header-hidden) {
+  #header {
+    view-transition-name: header;
+  }
+  &::view-transition-group(header) {
+    animation: none;
+    z-index: 2;
+  }
+  &::view-transition-old(header),
+  &::view-transition-new(header) {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+  }
+
+  &:active-view-transition-type(header-left),
+  &:active-view-transition-type(header-right) {
+    main {
+      view-transition-name: main;
+      view-transition-class: main;
+    }
+    bw-layers {
+      view-transition-name: layers;
+      view-transition-class: main;
+    }
+
+    &::view-transition-group(.main) {
+      z-index: 0;
+      animation: none;
+    }
+    &::view-transition-old(.main),
+    &::view-transition-new(.main) {
+      animation-duration: var(--animation-duration);
+      animation-timing-function: var(--animation-timing-function);
+    }
+    &::view-transition-old(.main) {
+      animation: none;
+      display: none;
+    }
+
+    .bw-grid-lanes > * {
+      view-transition-name: match-element;
+      view-transition-class: bw-grid-lanes;
+    }
+    bw-tab-breadcrumb {
+      view-transition-name: bw-tab-breadcrumb;
+    }
+    &::view-transition-group(bw-tab-breadcrumb) {
+      animation: none;
+    }
+    &::view-transition-old(bw-tab-breadcrumb) {
+      animation: none;
+      display: none;
+    }
+  }
+
+  &::view-transition-group(.bw-grid-lanes),
+  &::view-transition-new(bw-tab-breadcrumb) {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+  }
+  &::view-transition-group(bw-tab-breadcrumb) {
+    z-index: 1;
+    animation: none;
+  }
+  &::view-transition-old(bw-tab-breadcrumb) {
+    display: none;
+  }
+}
+html:active-view-transition-type(header-visible) {
+  &::view-transition-old(header) {
+    animation: none;
+  }
+
+  &:active-view-transition-type(header-left) {
+    &::view-transition-new(header) {
+      animation-name: slide-in-from-left;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-new(header) {
+      animation-name: slide-in-from-right;
+    }
+  }
+  &:active-view-transition-type(header-top) {
+    &::view-transition-new(header) {
+      animation-name: slide-in-from-top;
+    }
+  }
+  &:active-view-transition-type(header-bottom) {
+    &::view-transition-new(header) {
+      animation-name: slide-in-from-bottom;
+    }
+  }
+}
+html:active-view-transition-type(header-hidden) {
+  &::view-transition-new(header) {
+    animation: none;
+  }
+
+  &:active-view-transition-type(header-left) {
+    &::view-transition-old(header) {
+      animation-name: slide-out-to-left;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-old(header) {
+      animation-name: slide-out-to-right;
+    }
+  }
+  &:active-view-transition-type(header-top) {
+    &::view-transition-old(header) {
+      animation-name: slide-out-to-top;
+    }
+  }
+  &:active-view-transition-type(header-bottom) {
+    &::view-transition-old(header) {
+      animation-name: slide-out-to-bottom;
+    }
+  }
+}
+
+html:not([data-header-hidden]) {
+  --zero-if-header-visible: 0;
+  --zero-if-header-hidden: 1;
+  --negative-if-header-visible: -1;
+  --negative-if-header-hidden: 1;
+}
+html[data-header-hidden] {
+  --zero-if-header-visible: 1;
+  --zero-if-header-hidden: 0;
+  --negative-if-header-visible: 1;
+  --negative-if-header-hidden: -1;
+}
+@media (orientation: landscape) {
+  html[data-header-hidden]:not([data-disable-view-transitions]) #header {
+    display: none;
+  }
+}
+html:active-view-transition-type(header-hidden, header-visible) {
+  &:active-view-transition-type(header-left) {
+    &::view-transition-new(.main),
+    &::view-transition-new(bw-tab-breadcrumb) {
+      animation-name: slide-main-landscape-header-visibility;
+    }
+
+    &::view-transition-new(.main),
+    &::view-transition-new(bw-tab-breadcrumb) {
+      --main-padding-side-offset: calc(
+        var(--main-padding-left-safe) * var(--negative-if-header-hidden)
+      );
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-new(.main),
+    &::view-transition-new(bw-tab-breadcrumb) {
+      animation-name: none;
+    }
+  }
+}
+
+html:active-view-transition-type(header-visible, header-hidden) {
+  &:not([data-toggle-header-hidden-action-button])
+    bw-main-corner-button-toggle-header {
+    view-transition-name: match-element;
+    view-transition-class: slide-on-enter;
+  }
+
+  &::view-transition-group(.overlay) {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+  }
+
+  &::view-transition-group(.overlay-start) {
+    animation: none;
+  }
+  &::view-transition-new(.overlay-start) {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+  }
+  &::view-transition-old(.overlay-start) {
+    display: none;
+  }
+
+  &::view-transition-new(.overlay-end),
+  &::view-transition-old(.overlay-end) {
+    animation: none;
+  }
+  &::view-transition-old(.overlay-end) {
+    display: none;
+  }
+
+  &::view-transition-group(.slide-on-enter) {
+    animation: none;
+  }
+  &:active-view-transition-type(header-hidden) {
+    &::view-transition-new(.slide-on-enter) {
+      animation-duration: var(--animation-duration);
+      animation-timing-function: var(--animation-timing-function);
+    }
+    &::view-transition-old(.slide-on-enter) {
+      display: none;
+    }
+  }
+  &:active-view-transition-type(header-visible) {
+    &::view-transition-old(.slide-on-enter) {
+      animation-duration: var(--animation-duration);
+      animation-timing-function: var(--animation-timing-function);
+    }
+    &::view-transition-new(.slide-on-enter) {
+      display: none;
+    }
+  }
+
+  @media (orientation: landscape) {
+    [data-main-align="start"] {
+      view-transition-class: overlay overlay-start;
+    }
+    [data-main-align="center"] {
+      view-transition-class: overlay;
+    }
+    [data-main-align="end"] {
+      view-transition-class: overlay overlay-end;
+    }
+  }
+}
+
+html:active-view-transition-type(header-hidden) {
+  &:active-view-transition-type(header-left) {
+    &::view-transition-new(.overlay-start) {
+      animation-name: slide-in-to-left-overlay-start;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-new(.overlay-start) {
+      animation-name: slide-in-to-right-overlay-start;
+    }
+  }
+}
+html:active-view-transition-type(header-visible) {
+  &:active-view-transition-type(header-left) {
+    &::view-transition-new(.overlay-start) {
+      animation-name: slide-out-to-right-overlay-start;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-new(.overlay-start) {
+      animation-name: slide-out-to-left-overlay-start;
+    }
+  }
+}
+
+:root {
+  --slide-in-to-left-overlay-start-x: calc(1 * var(--header-old-length));
+  --slide-in-to-right-overlay-start-x: calc(-1 * var(--header-old-length));
+  --slide-out-to-right-overlay-start-x: calc(-1 * var(--header-length));
+  --slide-out-to-left-overlay-start-x: calc(1 * var(--header-length));
+
+  --slide-in-to-left-overlay-start-translate-x: translateX(
+    calc(
+      var(--slide-in-to-left-overlay-start-x) - var(--main-padding-left-extra)
+    )
+  );
+  --slide-in-to-right-overlay-start-translate-x: translateX(
+    calc(
+      var(--slide-in-to-right-overlay-start-x) + var(--main-padding-right-extra)
+    )
+  );
+  --slide-out-to-right-overlay-start-translate-x: translateX(
+    calc(
+      var(--slide-out-to-right-overlay-start-x) + var(--main-padding-left-safe)
+    )
+  );
+  --slide-out-to-left-overlay-start-translate-x: translateX(
+    calc(
+      var(--slide-out-to-left-overlay-start-x) - var(--main-padding-right-safe)
+    )
+  );
+}
+@keyframes slide-in-to-left-overlay-start {
+  from {
+    transform: var(--slide-in-to-left-overlay-start-translate-x);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-to-right-overlay-start {
+  from {
+    transform: var(--slide-in-to-right-overlay-start-translate-x);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-out-to-right-overlay-start {
+  from {
+    transform: var(--slide-out-to-right-overlay-start-translate-x);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-out-to-left-overlay-start {
+  from {
+    transform: var(--slide-out-to-left-overlay-start-translate-x);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+html:active-view-transition-type(header-hidden) {
+  &:active-view-transition-type(header-left) {
+    &::view-transition-new(.slide-on-enter) {
+      animation-name: slide-up-left-slide-on-enter;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-new(.slide-on-enter) {
+      animation-name: slide-up-right-slide-on-enter;
+    }
+  }
+}
+html:active-view-transition-type(header-visible) {
+  &:active-view-transition-type(header-left) {
+    &::view-transition-old(.slide-on-enter) {
+      animation-name: slide-down-right-slide-on-enter;
+    }
+  }
+  &:active-view-transition-type(header-right) {
+    &::view-transition-old(.slide-on-enter) {
+      animation-name: slide-down-left-slide-on-enter;
+    }
+  }
+}
+
+@keyframes slide-up-left-slide-on-enter {
+  from {
+    transform: var(--slide-in-to-left-overlay-start-translate-x)
+      var(--slide-on-enter-translate-y);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-up-right-slide-on-enter {
+  from {
+    transform: var(--slide-in-to-right-overlay-start-translate-x)
+      var(--slide-on-enter-translate-y);
+  }
+  to {
+    transform: translateX(0) translateY(0);
+  }
+}
+@keyframes slide-down-right-slide-on-enter {
+  from {
+    transform: translateX(0) translateY(0);
+  }
+  to {
+    transform: translateX(
+        calc(
+          var(--slide-out-to-left-overlay-start-x) -
+            var(--main-padding-left-safe)
+        )
+      )
+      var(--slide-on-enter-translate-y);
+  }
+}
+@keyframes slide-down-left-slide-on-enter {
+  from {
+    transform: translateX(0) translateY(0);
+  }
+  to {
+    transform: translateX(
+        calc(
+          var(--slide-out-to-right-overlay-start-x) +
+            var(--main-padding-right-safe)
+        )
+      )
+      var(--slide-on-enter-translate-y);
+  }
+}

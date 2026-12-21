@@ -1,27 +1,20 @@
-import { createConsole } from "../utils/Console.ts";
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import {
   addEventListeners,
   removeEventListeners,
 } from "../utils/EventUtils.ts";
+import { windowManagerMessageKey } from "./WindowManagerUtils.ts";
 import {
-  createWindowManagerMessage,
-  WindowManagerMessage,
-  windowManagerMessageKey,
-  WindowManagerMessageType,
-  WindowManagerMessageTypes,
-  windowManagerPingMessage,
-  windowManagerPongMessage,
-} from "./WindowManagerUtils.ts";
-
-import { parseMessage } from "../utils/ParseUtils.ts";
-import { MessageLike } from "../server/ServerUtils.ts";
+  parseTransportMessages,
+  TransportMessageType,
+  transportPingMessage,
+  transportPongMessage,
+} from "../server/TransportUtils.ts";
 import { Singleton } from "../utils/TypeScriptUtils.ts";
 import { Timer } from "../utils/Timer.ts";
 
-const _console = createConsole("WindowManagerClient", { log: false });
+const logger = createLogger("WindowManagerClient", { log: false });
 
 export const WindowManagerClientConnectionStatuses = [
   "notConnected",
@@ -37,6 +30,7 @@ export const WindowManagerClientEventTypes = [
   "connectionStatus",
   "isConnected",
   "serverMessage",
+  "sharedDevicesMessage",
 ] as const;
 export type WindowManagerClientEventType =
   (typeof WindowManagerClientEventTypes)[number];
@@ -45,6 +39,8 @@ interface WindowManagerClientEventMessages {
   connectionStatus: { connectionStatus: ClientConnectionStatus };
   isConnected: { isConnected: boolean };
   serverMessage: { dataView: DataView<ArrayBuffer> };
+  /** (see client.shareDevices) */
+  sharedDevicesMessage: { dataView: DataView<ArrayBuffer> };
 }
 
 export type WindowManagerClientEventDispatcherTypes = EventDispatcherTypes<
@@ -64,34 +60,15 @@ export type BoundWindowManagerClientEventListeners =
   WindowManagerClientEventDispatcherTypes["BoundEventListeners"];
 
 @Singleton
-class WindowManagerClient {
-  // EVENT DISPATCHER
-  #eventDispatcher: WindowManagerClientEventDispatcher = new EventDispatcher(
-    this as WindowManagerClient,
-    WindowManagerClientEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  get removeAllEventListeners() {
-    return this.#eventDispatcher.removeAllEventListeners;
-  }
-
+class WindowManagerClient extends Listenable<
+  WindowManagerClient,
+  WindowManagerClientEventType,
+  WindowManagerClientEventMessages
+> {
   static readonly shared: WindowManagerClient;
 
   constructor() {
+    super(WindowManagerClientEventTypes);
     if (typeof window == "undefined") {
       return; // eg in a web worker
     }
@@ -116,7 +93,7 @@ class WindowManagerClient {
     if (event.source != window.parent) {
       return;
     }
-    _console.log("onWindowMessage", event);
+    logger.log("onWindowMessage", event);
 
     const arrayBuffer: ArrayBuffer | undefined =
       event.data[windowManagerMessageKey];
@@ -128,9 +105,9 @@ class WindowManagerClient {
       this.#onMessagePort(ports[0]);
     }
 
-    _console.log("onWindowMessage", arrayBuffer, ports);
+    logger.log("onWindowMessage", arrayBuffer, ports);
     const dataView = new DataView(arrayBuffer) as DataView<ArrayBuffer>;
-    _console.log(`received ${dataView.byteLength} bytes`, dataView.buffer);
+    logger.log(`received ${dataView.byteLength} bytes`, dataView.buffer);
     this.#parseWindowManagerMessage(dataView);
   }
 
@@ -147,7 +124,7 @@ class WindowManagerClient {
       this.#port.close();
     }
     this.#port = port;
-    _console.log("port", this.#port);
+    logger.log("port", this.#port);
     addEventListeners(this.#port, this.#boundMessageChannelPortEventListeners);
     this.#port.start();
   }
@@ -160,35 +137,29 @@ class WindowManagerClient {
   };
 
   #onMessagePortMessage(event: MessagePortEventMap["message"]) {
-    _console.log("onMessagePortMessage", event);
+    logger.log("onMessagePortMessage", event);
     const port = event.currentTarget as MessagePort;
     if (this.#port != port) {
-      _console.error("received message from wrong port");
+      logger.error("received message from wrong port");
       return;
     }
     const arrayBuffer = event.data as ArrayBuffer;
     const dataView = new DataView(arrayBuffer) as DataView<ArrayBuffer>;
-    _console.log(`received ${dataView.byteLength} bytes`, dataView.buffer);
+    logger.log(`received ${dataView.byteLength} bytes`, dataView.buffer);
     this.#parseWindowManagerMessage(dataView);
   }
 
   // PARSING
 
   #parseWindowManagerMessage(dataView: DataView<ArrayBuffer>) {
-    parseMessage(
-      dataView,
-      WindowManagerMessageTypes,
-      this.#onWindowManagerMessage.bind(this),
-      null,
-      true,
-    );
+    parseTransportMessages(dataView, this.#onWindowManagerMessage.bind(this));
   }
 
   #onWindowManagerMessage(
-    messageType: WindowManagerMessageType,
+    messageType: TransportMessageType,
     dataView: DataView<ArrayBuffer>,
   ) {
-    _console.log("#onWindowManagerMessage", { messageType }, dataView);
+    logger.log("#onWindowManagerMessage", { messageType }, dataView);
     switch (messageType) {
       case "ping":
         this.#pong();
@@ -197,10 +168,13 @@ class WindowManagerClient {
         this.connectionStatus = "connected";
         break;
       case "serverMessage":
-        this.#dispatchEvent("serverMessage", { dataView });
+        this.dispatchEvent("serverMessage", { dataView });
+        break;
+      case "sharedDevicesMessage":
+        this.dispatchEvent("sharedDevicesMessage", { dataView });
         break;
       default:
-        _console.error(`uncaught messageType "${messageType}"`);
+        logger.log(`ignoring "${messageType}" frame`);
         break;
     }
   }
@@ -211,23 +185,23 @@ class WindowManagerClient {
     return this.#connectionStatus;
   }
   protected set connectionStatus(newConnectionStatus) {
-    _console.assertTypeWithError(newConnectionStatus, "string");
-    _console.log({ newConnectionStatus });
+    logger.assertTypeWithError(newConnectionStatus, "string");
+    logger.log({ newConnectionStatus });
     if (this.#connectionStatus == newConnectionStatus) {
       return;
     }
     this.#connectionStatus = newConnectionStatus;
 
-    this.#dispatchEvent("connectionStatus", {
+    this.dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
     });
-    this.#dispatchEvent(this.connectionStatus, {});
+    this.dispatchEvent(this.connectionStatus, {});
 
     switch (newConnectionStatus) {
       case "connected":
       case "notConnected":
         this.#connectPingTimer.stop();
-        this.#dispatchEvent("isConnected", { isConnected: this.isConnected });
+        this.dispatchEvent("isConnected", { isConnected: this.isConnected });
         break;
     }
   }
@@ -242,17 +216,17 @@ class WindowManagerClient {
   }
 
   #assertConnection() {
-    _console.assertWithError(this.isConnected, "notConnected");
+    logger.assertWithError(this.isConnected, "notConnected");
   }
   #assertDisconnection() {
-    _console.assertWithError(this.isDisconnected, "not disconnected");
+    logger.assertWithError(this.isDisconnected, "not disconnected");
   }
 
   // connection is automatic for now
   connect() {
-    _console.log("connect");
+    logger.log("connect");
     if (this.#connectionStatus == "connecting") {
-      _console.log("already connecting");
+      logger.log("already connecting");
       return;
     }
     this.connectionStatus = "connecting";
@@ -260,7 +234,7 @@ class WindowManagerClient {
     this.#connectPingTimer.start();
   }
   disconnect() {
-    _console.log("disconnect");
+    logger.log("disconnect");
     if (this.#connectionStatus == "connecting") {
       this.#connectPingTimer.stop();
       this.connectionStatus = "notConnected";
@@ -273,14 +247,14 @@ class WindowManagerClient {
   #maxNumberOfConnectPingAttempts = 3;
   #numberOfConnectPingAttempts = 0;
   #connectPing() {
-    _console.log("#connectPing");
+    logger.log("#connectPing");
     this.#numberOfConnectPingAttempts++;
     if (
       this.#numberOfConnectPingAttempts <= this.#maxNumberOfConnectPingAttempts
     ) {
       this.#ping();
     } else {
-      _console.log("pinged too many times - stopping");
+      logger.log("pinged too many times - stopping");
       this.disconnect();
     }
   }
@@ -292,11 +266,11 @@ class WindowManagerClient {
   }
 
   // MESSAGING
-  #sendMessage(message: MessageLike, transfer?: Transferable[] | undefined) {
-    if (message != windowManagerPingMessage) {
+  #sendMessage(message: ArrayBuffer, transfer?: Transferable[] | undefined) {
+    if (message != transportPingMessage) {
       this.#assertConnection();
     }
-    _console.log("sendMessage", message, { transfer });
+    logger.log("sendMessage", message, { transfer });
     if (this.#port) {
       this.#port.postMessage(message, { transfer });
     } else {
@@ -310,20 +284,21 @@ class WindowManagerClient {
     }
   }
 
-  sendMessage(...messages: WindowManagerMessage[]) {
-    _console.log("sendMessage", ...messages);
-    this.#sendMessage(createWindowManagerMessage(...messages));
+  /** sends bytes (transport frames) to the parent window's server */
+  send(arrayBuffer: ArrayBuffer) {
+    logger.log("send", arrayBuffer);
+    this.#sendMessage(arrayBuffer);
   }
 
   // PING
   #ping() {
-    _console.log("#ping");
-    this.#sendMessage(windowManagerPingMessage);
+    logger.log("#ping");
+    this.#sendMessage(transportPingMessage);
   }
 
   #pong() {
-    _console.log("#pong");
-    this.#sendMessage(windowManagerPongMessage);
+    logger.log("#pong");
+    this.#sendMessage(transportPongMessage);
   }
 }
 

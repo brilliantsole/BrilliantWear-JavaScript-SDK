@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { addEventListeners } from "../../utils/EventUtils.ts";
 import BaseServer, { BaseServerClient } from "../BaseServer.ts";
 import {
@@ -7,9 +7,9 @@ import {
   WindowManagerServerEventMap,
 } from "../../window/WindowManagerServer.ts";
 import { Singleton } from "../../utils/TypeScriptUtils.ts";
-import { createWindowManagerMessage } from "../../window/WindowManagerUtils.ts";
+import { TransportMessageType } from "../TransportUtils.ts";
 
-const _console = createConsole("WindowServer", { log: false });
+const logger = createLogger("WindowServer", { log: false });
 
 export interface WindowServerClient
   extends BaseServerClient, WindowManagerServerClient {
@@ -32,38 +32,27 @@ class WindowServer extends BaseServer<WindowServerClient> {
           WindowManagerServer,
           this.#boundWindowManagerServerEventListeners,
         ),
-      parseClientMessage: (client, dataView) =>
-        this.parseClientMessage(client, dataView),
-      sendClientContext: (clientContext) =>
-        this.sendClientContext(clientContext),
+      receiveFromClient: (client, dataView) =>
+        this._receiveFromClient(client as WindowServerClient, dataView),
     });
 
     this.clearSensorConfigurationsWhenNoClients = false; // may set to true if purely a headless hub
   }
 
-  // CLIENTS
-
-  _sendToClient(
+  // TRANSPORT
+  protected _sendTransportToClient(client: WindowServerClient, arrayBuffer: ArrayBuffer) {
+    return WindowManagerServer.sendToClient(client, arrayBuffer);
+  }
+  protected _onTransportMessage(
     client: WindowServerClient,
-    arrayBuffer: ArrayBuffer,
-    isWrapped?: boolean,
+    messageType: TransportMessageType,
+    dataView: DataView<ArrayBuffer>,
   ) {
-    if (!super._sendToClient(client, arrayBuffer, isWrapped)) {
-      return false;
+    if (messageType == "ping") {
+      // (the pong takes the client its message port)
+      WindowManagerServer._onClientPing(client);
     }
-    const didSend = WindowManagerServer.sendToClient(
-      client,
-      isWrapped
-        ? arrayBuffer
-        : createWindowManagerMessage({
-            type: "serverMessage",
-            data: arrayBuffer,
-          }),
-    );
-    if (didSend) {
-      this._onSendToClient(client);
-    }
-    return didSend;
+    return super._onTransportMessage(client, messageType, dataView);
   }
 
   // WINDOW
@@ -80,14 +69,14 @@ class WindowServer extends BaseServer<WindowServerClient> {
     event: WindowManagerServerEventMap["clientConnected"],
   ) {
     const { client } = event.message;
-    _console.log("onWindowManagerServerClientConnected", client);
+    logger.log("onWindowManagerServerClientConnected", client);
     this._onClientConnected(client);
   }
   #onWindowManagerServerClientNotConnected(
     event: WindowManagerServerEventMap["clientNotConnected"],
   ) {
     const { client } = event.message;
-    _console.log("onWindowManagerServerClientNotConnected", client);
+    logger.log("onWindowManagerServerClientNotConnected", client);
     this._onClientNotConnected(client);
   }
 }

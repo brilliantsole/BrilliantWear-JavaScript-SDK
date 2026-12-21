@@ -1,7 +1,7 @@
 import { isInBrowser } from "../../utils/environment.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("bluetoothUUIDs", { log: false });
+const logger = createLogger("bluetoothUUIDs", { log: false });
 
 import type { BluetoothUUID as _BluetoothUUID } from "webbluetooth";
 var BluetoothUUID: typeof _BluetoothUUID;
@@ -73,8 +73,8 @@ if (typeof BluetoothUUID == "undefined") {
 }
 
 function generateBluetoothUUID(value: string): BluetoothServiceUUID {
-  _console.assertTypeWithError(value, "string");
-  _console.assertWithError(
+  logger.assertTypeWithError(value, "string");
+  logger.assertWithError(
     value.length == 4,
     "value must be 4 characters long",
   );
@@ -254,6 +254,11 @@ export const optionalCharacteristicNames: BluetoothCharacteristicName[] = [
 ];
 
 export const serviceUUIDs = [bluetoothUUIDs.services.main.uuid];
+/**
+ * the company ids the firmware advertises its manufacturer data with (Espressif and Nordic): its first byte is the
+ * device type. Web Bluetooth's requestDevice asks for them, or the browser hides them from the page
+ */
+export const manufacturerIds = [0x02e5, 0x0059];
 /** used by Web Bluetooth's requestDevice (legacy dfu is blocklisted by Web Bluetooth, so it isn't requested) */
 export const optionalServiceUUIDs = [
   bluetoothUUIDs.services.deviceInformation.uuid,
@@ -283,7 +288,7 @@ export function getServiceNameFromUUID(
     if (!serviceUUID.includes("-")) {
       serviceInfoUUID = serviceInfoUUID.replaceAll("-", "");
     }
-    // _console.log("comparing", { serviceUUID, serviceInfoUUID });
+    // logger.log("comparing", { serviceUUID, serviceInfoUUID });
     return serviceUUID == serviceInfoUUID;
   });
 }
@@ -312,12 +317,12 @@ Object.values(bluetoothUUIDs.services).forEach((serviceInfo) => {
   });
 }, []);
 
-//_console.log({ characteristicUUIDs, allCharacteristicUUIDs });
+//logger.log({ characteristicUUIDs, allCharacteristicUUIDs });
 
 export function getCharacteristicNameFromUUID(
   characteristicUUID: BluetoothCharacteristicUUID,
 ): BluetoothCharacteristicName | undefined {
-  //_console.log({ characteristicUUID });
+  //logger.log({ characteristicUUID });
   characteristicUUID = characteristicUUID.toString().toLowerCase();
   var characteristicName: BluetoothCharacteristicName | undefined;
   Object.values(bluetoothUUIDs.services).some((serviceInfo) => {

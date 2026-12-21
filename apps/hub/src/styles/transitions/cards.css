@@ -1,0 +1,97 @@
+/* Cards appearing and disappearing (devices, clients) */
+
+:root {
+  --appear-transition-duration: 120ms;
+  --appear-transition-timing-function: ease;
+  --appear-transition-scale: 0.8;
+}
+html[data-loaded]:not([data-changing-pathname]) {
+  &[data-disable-view-transitions]:not([data-disable-transitions]) {
+    [data-pop-on-enter] {
+      display: block;
+      opacity: 1;
+      transform: scale(1);
+
+      transition:
+        opacity var(--appear-transition-duration),
+        transform var(--appear-transition-duration),
+        display var(--appear-transition-duration) allow-discrete;
+      transition-timing-function: ease-out;
+    }
+
+    @starting-style {
+      [data-pop-on-enter] {
+        opacity: 0;
+        transform: scale(var(--appear-transition-scale));
+      }
+    }
+  }
+}
+
+html:active-view-transition-type(
+  toggle-client,
+  toggle-client-manual,
+  devices-update
+) {
+  --animation-duration: var(--appear-transition-duration);
+  --animation-timing-function: var(--appear-transition-timing-function);
+
+  &:active-view-transition-type(toggle-client-manual) {
+    bw-client-input {
+      view-transition-name: match-element;
+      view-transition-class: card;
+    }
+  }
+  bw-device-card {
+    view-transition-name: match-element;
+    view-transition-class: card;
+  }
+
+  &::view-transition-new(.card):only-child {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+    animation-name: pop-in;
+    animation-timing-function: ease-out;
+  }
+  &::view-transition-old(.card):only-child {
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+    animation-name: pop-out;
+    animation-timing-function: ease-in;
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(var(--appear-transition-scale));
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes pop-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(var(--appear-transition-scale));
+  }
+}
+
+html:active-view-transition-type(
+  toggle-client,
+  toggle-client-manual,
+  devices-update
+) {
+  .bw-overlay :is([data-main-align], [data-cross-align]) {
+    view-transition-name: match-element;
+    view-transition-class: bw-overlay;
+  }
+  &::view-transition-group(.bw-overlay) {
+    animation: none;
+  }
+}

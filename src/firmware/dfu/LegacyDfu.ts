@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import type {
   DfuImage,
   DfuImageType,
@@ -7,7 +7,7 @@ import type {
 } from "./DfuTypes.ts";
 import { concatBytes, DfuNotificationQueue, uint32ToBytes } from "./DfuUtils.ts";
 
-const _console = createConsole("LegacyDfu", { log: false });
+const logger = createLogger("LegacyDfu", { log: false });
 
 // nRF5 SDK 11 "DFU over BLE" (also used by the Adafruit nRF52 bootloader)
 const OpCode = {
@@ -112,7 +112,7 @@ export async function performLegacyDfu(
     assertNotAborted();
     const responsePromise = waitForResponse(command[0], timeout);
     responsePromise.catch(() => {});
-    _console.log("command", Array.from(command));
+    logger.log("command", Array.from(command));
     await transport.writeControl(command);
     await afterWrite?.();
     await responsePromise;
@@ -128,7 +128,7 @@ export async function performLegacyDfu(
   const firmware = image.bin;
   const totalBytes = firmware.length;
 
-  _console.log("starting legacy dfu", {
+  logger.log("starting legacy dfu", {
     imageType: image.type,
     binLength: firmware.length,
     datLength: image.dat.length,
@@ -161,7 +161,7 @@ export async function performLegacyDfu(
     // the bootloader erases flash before responding
     60_000,
   );
-  _console.log("started dfu");
+  logger.log("started dfu");
 
   // INIT PACKET
   assertNotAborted();
@@ -170,7 +170,7 @@ export async function performLegacyDfu(
   );
   await writePacketChunks(image.dat);
   await writeControlAndWait(Uint8Array.from([OpCode.initDfuParameters, 0x01]));
-  _console.log("sent init packet");
+  logger.log("sent init packet");
 
   // PACKET RECEIPT NOTIFICATIONS
   const prn = Math.max(0, Math.min(packetReceiptNotificationInterval, 0xffff));
@@ -226,7 +226,7 @@ export async function performLegacyDfu(
     }
   }
   await receivedPromise;
-  _console.log("firmware received");
+  logger.log("firmware received");
 
   // VALIDATE
   await writeControlAndWait(
@@ -234,13 +234,13 @@ export async function performLegacyDfu(
     undefined,
     30_000,
   );
-  _console.log("firmware validated");
+  logger.log("firmware validated");
 
   // ACTIVATE (the bootloader resets, so the write may fail)
   try {
     await transport.writeControl(Uint8Array.from([OpCode.activateAndReset]));
   } catch (error) {
-    _console.log("activate write error (expected if it reset quickly)", error);
+    logger.log("activate write error (expected if it reset quickly)", error);
   }
-  _console.log("legacy dfu complete");
+  logger.log("legacy dfu complete");
 }

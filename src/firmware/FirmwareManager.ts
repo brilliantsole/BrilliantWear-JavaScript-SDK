@@ -1,7 +1,7 @@
 import type Device from "../Device.ts";
-import type { SendSmpMessageCallback } from "../Device.ts";
+import type { SendSmpMessageCallback } from "../DeviceMessages.ts";
 import { getFileBuffer } from "../utils/ArrayBufferUtils.ts";
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import { MCUManager, constants } from "./mcumgr/mcumgr.js";
 import type { FileLike } from "../utils/ArrayBufferUtils.ts";
@@ -28,7 +28,7 @@ import {
 } from "./ota/Ota.ts";
 import type { OtaMessageType } from "./ota/Ota.ts";
 
-const _console = createConsole("FirmwareManager", { log: false });
+const logger = createLogger("FirmwareManager", { log: false });
 
 export { FirmwareUpdateTypes };
 export type { FirmwareUpdateType };
@@ -169,7 +169,7 @@ class FirmwareManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "smp":
@@ -191,7 +191,7 @@ class FirmwareManager {
       case "legacyDfuVersion":
         if (dataView.byteLength >= 2) {
           this.#legacyDfuVersion = dataView.getUint16(0, true);
-          _console.log({ legacyDfuVersion: this.#legacyDfuVersion });
+          logger.log({ legacyDfuVersion: this.#legacyDfuVersion });
           this.#dispatchEvent("legacyDfuVersion", {
             legacyDfuVersion: this.#legacyDfuVersion,
           });
@@ -212,7 +212,7 @@ class FirmwareManager {
    *   the Bluetooth chooser opens so you can pick the bootloader ("DfuTarg")
    */
   async uploadFirmware(file: FileLike, options: FirmwareUploadOptions = {}) {
-    _console.log("uploadFirmware", file, options);
+    logger.log("uploadFirmware", file, options);
     const arrayBuffer = await getFileBuffer(file);
     const firmwareUpdateTypes = this.firmwareUpdateTypes;
 
@@ -230,7 +230,7 @@ class FirmwareManager {
         type = "smp";
       }
     }
-    _console.assertWithError(
+    logger.assertWithError(
       firmwareUpdateTypes.includes(type),
       `this device's firmware can't be updated via "${type}" (supports ${
         firmwareUpdateTypes.map((type) => `"${type}"`).join(", ") || "nothing"
@@ -242,7 +242,7 @@ class FirmwareManager {
     );
 
     if (type == "smp") {
-      _console.assertWithError(
+      logger.assertWithError(
         !isZip(arrayBuffer),
         "smp firmware must be a .bin image, not a .zip",
       );
@@ -260,7 +260,7 @@ class FirmwareManager {
     await this.getImages();
 
     const imageInfo = await this.#mcuManager.imageInfo(arrayBuffer);
-    _console.log({ imageInfo });
+    logger.log({ imageInfo });
 
     this.#mcuManager.cmdUpload(arrayBuffer, 1);
 
@@ -274,14 +274,14 @@ class FirmwareManager {
     return this.#status;
   }
   #updateStatus(newStatus: FirmwareStatus) {
-    _console.assertEnumWithError(FirmwareStatuses, newStatus);
+    logger.assertEnumWithError(FirmwareStatuses, newStatus);
     if (this.#status == newStatus) {
-      _console.log(`redundant firmwareStatus assignment "${newStatus}"`);
+      logger.log(`redundant firmwareStatus assignment "${newStatus}"`);
       return;
     }
 
     this.#status = newStatus;
-    _console.log({ firmwareStatus: this.#status });
+    logger.log({ firmwareStatus: this.#status });
     this.#dispatchEvent("firmwareStatus", { firmwareStatus: this.#status });
   }
 
@@ -304,7 +304,7 @@ class FirmwareManager {
   }
   /** asks the device for its OTA channel's info ("otaInfo" event) */
   async requestOtaInfo() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.sendOtaMessage,
       "no OTA channel over this connection",
     );
@@ -315,7 +315,7 @@ class FirmwareManager {
   #otaResponseWaiters: ((response: OtaResponse) => void)[] = [];
   #parseOtaMessage(dataView: DataView<ArrayBuffer>) {
     for (const { response, raw } of parseOtaMessages(dataView)) {
-      _console.log("ota", response);
+      logger.log("ota", response);
       if (response.type == "info") {
         this.#otaInfo = response.info;
         // (copied: the dataView may be reused)
@@ -357,11 +357,11 @@ class FirmwareManager {
     arrayBuffer: ArrayBuffer,
     options: FirmwareUploadOptions,
   ) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.sendOtaMessage,
       "no OTA channel over this connection",
     );
-    _console.assertWithError(this.#status == "idle", "already uploading");
+    logger.assertWithError(this.#status == "idle", "already uploading");
     // the app inside a merged image (bootloader + partition table + app). Anything else is sent as it is: the device
     // checks it
     const appImage = isEspImage(arrayBuffer)
@@ -375,11 +375,11 @@ class FirmwareManager {
     if (appImage) {
       if (appImage.isMerged) {
         // only the app is updated - the bootloader and partition table in the merged image are ignored
-        _console.log(
+        logger.log(
           `using the app from the merged image (${appImage.image.byteLength} bytes at 0x${appImage.offset.toString(16)})`,
         );
       }
-      _console.log("uploading ESP32 app image", appImage.info);
+      logger.log("uploading ESP32 app image", appImage.info);
       arrayBuffer = appImage.image.slice().buffer as ArrayBuffer;
     }
 
@@ -398,7 +398,7 @@ class FirmwareManager {
         infoPromise.then((event) => event.message.otaInfo),
         wait(5000).then(() => undefined),
       ]);
-      _console.assertWithError(info, "the device's OTA channel didn't answer");
+      logger.assertWithError(info, "the device's OTA channel didn't answer");
       this.#otaResponses.length = 0;
 
       this.#dispatchEvent("firmwareUploadProgress", { progress: 0 });
@@ -447,9 +447,9 @@ class FirmwareManager {
     arrayBuffer: ArrayBuffer,
     options: FirmwareUploadOptions,
   ) {
-    _console.assertWithError(!this.#isUpdatingViaDfu, "already updating");
+    logger.assertWithError(!this.#isUpdatingViaDfu, "already updating");
     const dfuPackage = parseDfuPackage(arrayBuffer);
-    _console.assertWithError(
+    logger.assertWithError(
       dfuPackage.type == type,
       `this is a "${dfuPackage.type}" package, but the device uses "${type}" (${
         type == "dfu"
@@ -460,7 +460,7 @@ class FirmwareManager {
     const image = getDfuImage(dfuPackage);
 
     const transport = this.createDfuTransport(type);
-    _console.assertWithError(transport, `no "${type}" transport available`);
+    logger.assertWithError(transport, `no "${type}" transport available`);
 
     this.#isUpdatingViaDfu = true;
     this.#abortController = new AbortController();
@@ -487,7 +487,7 @@ class FirmwareManager {
       }
 
       await this.waitForDisconnection(10_000);
-      _console.log("device disconnected - it should be rebooting into its bootloader");
+      logger.log("device disconnected - it should be rebooting into its bootloader");
 
       if (requestPromise) {
         await requestPromise;
@@ -521,7 +521,7 @@ class FirmwareManager {
       this.#dispatchEvent("firmwareUploadProgress", { progress: 1 });
       this.#dispatchEvent("firmwareUploadComplete", {});
     } catch (error) {
-      _console.error("dfu failed", error);
+      logger.error("dfu failed", error);
       try {
         await transport!.disconnect();
       } catch {}
@@ -568,17 +568,17 @@ class FirmwareManager {
           );
         } catch (error) {
           // the device may have reset before responding
-          _console.warn("error writing to buttonless characteristic", error);
+          logger.warn("error writing to buttonless characteristic", error);
         }
         const dataView = await indicationPromise;
         if (dataView && dataView.byteLength >= 3) {
           const result = dataView.getUint8(2);
-          _console.assertWithError(
+          logger.assertWithError(
             result == 0x01,
             `device refused to enter its bootloader (result 0x${result.toString(16)})`,
           );
         } else {
-          _console.warn("no response from buttonless characteristic");
+          logger.warn("no response from buttonless characteristic");
         }
         break;
       }
@@ -587,7 +587,7 @@ class FirmwareManager {
           this.#legacyDfuVersion != undefined &&
           this.#legacyDfuVersion != 1
         ) {
-          _console.warn(
+          logger.warn(
             `unexpected legacy dfu version ${this.#legacyDfuVersion} (expected 1 for the app)`,
           );
         }
@@ -597,7 +597,7 @@ class FirmwareManager {
             LegacyDfuEnterBootloaderCommand.buffer as ArrayBuffer,
           );
         } catch (error) {
-          _console.warn("error writing to legacy dfu control point", error);
+          logger.warn("error writing to legacy dfu control point", error);
         }
         break;
     }
@@ -622,7 +622,7 @@ class FirmwareManager {
         throw error;
       }
       // no user gesture left, or the chooser was cancelled - wait for connectToBootloader()
-      _console.warn(
+      logger.warn(
         isMissingUserGestureError(error)
           ? "connectToBootloader() needs to be called from a user gesture"
           : "bootloader wasn't chosen - call connectToBootloader() to try again",
@@ -641,7 +641,7 @@ class FirmwareManager {
    */
   async connectToBootloader() {
     const bootloaderRequest = this.#bootloaderRequest;
-    _console.assertWithError(bootloaderRequest, "not waiting for bootloader");
+    logger.assertWithError(bootloaderRequest, "not waiting for bootloader");
     this.#updateStatus("connectingToBootloader");
     try {
       await bootloaderRequest!.transport.requestDevice!();
@@ -660,11 +660,11 @@ class FirmwareManager {
     return this.#images;
   }
   #assertImages() {
-    _console.assertWithError(this.#images, "didn't get imageState");
+    logger.assertWithError(this.#images, "didn't get imageState");
   }
   #assertValidImageIndex(imageIndex: number) {
-    _console.assertTypeWithError(imageIndex, "number");
-    _console.assertWithError(
+    logger.assertTypeWithError(imageIndex, "number");
+    logger.assertWithError(
       imageIndex == 0 || imageIndex == 1,
       "imageIndex must be 0 or 1",
     );
@@ -672,7 +672,7 @@ class FirmwareManager {
   async getImages() {
     const promise = this.waitForEvent("firmwareImages");
 
-    _console.log("getting firmware image state...");
+    logger.log("getting firmware image state...");
     this.sendMessages(Uint8Array.from(this.#mcuManager.cmdImageState()).buffer);
 
     await promise;
@@ -682,21 +682,21 @@ class FirmwareManager {
     this.#assertValidImageIndex(imageIndex);
     this.#assertImages();
     if (!this.#images[imageIndex]) {
-      _console.log(`image ${imageIndex} not found`);
+      logger.log(`image ${imageIndex} not found`);
       return;
     }
     if (this.#images[imageIndex].pending == true) {
-      _console.log(`image ${imageIndex} is already pending`);
+      logger.log(`image ${imageIndex} is already pending`);
       return;
     }
     if (this.#images[imageIndex].empty) {
-      _console.log(`image ${imageIndex} is empty`);
+      logger.log(`image ${imageIndex} is empty`);
       return;
     }
 
     const promise = this.waitForEvent("smp");
 
-    _console.log("testing firmware image...");
+    logger.log("testing firmware image...");
     this.sendMessages(
       Uint8Array.from(
         this.#mcuManager.cmdImageTest(this.#images[imageIndex].hash),
@@ -710,7 +710,7 @@ class FirmwareManager {
     this.#assertImages();
     const promise = this.waitForEvent("smp");
 
-    _console.log("erasing image...");
+    logger.log("erasing image...");
     this.sendMessages(Uint8Array.from(this.#mcuManager.cmdImageErase()).buffer);
 
     this.#updateStatus("erasing");
@@ -723,13 +723,13 @@ class FirmwareManager {
     this.#assertValidImageIndex(imageIndex);
     this.#assertImages();
     if (this.#images[imageIndex].confirmed === true) {
-      _console.log(`image ${imageIndex} is already confirmed`);
+      logger.log(`image ${imageIndex} is already confirmed`);
       return;
     }
 
     const promise = this.waitForEvent("smp");
 
-    _console.log("confirming image...");
+    logger.log("confirming image...");
     this.sendMessages(
       Uint8Array.from(
         this.#mcuManager.cmdImageConfirm(this.#images[imageIndex].hash),
@@ -740,11 +740,11 @@ class FirmwareManager {
   }
 
   async echo(string: string) {
-    _console.assertTypeWithError(string, "string");
+    logger.assertTypeWithError(string, "string");
 
     const promise = this.waitForEvent("smp");
 
-    _console.log("sending echo...");
+    logger.log("sending echo...");
     this.sendMessages(Uint8Array.from(this.#mcuManager.smpEcho(string)).buffer);
 
     await promise;
@@ -753,7 +753,7 @@ class FirmwareManager {
   async reset() {
     const promise = this.waitForEvent("smp");
 
-    _console.log("resetting...");
+    logger.log("resetting...");
     this.sendMessages(Uint8Array.from(this.#mcuManager.cmdReset()).buffer);
 
     await promise;
@@ -813,19 +813,19 @@ class FirmwareManager {
     data: any;
     length: number;
   }) {
-    _console.log("onMcuMessage", ...arguments);
+    logger.log("onMcuMessage", ...arguments);
 
     switch (group) {
       case constants.MGMT_GROUP_ID_OS:
         switch (id) {
           case constants.OS_MGMT_ID_ECHO:
-            _console.log(`echo "${data.r}"`);
+            logger.log(`echo "${data.r}"`);
             break;
           case constants.OS_MGMT_ID_TASKSTAT:
-            _console.table(data.tasks);
+            logger.table(data.tasks);
             break;
           case constants.OS_MGMT_ID_MPSTAT:
-            _console.log(data);
+            logger.log(data);
             break;
         }
         break;
@@ -841,36 +841,36 @@ class FirmwareManager {
   }
 
   #onMcuFileDownloadNext() {
-    _console.log("onMcuFileDownloadNext", ...arguments);
+    logger.log("onMcuFileDownloadNext", ...arguments);
   }
   #onMcuFileDownloadProgress() {
-    _console.log("onMcuFileDownloadProgress", ...arguments);
+    logger.log("onMcuFileDownloadProgress", ...arguments);
   }
   #onMcuFileDownloadFinished() {
-    _console.log("onMcuFileDownloadFinished", ...arguments);
+    logger.log("onMcuFileDownloadFinished", ...arguments);
   }
 
   #onMcuFileUploadNext() {
-    _console.log("onMcuFileUploadNext");
+    logger.log("onMcuFileUploadNext");
   }
   #onMcuFileUploadProgress() {
-    _console.log("onMcuFileUploadProgress");
+    logger.log("onMcuFileUploadProgress");
   }
   #onMcuFileUploadFinished() {
-    _console.log("onMcuFileUploadFinished");
+    logger.log("onMcuFileUploadFinished");
   }
 
   #onMcuImageUploadNext({ packet }: { packet: number[] }) {
-    _console.log("onMcuImageUploadNext");
+    logger.log("onMcuImageUploadNext");
     this.sendMessages(Uint8Array.from(packet).buffer);
   }
   #onMcuImageUploadProgress({ percentage }: { percentage: number }) {
     const progress = percentage / 100;
-    _console.log("onMcuImageUploadProgress", ...arguments);
+    logger.log("onMcuImageUploadProgress", ...arguments);
     this.#dispatchEvent("firmwareUploadProgress", { progress });
   }
   async #onMcuImageUploadFinished() {
-    _console.log("onMcuImageUploadFinished", ...arguments);
+    logger.log("onMcuImageUploadFinished", ...arguments);
 
     await this.getImages();
 
@@ -881,9 +881,9 @@ class FirmwareManager {
   #onMcuImageState({ images }: { images?: FirmwareImage[] }) {
     if (images) {
       this.#images = images;
-      _console.log("images", this.#images);
+      logger.log("images", this.#images);
     } else {
-      _console.log("no images found");
+      logger.log("no images found");
       return;
     }
 
@@ -891,20 +891,20 @@ class FirmwareManager {
 
     if (this.#images.length == 2) {
       if (!this.#images[1].bootable) {
-        _console.warn(
+        logger.warn(
           'Slot 1 has a invalid image. Click "Erase Image" to erase it or upload a different image',
         );
       } else if (!this.#images[0].confirmed) {
-        _console.log(
+        logger.log(
           'Slot 0 has a valid image. Click "Confirm Image" to confirm it or wait and the device will swap images back.',
         );
         newStatus = "testing";
       } else {
         if (this.#images[1].pending) {
-          _console.log("reset to upload to the new firmware image");
+          logger.log("reset to upload to the new firmware image");
           newStatus = "pending";
         } else {
-          _console.log(
+          logger.log(
             "Slot 1 has a valid image. run testImage() to test it or upload a different image.",
           );
           newStatus = "uploaded";
@@ -924,7 +924,7 @@ class FirmwareManager {
         permanent: false,
       });
 
-      _console.log("Select a firmware upload image to upload to slot 1.");
+      logger.log("Select a firmware upload image to upload to slot 1.");
     }
 
     this.#updateStatus(newStatus);

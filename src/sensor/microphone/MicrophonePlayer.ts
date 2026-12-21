@@ -1,6 +1,6 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("MicrophonePlayer", { log: false });
+const logger = createLogger("MicrophonePlayer", { log: false });
 
 /**
  * Plays the microphone's samples through one AudioWorkletNode (instead of a node per packet):
@@ -131,7 +131,7 @@ export function loadMicrophonePlayer(
   let promise = loadedContexts.get(audioContext);
   if (!promise) {
     if (typeof AudioWorkletNode == "undefined" || !audioContext.audioWorklet) {
-      _console.log("AudioWorklet unavailable - using AudioBufferSourceNodes");
+      logger.log("AudioWorklet unavailable - using AudioBufferSourceNodes");
       promise = Promise.resolve(false);
     } else {
       processorUrl =
@@ -142,7 +142,7 @@ export function loadMicrophonePlayer(
       promise = audioContext.audioWorklet.addModule(processorUrl).then(
         () => true,
         (error) => {
-          _console.warn(
+          logger.warn(
             "couldn't load the microphone player (eg a Content Security Policy blocks blob: scripts) - using AudioBufferSourceNodes",
             error,
           );

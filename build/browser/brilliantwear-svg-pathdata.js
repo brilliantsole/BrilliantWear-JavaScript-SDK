@@ -1,6 +1,6 @@
 /**
- * @copyright Zack Qattan 2024
- * @license MIT
+ * @copyright 2026 Brilliant Sole, Inc.
+ * @license BUSL-1.1 (see LICENSE)
  * @version 0.0.11
  */
 // node_modules/svg-pathdata/dist/SVGPathDataEncoder.js

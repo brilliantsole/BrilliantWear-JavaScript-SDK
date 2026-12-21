@@ -11,7 +11,6 @@
 // "npm run dev" and on GitHub Pages.
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { Application, Comment, CommentTag, Converter, PageEvent, ReflectionKind } from "typedoc";
 
@@ -127,7 +126,8 @@ export function load(app) {
       }),
       "",
     ].join("\n");
-    const pagePath = path.join(os.tmpdir(), `brilliantwear-docs-${process.pid}`, "examples.md");
+    // (inside the repo: TypeDoc fails to find documents whose only common folder with the others is "/")
+    const pagePath = path.join(root, "node_modules", ".cache", "brilliantwear-docs", "examples.md");
     fs.mkdirSync(path.dirname(pagePath), { recursive: true });
     fs.writeFileSync(pagePath, page);
     app.options.setValue("projectDocuments", [...app.options.getValue("projectDocuments"), pagePath]);

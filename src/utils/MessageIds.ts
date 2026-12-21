@@ -1,7 +1,7 @@
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 import { concatenateArrayBuffers, sliceDataView } from "./ArrayBufferUtils.ts";
 
-const _console = createConsole("MessageIds", { log: false });
+const logger = createLogger("MessageIds", { log: false });
 
 /**
  * Two-level message ids: a message is [group u8][type u8][length u16][data] (little-endian), where the group is one
@@ -19,13 +19,13 @@ export class MessageIds<MessageType extends string> {
   constructor(groups: { [group: number]: readonly MessageType[] }) {
     for (const [groupString, types] of Object.entries(groups)) {
       const group = Number(groupString);
-      _console.assertWithError(
+      logger.assertWithError(
         Number.isInteger(group) && group >= 0 && group <= 255,
         `invalid group ${groupString}`,
       );
       this.#types[group] = types as readonly MessageType[];
       (types as readonly MessageType[]).forEach((type, index) => {
-        _console.assertWithError(
+        logger.assertWithError(
           !this.#ids.has(type),
           `message type "${type}" is in more than one group`,
         );
@@ -39,7 +39,7 @@ export class MessageIds<MessageType extends string> {
   }
   getId(type: MessageType) {
     const id = this.#ids.get(type);
-    _console.assertWithError(id, `no id for message type "${type}"`);
+    logger.assertWithError(id, `no id for message type "${type}"`);
     return id!;
   }
   getType(group: number, type: number): MessageType | undefined {
@@ -97,7 +97,7 @@ export function parseIdMessages<MessageType extends string>(
     const length = dataView.getUint16(byteOffset + 2, true);
     byteOffset += MessageHeaderLength;
     if (byteOffset + length > dataView.byteLength) {
-      _console.error(
+      logger.error(
         `message ${group}/${typeIndex} is longer than the data (${length} > ${dataView.byteLength - byteOffset} bytes)`,
       );
       return;
@@ -106,7 +106,7 @@ export function parseIdMessages<MessageType extends string>(
     byteOffset += length;
     const type = ids.getType(group, typeIndex);
     if (type == undefined) {
-      _console.log(`skipping unknown message ${group}/${typeIndex}`);
+      logger.log(`skipping unknown message ${group}/${typeIndex}`);
       continue;
     }
     callback(

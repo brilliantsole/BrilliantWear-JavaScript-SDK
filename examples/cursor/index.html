@@ -77,11 +77,11 @@
     </p>
     <p>
       <b>calibrated</b> mode computes this here from <code>gyroscope</code> +
-      <code>gameRotation</code>, around the axis your finger actually rolls
+      <code>orientation</code>, around the axis your finger actually rolls
       about. Calibrate once: point your finger roughly level and twist it back
       and forth like turning a key. That keeps roll out of pitch and yaw even if
       the ring sits at an angle. <b>firmware</b> mode uses
-      <code>tiltCompensatedGameRotatedGyroscope</code>, whose forward axis is
+      <code>levelGyroscope</code>, whose forward axis is
       fixed in the firmware.
     </p>
 
@@ -96,7 +96,7 @@
             calibrated (gyroscope + gameRotation)
           </option>
           <option value="firmware">
-            firmware (tiltCompensatedGameRotatedGyroscope)
+            firmware (levelGyroscope)
           </option>
         </select>
       </label>

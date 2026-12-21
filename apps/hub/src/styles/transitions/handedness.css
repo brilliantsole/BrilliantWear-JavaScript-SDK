@@ -1,0 +1,606 @@
+/* View transitions: switching between left- and right-handed */
+
+html:active-view-transition-type(right-handed, left-handed) {
+  --animation-duration: 300ms;
+  --animation-timing-function: ease;
+
+  &[data-header-hidden] #header {
+    display: none;
+  }
+
+  .bw-grid-lanes > * {
+    view-transition-name: match-element;
+    view-transition-class: bw-grid-lanes;
+  }
+  bw-tab-breadcrumb {
+    view-transition-name: bw-tab-breadcrumb;
+  }
+}
+
+html:active-view-transition-type(right-handed, left-handed) {
+  &[data-header-hidden] {
+    --main-padding-left-safe-scalar: 0 !important;
+  }
+}
+html:active-view-transition-type(right-handed) {
+  --main-padding-left-safe-scalar: -1;
+}
+html:active-view-transition-type(left-handed) {
+  --main-padding-left-safe-scalar: 1;
+}
+
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    &:not([data-anchor-header]) {
+      &::view-transition-group(.bw-grid-lanes),
+      &::view-transition-new(bw-tab-breadcrumb) {
+        animation-duration: var(--animation-duration);
+        animation-timing-function: var(--animation-timing-function);
+      }
+    }
+
+    &::view-transition-group(bw-tab-breadcrumb) {
+      z-index: 1;
+      animation: none;
+    }
+    &::view-transition-old(bw-tab-breadcrumb) {
+      display: none;
+    }
+
+    @media (orientation: portrait) {
+      &:not([data-header-hidden]) #header {
+        view-transition-name: header;
+      }
+      &::view-transition-group(header) {
+        z-index: 1;
+        animation: none;
+      }
+    }
+    @media (orientation: landscape) {
+      &:not([data-header-hidden]):not([data-anchor-header]) #header {
+        view-transition-name: header;
+      }
+      &::view-transition-group(header) {
+        z-index: 1;
+        animation: none;
+      }
+      &::view-transition-old(header),
+      &::view-transition-new(header) {
+        animation-duration: var(--animation-duration);
+        animation-timing-function: var(--animation-timing-function);
+        width: fit-content;
+      }
+
+      main {
+        view-transition-name: main;
+        view-transition-class: main;
+      }
+      bw-layers {
+        view-transition-name: layers;
+        view-transition-class: main;
+      }
+      &::view-transition-group(.main) {
+        z-index: 0;
+        animation: none;
+      }
+      &:not([data-anchor-header]) {
+        &::view-transition-old(.main),
+        &::view-transition-new(.main) {
+          animation-duration: var(--animation-duration);
+          animation-timing-function: var(--animation-timing-function);
+        }
+      }
+      &::view-transition-old(.main) {
+        animation: none;
+        display: none;
+      }
+    }
+  }
+}
+html:active-view-transition-type(left-handed) {
+  --left-handed-header-old-animation-name: none;
+  --left-handed-header-new-animation-name: none;
+  &::view-transition-old(header) {
+    animation-name: var(--left-handed-header-old-animation-name);
+  }
+  &::view-transition-new(header) {
+    animation-name: var(--left-handed-header-new-animation-name);
+  }
+
+  --left-handed-main-old-animation-name: none;
+  --left-handed-main-new-animation-name: none;
+  &::view-transition-old(.main) {
+    animation-name: var(--left-handed-main-old-animation-name);
+  }
+  &::view-transition-new(.main),
+  &::view-transition-new(bw-tab-breadcrumb) {
+    animation-name: var(--left-handed-main-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed) {
+  --right-handed-header-old-animation-name: none;
+  --right-handed-header-new-animation-name: none;
+
+  &::view-transition-old(header) {
+    animation-name: var(--right-handed-header-old-animation-name);
+  }
+  &::view-transition-new(header) {
+    animation-name: var(--right-handed-header-new-animation-name);
+  }
+
+  --right-handed-main-old-animation-name: none;
+  --right-handed-main-new-animation-name: none;
+  &::view-transition-old(.main) {
+    animation-name: var(--right-handed-main-old-animation-name);
+  }
+  &::view-transition-new(.main),
+  &::view-transition-new(bw-tab-breadcrumb) {
+    animation-name: var(--right-handed-main-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    @media (orientation: landscape) {
+      &:active-view-transition-type(right-handed) {
+        --right-handed-header-old-animation-name: slide-out-to-left-from-right-header-landscape;
+        --right-handed-header-new-animation-name: slide-in-from-right-header-landscape;
+
+        --right-handed-main-new-animation-name: slide-in-to-left-main-landscape;
+      }
+      &:active-view-transition-type(left-handed) {
+        --left-handed-header-old-animation-name: slide-out-to-right-from-left-header-landscape;
+        --left-handed-header-new-animation-name: slide-in-from-left-header-landscape;
+
+        --left-handed-main-new-animation-name: slide-in-to-right-main-landscape;
+      }
+    }
+  }
+}
+
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    @media (orientation: portrait) {
+      bw-nav-button-layers {
+        view-transition-name: nav-button-layers;
+      }
+      bw-nav-button-apps {
+        view-transition-name: nav-button-apps;
+      }
+      bw-nav-button-devices {
+        view-transition-name: nav-button-devices;
+      }
+      bw-nav-button-settings {
+        view-transition-name: nav-button-settings;
+      }
+      bw-menu-button-flip {
+        view-transition-name: nav-button-flip;
+      }
+
+      #header > :is(nav, menu) > * {
+      }
+      #header > nav > * {
+        view-transition-class: nav-button;
+      }
+      #header > menu > * {
+        view-transition-class: menu-button;
+      }
+      &::view-transition-group(.nav-button) {
+        z-index: 1;
+      }
+      &::view-transition-group(.menu-button) {
+        z-index: 1;
+        animation: none;
+      }
+      &::view-transition-group(.nav-button),
+      &::view-transition-old(.menu-button),
+      &::view-transition-new(.menu-button) {
+        animation-duration: var(--animation-duration);
+        animation-timing-function: var(--animation-timing-function);
+      }
+
+      &[data-active-tab="layers"] bw-nav-button-layers,
+      &[data-active-tab="apps"] bw-nav-button-apps,
+      &[data-active-tab="devices"] bw-nav-button-devices,
+      &[data-active-tab="settings"] bw-nav-button-settings {
+        view-transition-class: nav-button active-nav-button !important;
+      }
+      &::view-transition-group(.active-nav-button) {
+        z-index: 2 !important;
+      }
+    }
+  }
+}
+html:active-view-transition-type(left-handed) {
+  --left-handed-nav-button-old-animation-name: none;
+  --left-handed-nav-button-new-animation-name: none;
+  &::view-transition-old(.nav-button) {
+    animation-name: var(--left-handed-nav-button-old-animation-name);
+  }
+  &::view-transition-new(.nav-button) {
+    animation-name: var(--left-handed-nav-button-new-animation-name);
+  }
+
+  --left-handed-menu-button-old-animation-name: none;
+  --left-handed-menu-button-new-animation-name: none;
+  &::view-transition-old(.menu-button) {
+    animation-name: var(--left-handed-menu-button-old-animation-name);
+  }
+  &::view-transition-new(.menu-button) {
+    animation-name: var(--left-handed-menu-button-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed) {
+  --right-handed-nav-button-old-animation-name: none;
+  --right-handed-nav-button-new-animation-name: none;
+  &::view-transition-old(.nav-button) {
+    animation-name: var(--right-handed-nav-button-old-animation-name);
+  }
+  &::view-transition-new(.nav-button) {
+    animation-name: var(--right-handed-nav-button-new-animation-name);
+  }
+
+  --right-handed-menu-button-old-animation-name: none;
+  --right-handed-menu-button-new-animation-name: none;
+  &::view-transition-old(.menu-button) {
+    animation-name: var(--right-handed-menu-button-old-animation-name);
+  }
+  &::view-transition-new(.menu-button) {
+    animation-name: var(--right-handed-menu-button-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    @media (orientation: portrait) {
+      &:active-view-transition-type(right-handed) {
+        --right-handed-nav-button-old-animation-name: none;
+        --right-handed-nav-button-new-animation-name: none;
+
+        --right-handed-menu-button-old-animation-name: slide-out-to-right-from-left;
+        --right-handed-menu-button-new-animation-name: slide-in-from-left;
+      }
+      &:active-view-transition-type(left-handed) {
+        --left-handed-nav-button-old-animation-name: none;
+        --left-handed-nav-button-new-animation-name: none;
+
+        --left-handed-menu-button-old-animation-name: slide-out-to-left-from-right;
+        --left-handed-menu-button-new-animation-name: slide-in-from-right;
+      }
+    }
+  }
+}
+
+:dir(ltr) {
+  --zero-if-ltr: 0;
+  --zero-if-rtl: 1;
+  --negative-if-ltr: -1;
+  --negative-if-rtl: 1;
+}
+:dir(rtl) {
+  --zero-if-ltr: 1;
+  --zero-if-rtl: 0;
+  --negative-if-ltr: 1;
+  --negative-if-rtl: -1;
+}
+
+@keyframes slide-out-to-left-from-right-header-landscape {
+  from {
+    /* transform: translateX(calc(-100dvw + 100% + var(--header-length-delta))); */ /* ltr */
+    /* transform: translateX(calc(-100dvw + 100%)); */ /* rtl */
+    transform: translateX(
+      calc(-100dvw + 100% + (var(--header-length-delta) * var(--zero-if-rtl)))
+    );
+  }
+  to {
+    /* transform: translateX(calc(-100dvw + min(var(--header-length-delta), 0px))); */ /* ltr */
+    /* transform: translateX(calc(-100dvw - max(var(--header-length-delta), 0px))); */ /* rtl */
+    transform: translateX(
+      calc(
+        -100dvw + (var(--zero-if-rtl) * min(var(--header-length-delta), 0px)) -
+          (var(--zero-if-ltr) * max(var(--header-length-delta), 0px))
+      )
+    );
+  }
+}
+@keyframes slide-out-to-right-from-left-header-landscape {
+  from {
+    /* transform: translateX(calc(100dvw - 100%)); */ /* ltr */
+    /* transform: translateX(calc(100dvw - 100% - var(--header-length-delta))); */ /* rtl */
+    transform: translateX(
+      calc(100dvw - 100% - (var(--zero-if-ltr) * var(--header-length-delta)))
+    );
+  }
+  to {
+    /* transform: translateX(calc(100dvw + max(var(--header-length-delta), 0px))); */ /* ltr */
+    /* transform: translateX(calc(100dvw - min(var(--header-length-delta), 0px))); */ /* rtl */
+    transform: translateX(
+      calc(
+        100dvw + (var(--zero-if-rtl) * max(var(--header-length-delta), 0px)) -
+          (var(--zero-if-ltr) * min(var(--header-length-delta), 0px))
+      )
+    );
+  }
+}
+@keyframes slide-in-from-right-header-landscape {
+  from {
+    transform: translateX(calc(100% - min(var(--header-length-delta), 0px)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-left-header-landscape {
+  from {
+    transform: translateX(calc(-100% + min(var(--header-length-delta), 0px)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-in-from-right-main-portrait {
+  from {
+    transform: translateX(calc(100% + var(--main-padding-side)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-left-main-portrait {
+  from {
+    transform: translateX(calc(-100% - var(--main-padding-side)));
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-out-to-left-from-right-main-portrait {
+  from {
+    transform: translateX(calc(-100dvw + 100% + var(--main-padding-side)));
+  }
+  to {
+    transform: translateX(-100dvw);
+  }
+}
+@keyframes slide-out-to-right-from-left-main-portrait {
+  from {
+    transform: translateX(calc(100dvw - 100% - var(--main-padding-side)));
+  }
+  to {
+    transform: translateX(calc(100dvw + 0px));
+  }
+}
+
+@keyframes slide-in-to-left-main-landscape {
+  from {
+    transform: translateX(
+      calc(100dvw - 100% + min(var(--main-length-delta), 0px))
+    );
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-to-right-main-landscape {
+  from {
+    transform: translateX(
+      calc(-100dvw + 100% - min(var(--main-length-delta), 0px))
+    );
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-main-landscape-header-visibility {
+  from {
+    transform: translateX(
+      calc(var(--main-length-delta) + var(--main-padding-side-offset, 0px))
+    );
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes slide-in-from-right-main-landscape {
+  from {
+    transform: translateX(
+      calc(100% + var(--header-length) + var(--main-padding-side))
+    );
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-left-main-landscape {
+  from {
+    transform: translateX(
+      calc(-100% - var(--main-offset) - var(--main-padding-side))
+    );
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+:root {
+  --slide-out-to-left-from-right-main-landscape-offset: calc(
+    0px + var(--main-offset-opposite) - var(--main-length) -
+      var(--main-offset) + 100% + var(--main-padding-side) +
+      (var(--main-padding-left-safe) * var(--main-padding-left-safe-scalar))
+  );
+}
+@keyframes slide-out-to-left-from-right-main-landscape {
+  from {
+    transform: translateX(
+      var(--slide-out-to-left-from-right-main-landscape-offset)
+    );
+  }
+  to {
+    transform: translateX(
+      calc(
+        var(--slide-out-to-left-from-right-main-landscape-offset) -
+          var(--header-old-length) - var(--main-padding-side) - 100%
+      )
+    );
+  }
+}
+:root {
+  --slide-out-to-right-from-left-main-landscape-offset: calc(
+    0px + var(--main-offset-opposite) - var(--main-offset) +
+      var(--main-length) - 100% - var(--main-padding-side) +
+      (var(--main-padding-left-safe) * var(--main-padding-left-safe-scalar))
+  );
+}
+@keyframes slide-out-to-right-from-left-main-landscape {
+  from {
+    transform: translateX(
+      var(--slide-out-to-right-from-left-main-landscape-offset)
+    );
+  }
+  to {
+    transform: translateX(
+      calc(
+        var(--slide-out-to-right-from-left-main-landscape-offset) +
+          var(--header-old-length) + var(--main-padding-side) + 100%
+      )
+    );
+  }
+}
+
+@keyframes slide-out-to-left-from-right {
+  from {
+    transform: translateX(calc(-100dvw + 100%));
+  }
+  to {
+    transform: translateX(-100dvw);
+  }
+}
+@keyframes slide-out-to-right-from-left {
+  from {
+    transform: translateX(calc(100dvw - 100%));
+  }
+  to {
+    transform: translateX(calc(100dvw + 0px));
+  }
+}
+
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    &:not([data-anchor-header]) {
+      &::view-transition-old(.overlay),
+      &::view-transition-new(.overlay) {
+        animation-duration: var(--animation-duration);
+        animation-timing-function: var(--animation-timing-function);
+      }
+    }
+
+    &::view-transition-group(.overlay-not-center) {
+      animation: none;
+    }
+
+    @media (orientation: portrait) {
+      [data-cross-align="start"] {
+        view-transition-class: overlay overlay-start overlay-not-center;
+      }
+      [data-cross-align="center"] {
+        view-transition-class: overlay overlay-center;
+      }
+      [data-cross-align="end"] {
+        view-transition-class: overlay overlay-end overlay-not-center;
+      }
+
+      &::view-transition-group(.overlay-center),
+      &::view-transition-old(.overlay-center),
+      &::view-transition-new(.overlay-center) {
+        animation: none;
+      }
+    }
+
+    @media (orientation: landscape) {
+      [data-main-align="start"] {
+        view-transition-class: overlay overlay-start overlay-not-center;
+      }
+      [data-main-align="center"] {
+        view-transition-class: overlay overlay-center;
+      }
+      [data-main-align="end"] {
+        view-transition-class: overlay overlay-end overlay-not-center;
+      }
+    }
+  }
+}
+html:active-view-transition-type(left-handed) {
+  --left-handed-overlay-start-old-animation-name: none;
+  --left-handed-overlay-start-new-animation-name: none;
+  &::view-transition-old(.overlay-start) {
+    animation-name: var(--left-handed-overlay-start-old-animation-name);
+  }
+  &::view-transition-new(.overlay-start) {
+    animation-name: var(--left-handed-overlay-start-new-animation-name);
+  }
+
+  --left-handed-overlay-end-old-animation-name: none;
+  --left-handed-overlay-end-new-animation-name: none;
+  &::view-transition-old(.overlay-end) {
+    animation-name: var(--left-handed-overlay-end-old-animation-name);
+  }
+  &::view-transition-new(.overlay-end) {
+    animation-name: var(--left-handed-overlay-end-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed) {
+  --right-handed-overlay-start-old-animation-name: none;
+  --right-handed-overlay-start-new-animation-name: none;
+  &::view-transition-old(.overlay-start) {
+    animation-name: var(--right-handed-overlay-start-old-animation-name);
+  }
+  &::view-transition-new(.overlay-start) {
+    animation-name: var(--right-handed-overlay-start-new-animation-name);
+  }
+
+  --right-handed-overlay-end-old-animation-name: none;
+  --right-handed-overlay-end-new-animation-name: none;
+  &::view-transition-old(.overlay-end) {
+    animation-name: var(--right-handed-overlay-end-old-animation-name);
+  }
+  &::view-transition-new(.overlay-end) {
+    animation-name: var(--right-handed-overlay-end-new-animation-name);
+  }
+}
+html:active-view-transition-type(right-handed, left-handed) {
+  @media (pointer: coarse) {
+    @media (orientation: portrait) {
+      &:active-view-transition-type(right-handed) {
+        --right-handed-overlay-start-old-animation-name: slide-out-to-left-from-right-main-portrait;
+        --right-handed-overlay-start-new-animation-name: slide-in-from-right-main-portrait;
+
+        --right-handed-overlay-end-old-animation-name: slide-out-to-right-from-left-main-portrait;
+        --right-handed-overlay-end-new-animation-name: slide-in-from-left-main-portrait;
+      }
+      &:active-view-transition-type(left-handed) {
+        --left-handed-overlay-start-old-animation-name: slide-out-to-right-from-left-main-portrait;
+        --left-handed-overlay-start-new-animation-name: slide-in-from-left-main-portrait;
+
+        --left-handed-overlay-end-old-animation-name: slide-out-to-left-from-right-main-portrait;
+        --left-handed-overlay-end-new-animation-name: slide-in-from-right-main-portrait;
+      }
+    }
+    @media (orientation: landscape) {
+      &:active-view-transition-type(right-handed) {
+        --right-handed-overlay-start-old-animation-name: slide-out-to-left-from-right-main-landscape;
+        --right-handed-overlay-start-new-animation-name: slide-in-from-right-main-landscape;
+
+        --right-handed-overlay-end-old-animation-name: slide-out-to-right-from-left-main-landscape;
+        --right-handed-overlay-end-new-animation-name: slide-in-from-left-main-landscape;
+      }
+      &:active-view-transition-type(left-handed) {
+        --left-handed-overlay-start-old-animation-name: slide-out-to-right-from-left-main-landscape;
+        --left-handed-overlay-start-new-animation-name: slide-in-from-left-main-landscape;
+
+        --left-handed-overlay-end-old-animation-name: slide-out-to-left-from-right-main-landscape;
+        --left-handed-overlay-end-new-animation-name: slide-in-from-right-main-landscape;
+      }
+    }
+  }
+}

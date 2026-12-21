@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
 export const TemperatureSensorTypes = ["temperature"] as const;
 export type TemperatureSensorType = (typeof TemperatureSensorTypes)[number];
@@ -9,17 +9,17 @@ export type ContinuousTemperatureSensorType =
 
 export interface TemperatureSensorDataEventMessages {
   temperature: {
-    /** celsius */
+    /** °C (celsius) */
     temperature: number;
   };
 }
 
-const _console = createConsole("TemperatureSensorDataManager", { log: false });
+const logger = createLogger("TemperatureSensorDataManager", { log: false });
 
 class TemperatureSensorDataManager {
   parseData(dataView: DataView<ArrayBuffer>, scalar: number) {
     const temperature = dataView.getInt16(0, true) * scalar;
-    _console.log({ temperature });
+    logger.log({ temperature });
     return temperature;
   }
 }

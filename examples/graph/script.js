@@ -7,7 +7,7 @@ window.THREE = THREE;
 
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 // DEVICE
 /** @type {BW.Device?} */
@@ -62,7 +62,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -96,7 +96,7 @@ onCurrentDevice((device) => {
 
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       onSensorConfiguration(device);
     },
@@ -153,19 +153,16 @@ function onSensorConfiguration(device) {
     if (chartContainer) {
       const _chartContainers = [chartContainer];
       switch (sensorType) {
-        case "gameRotation":
-        case "rotation":
+        case "orientation":
+        case "earthOrientation":
           _chartContainers.push(chartContainers[`${sensorType}.euler`]);
-          break;
-        case "pressure":
-          _chartContainers.push(chartContainers["pressureMetadata"]);
           break;
         case "linearAcceleration":
           {
             let isEnabled =
               sensorRate != 0 &&
-              (device.sensorConfiguration.gameRotation ||
-                device.sensorConfiguration.rotation);
+              (device.sensorConfiguration.orientation ||
+                device.sensorConfiguration.earthOrientation);
             chartContainers[`${sensorType}.corrected`].style.display = isEnabled
               ? ""
               : "none";
@@ -182,8 +179,8 @@ function onSensorConfiguration(device) {
           {
             let isEnabled =
               sensorRate != 0 &&
-              (device.sensorConfiguration.gameRotation ||
-                device.sensorConfiguration.rotation);
+              (device.sensorConfiguration.orientation ||
+                device.sensorConfiguration.earthOrientation);
             chartContainers[`${sensorType}.corrected`].style.display = isEnabled
               ? ""
               : "none";
@@ -193,8 +190,8 @@ function onSensorConfiguration(device) {
           {
             let isEnabled =
               sensorRate != 0 &&
-              (device.sensorConfiguration.gameRotation ||
-                device.sensorConfiguration.rotation);
+              (device.sensorConfiguration.orientation ||
+                device.sensorConfiguration.earthOrientation);
             chartContainers[`${sensorType}.corrected`].style.display = isEnabled
               ? ""
               : "none";
@@ -350,6 +347,16 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
   let axesLabels;
   switch (sensorType) {
     case "pressure":
+    case "pressureRaw":
+      break;
+    case "pressureTotal":
+      axesLabels = ["total"];
+      break;
+    case "pressureCenter":
+      axesLabels = ["x", "y"];
+      break;
+    case "pressureContactArea":
+      axesLabels = ["fraction"];
       break;
     case "acceleration":
     case "gravity":
@@ -361,12 +368,9 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
       axesLabels = ["x", "y", "z"];
       //axesLabels = ["pitch", "yaw", "roll"];
       break;
-    case "gameRotation":
-    case "rotation":
-      axesLabels = ["x", "y", "z", "w"];
-      break;
     case "orientation":
-      axesLabels = ["heading", "pitch", "roll"];
+    case "earthOrientation":
+      axesLabels = ["x", "y", "z", "w"];
       break;
     case "barometer":
       axesLabels = ["barometer"];
@@ -383,6 +387,10 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
   let yRange;
   switch (sensorType) {
     case "pressure":
+    case "pressureRaw":
+    case "pressureTotal":
+    case "pressureCenter":
+    case "pressureContactArea":
       yRange = { min: 0, max: 1 };
       break;
     case "acceleration":
@@ -400,12 +408,9 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
     case "magnetometer":
       yRange = { min: -100, max: 100 };
       break;
-    case "gameRotation":
-    case "rotation":
-      yRange = { min: -1, max: 1 };
-      break;
     case "orientation":
-      yRange = { min: -360, max: 360 };
+    case "earthOrientation":
+      yRange = { min: -1, max: 1 };
       break;
     case "light":
       yRange = { min: 0, max: 200 };
@@ -413,8 +418,8 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
   }
 
   switch (sensorType) {
-    case "gameRotation":
-    case "rotation":
+    case "orientation":
+    case "earthOrientation":
       {
         const eulerChartContainer = chartTemplate.content
           .cloneNode(true)
@@ -504,24 +509,6 @@ BW.ContinuousSensorTypes.forEach((sensorType) => {
           sensorType + "Corrected",
           ["x", "y", "z"],
           yRange,
-        );
-      }
-      break;
-    case "pressure":
-      {
-        const pressureMetadataChartContainer = chartTemplate.content
-          .cloneNode(true)
-          .querySelector(".chart");
-        chartsContainer.appendChild(pressureMetadataChartContainer);
-        chartContainers["pressureMetadata"] = pressureMetadataChartContainer;
-        createChart(
-          pressureMetadataChartContainer.querySelector("canvas"),
-          "pressureMetadata",
-          ["sum", "x", "y"],
-          {
-            min: 0,
-            max: 1,
-          },
         );
       }
       break;
@@ -677,17 +664,33 @@ function addSensorDataEventListeners(device) {
     device.addEventListener(sensorType, (event) => {
       let { timestamp, [sensorType]: data } = event.message;
 
-      if (sensorType == "pressure") {
-        /** @type {BW.PressureData} */
-        let pressure = data;
-        data = pressure.sensors.map((sensor) => sensor.normalizedValue);
+      switch (sensorType) {
+        case "pressure":
+          /** @type {BW.PressureData} */
+          data = data.sensors.map((sensor) => sensor.load);
+          break;
+        case "pressureTotal":
+          data = { total: data };
+          break;
+        case "pressureCenter":
+          // (0 to 1 of the layout)
+          data = data.normalizedPosition;
+          break;
+        case "pressureContactArea":
+          data = { fraction: data.fraction };
+          break;
+        case "orientation":
+        case "earthOrientation":
+          // (an orientation's quaternion: its Euler angles are charted below)
+          data = data.quaternion;
+          break;
       }
 
       appendData(timestamp, data);
 
       switch (sensorType) {
-        case "gameRotation":
-        case "rotation":
+        case "orientation":
+        case "earthOrientation":
           quaternion.copy(data);
           euler.setFromQuaternion(quaternion);
           charts[sensorType + "Euler"]._appendData(timestamp, {
@@ -705,22 +708,11 @@ function addSensorDataEventListeners(device) {
           euler.setFromQuaternion(quaternion);
 
           break;
-        case "pressure":
-          {
-            /** @type {BW.PressureData} */
-            let pressure = event.message.pressure;
-            charts.pressureMetadata._appendData(timestamp, {
-              sum: pressure.normalizedSum,
-              x: pressure.normalizedCenter?.x || 0,
-              y: pressure.normalizedCenter?.y || 0,
-            });
-          }
-          break;
         case "linearAcceleration":
           {
             if (
-              device.sensorConfiguration.gameRotation ||
-              device.sensorConfiguration.rotation
+              device.sensorConfiguration.orientation ||
+              device.sensorConfiguration.earthOrientation
             ) {
               if (shouldResetLinearAccelerationPosition) {
                 shouldResetLinearAccelerationPosition = false;
@@ -800,8 +792,8 @@ function addSensorDataEventListeners(device) {
         case "gyroscope":
           {
             if (
-              device.sensorConfiguration.gameRotation ||
-              device.sensorConfiguration.rotation
+              device.sensorConfiguration.orientation ||
+              device.sensorConfiguration.earthOrientation
             ) {
               gyroscopeVector.copy(data);
               gyroscopeVector.applyQuaternion(quaternion);
@@ -819,8 +811,8 @@ function addSensorDataEventListeners(device) {
         case "magnetometer":
           {
             if (
-              device.sensorConfiguration.gameRotation ||
-              device.sensorConfiguration.rotation
+              device.sensorConfiguration.orientation ||
+              device.sensorConfiguration.earthOrientation
             ) {
               magnetometerVector.copy(data);
               magnetometerVector.applyQuaternion(quaternion);

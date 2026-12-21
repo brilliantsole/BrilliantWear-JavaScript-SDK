@@ -37,8 +37,9 @@ const sensorRates = [0, 10, 20, 40, 100];
  * @param {object} [options]
  * @param {(device: BW.Device, element: HTMLElement) => void} [options.onDevice] adds an example's own controls for a
  * connected device to its element
+ * @param {boolean} [options.scan] false: no scan button (a server that doesn't use Bluetooth)
  */
-export function showDevices(element, { onDevice } = {}) {
+export function showDevices(element, { onDevice, scan = true } = {}) {
   element.innerHTML = `
     <h2>Devices</h2>
     <p><button class="scan" disabled>scan</button> <span class="status">connecting to the server...</span></p>
@@ -48,6 +49,7 @@ export function showDevices(element, { onDevice } = {}) {
   const status = element.querySelector(".status");
   const discoveredList = element.querySelector(".discovered");
   const connectedElement = element.querySelector(".connected");
+  scanButton.hidden = !scan;
 
   // SCANNING
   const updateStatus = () => {
@@ -55,6 +57,8 @@ export function showDevices(element, { onDevice } = {}) {
     scanButton.innerText = client.isScanning ? "stop scanning" : "scan";
     if (!client.isConnected) {
       status.innerText = "connecting to the server...";
+    } else if (!scan) {
+      status.innerText = "";
     } else if (!client.isScanningAvailable) {
       status.innerText = "Node can't scan: is Bluetooth on, and is @stoprocent/noble installed?";
     } else {
@@ -75,7 +79,7 @@ export function showDevices(element, { onDevice } = {}) {
     const item = document.createElement("li");
     item.innerHTML = `<b></b> <span></span> <button>connect</button>`;
     item.querySelector("b").innerText = discoveredDevice.name;
-    item.querySelector("span").innerText = discoveredDevice.deviceType ?? "";
+    item.querySelector("span").innerText = discoveredDevice.type ?? "";
     // (it stays in the list while connecting, then moves to the connected devices - or shows "connect" again if it fails)
     const button = item.querySelector("button");
     button.addEventListener("click", () => {
@@ -116,21 +120,27 @@ export function showDevices(element, { onDevice } = {}) {
 
       // (one rate for each sensor it streams)
       const sensorsElement = deviceElement.querySelector(".sensors");
-      device.continuousSensorTypes.forEach((sensorType) => {
-        const label = document.createElement("label");
-        label.innerHTML = `<span></span> <select>${sensorRates
-          .map((rate) => `<option value="${rate}">${rate ? `${rate} ms` : "off"}</option>`)
-          .join("")}</select>`;
-        label.querySelector("span").innerText = sensorType;
-        const select = label.querySelector("select");
-        const update = () => (select.value = String(device.sensorConfiguration[sensorType] ?? 0));
-        update();
-        device.addEventListener("getSensorConfiguration", update);
-        select.addEventListener("input", () => {
-          device.setSensorConfiguration({ [sensorType]: Number(select.value) });
+      const showSensors = () => {
+        sensorsElement.innerHTML = "";
+        device.continuousSensorTypes.forEach((sensorType) => {
+          const label = document.createElement("label");
+          label.innerHTML = `<span></span> <select>${sensorRates
+            .map((rate) => `<option value="${rate}">${rate ? `${rate} ms` : "off"}</option>`)
+            .join("")}</select>`;
+          label.querySelector("span").innerText = sensorType;
+          const select = label.querySelector("select");
+          const update = () => (select.value = String(device.sensorConfiguration[sensorType] ?? 0));
+          update();
+          device.addEventListener("sensorConfiguration", update);
+          select.addEventListener("input", () => {
+            device.setSensorConfiguration({ [sensorType]: Number(select.value) });
+          });
+          sensorsElement.append(label);
         });
-        sensorsElement.append(label);
-      });
+      };
+      showSensors();
+      // (a device can change its sensors while it's connected, eg a virtual one)
+      device.addEventListener("availableSensorTypes", () => sensorsElement.isConnected && showSensors());
 
       onDevice?.(device, deviceElement);
       connectedElement.append(deviceElement);

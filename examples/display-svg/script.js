@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -65,7 +66,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -608,12 +609,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BW.fontToSpriteSheet(
-      font,
-      fontSize,
-      "english",
-      fontOptions,
-    );
+    const spriteSheet = await BW.fontToSpriteSheet(font, { fontSize, name: "english", ...fontOptions });
     fontSpriteSheets[fullName] = spriteSheet;
     await updateFontSelect();
     await selectFont(fullName);
@@ -648,7 +644,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvas.uploadSpriteSheet(spriteSheet);
   await displayCanvas.selectSpriteSheet(spriteSheet.name);

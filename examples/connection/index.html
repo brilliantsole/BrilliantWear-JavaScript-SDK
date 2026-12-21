@@ -35,9 +35,10 @@
       <h2>Add a device</h2>
       <div class="row">
         <button id="addBluetooth" class="primary">Connect over Bluetooth…</button>
-        <button id="getDevices">Find devices used before</button>
+        <button id="scanRemembered">Scan for devices used before</button>
         <span id="bluetoothAvailability" class="note"></span>
       </div>
+      <ul id="rememberedDevices"></ul>
       <div class="row">
         <label
           >Wi-Fi address
@@ -47,7 +48,7 @@
         <button id="findWifi">Find on Wi-Fi</button>
       </div>
       <p class="note">
-        Find on Wi-Fi tries the devices this browser has connected to over Bluetooth (by their .local name), then
+        Find on Wi-Fi tries the devices with Wi-Fi this browser has connected to (by their .local name), then
         192.168.4.1 (a device in access point mode, once you've joined its network). Browsers can't search the network
         for new devices. From an https page Chrome asks for local network access; other browsers need this page on http.
       </p>

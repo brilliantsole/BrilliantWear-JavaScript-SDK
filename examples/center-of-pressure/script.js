@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 // GET DEVICES
 
@@ -55,13 +55,6 @@ function onAvailableDevices(availableDevices) {
     });
   }
 }
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
-}
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
@@ -77,7 +70,7 @@ devicePair.addEventListener("isConnected", () => {
   addDeviceButton.disabled = devicePair.isConnected;
 });
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 // PRESSURE VISUALIZATION
@@ -95,8 +88,12 @@ togglePressureDataButton.addEventListener("click", () => {
   togglePressureDataButton.innerText = isPressureDataEnabled
     ? "disable pressure data"
     : "enable pressure data";
+  // (the pair's center comes from each side's total and center)
+  const sensorRate = isPressureDataEnabled ? 20 : 0;
   devicePair.setSensorConfiguration({
-    pressure: isPressureDataEnabled ? 20 : 0,
+    pressureTotal: sensorRate,
+    pressureCenter: sensorRate,
+    pressureContact: sensorRate,
   });
 });
 
@@ -136,10 +133,10 @@ devicePair.addEventListener("isConnected", () => {
 toggleGameRotationButton.addEventListener("click", () => {
   isGameRotationDataEnabled = !isGameRotationDataEnabled;
   toggleGameRotationButton.innerText = isGameRotationDataEnabled
-    ? "disable gameRotation"
-    : "enable gameRotation";
+    ? "disable orientation"
+    : "enable orientation";
   devicePair.setSensorConfiguration({
-    gameRotation: isGameRotationDataEnabled ? 20 : 0,
+    orientation: isGameRotationDataEnabled ? 20 : 0,
   });
 });
 
@@ -227,9 +224,9 @@ devicePair.addEventListener("pressure", (event) => {
   /** @type {BW.DevicePairPressureData} */
   const pressure = event.message.pressure;
   // console.log({ pressure });
-  if (pressure.normalizedCenter) {
-    //console.log(pressure.normalizedCenter);
-    onCenterOfPressure(pressure.normalizedCenter);
+  if (pressure.autoRangedCenter) {
+    //console.log(pressure.autoRangedCenter);
+    onCenterOfPressure(pressure.autoRangedCenter);
   }
 });
 
@@ -495,11 +492,7 @@ if (false) {
       const arrayBuffer = await response.arrayBuffer();
       const englishFont = await BW.parseFont(arrayBuffer);
 
-      englishSpriteSheet = await BW.fontToSpriteSheet(
-        englishFont,
-        fontSize,
-        "english",
-      );
+      englishSpriteSheet = await BW.fontToSpriteSheet(englishFont, { fontSize, name: "english" });
       localStorage.setItem(
         fontSpriteSheetLocalStorageKey,
         JSON.stringify(englishSpriteSheet),

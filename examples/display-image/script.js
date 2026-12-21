@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -139,7 +140,7 @@ client.addEventListener("discoveredDevice", (event) => {
     return;
   }
   const { discoveredDevice } = event.message;
-  if (discoveredDevice.deviceType == "glasses") {
+  if (discoveredDevice.type == "glasses") {
     console.log("connecting to discoveredDevice", discoveredDevice);
     clientDevice = client.connectToDevice(discoveredDevice.bluetoothId);
   }
@@ -184,7 +185,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -651,17 +652,15 @@ const draw = async () => {
       ? displayCanvas.device.mtu
       : defaultMtu;
 
-    const resizedCanvas = BW.resizeImage(
-      canvas,
-      outputImageWidth,
-      outputImageHeight,
-    );
+    const resizedCanvas = BW.resizeImage(canvas, {
+      width: outputImageWidth,
+      height: outputImageHeight,
+    });
 
-    const { bitmapRows, colors } = await BW.canvasToBitmaps(
-      resizedCanvas,
+    const { bitmapRows, colors } = await BW.canvasToBitmaps(resizedCanvas, {
       numberOfColors,
       mtu,
-    );
+    });
     console.log("bitmapRows", bitmapRows, colors);
 
     let offsetX = drawX - outputImageWidth / 2;
@@ -688,14 +687,12 @@ const draw = async () => {
       ? displayCanvas.device.maxFileLength
       : defaultMaxFileLength;
 
-    spriteSheet = await BW.canvasToSpriteSheet(
-      canvas,
-      "image",
-      "image",
+    spriteSheet = await BW.canvasToSpriteSheet(canvas, {
+      name: "image",
+      spriteName: "image",
       numberOfColors,
-      "image",
       maxFileLength,
-    );
+    });
     checkSpriteSheetSize();
     console.log("spriteSheet", spriteSheet);
 
@@ -808,7 +805,7 @@ takePictureButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateTakePictureButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateTakePictureButton();
 });
 const updateTakePictureButton = () => {
@@ -842,7 +839,7 @@ focusCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateFocusCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateFocusCameraButton();
 });
 const updateFocusCameraButton = () => {
@@ -874,7 +871,7 @@ device.addEventListener("autoPicture", () => {
 const cameraConfigurationPre = document.getElementById(
   "cameraConfigurationPre",
 );
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   cameraConfigurationPre.textContent = JSON.stringify(
     device.cameraConfiguration,
     null,
@@ -946,7 +943,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     updateInput();
   });
 
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateInput();
   });
 
@@ -962,7 +959,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (takePictureAfterUpdate) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -984,7 +981,7 @@ takePictureAfterUpdateCheckbox.addEventListener("input", () => {
 
 /** @type {HTMLInputElement} */
 const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-const updateWhiteBalance = BW.ThrottleUtils.throttle(
+const updateWhiteBalance = throttle(
   (config) => {
     if (device.cameraStatus != "idle") {
       return;
@@ -994,7 +991,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
 
     if (takePictureAfterUpdate) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -1032,7 +1029,7 @@ const updateCameraWhiteBalanceInput = () => {
 device.addEventListener("connected", () => {
   updateCameraWhiteBalanceInput();
 });
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   updateCameraWhiteBalanceInput();
 });
 

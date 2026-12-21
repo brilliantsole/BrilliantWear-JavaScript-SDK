@@ -1,9 +1,10 @@
 import * as BW from "brilliantwear";
+import { wait } from "../utils/helpers.js";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: false });
+//BW.LogManager.setAllPrintLevels({ log: false });
 
-// BW.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: true });
 
 /** @typedef {import("../utils/three/three.module.min").Vector2} TVector2 */
 /** @typedef {import("../utils/three/three.module.min").Vector3} TVector3 */
@@ -62,13 +63,6 @@ function onAvailableDevices(availableDevices) {
     });
   }
 }
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
-}
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
   const devices = event.message.availableDevices;
@@ -80,7 +74,7 @@ BW.DeviceManager.addEventListener("availableDevices", (event) => {
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 const devicePair = BW.DevicePair.gloves;
@@ -189,27 +183,23 @@ function onIFrameLoaded(gloveContainer) {
   orientationSelect.addEventListener("input", () => {
     /** @type {BW.SensorConfiguration} */
     const configuration = {
-      gameRotation: 0,
-      rotation: 0,
-      gyroscope: 0,
       orientation: 0,
+      earthOrientation: 0,
+      gyroscope: 0,
     };
 
     switch (orientationSelect.value) {
       case "none":
         break;
-      case "gameRotation":
-        configuration.gameRotation = gameRotationRate;
-        break;
-      case "rotation":
-        configuration.rotation = pinchSensorRate;
-        break;
       case "orientation":
-        configuration.orientation = pinchSensorRate;
+        configuration.orientation = gameRotationRate;
+        break;
+      case "earthOrientation":
+        configuration.earthOrientation = pinchSensorRate;
         break;
       case "gyroscope":
         configuration.gyroscope = pinchSensorRate;
-        configuration.gameRotation = gameRotationRate;
+        configuration.orientation = gameRotationRate;
         break;
       default:
         console.error(
@@ -279,7 +269,7 @@ function onIFrameLoaded(gloveContainer) {
     positionSelect.disabled = !device.isConnected;
   });
 
-  devicePair.addEventListener("deviceGetSensorConfiguration", (event) => {
+  devicePair.addEventListener("deviceSensorConfiguration", (event) => {
     const device = event.message.device;
     if (device.side != side) {
       return;
@@ -293,9 +283,8 @@ function onIFrameLoaded(gloveContainer) {
       const sensorType = key;
       if (device.sensorConfiguration[sensorType] > 0) {
         switch (sensorType) {
-          case "gameRotation":
-          case "rotation":
           case "orientation":
+          case "earthOrientation":
           case "gyroscope":
             newOrientationSelectValue = sensorType;
             break;
@@ -379,45 +368,25 @@ function onIFrameLoaded(gloveContainer) {
       window.interpolationSmoothing,
     );
   };
-  devicePair.addEventListener("deviceGameRotation", (event) => {
-    const device = event.message.device;
-    if (device.side != side) {
-      return;
-    }
-
-    const { gameRotation } = event.message;
-    updateQuaternion(gameRotation, true);
-  });
-  devicePair.addEventListener("deviceRotation", (event) => {
-    const device = event.message.device;
-    if (device.side != side) {
-      return;
-    }
-
-    const rotation = event.message.rotation;
-    updateQuaternion(rotation, true);
-  });
-
-  /** @type {TVector3} */
-  const orientationVector3 = new THREE.Vector3();
-  /** @type {TEuler} */
-  const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
-  /** @type {TQuaternion} */
-  const orientationQuaternion = new THREE.Quaternion();
   devicePair.addEventListener("deviceOrientation", (event) => {
     const device = event.message.device;
     if (device.side != side) {
       return;
     }
 
-    const orientation = event.message.orientation;
-    orientationVector3
-      .set(orientation.pitch, orientation.heading, orientation.roll)
-      .multiplyScalar(Math.PI / 180);
-    orientationEuler.setFromVector3(orientationVector3);
-    orientationQuaternion.setFromEuler(orientationEuler);
-    updateQuaternion(orientationQuaternion);
+    const { orientation: { quaternion: gameRotation } } = event.message;
+    updateQuaternion(gameRotation, true);
   });
+  devicePair.addEventListener("deviceEarthOrientation", (event) => {
+    const device = event.message.device;
+    if (device.side != side) {
+      return;
+    }
+
+    const rotation = event.message.earthOrientation.quaternion;
+    updateQuaternion(rotation, true);
+  });
+
 
   /** @type {TVector3} */
   const gyroscopeVector3 = new THREE.Vector3();
@@ -455,7 +424,7 @@ function onIFrameLoaded(gloveContainer) {
       devicePair[side].sensorConfiguration.pressure != 0;
     setIsPressureEnabled(!isPressureEnabled);
   };
-  devicePair.addEventListener("deviceGetSensorConfiguration", (event) => {
+  devicePair.addEventListener("deviceSensorConfiguration", (event) => {
     if (event.message.side != side) {
       return;
     }
@@ -486,7 +455,7 @@ function onIFrameLoaded(gloveContainer) {
     }
     const { pressure } = event.message;
     pressure.sensors.forEach((sensor, index) => {
-      pressureEntities[index]?.setAttribute("opacity", sensor.normalizedValue);
+      pressureEntities[index]?.setAttribute("opacity", sensor.autoRangedLoad);
     });
   });
 
@@ -580,16 +549,10 @@ function onIFrameLoaded(gloveContainer) {
     }
     if (true || isCursorDown || intersectedEntities[0]) {
       setIsCursorDown(!isCursorDown);
-      devicePair[side]?.triggerVibration([
-        {
-          type: "waveformEffect",
-          locations: ["rear"],
-          segments: [{ effect: "buzz100" }],
-        },
-      ]);
+      devicePair[side]?.playVibrationEffects(["buzz100"], { locations: ["rear"] });
       //console.log("draggingEntity", draggingEntity);
       if (isCursorDown && !draggingEntity) {
-        await BW.wait(100);
+        await wait(100);
         setIsCursorDown(false);
       }
     }
@@ -630,14 +593,14 @@ function onIFrameLoaded(gloveContainer) {
   let latestGameRotationQuaternion;
   /** @type {TEuler} */
   const latestGameRotationEuler = new THREE.Euler(0, 0, 0, "ZYX");
-  devicePair.addEventListener("deviceGameRotation", (event) => {
+  devicePair.addEventListener("deviceOrientation", (event) => {
     if (event.message.side != side) {
       return;
     }
     if (!isCursorEnabled) {
       return;
     }
-    const { gameRotation } = event.message;
+    const { orientation: { quaternion: gameRotation } } = event.message;
     latestGameRotationQuaternion =
       latestGameRotationQuaternion || new THREE.Quaternion();
     latestGameRotationQuaternion.copy(gameRotation).invert();
@@ -811,7 +774,7 @@ function onIFrameLoaded(gloveContainer) {
     }
     const { pressure } = event.message;
     const pinchPressure = pressure.sensors[13];
-    const isPinching = pinchPressure.normalizedValue > 0.5;
+    const isPinching = pinchPressure.autoRangedLoad > 0.5;
     setIsCursorDown(isPinching);
   });
   onCursorIsEnabled();
@@ -858,16 +821,20 @@ pinchSensorTypes.forEach((sensorType) => {
   pinchSensorConfiguration[sensorType] = pinchSensorRate;
 });
 
-/** @param {BW.DeviceEventMap["sensorData"]} event */
+/** @param {BW.DeviceEventMap["sensorData"]} event (one update: each of its sensor types) */
 const onDeviceSensorData = (event) => {
+  event.message.sensorTypes.forEach((sensorType) => onDeviceSensorType(event, sensorType));
+};
+/** @param {BW.DeviceEventMap["sensorData"]} event @param {BW.SensorType} sensorType */
+const onDeviceSensorType = (event, sensorType) => {
   let data = [];
-  if (!pinchSensorTypes.includes(event.message.sensorType)) {
-    // console.log(`pinchSensorTypes doesn't include ${event.message.sensorType}`);
+  if (!pinchSensorTypes.includes(sensorType)) {
+    // console.log(`pinchSensorTypes doesn't include ${sensorType}`);
     return;
   }
-  switch (event.message.sensorType) {
+  switch (sensorType) {
     case "pressure":
-      data = event.message.pressure.sensors.map((sensor) => sensor.rawValue);
+      data = event.message.pressure.sensors.map((sensor) => sensor.load);
       break;
     case "linearAcceleration":
       {
@@ -889,9 +856,9 @@ const onDeviceSensorData = (event) => {
       break;
   }
   data = data.map(
-    (value) => value * pinchSensorScalars[event.message.sensorType],
+    (value) => value * pinchSensorScalars[sensorType],
   );
-  appendData(event.message.timestamp, event.message.sensorType, data);
+  appendData(event.message.timestamp, sensorType, data);
 };
 devicePair.addEventListener("deviceIsConnected", (event) => {
   const { device, isConnected, side } = event.message;

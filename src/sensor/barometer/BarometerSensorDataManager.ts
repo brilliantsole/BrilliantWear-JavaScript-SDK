@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
 export const BarometerSensorTypes = ["barometer"] as const;
 export type BarometerSensorType = (typeof BarometerSensorTypes)[number];
@@ -9,12 +9,14 @@ export type ContinuousBarometerSensorType =
 
 export interface BarometerSensorDataEventMessages {
   barometer: {
-    barometer: number;
-    //altitude: number;
+    barometer: {
+      /** pascals (Pa) */
+      pressure: number;
+    };
   };
 }
 
-const _console = createConsole("BarometerSensorDataManager", { log: false });
+const logger = createLogger("BarometerSensorDataManager", { log: false });
 
 class BarometerSensorDataManager {
   #calculcateAltitude(pressure: number) {
@@ -34,7 +36,7 @@ class BarometerSensorDataManager {
   parseData(dataView: DataView<ArrayBuffer>, scalar: number) {
     const pressure = dataView.getUint32(0, true) * scalar;
     const altitude = this.#calculcateAltitude(pressure);
-    _console.log({ pressure, altitude });
+    logger.log({ pressure, altitude });
     return { pressure };
   }
 }

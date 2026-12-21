@@ -1,0 +1,177 @@
+/* The tab: the breadcrumb, padding, scroll assist, and its overlay */
+
+:root {
+  --tab-breadcrumb-padding-top: var(--wa-space-2xs);
+}
+bw-tab-breadcrumb {
+  padding-top: var(--tab-breadcrumb-padding-top);
+}
+
+:root {
+  --tab-padding-bottom-extra: 0px;
+  --tab-padding-bottom: calc(
+    var(--main-padding-bottom) + var(--tab-padding-bottom-extra) +
+      (var(--wa-space-xs) * 2 * sign(abs(var(--tab-padding-bottom-extra))))
+  );
+  --tab-padding-top: var(--main-padding-top-base);
+
+  @media (pointer: coarse) {
+    @media (orientation: landscape) {
+      --tab-padding-bottom-extra: max(
+        calc(
+          var(--main-overlay-end-end-height, 0px) +
+            var(--tab-overlay-end-end-height, 0px)
+        ),
+        calc(
+          var(--main-overlay-start-end-height, 0px) +
+            var(--tab-overlay-start-end-height, 0px)
+        )
+      );
+    }
+    @media (orientation: portrait) {
+      --tab-padding-bottom-extra: max(
+        calc(
+          var(--main-overlay-start-start-height, 0px) +
+            var(--tab-overlay-start-start-height, 0px)
+        ),
+        calc(
+          var(--main-overlay-start-end-height, 0px) +
+            var(--tab-overlay-start-end-height, 0px)
+        )
+      );
+    }
+  }
+}
+
+#tab {
+  overflow-y: scroll;
+  overflow-x: hidden;
+
+  container-type: size;
+  container-name: tab;
+
+  width: 100%;
+  flex: auto;
+}
+#tabContent {
+  padding-top: var(--tab-padding-top);
+  padding-bottom: var(--tab-padding-bottom);
+}
+html[data-scroll-assist] {
+  #tabContent {
+    padding-bottom: 0px;
+  }
+}
+
+#tab,
+bw-tab-breadcrumb {
+  padding-left: var(--main-padding-left);
+  padding-right: var(--main-padding-right);
+}
+
+@media (pointer: coarse) {
+  #tab,
+  bw-tab-breadcrumb {
+    transition-duration: var(--header-hidden-transition-duration);
+    transition-timing-function: var(--header-hidden-transition-timing-function);
+  }
+  @media (orientation: landscape) {
+    #tab,
+    bw-tab-breadcrumb {
+      transition-property: padding;
+    }
+  }
+  @media (orientation: portrait) {
+    #tab,
+    bw-tab-breadcrumb {
+      transition-property: padding;
+    }
+  }
+}
+
+:root {
+  --tab-content-height: 0px;
+  --tab-content-height-difference: max(100cqh - var(--tab-content-height), 0px);
+
+  --tab-vertical-padding-before: 0px;
+  --tab-vertical-padding-after: 0px;
+
+  --tab-vertical-padding-before-offset: 9em;
+}
+#tabBefore {
+  height: var(--tab-vertical-padding-before);
+}
+#tabAfter {
+  height: var(--tab-vertical-padding-after);
+}
+
+html:not([data-scroll-assist]) #tab {
+  scroll-padding-top: var(--main-padding-top-base);
+}
+html:not([data-scroll-assist]) :is(#tabBefore, #tabAfter) {
+  display: none;
+}
+/* apply vertical padding for portrait handheld touchscreens */
+@media screen and (pointer: coarse) {
+  @media (orientation: portrait) {
+    :root {
+      --tab-vertical-padding-before: calc(
+        100cqh - var(--tab-vertical-padding-before-offset)
+      );
+      --tab-vertical-padding-after: calc(
+        var(--tab-content-height-difference) +
+          (1 - sign(abs(var(--tab-content-height-difference)))) *
+          var(--tab-padding-bottom-extra)
+      );
+    }
+  }
+}
+
+:has(> .bw-overlay) {
+  display: grid;
+}
+.bw-overlay {
+  z-index: 0;
+  display: grid;
+  position: absolute;
+  pointer-events: none;
+
+  width: 100cqw;
+  height: 100cqh;
+  bottom: 0px;
+}
+.bw-overlay > * {
+  pointer-events: auto;
+}
+
+:root {
+  --bw-overlay-transition-duration: 100ms;
+  --bw-overlay-transition-timing-function: ease-in;
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  html[data-disable-transitions] .bw-overlay {
+    transition: none !important;
+  }
+  .bw-overlay {
+    & [data-main-align="start"] {
+      transition-property: padding-bottom;
+      transition-duration: var(--bw-overlay-transition-duration);
+      transition-timing-function: var(--bw-overlay-transition-timing-function);
+
+      &[data-cross-align="start"] {
+        --main-overlay-start-height: var(--main-overlay-start-start-height);
+      }
+      &[data-cross-align="center"] {
+        --main-overlay-start-height: var(--main-overlay-start-center-height);
+      }
+      &[data-cross-align="end"] {
+        --main-overlay-start-height: var(--main-overlay-start-end-height);
+      }
+      --padding: calc(
+        var(--wa-space-xs) + var(--main-overlay-start-height) +
+          (var(--wa-space-m) * sign(abs(var(--main-overlay-start-height))))
+      );
+      padding-bottom: var(--padding);
+    }
+  }
+}

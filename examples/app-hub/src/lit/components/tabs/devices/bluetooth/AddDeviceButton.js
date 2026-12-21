@@ -73,7 +73,7 @@ class AddDeviceButton extends SignalWatcher(LitElement) {
       const abortController = new AbortController();
       addDeviceAbortControllerSignal.set(abortController);
 
-      const device = await BW.Device.Connect({
+      const device = await BW.DeviceManager.connectViaBluetooth({
         signal: abortController.signal,
       });
     } catch (error) {

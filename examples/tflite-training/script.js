@@ -45,6 +45,9 @@ device.addEventListener("connected", () => {
   streamSensors();
 });
 
+/** the pressure types a model can take (each sensor's load or reading, the total, the center), or motion types: not both */
+const pressureSensorTypes = ["pressure", "pressureRaw", "pressureTotal", "pressureCenter"];
+
 /** the sensor types this device can give a model (motion, or pressure: a model uses one or the other) */
 function getModelSensorTypes() {
   const deviceSensorTypes = device.tfliteInformation?.sensorTypes ?? [];
@@ -79,8 +82,8 @@ function showSensorTypes() {
       // (pressure or motion, not both; in the SDK's order, which is the model's input order)
       let chosen = new Set(data.sensorTypes);
       if (checkbox.checked) {
-        if (sensorType == "pressure") chosen = new Set();
-        else chosen.delete("pressure");
+        const isPressure = pressureSensorTypes.includes(sensorType);
+        chosen.forEach((type) => pressureSensorTypes.includes(type) != isPressure && chosen.delete(type));
         chosen.add(sensorType);
       } else {
         chosen.delete(sensorType);
@@ -118,49 +121,87 @@ windowDurationInput.addEventListener("change", () => {
   showSettings();
 });
 
+/**
+ * the sensor type each sample is taken on: the first chosen one, except "pressureCenter" (only sent while the foot is
+ * down) - with only the center chosen, "pressureTotal" is streamed for it
+ */
+const getClockSensorType = () => data.sensorTypes.find((type) => type != "pressureCenter") ?? "pressureTotal";
+
 /** the chosen sensors, every sampleInterval (and every other sensor off) */
 function streamSensors() {
   if (!device.isConnected) return;
   const sensorConfiguration = {};
+  const clockSensorType = getClockSensorType();
   getModelSensorTypes().forEach((sensorType) => {
-    sensorConfiguration[sensorType] = data.sensorTypes.includes(sensorType) ? data.sampleInterval : 0;
+    const isStreamed = data.sensorTypes.includes(sensorType) || sensorType == clockSensorType;
+    sensorConfiguration[sensorType] = isStreamed ? data.sampleInterval : 0;
   });
   device.setSensorConfiguration(sensorConfiguration);
+}
+
+/** a sensor type's values for a model, as the device gives them */
+function getModelValues(sensorType, value) {
+  switch (sensorType) {
+    case "pressure":
+      return value.sensors.map((sensor) => sensor.load);
+    case "pressureRaw":
+      return value;
+    case "pressureTotal":
+      return [value];
+    case "pressureCenter":
+      // (0 to 1 of the layout, as the device gives a model)
+      return [value.normalizedPosition.x, value.normalizedPosition.y];
+    default:
+      return [value.x, value.y, value.z];
+  }
 }
 
 // SAMPLES: every sampleInterval, the values of each chosen sensor type, as the device gives them to a model
 /** each sensor type's latest values */
 let latest = {};
+/** when the latest center came (it's 0, 0 while the foot is up, like the device gives a model) */
+let latestCenterTime = -Infinity;
+/** one sample each time the clock's sensor type comes in (once every chosen type has values) */
+const samples = device
+  .stream("sensorData")
+  .map((update) => {
+    // (each update: the latest values of the chosen types, and a sample when it has the clock's type)
+    const { timestamp } = update;
+    update.sensorTypes.forEach((sensorType) => {
+      if (data.sensorTypes.includes(sensorType)) latest[sensorType] = getModelValues(sensorType, update[sensorType]);
+      if (sensorType == "pressureCenter") latestCenterTime = timestamp;
+    });
+    if (!update.sensorTypes.includes(getClockSensorType())) return;
+    if (data.sensorTypes.includes("pressureCenter") && timestamp - latestCenterTime > 2 * data.sampleInterval) {
+      latest.pressureCenter = [0, 0];
+    }
+    if (!data.sensorTypes.every((type) => latest[type])) return;
+    data.sensorTypes.forEach((type) => (data.valuesPerType[type] = latest[type].length));
+    return data.sensorTypes.flatMap((type) => latest[type]);
+  })
+  .filter(Boolean);
+
 /** the latest window of samples (for trying the model in this page) */
 let recentSamples = [];
-/** @type {{ className: string, samples: number[][] } | undefined} */
-let recording;
-device.addEventListener("sensorData", (event) => {
-  const { sensorType } = event.message;
-  if (!data.sensorTypes.includes(sensorType)) return;
-  // (pressure: each sensor's scaled value; motion: x, y, z)
-  const value = event.message[sensorType];
-  latest[sensorType] =
-    sensorType == "pressure" ? value.sensors.map((sensor) => sensor.scaledValue) : [value.x, value.y, value.z];
-
-  // (one sample each time the first sensor type comes in)
-  if (sensorType != data.sensorTypes[0] || !data.sensorTypes.every((type) => latest[type])) return;
-  const sample = data.sensorTypes.flatMap((type) => latest[type]);
-  data.sensorTypes.forEach((type) => (data.valuesPerType[type] = latest[type].length));
-
+samples.subscribe((sample) => {
   recentSamples.push(sample);
   if (recentSamples.length > numberOfSamples()) recentSamples.shift();
-
-  if (recording) {
-    recording.samples.push(sample);
-    if (recording.samples.length == numberOfSamples()) {
-      (data.classes[recording.className] ??= []).push(recording.samples.flat());
-      recording = undefined;
-      save();
-      showClasses();
-    }
-  }
 });
+
+/** the class being recorded */
+let recording;
+async function record(className) {
+  recording = className;
+  showClasses();
+  // (a window's worth of samples - fewer if the device disconnects first)
+  const recorded = await samples.take(numberOfSamples()).until("notConnected").toArray();
+  recording = undefined;
+  if (recorded.length == numberOfSamples()) {
+    (data.classes[className] ??= []).push(recorded.flat());
+    save();
+  }
+  showClasses();
+}
 
 // 2. RECORD
 const classesElement = document.getElementById("classes");
@@ -183,11 +224,8 @@ function showClasses() {
     element.querySelector("span").innerText = `${windows.length} recorded`;
     const recordButton = element.querySelector(".record");
     recordButton.disabled = !device.isConnected || data.sensorTypes.length == 0 || Boolean(recording);
-    if (recording?.className == className) recordButton.innerText = "recording...";
-    recordButton.addEventListener("click", () => {
-      recording = { className, samples: [] };
-      showClasses();
-    });
+    if (recording == className) recordButton.innerText = "recording...";
+    recordButton.addEventListener("click", () => record(className));
     element.querySelector(".remove").addEventListener("click", () => {
       delete data.classes[className];
       save();
@@ -399,7 +437,7 @@ const updateInferencing = () => {
   toggleInferencingButton.disabled = !device.isConnected || !device.tfliteIsReady;
   toggleInferencingButton.innerText = device.tfliteInferencingEnabled ? "stop" : "start";
 };
-["tfliteStatus", "getTfliteConfiguration", "isConnected"].forEach((type) =>
+["tfliteStatus", "tfliteConfiguration", "isConnected"].forEach((type) =>
   device.addEventListener(type, updateInferencing),
 );
 toggleInferencingButton.addEventListener("click", () => device.toggleTfliteInferencing());

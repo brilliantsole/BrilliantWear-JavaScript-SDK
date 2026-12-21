@@ -180,9 +180,9 @@ class DeviceCard extends LitElement {
     };
 
     this._discoveredDevice.addEventListener(
-      "deviceType",
+      "type",
       () => {
-        this.deviceType = this._discoveredDevice.deviceType;
+        this.deviceType = this._discoveredDevice.type;
       },
       options,
     );
@@ -310,6 +310,20 @@ class DeviceCard extends LitElement {
       case "glasses":
         return html`<wa-icon name="glasses"></wa-icon>`;
         break;
+      case "leftRing":
+      case "rightRing":
+        return html`<wa-icon
+          name="ring"
+          flip=${deviceType == "leftRing" ? "x" : ""}
+        ></wa-icon>`;
+        break;
+      case "leftWristband":
+      case "rightWristband":
+        return html`<wa-icon
+          name="stopwatch"
+          flip=${deviceType == "leftWristband" ? "x" : ""}
+        ></wa-icon>`;
+        break;
       case "generic":
         return html`<wa-icon
           name="circle-question"
@@ -339,6 +353,18 @@ class DeviceCard extends LitElement {
         break;
       case "glasses":
         return "glasses";
+        break;
+      case "leftRing":
+        return "left ring";
+        break;
+      case "rightRing":
+        return "right ring";
+        break;
+      case "leftWristband":
+        return "left wristband";
+        break;
+      case "rightWristband":
+        return "right wristband";
         break;
       case "generic":
         return "generic device";

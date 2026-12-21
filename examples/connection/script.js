@@ -135,17 +135,41 @@ document.getElementById("addBluetooth").addEventListener("click", async () => {
   renderDevices();
 });
 
-document.getElementById("getDevices").addEventListener("click", async () => {
-  const start = performance.now();
-  log("looking for devices used before (DeviceManager.getDevices)...");
-  const found = await BW.DeviceManager.getDevices();
-  log(
-    found == undefined
-      ? "getDevices isn't available here (needs Web Bluetooth's getDevices, and a device connected over Bluetooth before)"
-      : `found ${found.length} device(s) in ${Math.round(performance.now() - start)} ms: ${found.map(deviceLabel).join(", ") || "none advertising"}`,
-  );
-  renderDevices();
+// (the devices this browser remembers, found by their advertisements: no picker to connect. Needs Chrome's
+// #enable-experimental-web-platform-features and #enable-web-bluetooth-new-permissions-backend flags)
+const scanner = BW.WebBluetoothScanner;
+const scanButton = document.getElementById("scanRemembered");
+const rememberedList = document.getElementById("rememberedDevices");
+const updateScanButton = () => {
+  scanButton.disabled = !scanner.isScanningAvailable;
+  scanButton.textContent = scanner.isScanning ? "Stop scanning" : "Scan for devices used before";
+  scanButton.title = scanner.isScanningAvailable ? "" : "needs Web Bluetooth's getDevices() and watchAdvertisements()";
+};
+updateScanButton();
+scanner.addEventListener("change", updateScanButton);
+scanButton.addEventListener("click", () => {
+  log(scanner.isScanning ? "stopped scanning" : "scanning for devices used before...");
+  scanner.toggleScan();
 });
+const renderRemembered = () => {
+  rememberedList.innerHTML = "";
+  for (const discoveredDevice of Object.values(scanner.discoveredDevices)) {
+    const item = document.createElement("li");
+    item.textContent = `${discoveredDevice.name} (${discoveredDevice.type}, ${discoveredDevice.rssi} dBm) `;
+    const button = document.createElement("button");
+    button.textContent = "connect";
+    button.addEventListener("click", async () => {
+      log(`connecting to ${discoveredDevice.name} (no picker)...`);
+      await discoveredDevice.connect();
+      renderDevices();
+    });
+    item.append(button);
+    rememberedList.append(item);
+  }
+};
+scanner.addEventListener("discoveredDevices", renderRemembered);
+scanner.addEventListener("expiredDiscoveredDevice", renderRemembered);
+scanner.addEventListener("discoveredDevice", (event) => log(`found ${event.message.discoveredDevice.name} nearby`));
 
 const ipAddressInput = document.getElementById("ipAddress");
 ipAddressInput.value = localStorage.getItem("connection.ipAddress") ?? "";
@@ -566,7 +590,7 @@ function renderStreamControls(device, card) {
       }),
     );
     // a sensor that streams steadily, if there is one
-    const preferred = ["acceleration", "gameRotation", "linearAcceleration", "gyroscope", "orientation"].find((type) =>
+    const preferred = ["acceleration", "orientation", "linearAcceleration", "gyroscope", "earthOrientation"].find((type) =>
       sensorTypes.includes(type),
     );
     select.value = sensorTypes.includes(previous) ? previous : (preferred ?? sensorTypes[0] ?? "");
@@ -641,7 +665,7 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
     if (streams.has(device)) stopStream(device, "ended by the disconnection");
   }
 });
-for (const type of ["deviceIpAddress", "deviceIsWifiConnected", "deviceWifiStatus", "deviceGetWifiConfiguration"]) {
+for (const type of ["deviceIpAddress", "deviceIsWifiConnected", "deviceWifiStatus", "deviceWifiConfiguration"]) {
   BW.DeviceManager.addEventListener(type, (event) => {
     const { device, ...message } = event.message;
     log(`${deviceLabel(device)}: ${type.replace(/^device/, "")} ${JSON.stringify(message)}`);

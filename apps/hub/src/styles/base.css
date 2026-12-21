@@ -1,0 +1,151 @@
+/* The page: resets, direction, the main/cross axes and how overlays align */
+
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html {
+  -ms-text-size-adjust: 100%;
+  -webkit-text-size-adjust: 100%;
+}
+
+* {
+  /* Prevents the default iOS long-press callout */
+  -webkit-touch-callout: none;
+
+  /* Prevents the default blue highlight box when tapping elements */
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+*,
+legend {
+  box-sizing: border-box;
+}
+
+* {
+  touch-action: pan-x pan-y;
+
+  /* Modern syntax */
+  -webkit-tap-highlight-color: transparent;
+  /* Fallback for older engines */
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+
+  @media (pointer: coarse) {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+@media (orientation: landscape) {
+  [data-portrait-only] {
+    display: none !important;
+  }
+}
+@media (orientation: portrait) {
+  [data-landscape-only] {
+    display: none !important;
+  }
+}
+@media (pointer: coarse) {
+  [data-mouse-only] {
+    display: none !important;
+  }
+}
+@media (pointer: fine) {
+  [data-touch-only] {
+    display: none !important;
+  }
+}
+
+@media (pointer: coarse) {
+  @media (orientation: portrait) {
+    [data-not-touch-not-portrait-only] {
+      display: none !important;
+    }
+  }
+}
+
+:dir(ltr) {
+  --flex-direction-lrt: row;
+  --flex-direction-rtl: row-reverse;
+
+  --justify-start: end;
+  --justify-end: start;
+}
+:dir(rtl) {
+  --flex-direction-lrt: row-reverse;
+  --flex-direction-rtl: row;
+
+  --justify-start: start;
+  --justify-end: end;
+}
+
+[data-axis] {
+  display: flex;
+}
+:root {
+  --main-axis-flex-direction: row;
+  --main-opposite-axis-flex-direction: row-reverse;
+
+  --cross-axis-flex-direction: row;
+  --cross-opposite-axis-flex-direction: row-reverse;
+}
+[data-axis="main"] {
+  flex-direction: var(--main-axis-flex-direction);
+}
+[data-axis="cross"] {
+  flex-direction: var(--cross-axis-flex-direction);
+  align-items: center;
+}
+
+:is(#mainOverlay, .bw-overlay) :is([data-main-align], [data-cross-align]) {
+  width: fit-content;
+  height: fit-content;
+  position: absolute;
+
+  display: flex;
+  gap: var(--wa-space-2xs);
+  align-items: center;
+}
+
+wa-button {
+  transform: translateZ(0);
+}
+
+@media (orientation: portrait) {
+  [data-cross-align="start"] {
+    flex-direction: var(--cross-axis-flex-direction);
+  }
+  [data-cross-align="center"] {
+    flex-direction: column;
+  }
+  [data-cross-align="end"] {
+    flex-direction: var(--cross-opposite-axis-flex-direction);
+  }
+}
+@media (orientation: landscape) {
+  [data-main-align="start"] {
+    flex-direction: var(--main-axis-flex-direction);
+  }
+  [data-main-align="center"] {
+    flex-direction: column;
+  }
+  [data-main-align="end"] {
+    flex-direction: var(--main-opposite-axis-flex-direction);
+  }
+}

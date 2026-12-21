@@ -1,13 +1,16 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import SensorDataManager, {
   SensorTypes,
   SensorType,
+  readSensorType,
+  serializeSensorType,
 } from "./SensorDataManager.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
-import Device, { SendMessagesCallback } from "../Device.ts";
+import Device from "../Device.ts";
+import { SendMessagesCallback } from "../DeviceMessages.ts";
 import autoBind from "auto-bind";
 
-const _console = createConsole("SensorConfigurationManager", { log: false });
+const logger = createLogger("SensorConfigurationManager", { log: false });
 
 export type SensorConfiguration = { [sensorType in SensorType]?: number };
 
@@ -17,16 +20,22 @@ export const SensorRateStep = 5;
 export const SensorConfigurationMessageTypes = [
   "getSensorConfiguration",
   "setSensorConfiguration",
+  /** the sensor types the device has now (sent again when they change: eg a pressure layout with positions) */
+  "getAvailableSensorTypes",
 ] as const;
 export type SensorConfigurationMessageType =
   (typeof SensorConfigurationMessageTypes)[number];
 
-export const SensorConfigurationEventTypes = SensorConfigurationMessageTypes;
+export const SensorConfigurationEventTypes = [
+  "sensorConfiguration",
+  "availableSensorTypes",
+] as const;
 export type SensorConfigurationEventType =
   (typeof SensorConfigurationEventTypes)[number];
 
 export interface SensorConfigurationEventMessages {
-  getSensorConfiguration: { sensorConfiguration: SensorConfiguration };
+  sensorConfiguration: { sensorConfiguration: SensorConfiguration };
+  availableSensorTypes: { availableSensorTypes: SensorType[] };
 }
 
 export type SensorConfigurationEventDispatcher = EventDispatcher<
@@ -48,15 +57,19 @@ export function parseSensorConfiguration(
   context?: any,
 ) {
   const parsedSensorConfiguration: SensorConfiguration = {};
-  for (let byteOffset = 0; byteOffset < dataView.byteLength; byteOffset += 3) {
-    const sensorTypeIndex = dataView.getUint8(byteOffset);
-    const sensorType = SensorTypes[sensorTypeIndex];
+  // [sensorType][rate u16] each (see SensorTypeIds)
+  for (let byteOffset = 0; byteOffset < dataView.byteLength; ) {
+    const { sensorType, id, byteOffset: offset } = readSensorType(dataView, byteOffset);
+    byteOffset = offset + 2;
+    if (byteOffset > dataView.byteLength) {
+      break;
+    }
 
-    const sensorRate = dataView.getUint16(byteOffset + 1, true);
-    _console.log({ sensorType, sensorRate });
+    const sensorRate = dataView.getUint16(offset, true);
+    logger.log({ sensorType, sensorRate });
 
     if (!sensorType) {
-      _console.warn(`unknown sensorType index ${sensorTypeIndex}`);
+      logger.warn(`unknown sensorType ${id}`);
       continue;
     }
     if (callback && !callback(sensorType, sensorRate, context)) {
@@ -64,21 +77,21 @@ export function parseSensorConfiguration(
     }
     parsedSensorConfiguration[sensorType] = sensorRate;
   }
-  _console.log({ parsedSensorConfiguration });
+  logger.log({ parsedSensorConfiguration });
   return parsedSensorConfiguration;
 }
 
 export function assertValidSensorRate(sensorRate: number) {
-  _console.assertTypeWithError(sensorRate, "number");
-  _console.assertWithError(
+  logger.assertTypeWithError(sensorRate, "number");
+  logger.assertWithError(
     sensorRate >= 0,
     `sensorRate must be 0 or greater (got ${sensorRate})`,
   );
-  _console.assertWithError(
+  logger.assertWithError(
     sensorRate < MaxSensorRate,
     `sensorRate must be 0 or greater (got ${sensorRate})`,
   );
-  _console.assertWithError(
+  logger.assertWithError(
     sensorRate % SensorRateStep == 0,
     `sensorRate must be multiple of ${SensorRateStep}`,
   );
@@ -94,17 +107,15 @@ export function serializeSensorConfiguration(
       availableSensorTypes.includes(sensorType),
     );
   }
-  const dataView = new DataView(new ArrayBuffer(sensorTypes.length * 3));
-  sensorTypes.forEach((sensorType, index) => {
+  const bytes: number[] = [];
+  sensorTypes.forEach((sensorType) => {
     SensorDataManager.AssertValidSensorType(sensorType);
-    const sensorTypeEnum = SensorTypes.indexOf(sensorType);
-    dataView.setUint8(index * 3, sensorTypeEnum);
-
     const sensorRate = sensorConfiguration[sensorType]!;
     assertValidSensorRate(sensorRate);
-    dataView.setUint16(index * 3 + 1, sensorRate, true);
+    bytes.push(...serializeSensorType(sensorType), sensorRate & 255, sensorRate >> 8);
   });
-  _console.log({ sensorConfigurationData: dataView });
+  const dataView = new DataView(Uint8Array.from(bytes).buffer);
+  logger.log({ sensorConfigurationData: dataView });
   return dataView;
 }
 
@@ -127,9 +138,15 @@ class SensorConfigurationManager {
   }
 
   #availableSensorTypes!: SensorType[];
+  /**
+   * the sensor types the device has now (they can change: eg a pressure layout with positions offers
+   * "pressureCenter"), and its "availableSensorTypes" event when they do. A copy
+   */
   get availableSensorTypes() {
-    return this.#availableSensorTypes || [];
+    return (this.#availableSensorTypes || []).slice();
   }
+  /** whether the device sends its available sensor types (otherwise they're the ones in its sensor configuration) */
+  #hasAvailableSensorTypesMessage = false;
 
   hasSensorType(sensorType: SensorType) {
     return this.availableSensorTypes.includes(sensorType);
@@ -145,14 +162,15 @@ class SensorConfigurationManager {
 
   #updateConfiguration(updatedConfiguration: SensorConfiguration) {
     this.#configuration = updatedConfiguration;
-    _console.log({ updatedConfiguration: this.#configuration });
-    this.#dispatchEvent("getSensorConfiguration", {
+    logger.log({ updatedConfiguration: this.#configuration });
+    this.#dispatchEvent("sensorConfiguration", {
       sensorConfiguration: this.configuration,
     });
   }
 
   clear() {
     this.#availableSensorTypes = [];
+    this.#hasAvailableSensorTypesMessage = false;
     this.#updateConfiguration({});
   }
 
@@ -175,9 +193,9 @@ class SensorConfigurationManager {
         newSensorConfiguration,
       );
     }
-    _console.log({ newSensorConfiguration });
+    logger.log({ newSensorConfiguration });
     if (this.#isRedundant(newSensorConfiguration)) {
-      _console.log("redundant sensor configuration");
+      logger.log("redundant sensor configuration");
       return;
     }
     const sensorTypes = Object.keys(newSensorConfiguration) as SensorType[];
@@ -188,13 +206,19 @@ class SensorConfigurationManager {
       }
     });
 
+    const unavailableSensorTypes = (Object.keys(newSensorConfiguration) as SensorType[]).filter(
+      (sensorType) => !this.hasSensorType(sensorType),
+    );
+    if (unavailableSensorTypes.length > 0) {
+      logger.warn(`skipping sensor types the device doesn't have (now): ${unavailableSensorTypes.join(", ")}`);
+    }
     const setSensorConfigurationData = serializeSensorConfiguration(
       newSensorConfiguration,
       this.availableSensorTypes,
     );
-    _console.log({ setSensorConfigurationData });
+    logger.log({ setSensorConfigurationData });
 
-    const promise = this.waitForEvent("getSensorConfiguration");
+    const promise = this.waitForEvent("sensorConfiguration");
     this.sendMessages(
       [
         {
@@ -227,31 +251,65 @@ class SensorConfigurationManager {
 
   #parse(dataView: DataView<ArrayBuffer>, isFull: boolean) {
     const parsedSensorConfiguration = parseSensorConfiguration(dataView);
-    _console.log({ parsedSensorConfiguration });
-    if (isFull) {
+    logger.log({ parsedSensorConfiguration });
+    // (a device that doesn't send its available sensor types: they're the ones in its sensor configuration, which can
+    // come in more than one message)
+    if (isFull && !this.#hasAvailableSensorTypesMessage) {
       const sensorTypes = Object.keys(
         parsedSensorConfiguration,
       ) as SensorType[];
-      this.#availableSensorTypes = [
-        ...this.availableSensorTypes,
-        ...sensorTypes.filter((sensorType) => !this.hasSensorType(sensorType)),
-      ];
-      _console.log("availableSensorTypes", this.#availableSensorTypes);
+      const newSensorTypes = sensorTypes.filter((sensorType) => !this.hasSensorType(sensorType));
+      if (newSensorTypes.length > 0) {
+        this.#availableSensorTypes = [...this.availableSensorTypes, ...newSensorTypes];
+        logger.log("availableSensorTypes", this.#availableSensorTypes);
+        this.#dispatchEvent("availableSensorTypes", { availableSensorTypes: this.availableSensorTypes });
+      }
     }
     return parsedSensorConfiguration;
   }
 
+  /** replaces the available sensor types, and drops the ones that are gone from the configuration */
+  #parseAvailableSensorTypes(dataView: DataView<ArrayBuffer>) {
+    this.#hasAvailableSensorTypesMessage = true;
+    const availableSensorTypes: SensorType[] = [];
+    for (let byteOffset = 0; byteOffset < dataView.byteLength; ) {
+      const { sensorType, id, byteOffset: offset } = readSensorType(dataView, byteOffset);
+      byteOffset = offset;
+      if (!sensorType) {
+        logger.warn(`unknown sensorType ${id}`);
+        continue;
+      }
+      availableSensorTypes.push(sensorType);
+    }
+    const didChange =
+      availableSensorTypes.length != this.availableSensorTypes.length ||
+      availableSensorTypes.some((sensorType) => !this.hasSensorType(sensorType));
+    this.#availableSensorTypes = availableSensorTypes;
+    logger.log({ availableSensorTypes });
+    if (didChange) {
+      this.#dispatchEvent("availableSensorTypes", { availableSensorTypes: this.availableSensorTypes });
+    }
+    const goneSensorTypes = (Object.keys(this.configuration) as SensorType[]).filter(
+      (sensorType) => !availableSensorTypes.includes(sensorType),
+    );
+    if (goneSensorTypes.length > 0) {
+      const configuration = { ...this.configuration };
+      goneSensorTypes.forEach((sensorType) => delete configuration[sensorType]);
+      this.#updateConfiguration(configuration);
+    }
+  }
+
   static #AssertValidSensorRate(sensorRate: number) {
-    _console.assertTypeWithError(sensorRate, "number");
-    _console.assertWithError(
+    logger.assertTypeWithError(sensorRate, "number");
+    logger.assertWithError(
       sensorRate >= 0,
       `sensorRate must be 0 or greater (got ${sensorRate})`,
     );
-    _console.assertWithError(
+    logger.assertWithError(
       sensorRate < MaxSensorRate,
       `sensorRate must be 0 or greater (got ${sensorRate})`,
     );
-    _console.assertWithError(
+    logger.assertWithError(
       sensorRate % SensorRateStep == 0,
       `sensorRate must be multiple of ${SensorRateStep}`,
     );
@@ -288,9 +346,12 @@ class SensorConfigurationManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
+      case "getAvailableSensorTypes":
+        this.#parseAvailableSensorTypes(dataView);
+        break;
       case "getSensorConfiguration":
       case "setSensorConfiguration":
         // the device replies to "set" with only the sensors it was sent, and may send "get" in more than one message -

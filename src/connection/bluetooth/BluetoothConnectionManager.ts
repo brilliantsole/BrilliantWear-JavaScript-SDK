@@ -1,9 +1,9 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import BaseConnectionManager, {
   ConnectionMessageType,
 } from "../BaseConnectionManager.ts";
 
-const _console = createConsole("BluetoothConnectionManager", { log: false });
+const logger = createLogger("BluetoothConnectionManager", { log: false });
 
 import { BluetoothCharacteristicName } from "./bluetoothUUIDs.ts";
 import {
@@ -58,7 +58,7 @@ abstract class BluetoothConnectionManager extends BaseConnectionManager {
     characteristicName: BluetoothCharacteristicName,
     data: ArrayBuffer,
   ) {
-    _console.log("writeCharacteristic", ...arguments);
+    logger.log("writeCharacteristic", ...arguments);
   }
 
   async sendSmpMessage(data: ArrayBuffer) {

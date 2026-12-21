@@ -297,7 +297,7 @@
       380,
       22.0
      ],
-     "text": "/brilliantwear/sensorConfiguration gameRotation 20 pressure 20",
+     "text": "/brilliantwear/sensorConfiguration orientation 20 pressureTotal 20",
      "outlettype": [
       ""
      ]
@@ -315,7 +315,7 @@
       380,
       22.0
      ],
-     "text": "/brilliantwear/sensorConfiguration gameRotation 0 pressure 0",
+     "text": "/brilliantwear/sensorConfiguration orientation 0 pressureTotal 0",
      "outlettype": [
       ""
      ]
@@ -366,7 +366,7 @@
       1000,
       22.0
      ],
-     "text": "route /brilliantwear/scanning /brilliantwear/discovered /brilliantwear/devices /brilliantwear/leftInsole/pressure/sum /brilliantwear/rightInsole/pressure/sum /brilliantwear/leftInsole/gameRotationEuler",
+     "text": "route /brilliantwear/scanning /brilliantwear/discovered /brilliantwear/devices /brilliantwear/leftInsole/pressureTotal/normalized /brilliantwear/rightInsole/pressureTotal/normalized /brilliantwear/leftInsole/orientation/euler",
      "outlettype": [
       "",
       "",

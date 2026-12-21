@@ -1,11 +1,7 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { addEventListeners } from "../../utils/EventUtils.ts";
 
-import EventDispatcher, {
-  EventDispatcherTypes,
-  WildcardEventType,
-  wildcardEventType,
-} from "../../utils/EventDispatcher.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes, WildcardEventType, wildcardEventType } from "../../utils/EventDispatcher.ts";
 import { capitalizeFirstCharacter } from "../../utils/stringUtils.ts";
 import {
   AddPrefixToInterfaceKeys,
@@ -24,7 +20,7 @@ import DisplayCanvas, {
 import Device from "../../Device.ts";
 import DisplayManager from "./DisplayManager.ts";
 
-const _console = createConsole("DisplayCanvasManager", { log: false });
+const logger = createLogger("DisplayCanvasManager", { log: false });
 
 interface BaseDisplayCanvasManagerDisplayCanvasEventMessage {
   displayCanvas: DisplayCanvas;
@@ -116,10 +112,15 @@ export type BoundDisplayCanvasManagerEventListeners =
   DisplayCanvasManagerEventDisptcherTypes["BoundEventListeners"];
 
 @Singleton
-class DisplayCanvasManager {
+class DisplayCanvasManager extends Listenable<
+  DisplayCanvasManager,
+  DisplayCanvasManagerEventType,
+  DisplayCanvasManagerEventMessages
+> {
   static readonly shared: DisplayCanvasManager;
 
   constructor() {
+    super(DisplayCanvasManagerEventTypes);
     // @ts-expect-error
     DisplayCanvas.OnDisplayCanvas =
       this.#onDisplayCanvas.bind(this);
@@ -147,43 +148,23 @@ class DisplayCanvasManager {
       [wildcardEventType]: this.#onDisplayCanvasEvent.bind(this),
     };
   #onDisplayCanvas(displayCanvas: DisplayCanvas) {
-    _console.log("onDisplayCanvas", displayCanvas);
+    logger.log("onDisplayCanvas", displayCanvas);
     addEventListeners(
       displayCanvas,
       this.#boundDisplayCanvasEventListeners,
     );
     if (!this.#displayCanvases.includes(displayCanvas)) {
-      _console.log("displayCanvas", displayCanvas);
+      logger.log("displayCanvas", displayCanvas);
       this.#displayCanvases.push(displayCanvas);
-      this.#dispatchEvent("displayCanvas", { displayCanvas });
-      this.#dispatchEvent("displayCanvases", {
+      this.dispatchEvent("displayCanvas", { displayCanvas });
+      this.dispatchEvent("displayCanvases", {
         displayCanvases: this.displayCanvases,
       });
     }
   }
 
   // STATIC EVENTLISTENERS
-  #eventDispatcher: DisplayCanvasManagerEventDispatcher =
-    new EventDispatcher(
-      this as DisplayCanvasManager,
-      DisplayCanvasManagerEventTypes,
-    );
 
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  // removeAllEventListeners() {
-  //   this.#eventDispatcher.removeAllEventListeners();
-  // }
 
   #onDisplayCanvasEvent(
     displayCanvasEvent: DisplayCanvasEventMap[WildcardEventType],
@@ -195,7 +176,7 @@ class DisplayCanvasManager {
     } = displayCanvasEvent;
 
     // @ts-expect-error
-    this.#dispatchEvent(wildcardDisplayCanvasEventType, {
+    this.dispatchEvent(wildcardDisplayCanvasEventType, {
       ...message,
       displayCanvas,
       displayCanvasEventType,
@@ -204,7 +185,7 @@ class DisplayCanvasManager {
     getDisplayCanvasManagerDisplayCanvasEventTypes(
       displayCanvasEventType as DisplayCanvasEventType,
     ).forEach((eventType) => {
-      this.#dispatchEvent(eventType, {
+      this.dispatchEvent(eventType, {
         ...message,
         displayCanvas,
       });

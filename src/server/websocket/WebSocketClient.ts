@@ -1,9 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
-import {
-  createServerMessage,
-  MessageLike,
-  ServerMessageOrMessageType,
-} from "../ServerUtils.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import {
   addEventListeners,
   removeEventListeners,
@@ -12,17 +7,12 @@ import BaseClient, { ServerURL } from "../BaseClient.ts";
 import type * as ws from "ws";
 import { Timer } from "../../utils/Timer.ts";
 import {
-  createWebSocketMessage,
-  WebSocketMessageType,
-  WebSocketMessageTypes,
   webSocketPingTimeout,
   webSocketReconnectTimeout,
-  webSocketPingMessage,
-  webSocketPongMessage,
 } from "./WebSocketUtils.ts";
-import { parseMessage } from "../../utils/ParseUtils.ts";
+import { transportPingMessage } from "../TransportUtils.ts";
 
-const _console = createConsole("WebSocketClient", { log: false });
+const logger = createLogger("WebSocketClient", { log: false });
 
 class WebSocketClient extends BaseClient {
   static type = "webSocket" as const;
@@ -35,11 +25,11 @@ class WebSocketClient extends BaseClient {
   }
   set webSocket(newWebSocket) {
     if (this.#webSocket == newWebSocket) {
-      _console.log("redundant webSocket assignment");
+      logger.log("redundant webSocket assignment");
       return;
     }
 
-    _console.log("assigning webSocket", newWebSocket);
+    logger.log("assigning webSocket", newWebSocket);
 
     if (this.#webSocket) {
       removeEventListeners(this.#webSocket, this.#boundWebSocketEventListeners);
@@ -48,7 +38,7 @@ class WebSocketClient extends BaseClient {
     addEventListeners(newWebSocket, this.#boundWebSocketEventListeners);
     this.#webSocket = newWebSocket;
 
-    _console.log("assigned webSocket");
+    logger.log("assigned webSocket");
   }
   get #readyState() {
     return this.webSocket?.readyState;
@@ -67,7 +57,7 @@ class WebSocketClient extends BaseClient {
       location.protocol.includes("https") ? "wss" : "ws"
     }://${location.host}`,
   ) {
-    _console.log("connect", { url });
+    logger.log("connect", { url });
 
     if (this.webSocket) {
       this.assertDisconnection();
@@ -77,7 +67,7 @@ class WebSocketClient extends BaseClient {
   }
 
   disconnect() {
-    _console.log("disconnect", { connectionStatus: this.connectionStatus });
+    logger.log("disconnect", { connectionStatus: this.connectionStatus });
     switch (this.connectionStatus) {
       case "connecting":
       case "connected":
@@ -114,7 +104,7 @@ class WebSocketClient extends BaseClient {
   }
 
   toggleConnection(url?: ServerURL) {
-    _console.log("toggleConnection", url, {
+    logger.log("toggleConnection", url, {
       connectionStatus: this.connectionStatus,
     });
     if (this.isConnected || this.connectionStatus == "connecting") {
@@ -126,21 +116,11 @@ class WebSocketClient extends BaseClient {
     }
   }
 
-  // WEBSOCKET MESSAGING
-  #sendMessage(message: MessageLike) {
+  // TRANSPORT
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer) {
     this.assertConnection();
-    this.#webSocket!.send(message);
+    this.#webSocket!.send(arrayBuffer);
     this.#pingTimer.restart();
-  }
-
-  sendToServer(...messages: ServerMessageOrMessageType[]) {
-    _console.log("sendToServer", messages);
-    this.#sendMessage(
-      createWebSocketMessage({
-        type: "serverMessage",
-        data: createServerMessage(...messages),
-      }),
-    );
   }
 
   // WEBSOCKET EVENTS
@@ -154,23 +134,22 @@ class WebSocketClient extends BaseClient {
   };
 
   #onWebSocketOpen(event: ws.Event) {
-    _console.log("webSocket.open", event);
+    logger.log("webSocket.open", event);
     this.#pingTimer.start();
     //this._connectionStatus = "connected";
     this.url = new URL(this.webSocket!.url);
     this._sendRequiredMessages();
   }
   async #onWebSocketMessage(event: ws.MessageEvent) {
-    _console.log("webSocket.message", event);
+    logger.log("webSocket.message", event);
     //this.#pingTimer.restart();
     //@ts-expect-error
     const arrayBuffer = await event.data.arrayBuffer();
-    const dataView = new DataView(arrayBuffer);
-    this.#parseWebSocketMessage(dataView);
+    this._receiveFromServer(new DataView(arrayBuffer));
   }
   #reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
   #clearReconnectTimeout() {
-    _console.log("#clearReconnectTimeout");
+    logger.log("#clearReconnectTimeout");
     if (this.#reconnectTimeout != undefined) {
       clearTimeout(this.#reconnectTimeout);
       this.#reconnectTimeout = undefined;
@@ -178,16 +157,16 @@ class WebSocketClient extends BaseClient {
     this._isWaitingToReattemptConnection = false;
   }
   #onWebSocketClose(event: ws.CloseEvent) {
-    _console.log("webSocket.close", event);
+    logger.log("webSocket.close", event);
     this.#onWebSocketClosed(event);
   }
   #onWebSocketError(event: ws.ErrorEvent) {
-    _console.error("webSocket.error", event);
+    logger.error("webSocket.error", event);
     this.#onWebSocketClosed(event);
   }
 
   #onWebSocketClosed(event: ws.CloseEvent | ws.ErrorEvent) {
-    _console.log("onWebSocketClosed", event, {
+    logger.log("onWebSocketClosed", event, {
       connectionStatus: this.connectionStatus,
     });
 
@@ -210,44 +189,9 @@ class WebSocketClient extends BaseClient {
     this._connectionStatus = "notConnected";
   }
 
-  // PARSING
-  #parseWebSocketMessage(dataView: DataView<ArrayBuffer>) {
-    parseMessage(
-      dataView,
-      WebSocketMessageTypes,
-      this.#onServerMessage.bind(this),
-      null,
-      true,
-    );
-  }
-
-  #onServerMessage(
-    messageType: WebSocketMessageType,
-    dataView: DataView<ArrayBuffer>,
-  ) {
-    switch (messageType) {
-      case "ping":
-        this.#pong();
-        break;
-      case "pong":
-        break;
-      case "serverMessage":
-        this.parseMessage(dataView);
-        break;
-      default:
-        _console.error(`uncaught messageType "${messageType}"`);
-        break;
-    }
-  }
-
   // PING
-  #pingTimer = new Timer(this.#ping.bind(this), webSocketPingTimeout);
-  #ping() {
-    this.#sendMessage(webSocketPingMessage);
-  }
-  #pong() {
-    this.#sendMessage(webSocketPongMessage);
-  }
+  // (when it hasn't sent anything for a while: the server closes clients it doesn't hear from)
+  #pingTimer = new Timer(() => this._sendTransportToServer(transportPingMessage), webSocketPingTimeout);
 }
 
 export default WebSocketClient;

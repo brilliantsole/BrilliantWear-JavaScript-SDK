@@ -99,7 +99,6 @@ includeMagnetometerCheckbox.addEventListener("input", (event) => {
 });
 
 const toggleSensorData = async () => {
-  latestSensorData = undefined;
   if (device.sensorConfiguration.acceleration) {
     await device.clearSensorConfiguration();
   } else {
@@ -116,7 +115,7 @@ toggleSensorDataButton.addEventListener("click", () => {
   toggleSensorData();
 });
 
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   const enabled = device.sensorConfiguration.acceleration;
   includeMagnetometerCheckbox.disabled = enabled;
   toggleSensorDataButton.innerText = enabled
@@ -128,72 +127,45 @@ device.addEventListener("isConnected", () => {
 });
 
 const gravityScalar = 9.81;
-/** @type {{acceleration: BW.Vector3, gyroscope: BW.Vector3, magnetometer?: BW.Vector3, timestamp: number}} */
-let latestSensorData;
 /** @type {HTMLPreElement} */
 const sensorDataPre = document.getElementById("sensorData");
 
+// (one update: everything the device sent with the same timestamp)
 device.addEventListener("sensorData", (event) => {
-  const { message } = event;
-  const { timestamp, isLast } = message;
-  latestSensorData = latestSensorData ?? {
-    timestamp,
-  };
-  if (latestSensorData.timestamp != timestamp) {
-    console.error(
-      `invalid timestamp ${timestamp}, expected ${latestSensorData.timestamp}`,
-    );
-    return;
-  }
-  switch (message.sensorType) {
-    case "acceleration":
-      latestSensorData.acceleration = message.acceleration;
-      break;
-    case "gyroscope":
-      latestSensorData.gyroscope = message.gyroscope;
-      break;
-    case "magnetometer":
-      latestSensorData.magnetometer = message.magnetometer;
-      break;
-  }
-  if (isLast) {
-    //console.log("latestSensorData", latestSensorData);
-    const { acceleration, gyroscope, magnetometer } = latestSensorData;
-    sensorDataPre.textContent = JSON.stringify(
+  const { timestamp, acceleration, gyroscope, magnetometer } = event.message;
+  sensorDataPre.textContent = JSON.stringify(
+    {
+      timestamp,
+      gyroscope,
+      acceleration,
+      magnetometer,
+    },
+    null,
+    2,
+  );
+  if (acceleration && gyroscope && (!includeMagnetometer || magnetometer)) {
+    inputMotion(
+      timestamp,
       {
-        timestamp,
-        gyroscope,
-        acceleration,
-        magnetometer,
+        x: gyroscope.x,
+        y: -gyroscope.z,
+        z: gyroscope.y,
       },
-      null,
-      2,
+      {
+        x: -acceleration.x * gravityScalar,
+        y: acceleration.z * gravityScalar,
+        z: -acceleration.y * gravityScalar,
+      },
+      includeMagnetometer
+        ? {
+            x: -magnetometer.x,
+            y: magnetometer.z,
+            z: -magnetometer.y,
+          }
+        : undefined,
     );
-    if (acceleration && gyroscope && (!includeMagnetometer || magnetometer)) {
-      inputMotion(
-        timestamp,
-        {
-          x: gyroscope.x,
-          y: -gyroscope.z,
-          z: gyroscope.y,
-        },
-        {
-          x: -acceleration.x * gravityScalar,
-          y: acceleration.z * gravityScalar,
-          z: -acceleration.y * gravityScalar,
-        },
-        includeMagnetometer
-          ? {
-              x: -magnetometer.x,
-              y: magnetometer.z,
-              z: -magnetometer.y,
-            }
-          : undefined,
-      );
-    } else {
-      console.log("incomplete latestSensorData - skipping");
-    }
-    latestSensorData = undefined;
+  } else {
+    console.log("incomplete sensor data - skipping");
   }
 });
 // SENSOR DATA END

@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -67,7 +68,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     //console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -904,7 +905,7 @@ takePictureButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateTakePictureButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateTakePictureButton();
 });
 const updateTakePictureButton = () => {
@@ -928,7 +929,7 @@ focusCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateFocusCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateFocusCameraButton();
 });
 const updateFocusCameraButton = () => {
@@ -1028,7 +1029,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     updateInput();
   });
 
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateInput();
   });
 
@@ -1044,7 +1045,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (true) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -1638,7 +1639,9 @@ const addFont = async (font) => {
 
   console.log(`added font "${fullName}"`);
 
-  const spriteSheet = await BW.fontToSpriteSheet(font, fontSize, "english", {
+  const spriteSheet = await BW.fontToSpriteSheet(font, {
+    fontSize,
+    name: "english",
     render: "vector",
     characterSet: "ascii",
   });
@@ -1716,24 +1719,20 @@ const createProfileImageSpriteSheet = async (profile) => {
       25,
     );
     console.log("roundProfileImage", roundProfileImage);
-    spriteSheet = await BW.canvasToSpriteSheet(
-      roundProfileImage,
-      profile.id,
-      profile.id,
-      displayCanvas.numberOfColors - 1,
-      profile.id,
-    );
+    spriteSheet = await BW.canvasToSpriteSheet(roundProfileImage, {
+      name: profile.id,
+      spriteName: profile.id,
+      numberOfColors: displayCanvas.numberOfColors - 1,
+    });
     console.log("spriteSheet", spriteSheet);
   } else {
-    spriteSheet = await BW.imageToSpriteSheet(
-      profileImage,
-      profile.id,
-      profile.id,
-      imageHeight * aspectRatio,
-      imageHeight,
-      displayCanvas.numberOfColors - 1,
-      profile.id,
-    );
+    spriteSheet = await BW.imageToSpriteSheet(profileImage, {
+      name: profile.id,
+      spriteName: profile.id,
+      width: imageHeight * aspectRatio,
+      height: imageHeight,
+      numberOfColors: displayCanvas.numberOfColors - 1,
+    });
   }
   spriteSheet.palettes[0].colors[0] = "black";
   console.log("profile spriteSheet", profile, spriteSheet);

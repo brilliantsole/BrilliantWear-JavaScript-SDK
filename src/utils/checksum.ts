@@ -1,7 +1,3 @@
-import { createConsole } from "./Console.ts";
-
-const _console = createConsole("checksum", { log: false });
-
 // https://github.com/googlecreativelab/tiny-motion-trainer/blob/5fceb49f018ae0c403bf9f0ccc437309c2acb507/frontend/src/tf4micro-motion-kit/modules/bleFileTransfer#L195
 
 // See http://home.thep.lu.se/~bjorn/crc/ for more information on simple CRC32 calculations.
@@ -29,13 +25,4 @@ export function crc32(dataIterable: ArrayBuffer | number[]) {
     crc = (crc32Table[tableIndex] ^ (crc >>> 8)) >>> 0;
   }
   return crc;
-}
-
-// This is a small test function for the CRC32 implementation, not normally called but left in
-// for debugging purposes. We know the expected CRC32 of [97, 98, 99, 100, 101] is 2240272485,
-// or 0x8587d865, so if anything else is output we know there's an error in the implementation.
-export function testCrc32() {
-  const testArray = [97, 98, 99, 100, 101];
-  const testArrayCrc32 = crc32(testArray);
-  _console.log("CRC32 for [97, 98, 99, 100, 101] is 0x" + testArrayCrc32.toString(16) + " (" + testArrayCrc32 + ")");
 }

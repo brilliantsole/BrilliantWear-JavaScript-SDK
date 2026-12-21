@@ -48,7 +48,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -586,8 +586,8 @@ window.addEventListener("resize", () => {
 
 const getCursorSensorTypes = (mode = cursorModeSelect.value) =>
   mode == "calibrated"
-    ? ["gyroscope", "gameRotation"]
-    : ["tiltCompensatedGameRotatedGyroscope"];
+    ? ["gyroscope", "orientation"]
+    : ["levelGyroscope"];
 
 /** turns the current mode's sensors on (if enabled) and the other mode's off */
 const applyCursorConfiguration = (enabled = isCursorEnabled) => {
@@ -683,7 +683,7 @@ onCurrentDevice((device) => {
     { immediate: true },
   );
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       isCursorEnabled = getCursorSensorTypes().every(
         (type) => device.sensorConfiguration[type] > 0,
@@ -761,8 +761,8 @@ const moveCursor = (rates, timestamp) => {
 
 onCurrentDevice((device) => {
   // firmware mode: x = pitch, y = yaw, z = roll
-  device.addEventListener("tiltCompensatedGameRotatedGyroscope", (event) => {
-    const { tiltCompensatedGameRotatedGyroscope: rate, timestamp } =
+  device.addEventListener("levelGyroscope", (event) => {
+    const { levelGyroscope: rate, timestamp } =
       event.message;
     if (!isCursorEnabled || cursorModeSelect.value != "firmware") {
       return;
@@ -788,8 +788,8 @@ onCurrentDevice((device) => {
     }
     lastGyroscope = { gyroscope, timestamp };
   });
-  device.addEventListener("gameRotation", (event) => {
-    const { gameRotation, timestamp } = event.message;
+  device.addEventListener("orientation", (event) => {
+    const { orientation: { quaternion: gameRotation }, timestamp } = event.message;
     if (
       !isCursorEnabled ||
       cursorModeSelect.value != "calibrated" ||

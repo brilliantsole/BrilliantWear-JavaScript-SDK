@@ -31,9 +31,9 @@
  */
 
 import { CBOR } from "./cbor.js";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("mcumgr", { log: false });
+const logger = createLogger("mcumgr", { log: false });
 
 export const constants = {
   // Opcodes
@@ -155,7 +155,7 @@ export class MCUManager {
   }
 
   _notification(buffer) {
-    _console.log("mcumgr - message received");
+    logger.log("mcumgr - message received");
     const message = new Uint8Array(buffer);
     this._buffer = new Uint8Array([...this._buffer, ...message]);
     const messageLength = this._buffer[2] * 256 + this._buffer[3];
@@ -170,7 +170,7 @@ export class MCUManager {
     const length = lengthHi * 256 + lengthLo;
     const group = groupHi * 256 + groupLo;
 
-    _console.log("mcumgr - Process Message - Group: " + group + ", Id: " + id + ", Off: " + data.off);
+    logger.log("mcumgr - Process Message - Group: " + group + ", Id: " + id + ", Off: " + data.off);
     if (group === constants.MGMT_GROUP_ID_IMAGE && id === constants.IMG_MGMT_ID_UPLOAD && data.off) {
       this._uploadOffset = data.off;
       this._uploadNext();
@@ -191,7 +191,7 @@ export class MCUManager {
       if (data.len != undefined) {
         this._downloadFileLength = data.len;
       }
-      _console.log("downloaded " + this._downloadFileOffset + " bytes of " + this._downloadFileLength);
+      logger.log("downloaded " + this._downloadFileOffset + " bytes of " + this._downloadFileLength);
       if (this._downloadFileLength > 0) {
         this._fileDownloadProgressCallback({
           percentage: Math.floor((this._downloadFileOffset / this._downloadFileLength) * 100),
@@ -275,7 +275,7 @@ export class MCUManager {
       message
     );
 
-    _console.log("mcumgr - _uploadNext: Message Length: " + packet.length);
+    logger.log("mcumgr - _uploadNext: Message Length: " + packet.length);
 
     this._imageUploadNextCallback({ packet });
   }
@@ -293,7 +293,7 @@ export class MCUManager {
 
   async cmdUpload(image, slot = 0) {
     if (this._uploadIsInProgress) {
-      _console.error("Upload is already in progress.");
+      logger.error("Upload is already in progress.");
       return;
     }
     this._uploadIsInProgress = true;
@@ -307,7 +307,7 @@ export class MCUManager {
 
   async cmdUploadFile(filebuf, destFilename) {
     if (this._uploadIsInProgress) {
-      _console.error("Upload is already in progress.");
+      logger.error("Upload is already in progress.");
       return;
     }
     this._uploadIsInProgress = true;
@@ -319,7 +319,7 @@ export class MCUManager {
   }
 
   async _uploadFileNext() {
-    _console.log("uploadFileNext - offset: " + this._uploadFileOffset + ", length: " + this._uploadFile.byteLength);
+    logger.log("uploadFileNext - offset: " + this._uploadFileOffset + ", length: " + this._uploadFile.byteLength);
 
     if (this._uploadFileOffset >= this._uploadFile.byteLength) {
       this._uploadIsInProgress = false;
@@ -350,14 +350,14 @@ export class MCUManager {
       message
     );
 
-    _console.log("mcumgr - _uploadNext: Message Length: " + packet.length);
+    logger.log("mcumgr - _uploadNext: Message Length: " + packet.length);
 
     this._fileUploadNextCallback({ packet });
   }
 
   async cmdDownloadFile(filename, destFilename) {
     if (this._downloadIsInProgress) {
-      _console.error("Download is already in progress.");
+      logger.error("Download is already in progress.");
       return;
     }
     this._downloadIsInProgress = true;
@@ -389,7 +389,7 @@ export class MCUManager {
       constants.FS_MGMT_ID_FILE,
       message
     );
-    _console.log("mcumgr - _downloadNext: Message Length: " + packet.length);
+    logger.log("mcumgr - _downloadNext: Message Length: " + packet.length);
     this._fileDownloadNextCallback({ packet });
   }
 

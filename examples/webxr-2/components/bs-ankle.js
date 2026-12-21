@@ -268,18 +268,14 @@ AFRAME.registerComponent("bs-ankle", {
 
     if (!isDebug) {
       if (goombasToKick.length > 0) {
-        /** @type {BW.VibrationWaveformEffect} */
-        let waveformEffect = "strongClick100";
-        this.vibrate(waveformEffect);
+        this.vibrate("strongClick100");
       } else {
         this.playKickSound(kickPosition);
       }
     }
   },
   stomp: function () {
-    /** @type {BW.VibrationWaveformEffect} */
-    let waveformEffect = "transitionRampDownMediumSmooth1_100";
-    this.vibrate(waveformEffect);
+    this.vibrate("transitionRampDownMediumSmooth1_100");
 
     const metadata = this.getFloorMetadata();
     if (!metadata) {
@@ -314,10 +310,11 @@ AFRAME.registerComponent("bs-ankle", {
     });
   },
 
-  vibrate: function (waveformEffect) {
+  /** @param {BW.VibrationEffect} effect */
+  vibrate: function (effect) {
     /** @type {BW.Device?} */
     const device = this.device;
-    if (!device?.isConnected) {
+    if (!device?.isConnected || !device.hasVibration) {
       // console.log(
       //   `${this.side} ${this.type} not connected`,
       //   device,
@@ -326,12 +323,6 @@ AFRAME.registerComponent("bs-ankle", {
       return;
     }
 
-    device.triggerVibration([
-      {
-        type: "waveformEffect",
-        locations: ["rear"],
-        segments: [{ effect: waveformEffect }],
-      },
-    ]);
+    device.playVibrationEffects([effect], { locations: ["rear"] });
   },
 });

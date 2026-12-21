@@ -1,7 +1,7 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: false });
+//BW.LogManager.setAllPrintLevels({ log: false });
 
 // ADD DEVICE
 
@@ -60,57 +60,57 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
       2,
     );
   };
-  device.addEventListener("getSensorConfiguration", () => {
+  device.addEventListener("sensorConfiguration", () => {
     updateSensorConfigurationPre();
   });
   updateSensorConfigurationPre();
 
   device.addEventListener("sensorData", (event) => {
-    const { sensorType, timestamp } = event.message;
+    // (one update: each of its sensor types)
+    event.message.sensorTypes.forEach((sensorType) => {
+      const { timestamp } = event.message;
 
-    const { [sensorType]: data } = event.message;
-    //console.log({ name: device.name, sensorType, timestamp, data });
-    if (isRecording && currentRecording) {
-      let deviceRecording = currentRecording.devices.find(
-        (_deviceRecording) => _deviceRecording.id == device.id,
-      );
-      if (!deviceRecording) {
-        deviceRecording = {
-          id: device.id,
-          type: device.type,
-          name: device.name,
-          sensorData: [],
-        };
-        currentRecording.devices.push(deviceRecording);
-      }
-      let sensorTypeData = deviceRecording.sensorData.find(
-        (_sensorTypeData) => _sensorTypeData.sensorType == sensorType,
-      );
-      if (!sensorTypeData) {
-        sensorTypeData = {
-          sensorType,
-          initialTimestamp: Date.now(),
-          data: [],
-          dataRate: device.sensorConfiguration[sensorType],
-        };
-        if (sensorType == "pressure") {
-          sensorTypeData.positions = device.pressureSensorPositions;
+      const { [sensorType]: data } = event.message;
+      //console.log({ name: device.name, sensorType, timestamp, data });
+      if (isRecording && currentRecording) {
+        let deviceRecording = currentRecording.devices.find(
+          (_deviceRecording) => _deviceRecording.id == device.id,
+        );
+        if (!deviceRecording) {
+          deviceRecording = {
+            id: device.id,
+            type: device.type,
+            name: device.name,
+            sensorData: [],
+          };
+          currentRecording.devices.push(deviceRecording);
         }
-        deviceRecording.sensorData.push(sensorTypeData);
-      }
+        let sensorTypeData = deviceRecording.sensorData.find(
+          (_sensorTypeData) => _sensorTypeData.sensorType == sensorType,
+        );
+        if (!sensorTypeData) {
+          sensorTypeData = {
+            sensorType,
+            initialTimestamp: Date.now(),
+            data: [],
+            dataRate: device.sensorConfiguration[sensorType],
+          };
+          if (sensorType == "pressure") {
+            sensorTypeData.positions = device.pressureSensorPositions;
+          }
+          deviceRecording.sensorData.push(sensorTypeData);
+        }
 
-      if (sensorType == "pressure") {
-        /** @type {BW.PressureData} */
-        const pressure = data;
-        const pressureSensorData = pressure.sensors.map((sensor) => {
-          const { normalizedValue, rawValue, scaledValue } = sensor;
-          return rawValue;
-        });
-        sensorTypeData.data.push(pressureSensorData);
-      } else {
-        sensorTypeData.data.push(data);
+        if (sensorType == "pressure") {
+          /** @type {BW.PressureData} */
+          const pressure = data;
+          const pressureSensorData = pressure.sensors.map((sensor) => sensor.load);
+          sensorTypeData.data.push(pressureSensorData);
+        } else {
+          sensorTypeData.data.push(data);
+        }
       }
-    }
+    });
   });
 
   connectedDevicesContainer.appendChild(connectedDeviceContainer);
@@ -428,18 +428,13 @@ function updateRecordingCountdown(recordingCountdown) {
 }
 
 /**
- * vibrates all connected insoles with a single waveformEffect
- * @param {BW.VibrationWaveformEffect} effect
+ * vibrates all connected devices (that have vibration) with an effect - use to indicate stuff
+ * @param {BW.VibrationEffect} effect
  */
 function vibrate(effect) {
-  BW.DeviceManager.connectedDevices.forEach((device) => {
-    device.triggerVibration([
-      {
-        type: "waveformEffect",
-        segments: [{ effect }],
-      },
-    ]);
-  });
+  BW.DeviceManager.connectedDevices
+    .filter((device) => device.hasVibration)
+    .forEach((device) => device.playVibrationEffects([effect]));
 }
 
 /** @type {HTMLTemplateElement} */

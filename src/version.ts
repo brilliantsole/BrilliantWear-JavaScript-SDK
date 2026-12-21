@@ -28,7 +28,7 @@ export const BuildTime: string =
  *   "deviceInformation" and "ota" messages (new ones only added at the end)
  * - the OTA channel (its Bluetooth service, and its messages: it has its own version for changes)
  */
-export const ProtocolVersion = 2;
+export const ProtocolVersion = 4;
 
 /**
  * The first protocol version whose firmwares have the OTA channel (see firmware-update-protocol.md): over
@@ -44,4 +44,4 @@ export const FirstOtaChannelProtocolVersion = 2;
  * A server and client compare both when they connect, and don't talk if either differs (see client.outdated).
  * The "protocol" message (the first server message type) and the transports' framing must stay the same (frozen).
  */
-export const ServerProtocolVersion = 1;
+export const ServerProtocolVersion = 4;

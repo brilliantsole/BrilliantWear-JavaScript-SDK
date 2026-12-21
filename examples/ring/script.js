@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle, rgbToHex, projectColor } from "../utils/helpers.js";
 
 window.BW = BW;
 
@@ -40,7 +41,7 @@ const onRingDeviceIsConnected = (callback) => {
 
 /** @type {HTMLButtonElement} */
 const addDeviceButton = document.getElementById("addDevice");
-addDeviceButton.disabled = !(await BW.Device.CanConnect);
+addDeviceButton.disabled = !(BW.DeviceManager.canConnectViaBluetooth);
 addDeviceButton.addEventListener("click", async () => {
   let device = getRingDevice();
   if (device) {
@@ -52,7 +53,7 @@ addDeviceButton.addEventListener("click", async () => {
 
   addDeviceButton.disabled = true;
   addDeviceButton.innerText = "adding device...";
-  device = await BW.Device.Connect();
+  device = await BW.DeviceManager.connectViaBluetooth();
   if (device) {
     if (!isDeviceRing(device)) {
       window.alert("device isn't a ring - disconnecting now");
@@ -153,7 +154,7 @@ onRingDeviceConnected((device) => {
   device.addEventListener(
     "batteryLevel",
     () => {
-      batteryLevelSpan.textContent = device.batteryLevel;
+      batteryLevelSpan.textContent = device.batteryLevel ?? "";
     },
     { immediate: true, ...device.connectionAbortSignalObject },
   );
@@ -182,9 +183,8 @@ orientationSelect.addEventListener("input", () => {
   const device = getRingDevice();
   const sensorType = orientationSelect.value;
   device.setSensorConfiguration({
-    gameRotation: sensorType == "gameRotation" ? 20 : 0,
-    gyroscope: sensorType == "gyroscope" ? 20 : 0,
     orientation: sensorType == "orientation" ? 20 : 0,
+    gyroscope: sensorType == "gyroscope" ? 20 : 0,
   });
 });
 onRingDeviceIsConnected((device, isConnected) => {
@@ -193,7 +193,7 @@ onRingDeviceIsConnected((device, isConnected) => {
       option.disabled = !device.hasSensorType(option.value);
     });
     device.addEventListener(
-      "getSensorConfiguration",
+      "sensorConfiguration",
       (event) => {
         updateTargetRotationEntityEuler();
 
@@ -214,37 +214,16 @@ const gameRotationDataPre = document.getElementById("gameRotationData");
 onRingDeviceIsConnected((device, isConnected) => {
   if (isConnected) {
     device.addEventListener(
-      "gameRotation",
+      "orientation",
       (event) => {
-        const { gameRotation, gameRotationEuler, timestamp } = event.message;
+        const { orientation: { quaternion: gameRotation, euler: gameRotationEuler }, timestamp } = event.message;
         gameRotationDataPre.textContent = JSON.stringify(
-          // gameRotationEuler is {heading: number, pitch: number, roll: number}
+          // the Euler angles are {heading: number, pitch: number, roll: number}, in degrees
           { gameRotation, gameRotationEuler, timestamp },
           null,
           2,
         );
         updateTargetRotationEntityQuaternion(gameRotation, timestamp);
-      },
-      device.connectionAbortSignalObject,
-    );
-  }
-});
-
-// ORIENTATION DATA
-/** @type {HTMLPreElement} */
-const orientationDataPre = document.getElementById("orientationData");
-onRingDeviceIsConnected((device, isConnected) => {
-  if (isConnected) {
-    device.addEventListener(
-      "orientation",
-      (event) => {
-        const { orientation, timestamp } = event.message;
-        orientationDataPre.textContent = JSON.stringify(
-          { orientation, timestamp },
-          null,
-          2,
-        );
-        updateTargetRotationEntityEuler(orientation, timestamp);
       },
       device.connectionAbortSignalObject,
     );
@@ -299,7 +278,7 @@ positionSelect.addEventListener("input", () => {
 onRingDeviceIsConnected((device, isConnected) => {
   if (isConnected) {
     device.addEventListener(
-      "getSensorConfiguration",
+      "sensorConfiguration",
       () => {
         updateTargetPositionEntityPosition();
       },
@@ -310,7 +289,7 @@ onRingDeviceIsConnected((device, isConnected) => {
       option.disabled = !device.hasSensorType(option.value);
     });
     device.addEventListener(
-      "getSensorConfiguration",
+      "sensorConfiguration",
       (event) => {
         const option = positionOptions.find((option) => {
           return device.sensorConfiguration[option.value] > 0;
@@ -437,7 +416,7 @@ function setupSensor({
     if (!isConnected) return;
 
     device.addEventListener(
-      "getSensorConfiguration",
+      "sensorConfiguration",
       updateButton,
       device.connectionAbortSignalObject,
     );
@@ -754,9 +733,10 @@ onRingDeviceConnected((device) => {
   device.addEventListener(
     "trackpadTouchPosition",
     (event) => {
-      const { position } = event.message;
+      // (0 to 1 of the pad, to draw on the canvas)
+      const { normalizedPosition } = event.message;
       drawTrackpadCanvas(
-        position,
+        normalizedPosition,
         false,
         trackpadTouchPositionCanvas,
         trackpadTouchPositionContext,
@@ -790,9 +770,9 @@ onRingDeviceConnected((device) => {
   device.addEventListener(
     "trackpadTouchMovement",
     (event) => {
-      const { delta } = event.message;
+      const { normalizedDelta } = event.message;
       drawTrackpadCanvas(
-        delta,
+        normalizedDelta,
         true,
         trackpadTouchMovementCanvas,
         trackpadTouchMovementContext,
@@ -874,16 +854,16 @@ onRingDeviceConnected((device) => {
     "trackpadGesture",
     (event) => {
       const { message } = event;
-      if (message.position) {
+      if (message.gesture == "tap") {
         drawTrackpadCanvas(
-          message.position,
+          message.normalizedPosition,
           false,
           trackpadGestureCanvas,
           trackpadGestureContext,
         );
       } else {
         drawTrackpadCanvas(
-          message.delta,
+          message.normalizedDelta,
           true,
           trackpadGestureCanvas,
           trackpadGestureContext,
@@ -1025,7 +1005,7 @@ onRingDeviceConnected((device) => {
 
 // LEDS
 const setLedInterval = 20;
-const throttledSetDeviceLeds = BW.ThrottleUtils.throttle(
+const throttledSetDeviceLeds = throttle(
   /**
    * @param {BW.Device} device
    * @param {BW.LedColorConfiguration[]} ledConfigurations
@@ -1061,10 +1041,10 @@ const setLedTemplates = {
 
 onRingDeviceIsConnected((device) => {
   device.addEventListener(
-    "setLed",
+    "led",
     (event) => {
       const { ledIndex, led } = event.message;
-      const color = BW.rgbToHex(led.color);
+      const color = rgbToHex(led.color);
       updateLed(ledIndex, color);
     },
     device.connectionAbortSignalObject,
@@ -1086,7 +1066,7 @@ onRingDeviceIsConnected((device) => {
       }
       device.setLed({ index, brightness: +range.value });
     };
-    onRangeInput = BW.ThrottleUtils.throttle(
+    onRangeInput = throttle(
       onRangeInput,
       setLedInterval,
       true,
@@ -1100,14 +1080,14 @@ onRingDeviceIsConnected((device) => {
       }
       device.setLed({ index, color: colorInput.value });
     };
-    onColorInput = BW.ThrottleUtils.throttle(
+    onColorInput = throttle(
       onColorInput,
       setLedInterval,
       true,
     );
     colorInput?.addEventListener("input", (event) => onColorInput());
     if (colorInput?.disabled) {
-      colorInput.value = BW.rgbToHex(led.maxColor);
+      colorInput.value = rgbToHex(led.maxColor);
     }
     /** @type {HTMLInputElement} */
     const checkbox = setLedContainer.querySelector(`input[type="checkbox"]`);
@@ -1121,7 +1101,7 @@ onRingDeviceIsConnected((device) => {
         brightness: checkbox.checked ? 255 : 0,
       });
     };
-    onCheckboxInput = BW.ThrottleUtils.throttle(
+    onCheckboxInput = throttle(
       onCheckboxInput,
       setLedInterval,
       true,
@@ -1150,19 +1130,19 @@ onRingDeviceIsConnected((device) => {
     ledsContainer.appendChild(setLedContainer);
   });
 
-  device.addEventListener("setLed", (event) => {
+  device.addEventListener("led", (event) => {
     const { led, ledIndex } = event.message;
     const { range, checkbox, colorInput } = setLedContainers[ledIndex];
 
     [range, checkbox, colorInput].forEach((input) => {
       if (colorInput && !colorInput.disabled && !colorInput.isChanging) {
-        colorInput.value = BW.rgbToHex(led.color);
+        colorInput.value = rgbToHex(led.color);
       }
       if (checkbox && !checkbox.isChanging) {
-        checkbox.checked = BW.projectColor(led.color, led.maxColor) > 0;
+        checkbox.checked = projectColor(led.color, led.maxColor) > 0;
       }
       if (range && !range.isChanging) {
-        range.value = BW.projectColor(led.color, led.maxColor) * 255;
+        range.value = projectColor(led.color, led.maxColor) * 255;
       }
     });
   });

@@ -1,10 +1,5 @@
-import { createConsole } from "../utils/Console.ts";
-import EventDispatcher, {
-  DefaultEventDispatcherOptions,
-  EventDispatcherListenerObject,
-  EventDispatcherOptions,
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
+import EventDispatcher, { Listenable, DefaultEventDispatcherOptions, EventDispatcherListenerObject, EventDispatcherOptions, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
 import { parseMessage } from "../utils/ParseUtils.ts";
 import {
@@ -32,11 +27,11 @@ import {
   concatenateArrayBuffers,
   arrayBufferToStrings,
 } from "../utils/ArrayBufferUtils.ts";
-import { serverMtus, ServerType } from "../server/BaseServer.ts";
+import { serverMtus, type ServerType } from "../server/ServerUtils.ts";
 import { textDecoder } from "../utils/Text.ts";
 import GuardManager from "../utils/GuardManager.ts";
 
-const _console = createConsole("PubSubManager", { log: false });
+const logger = createLogger("PubSubManager", { log: false });
 
 export type PubSubPeer = ServerClient | Client;
 
@@ -149,7 +144,7 @@ export function verifyBasePubSubManagerOptions(
   options: BasePubSubManagerOptions,
 ) {
   const { peers, ignorePeers } = options;
-  _console.assertWithError(
+  logger.assertWithError(
     !peers || peers.length > 0,
     "peers cannot be an empty list",
   );
@@ -168,7 +163,7 @@ export function doesBasePubSubManagerOptionsIncludeLocal(options: BasePubSubMana
 }
 
 export function verifyPubSubManagerEventTypeLength(type: string) {
-  _console.assertRangeWithError(type, type.length, 1, 255);
+  logger.assertRangeWithError(type, type.length, 1, 255);
 }
 
 export function doesBasePubSubManagerOptionsIncludePeer(
@@ -178,14 +173,14 @@ export function doesBasePubSubManagerOptionsIncludePeer(
   const { peers, ignorePeers } = options;
 
   if (peers && !(peers.includes(peer) || peers.includes(peer.type))) {
-    _console.log(`peer or peer type "${peer.type}" not in list`, peer);
+    logger.log(`peer or peer type "${peer.type}" not in list`, peer);
     return false;
   }
   if (
     ignorePeers &&
     (ignorePeers.includes(peer) || ignorePeers.includes(peer.type))
   ) {
-    _console.log(`peer or peer type "${peer.type}" in ignore list`, peer);
+    logger.log(`peer or peer type "${peer.type}" in ignore list`, peer);
     return false;
   }
   return true;
@@ -199,39 +194,17 @@ export interface PubSubManagerPeerSubscriptionGuardManagerArg {
 }
 
 @Singleton
-class PubSubManager {
-  // EVENT DISPATCHER
-  #eventDispatcher: PubSubManagerEventDispatcher = new EventDispatcher(
-    this as PubSubManager,
-    PubSubManagerEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
+class PubSubManager extends Listenable<PubSubManager, PubSubManagerEventType, PubSubManagerEventMessages> {
+  constructor() {
+    super(PubSubManagerEventTypes);
+    // (after every module has loaded: the ServerManager and ClientManager import this one, and may be created after it)
+    queueMicrotask(() => {
+      addEventListeners(ServerManager, this.#boundServerManagerListeners);
+      addEventListeners(ClientManager, this.#boundClientManagerListeners);
+    });
   }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  get removeAllEventListeners() {
-    return this.#eventDispatcher.removeAllEventListeners;
-  }
-
   // CONSTRUCTOR
   static readonly shared: PubSubManager;
-
-  protected _init() {
-    // _console.log("_init");
-    addEventListeners(ServerManager, this.#boundServerManagerListeners);
-    addEventListeners(ClientManager, this.#boundClientManagerListeners);
-  }
 
   // SUBSCRIPTIONS
   #listeners: Record<string, PubSubManagerListenerObject[]> = {};
@@ -269,7 +242,7 @@ class PubSubManager {
     verifyPubSubManagerEventTypeLength(type);
     verifyBasePubSubManagerOptions(options);
 
-    _console.log("subscribe", { type, listener, options });
+    logger.log("subscribe", { type, listener, options });
 
     if (!this.#listeners[type]) {
       this.#listeners[type] = [];
@@ -285,16 +258,16 @@ class PubSubManager {
       );
     });
     if (alreadyAdded) {
-      _console.log("already added listener");
+      logger.log("already added listener");
       return;
     }
 
     if (options.signal) {
-      _console.log(`listening to "abort" signal`);
+      logger.log(`listening to "abort" signal`);
       options.signal.addEventListener(
         "abort",
         () => {
-          _console.log(
+          logger.log(
             `removing "${type}" listener after receiving "abort" signal`,
           );
           this._unsubscribe(type, listener, channel);
@@ -310,10 +283,10 @@ class PubSubManager {
       signal: options.signal,
       channel,
     };
-    _console.log(`adding "${type}" listener`, listenerObject);
+    logger.log(`adding "${type}" listener`, listenerObject);
     this.#listeners[type].push(listenerObject);
 
-    _console.log(
+    logger.log(
       `currently have ${this.#listeners[type].length} "${type}" listeners`,
     );
 
@@ -338,21 +311,21 @@ class PubSubManager {
     });
   }
   #subscribeToPeer(peer: PubSubPeer, ...types: string[]) {
-    _console.log("#subscribeToPeer", peer, { types });
-    _console.assertWithError(types.length > 0, `no types were given`);
+    logger.log("#subscribeToPeer", peer, { types });
+    logger.assertWithError(types.length > 0, `no types were given`);
     types.forEach((type) => verifyPubSubManagerEventTypeLength(type));
 
     types = types.filter((type) => {
       if (this.#peerSubscriptions.get(peer)!.has(type)) {
-        _console.log(`already subscribed to peer for type "${type}"`, peer);
+        logger.log(`already subscribed to peer for type "${type}"`, peer);
         return false;
       }
       return true;
     });
-    _console.log("filteredTypes", types);
+    logger.log("filteredTypes", types);
 
     if (types.length == 0) {
-      _console.log("empty types - not gonna subscribe");
+      logger.log("empty types - not gonna subscribe");
       return;
     }
 
@@ -370,14 +343,14 @@ class PubSubManager {
   }
   /** @internal (a channel's unsubscribe) */
   _unsubscribe(type: string, listener: PubSubListener, channel?: PubSubChannel) {
-    _console.log("unsubscribe", { type, listener });
+    logger.log("unsubscribe", { type, listener });
     if (!this.#listeners[type]) return;
 
     let foundListener = false;
     this.#listeners[type]!.forEach((listenerObj) => {
       const isListenerToRemove = listenerObj.listener === listener && listenerObj.channel === channel;
       if (isListenerToRemove) {
-        _console.log(`flagging "${type}" listener for removal`, listener);
+        logger.log(`flagging "${type}" listener for removal`, listener);
         listenerObj.shouldRemove = true;
         foundListener = true;
       }
@@ -388,19 +361,19 @@ class PubSubManager {
     }
   }
   #unsubscribeFromPeer(peer: PubSubPeer, ...types: string[]) {
-    _console.log("#unsubscribeFromPeer", peer, { types });
+    logger.log("#unsubscribeFromPeer", peer, { types });
     types.forEach((type) => verifyPubSubManagerEventTypeLength(type));
 
     types = types.filter((type) => {
       if (!this.#peerSubscriptions.get(peer)!.has(type)) {
-        _console.log(`not subscribed to peer for type "${type}"`, peer);
+        logger.log(`not subscribed to peer for type "${type}"`, peer);
         return false;
       }
       return true;
     });
 
     if (types.length == 0) {
-      _console.log("empty types - not gonna unsubscribe");
+      logger.log("empty types - not gonna unsubscribe");
       return;
     }
 
@@ -438,14 +411,14 @@ class PubSubManager {
     verifyPubSubManagerEventTypeLength(type);
     verifyBasePubSubManagerOptions(options);
 
-    _console.assertWithError(
+    logger.assertWithError(
       data instanceof DataView || data instanceof ArrayBuffer,
       "data is not DataView or ArrayBuffer",
     );
 
     data = data instanceof DataView ? data : new DataView(data);
 
-    _console.log("publish", { type, data, options });
+    logger.log("publish", { type, data, options });
 
     const peers: PubSubPeer[] = [];
     this.#peersSubscriptions.forEach((subscriptions, peer) => {
@@ -459,7 +432,7 @@ class PubSubManager {
     // checked before sending anything, so it's sent to everyone or no one (a message too big for a peer would arrive
     // cut off)
     peers.forEach((peer) => {
-      _console.assertWithError(
+      logger.assertWithError(
         data.byteLength <= serverMtus[peer.type],
         `data is too large (${data.byteLength} bytes) for peer type "${peer.type}" (max ${serverMtus[peer.type]} bytes)`,
       );
@@ -481,7 +454,7 @@ class PubSubManager {
         });
       }
     });
-    _console.log("peersPublishedTo", peersPublishedTo);
+    logger.log("peersPublishedTo", peersPublishedTo);
     return peersPublishedTo;
   }
 
@@ -500,7 +473,7 @@ class PubSubManager {
   #dispatchToListeners(event: PubSubEvent) {
     const listenerObjects = this.#listeners[event.type];
     if (!listenerObjects) {
-      _console.log(`self has no subscriptions for "${event.type}"`);
+      logger.log(`self has no subscriptions for "${event.type}"`);
       return;
     }
     listenerObjects.slice().forEach((listenerObject) => {
@@ -555,7 +528,7 @@ class PubSubManager {
 
   // PEERS
   #onPeerConnected(peer: PubSubPeer) {
-    _console.log("#onPeerConnected", peer);
+    logger.log("#onPeerConnected", peer);
     this.#peersSubscriptions.set(peer, new Set());
     this.#peerSubscriptions.set(peer, new Set());
     this.#peers.push(peer);
@@ -567,9 +540,9 @@ class PubSubManager {
         doesBasePubSubManagerOptionsIncludePeer(listenerObject, peer),
       );
 
-      _console.log({ isPeerIncluded, type }, peer);
+      logger.log({ isPeerIncluded, type }, peer);
       if (isPeerIncluded) {
-        _console.log(`adding "${type}" subscription to peer`, peer);
+        logger.log(`adding "${type}" subscription to peer`, peer);
         types.add(type);
       }
     });
@@ -579,7 +552,7 @@ class PubSubManager {
         return;
       }
       subscriptions.forEach((type) => {
-        _console.log(
+        logger.log(
           `adding "${type}" subscription to peer on behalf of other peer`,
           peer,
           _peer,
@@ -591,12 +564,12 @@ class PubSubManager {
     if (types.size > 0) {
       this.#subscribeToPeer(peer, ...types);
     }
-    this.#dispatchEvent("peerConnected", { peer });
+    this.dispatchEvent("peerConnected", { peer });
   }
   #onPeerNotConnected(peer: PubSubPeer) {
-    _console.log("#onPeerNotConnected", peer);
+    logger.log("#onPeerNotConnected", peer);
     const peerSubscriptions = this.#peersSubscriptions.get(peer)!;
-    _console.log("deleting peerSubscriptions", peerSubscriptions);
+    logger.log("deleting peerSubscriptions", peerSubscriptions);
     this.#peersSubscriptions.delete(peer);
     this.#peerSubscriptions.delete(peer);
     this.#peers = this.#peers.filter((_peer) => _peer != peer);
@@ -613,10 +586,10 @@ class PubSubManager {
     });
 
     this.#updateListeners(...typesToUpdate);
-    this.#dispatchEvent("peerNotConnected", { peer });
+    this.dispatchEvent("peerNotConnected", { peer });
   }
   #sendToPeer(peer: PubSubPeer, ...messages: PubSubManagerMessage[]) {
-    _console.log("#sendPeerMessage", peer, messages);
+    logger.log("#sendPeerMessage", peer, messages);
     const data = createPubSubManagerMessage(...messages);
     const serverMessage: ServerMessage = { type: "pubSub", data };
     if (ClientManager.clients.includes(peer as Client)) {
@@ -626,7 +599,7 @@ class PubSubManager {
       const client = peer as ServerClient;
       const server = ServerManager.getServerByClient(client);
       if (!server) {
-        _console.error("no server found for client", client);
+        logger.error("no server found for client", client);
         return;
       }
       // @ts-expect-error
@@ -649,14 +622,14 @@ class PubSubManager {
     event: ServerManagerEventMap["serverClientConnected"],
   ) {
     const { message } = event;
-    _console.log("#onServerManagerServerClientConnected", message);
+    logger.log("#onServerManagerServerClientConnected", message);
     this.#onPeerConnected(message.client);
   }
   #onServerManagerServerClientNotConnected(
     event: ServerManagerEventMap["serverClientNotConnected"],
   ) {
     const { message } = event;
-    _console.log("#onServerManagerServerClientNotConnected", message);
+    logger.log("#onServerManagerServerClientNotConnected", message);
     this.#onPeerNotConnected(message.client);
   }
 
@@ -673,20 +646,20 @@ class PubSubManager {
     event: ClientManagerEventMap["clientConnected"],
   ) {
     const { message } = event;
-    _console.log("#onClientManagerClientConnected", message);
+    logger.log("#onClientManagerClientConnected", message);
     this.#onPeerConnected(message.client);
   }
   #onClientManagerClientNotConnected(
     event: ClientManagerEventMap["clientNotConnected"],
   ) {
     const { message } = event;
-    _console.log("#onClientManagerClientNotConnected", message);
+    logger.log("#onClientManagerClientNotConnected", message);
     this.#onPeerNotConnected(message.client);
   }
 
   // PARSING
   private _parsePeerMessage(peer: PubSubPeer, dataView: DataView<ArrayBuffer>) {
-    _console.log("#parsePeerMessage", peer, dataView);
+    logger.log("#parsePeerMessage", peer, dataView);
 
     const peerContext: PubSubPeerContext = {
       peer,
@@ -703,7 +676,7 @@ class PubSubManager {
 
     const { responseMessages } = peerContext;
     if (responseMessages.length == 0) {
-      _console.log("no responseMessages");
+      logger.log("no responseMessages");
       return;
     }
     return createPubSubManagerMessage(...responseMessages);
@@ -713,20 +686,20 @@ class PubSubManager {
     dataView: DataView<ArrayBuffer>,
     peerContext: PubSubPeerContext,
   ) {
-    _console.log("#onPeerSubscribe", dataView, peerContext);
+    logger.log("#onPeerSubscribe", dataView, peerContext);
     const { peer, responseMessages } = peerContext;
     const types = arrayBufferToStrings(dataView.buffer);
-    _console.log("types", types);
+    logger.log("types", types);
 
     const addedTypes = types.filter((type) => {
       if (!this.#peersSubscriptions.get(peer)!.has(type)) {
         this.#peersSubscriptions.get(peer)!.add(type);
-        _console.log(`added "${type}" subscription for peer`, peer);
+        logger.log(`added "${type}" subscription for peer`, peer);
         return true;
       }
       return false;
     });
-    _console.log("addedTypes", addedTypes);
+    logger.log("addedTypes", addedTypes);
     this.#peers.forEach((_peer) => {
       if (_peer == peer) {
         return;
@@ -734,27 +707,27 @@ class PubSubManager {
       this.#subscribeToPeer(_peer, ...addedTypes);
     });
     addedTypes.forEach((type) => {
-      this.#dispatchEvent("peerSubscribed", { peer, type });
+      this.dispatchEvent("peerSubscribed", { peer, type });
     });
   }
   #onPeerUnsubscribe(
     dataView: DataView<ArrayBuffer>,
     peerContext: PubSubPeerContext,
   ) {
-    _console.log("#onPeerUnsubscribe", dataView, peerContext);
+    logger.log("#onPeerUnsubscribe", dataView, peerContext);
     const { peer, responseMessages } = peerContext;
     const types = arrayBufferToStrings(dataView.buffer);
-    _console.log("types", types);
+    logger.log("types", types);
 
     const removedTypes = types.filter((type) => {
       if (this.#peersSubscriptions.get(peer)!.has(type)) {
         this.#peersSubscriptions.get(peer)!.delete(type);
-        _console.log(`removed "${type}" subscription for peer`, peer);
+        logger.log(`removed "${type}" subscription for peer`, peer);
         return true;
       }
       return false;
     });
-    _console.log("removedTypes", removedTypes);
+    logger.log("removedTypes", removedTypes);
 
     this.#peers.forEach((_peer) => {
       if (_peer == peer) {
@@ -766,14 +739,14 @@ class PubSubManager {
     this.#updateListeners(...removedTypes);
 
     removedTypes.forEach((type) => {
-      this.#dispatchEvent("peerUnsubscribed", { peer, type });
+      this.dispatchEvent("peerUnsubscribed", { peer, type });
     });
   }
   #onPeerPublish(
     dataView: DataView<ArrayBuffer>,
     peerContext: PubSubPeerContext,
   ) {
-    _console.log("#onPeerPublish", dataView, peerContext);
+    logger.log("#onPeerPublish", dataView, peerContext);
     const { peer, responseMessages } = peerContext;
 
     let offset = 0;
@@ -783,14 +756,14 @@ class PubSubManager {
     );
     offset += typeLength;
     const data = new DataView(dataView.buffer.slice(offset));
-    _console.log({ type, typeLength, data });
+    logger.log({ type, typeLength, data });
 
     const message: PubSubEventMessage = { peer, isLocal: false, data };
     const event: PubSubEvent = { target: this, type, message };
     this.#latestEvents[type] = event;
     this.#dispatchToListeners(event);
 
-    this.#dispatchEvent("peerPublished", { peer, type, data });
+    this.dispatchEvent("peerPublished", { peer, type, data });
 
     this.#peersSubscriptions.forEach((subscriptions, _peer) => {
       if (_peer == peer) {
@@ -801,13 +774,13 @@ class PubSubManager {
       }
       if (data.byteLength > serverMtus[_peer.type]) {
         // (eg from an iframe to a webSocket peer, with a smaller max): it would arrive cut off
-        _console.error(
+        logger.error(
           `not relaying "${type}" to a "${_peer.type}" peer: too large (${data.byteLength} bytes, max ${serverMtus[_peer.type]})`,
         );
         return;
       }
       if (this.#allowPeerSubscription(_peer, type, dataView, peer)) {
-        _console.log(`relaying "${type}" message to peer`, _peer);
+        logger.log(`relaying "${type}" message to peer`, _peer);
         this.#sendToPeer(_peer, { type: "publish", data: dataView });
       }
     });
@@ -817,7 +790,7 @@ class PubSubManager {
     listenerObject: PubSubManagerListenerObject,
     event: PubSubEvent,
   ) {
-    _console.log(`dispatching "${event.type}" listener`, listenerObject);
+    logger.log(`dispatching "${event.type}" listener`, listenerObject);
 
     try {
       // each listener gets its own copy of the data (so one changing it doesn't affect another)
@@ -826,29 +799,29 @@ class PubSubManager {
         message: { ...event.message, data: copyDataView(event.message.data) },
       });
     } catch (error) {
-      _console.error(error);
+      logger.error(error);
     }
 
     if (listenerObject.once) {
-      _console.log(`flagging "${event.type}" listener`, listenerObject);
+      logger.log(`flagging "${event.type}" listener`, listenerObject);
       listenerObject.shouldRemove = true;
     }
   }
   #updateListeners(...types: string[]) {
-    _console.log("#updateSubscriptions", types);
+    logger.log("#updateSubscriptions", types);
 
     types.forEach((type) => {
       let listeners = this.#listeners[type];
       if (!listeners) {
-        _console.log(`no listeners for type "${type}"`);
+        logger.log(`no listeners for type "${type}"`);
         return;
       }
       listeners = listeners.filter(
         (listenerObject) => !listenerObject.shouldRemove,
       );
-      _console.log(`filtered "${type}" listeners`, listeners);
+      logger.log(`filtered "${type}" listeners`, listeners);
       if (listeners.length == 0) {
-        _console.log(`no "${type}" listeners - deleting`);
+        logger.log(`no "${type}" listeners - deleting`);
         delete this.#listeners[type];
       } else {
         this.#listeners[type] = listeners;
@@ -865,7 +838,7 @@ class PubSubManager {
               return false;
             }
             if (this.#peersSubscriptions.get(_peer)!.has(type)) {
-              _console.log(
+              logger.log(
                 `other peer needs "${type}" subscription - keeping`,
                 peer,
                 _peer,
@@ -878,7 +851,7 @@ class PubSubManager {
           keepSubscription ||
           this.#listeners[type]?.some((listenerObject) => {
             if (doesBasePubSubManagerOptionsIncludePeer(listenerObject, peer)) {
-              _console.log(
+              logger.log(
                 `still need "${type}" subscription for existing listener`,
                 listenerObject,
               );
@@ -889,7 +862,7 @@ class PubSubManager {
         return !keepSubscription;
       });
 
-      _console.log("typesToRemove", typesToRemove);
+      logger.log("typesToRemove", typesToRemove);
       if (typesToRemove.length > 0) {
         this.#unsubscribeFromPeer(peer, ...typesToRemove);
       }
@@ -901,7 +874,7 @@ class PubSubManager {
     dataView: DataView<ArrayBuffer>,
     peerContext: PubSubPeerContext,
   ) {
-    _console.log("onPeerMessage", { messageType }, dataView, peerContext);
+    logger.log("onPeerMessage", { messageType }, dataView, peerContext);
 
     switch (messageType) {
       case "subscribe":
@@ -914,7 +887,7 @@ class PubSubManager {
         this.#onPeerPublish(dataView, peerContext);
         break;
       default:
-        _console.error(`uncaught messageType "${messageType}"`);
+        logger.error(`uncaught messageType "${messageType}"`);
         break;
     }
   }
@@ -957,7 +930,7 @@ export class PubSubChannel {
     return this.#isClosed;
   }
   #assertOpen() {
-    _console.assertWithError(!this.#isClosed, "this channel is closed");
+    logger.assertWithError(!this.#isClosed, "this channel is closed");
   }
 
   /** listen for a type: from peers, other channels and the manager's publish (not from this channel's own publish) */

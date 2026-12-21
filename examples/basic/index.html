@@ -497,6 +497,14 @@
         <b>sensor configuration: </b>
         <pre id="sensorConfigurationPre"></pre>
       </label>
+      <label>
+        <b>sensor ranges: </b>
+        <pre id="sensorRangesPre"></pre>
+      </label>
+      <label>
+        <b>motion accuracy: </b>
+        <pre id="motionAccuracyPre"></pre>
+      </label>
 
       <template id="sensorTypeConfigurationTemplate">
         <label class="sensorTypeConfiguration">
@@ -536,34 +544,32 @@
       <h2>vibration</h2>
       <button id="addVibration">add vibration</button>
       <button disabled id="triggerVibrations">trigger vibrations</button>
+      <button disabled id="stopVibration">stop vibration</button>
       <template id="vibrationTemplate">
         <div class="vibration">
           <label>
             type
             <select class="type">
-              <optgroup label="vibration type"></optgroup>
+              <optgroup label="vibration type">
+                <option value="pattern">pattern (vibrate)</option>
+                <option value="effects">effects (playVibrationEffects)</option>
+              </optgroup>
             </select>
           </label>
-          <div class="waveformEffect">
-            <button class="add">add segment</button>
-            <ol class="segments"></ol>
-            <label>
-              sequence loop count
-              <input
-                class="sequenceLoopCount"
-                type="number"
-                min="0"
-                value="0"
-                step="1"
-              />
-            </label>
+          <div class="effects">
+            <button class="add">add step</button>
+            <ol class="steps"></ol>
           </div>
-          <div class="waveform">
-            <button class="add">add segment</button>
-            <ol class="segments"></ol>
+          <div class="pattern">
+            <button class="add">add step</button>
+            <ol class="steps"></ol>
           </div>
+          <label>
+            times
+            <input class="times" type="number" min="1" value="1" step="1" />
+          </label>
           <label
-            >trigger? <input class="shouldTrigger" type="checkbox"
+            >trigger? <input class="shouldTrigger" type="checkbox" checked
           /></label>
           <ul class="locations"></ul>
           <button class="delete">delete vibration</button>
@@ -571,61 +577,49 @@
       </template>
       <template id="vibrationLocationTemplate">
         <li class="vibrationLocation">
-          <label><span></span><input type="checkbox" /></label>
+          <label><span></span><input type="checkbox" checked /></label>
         </li>
       </template>
-      <template id="waveformEffectSegmentTemplate">
-        <li class="waveformEffectSegment">
+      <template id="effectStepTemplate">
+        <li class="effectStep">
           <label>
-            type
-            <select class="type">
-              <optgroup label="segment type">
-                <option>effect</option>
-                <option>delay</option>
-              </optgroup>
+            step
+            <select class="kind">
+              <option>effect</option>
+              <option>pause</option>
             </select>
           </label>
           <label>
             effect
             <select class="effect">
-              <optgroup label="waveformEffect"></optgroup>
+              <optgroup label="effect"></optgroup>
             </select>
           </label>
           <label>
-            delay
-            <input class="delay" type="number" min="0" value="0" step="10" />ms
+            times
+            <input class="times" type="number" min="1" value="1" step="1" />
           </label>
           <label>
-            loop count
-            <input class="loopCount" type="number" min="0" value="0" step="1" />
+            pause
+            <input class="pause" type="number" min="0" value="100" step="10" />ms
           </label>
-          <button class="delete">delete segment</button>
+          <button class="delete">delete step</button>
         </li>
       </template>
-      <template id="waveformSegmentTemplate">
-        <li class="waveformSegment">
+      <template id="patternStepTemplate">
+        <li class="patternStep">
           <label>
-            amplitude
-            <input
-              class="amplitude"
-              type="number"
-              min="0"
-              max="1"
-              value="0.5"
-              step="0.01"
-            />
+            intensity
+            <input class="intensity" type="number" min="0" max="1" value="1" step="0.01" />
           </label>
           <label>
             duration
-            <input
-              class="duration"
-              type="number"
-              min="10"
-              value="100"
-              step="10"
-            />ms
+            <input class="duration" type="number" min="0" value="100" step="10" />ms
           </label>
-          <button class="delete">delete segment</button>
+          <label title="ramp from the level it's at to this intensity (instead of jumping to it)">
+            ramp <input class="ramp" type="checkbox" />
+          </label>
+          <button class="delete">delete step</button>
         </li>
       </template>
     </div>

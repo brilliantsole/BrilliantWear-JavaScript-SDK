@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import {
   isInNode,
   isInBrowser,
@@ -12,6 +12,7 @@ import {
 import {
   serviceUUIDs,
   optionalServiceUUIDs,
+  manufacturerIds,
   getServiceNameFromUUID,
   getCharacteristicNameFromUUID,
   ignoredServiceNames,
@@ -23,11 +24,7 @@ import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
 import WebBluetoothDfuTransport from "../../firmware/dfu/WebBluetoothDfuTransport.ts";
 import { DfuType } from "../../firmware/dfu/DfuTypes.ts";
 
-const _console = createConsole("WebBluetoothConnectionManager", { log: false });
-
-type WebBluetoothInterface = webbluetooth.Bluetooth | Bluetooth;
-var bluetooth: WebBluetoothInterface | undefined;
-
+const logger = createLogger("WebBluetoothConnectionManager", { log: false });
 
 import type * as webbluetooth from "webbluetooth";
 import type { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
@@ -36,7 +33,11 @@ import {
   bluetooth as platformBluetooth,
   bluetoothUnavailableError,
 } from "#platform/bluetooth";
-bluetooth = platformBluetooth;
+type WebBluetoothInterface = webbluetooth.Bluetooth | Bluetooth;
+const bluetooth: WebBluetoothInterface | undefined = platformBluetooth;
+
+/** (thrown inside a connection attempt that's been cancelled, to stop it) */
+class ConnectionAttemptCancelled extends Error {}
 
 class weirdRollupFix {}
 
@@ -48,6 +49,9 @@ export interface BluetoothCharacteristic extends BluetoothRemoteGATTCharacterist
 }
 
 class WebBluetoothConnectionManager extends BluetoothConnectionManager {
+  /** @internal (WebBluetoothScanner watches a device picked while it scans) */
+  static OnPickedDevice?: (device: BluetoothDevice) => void;
+
   get bluetoothId() {
     return this.device?.id ?? "";
   }
@@ -85,7 +89,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
   set device(newDevice) {
     if (this.#device == newDevice) {
       if (this.#device) {
-        _console.log("tried to assign the same BluetoothDevice");
+        logger.log("tried to assign the same BluetoothDevice");
       }
       return;
     }
@@ -99,7 +103,7 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
       addEventListeners(newDevice, this.#boundBluetoothDeviceEventListeners);
     }
 
-    _console.log("set device", newDevice);
+    logger.log("set device", newDevice);
 
     if (this.#device) {
       this.deviceMap.delete(this.#device);
@@ -107,6 +111,24 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     this.#device = newDevice;
     if (this.#device) {
       this.deviceMap.set(this.#device, this);
+    }
+  }
+
+  /** @internal uses the device the browser remembers with this id (so connecting opens no picker), if it does */
+  async _useRememberedDevice(bluetoothId: string) {
+    if (this.device || !bluetooth?.getDevices) {
+      return;
+    }
+    try {
+      const device = (await bluetooth.getDevices()).find(
+        (device) => device.id == bluetoothId,
+      );
+      if (device) {
+        logger.log("using the remembered device", device);
+        this.device = device as BluetoothDevice;
+      }
+    } catch (error) {
+      logger.warn("couldn't get the remembered devices", error);
     }
   }
 
@@ -127,271 +149,68 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     return WebBluetoothConnectionManager.#DeviceMap;
   }
 
+  /**
+   * Each connection attempt's number: disconnect() and a new attempt change it, so an attempt that's no longer the
+   * current one stops at its next step (see #check)
+   */
+  #attempt = 0;
+
+  /**
+   * @internal the device picked in the chooser already has another connection (another Device's): this one didn't
+   * connect, and the device is that connection's
+   */
+  _pickedConnectionManager?: WebBluetoothConnectionManager;
+
   async connect(options?: ConnectionManagerConnectOptions) {
     if (!this.device && !bluetooth) {
       throw bluetoothUnavailableError();
     }
-    const canContinue = super.connect(options);
-    if (!canContinue) {
+    this._pickedConnectionManager = undefined;
+    if (!(await super.connect(options))) {
       return false;
     }
-
+    const attempt = ++this.#attempt;
+    let pickedDevice: BluetoothDevice | undefined;
     try {
-      let device = this.device;
-      if (!device) {
-        device = await bluetooth!.requestDevice({
-          filters: [{ services: serviceUUIDs }],
-          optionalServices: isInBrowser ? optionalServiceUUIDs : [],
-        });
-        _console.log("got BluetoothDevice", device);
+      if (!this.device) {
+        const device = (await bluetooth!
+          .requestDevice({
+            filters: [{ services: serviceUUIDs }],
+            optionalServices: isInBrowser ? optionalServiceUUIDs : [],
+            // (so the page sees the device type in its advertisements: see WebBluetoothScanner)
+            optionalManufacturerData: isInBrowser ? manufacturerIds : [],
+          })
+          .catch((error) => {
+            // (the user closed the chooser: not an error)
+            if ((error as Error)?.name == "NotFoundError") {
+              throw new ConnectionAttemptCancelled("cancelled in the chooser");
+            }
+            throw error;
+          })) as BluetoothDevice;
+        logger.log("got BluetoothDevice", device);
+        WebBluetoothConnectionManager.OnPickedDevice?.(device);
+        this.#check(attempt);
 
+        // a device another connection has: not connected again (see _pickedConnectionManager)
         const existingConnectionManager = this.deviceMap.get(device);
-        if (existingConnectionManager) {
-          _console.log("existingConnectionManager", existingConnectionManager);
-          if (existingConnectionManager.isConnected) {
-            _console.log("device is already connected");
-            return false;
-          }
-
-          if (
-            existingConnectionManager.canReconnect &&
-            this._useAvailableDevce
-          ) {
-            _console.log("connecting to existing available device");
-            await existingConnectionManager.reconnect();
-            return false;
-          }
+        if (existingConnectionManager && existingConnectionManager != this) {
+          logger.log("the device has another connection", existingConnectionManager);
+          this._pickedConnectionManager = existingConnectionManager;
+          this.status = "notConnected";
+          return false;
         }
+        pickedDevice = device;
         this.device = device;
       }
-      if (this._checkSignalIfAborted()) {
-        return false;
-      }
-
-      _console.log("connecting to device...");
-      const server = await this.server!.connect();
-      _console.log(`connected to device? ${server.connected}`);
-
-      if (this._checkSignalIfAborted()) {
-        return false;
-      }
-
-      await this.#getServicesAndCharacteristics();
-      if (this._checkSignalIfAborted()) {
-        return false;
-      }
-
-      _console.log("fully connected");
-
-      this.deviceMap.set(this.#device!, this);
-
-      this.isInRange = true;
-      this.status = "connected";
-
-      return true;
+      return await this.#connectAndDiscover(attempt);
     } catch (error) {
-      _console.error(error);
-      this.status = "notConnected";
-      this.server?.disconnect();
-      this.device = undefined;
+      this.#onAttemptFailed(attempt, error);
+      if (pickedDevice && this.device == pickedDevice) {
+        // (a device just picked is forgotten; one it already had is kept, to reconnect to later)
+        this.device = undefined;
+      }
       return false;
     }
-  }
-  async #getServicesAndCharacteristics() {
-    this.#removeEventListeners();
-
-    _console.log("getting services...");
-    const services = await this.server!.getPrimaryServices();
-    _console.log("got services", services.length);
-    //const service = await this.server!.getPrimaryService("8d53dc1d-1db7-4cd3-868b-8a527460aa84");
-
-    if (this._checkSignalIfAborted()) {
-      return;
-    }
-
-    _console.log("getting characteristics...");
-    for (const serviceIndex in services) {
-      const service = services[serviceIndex] as BluetoothService;
-      _console.log({ service });
-      const serviceName = getServiceNameFromUUID(service.uuid)!;
-      if (!serviceName) {
-        // a service the SDK doesn't know about - skip it
-        _console.log(`no name found for service uuid "${service.uuid}" - skipping`);
-        continue;
-      }
-      _console.log(`got "${serviceName}" service`);
-      if (ignoredServiceNames.includes(serviceName)) {
-        _console.log(`skipping "${serviceName}" service`);
-        continue;
-      }
-      service.name = serviceName;
-      this.#services.set(serviceName, service);
-      _console.log(`getting characteristics for "${serviceName}" service`);
-      const characteristics = await service.getCharacteristics();
-      if (this._checkSignalIfAborted()) {
-        return;
-      }
-      _console.log(`got characteristics for "${serviceName}" service`);
-      for (const characteristicIndex in characteristics) {
-        const characteristic = characteristics[
-          characteristicIndex
-        ] as BluetoothCharacteristic;
-        _console.log({ characteristic });
-        const characteristicName = getCharacteristicNameFromUUID(
-          characteristic.uuid,
-        )!;
-        _console.assertWithError(
-          Boolean(characteristicName),
-          `no name found for characteristic uuid "${characteristic.uuid}" in "${serviceName}" service`,
-        );
-        _console.log(
-          `got "${characteristicName}" characteristic in "${serviceName}" service`,
-        );
-        characteristic.name = characteristicName;
-        this.#characteristics.set(characteristicName, characteristic);
-        addEventListeners(
-          characteristic,
-          this.#boundBluetoothCharacteristicEventListeners,
-        );
-        const characteristicProperties =
-          characteristic.properties ||
-          getCharacteristicProperties(characteristicName);
-        if (characteristicProperties.notify || characteristicProperties.indicate) {
-          _console.log(
-            `starting notifications for "${characteristicName}" characteristic`,
-          );
-          await characteristic.startNotifications();
-          if (this._checkSignalIfAborted()) {
-            return;
-          }
-        }
-        if (characteristicProperties.read) {
-          _console.log(`reading "${characteristicName}" characteristic...`);
-          await characteristic.readValue();
-          if (this._checkSignalIfAborted()) {
-            return;
-          }
-          if (isInBluefy || isInWebBLE) {
-            this.#onCharacteristicValueChanged(characteristic);
-          }
-        }
-      }
-    }
-  }
-  /**
-   * the characteristics' listeners and notifications. (The device's "gattserverdisconnected" listener stays while it's
-   * this connection's device - see the device setter - so a disconnection is always noticed)
-   */
-  async #removeEventListeners() {
-    const promises = Array.from(this.#characteristics.keys()).map(
-      (characteristicName) => {
-        const characteristic = this.#characteristics.get(characteristicName)!;
-        removeEventListeners(
-          characteristic,
-          this.#boundBluetoothCharacteristicEventListeners,
-        );
-        const characteristicProperties =
-          characteristic.properties ||
-          getCharacteristicProperties(characteristicName);
-        if (characteristicProperties.notify || characteristicProperties.indicate) {
-          _console.log(
-            `stopping notifications for "${characteristicName}" characteristic`,
-          );
-          return characteristic.stopNotifications();
-        }
-      },
-    );
-
-    return Promise.allSettled(promises);
-  }
-  async disconnect() {
-    const canContinue = await super.disconnect();
-    if (!canContinue) {
-      return false;
-    }
-    await this.#removeEventListeners();
-    this.server?.disconnect();
-    this.status = "notConnected";
-    return true;
-  }
-
-  #onCharacteristicvaluechanged(event: Event) {
-    _console.log("oncharacteristicvaluechanged");
-
-    const characteristic = event.target as BluetoothCharacteristic;
-    this.#onCharacteristicValueChanged(characteristic);
-  }
-
-  #onCharacteristicValueChanged(characteristic: BluetoothCharacteristic) {
-    _console.log("onCharacteristicValue");
-
-    const characteristicName = characteristic.name!;
-    _console.assertWithError(
-      Boolean(characteristicName),
-      `no name found for characteristic with uuid "${characteristic.uuid}"`,
-    );
-
-    _console.log(
-      `oncharacteristicvaluechanged for "${characteristicName}" characteristic`,
-    );
-    const dataView = characteristic.value! as DataView<ArrayBuffer>;
-    _console.assertWithError(
-      dataView,
-      `no data found for "${characteristicName}" characteristic`,
-    );
-    _console.log(
-      `data for "${characteristicName}" characteristic`,
-      Array.from(new Uint8Array(dataView.buffer)),
-    );
-
-    try {
-      this.onCharacteristicValueChanged(characteristicName, dataView);
-    } catch (error) {
-      _console.error(error);
-    }
-  }
-
-  async writeCharacteristic(
-    characteristicName: BluetoothCharacteristicName,
-    data: ArrayBuffer,
-  ) {
-    super.writeCharacteristic(characteristicName, data);
-
-    const characteristic = this.#characteristics.get(characteristicName)!;
-    _console.assertWithError(
-      characteristic,
-      `${characteristicName} characteristic not found`,
-    );
-    _console.log("writing characteristic", characteristic, data);
-    const characteristicProperties =
-      characteristic.properties ||
-      getCharacteristicProperties(characteristicName);
-    _console.assertWithError(
-      characteristicProperties.write ||
-        characteristicProperties.writeWithoutResponse,
-      `characteristic doesn't have "write" or "writeWithoutResponse" properties`,
-    );
-    if (characteristicProperties.writeWithoutResponse) {
-      _console.log("writing without response");
-      await characteristic.writeValueWithoutResponse(data);
-    } else {
-      _console.log("writing with response");
-      await characteristic.writeValueWithResponse(data);
-    }
-    _console.log("wrote characteristic");
-
-    if (characteristicProperties.read && !characteristicProperties.notify) {
-      _console.log("reading value after write...");
-      await characteristic.readValue();
-      if (isInBluefy || isInWebBLE) {
-        this.#onCharacteristicValueChanged(characteristic);
-      }
-    }
-  }
-
-  #onGattserverdisconnected() {
-    _console.log("gattserverdisconnected");
-    this.status = "notConnected";
   }
 
   /**
@@ -402,30 +221,221 @@ class WebBluetoothConnectionManager extends BluetoothConnectionManager {
     return Boolean(this.server && !this.server.connected);
   }
   async reconnect() {
-    const canContinue = await super.reconnect();
-    if (!canContinue) {
+    if (!(await super.reconnect())) {
       return false;
     }
+    const attempt = ++this.#attempt;
+    try {
+      return await this.#connectAndDiscover(attempt);
+    } catch (error) {
+      this.#onAttemptFailed(attempt, error);
+      return false;
+    }
+  }
+
+  async disconnect() {
+    if (!(await super.disconnect())) {
+      return false;
+    }
+    // (an attempt in progress stops at its next step)
+    this.#attempt++;
+    this.#forgetCharacteristics();
+    this.server?.disconnect();
+    this.status = "notConnected";
+    return true;
+  }
+
+  /** connects to the device's GATT server, finds its services and characteristics, and starts notifications */
+  async #connectAndDiscover(attempt: number) {
+    this.#forgetCharacteristics();
+    logger.log("connecting to device...");
     try {
       await this.server!.connect();
     } catch (error) {
-      _console.error(error);
       this.isInRange = false;
-      this.status = "notConnected";
-      return false;
+      throw error;
+    }
+    this.#check(attempt);
+    this.isInRange = true;
+
+    await this.#getServicesAndCharacteristics(attempt);
+    this.#check(attempt);
+    if (!this.server?.connected) {
+      throw new Error("the device disconnected while connecting");
     }
 
-    if (this.isConnected) {
-      _console.log("successfully reconnected!");
-      this.isInRange = true;
-      await this.#getServicesAndCharacteristics();
-      this.status = "connected";
-      return true;
-    } else {
-      _console.log("unable to reconnect");
-      this.status = "notConnected";
-      return false;
+    logger.log("fully connected");
+    this.status = "connected";
+    return true;
+  }
+  /** @throws if the attempt was cancelled: by disconnect() or another attempt, or by the connection's abort signal */
+  #check(attempt: number) {
+    if (attempt != this.#attempt) {
+      throw new ConnectionAttemptCancelled("cancelled");
     }
+    if (this._checkSignalIfAborted(false)) {
+      throw new ConnectionAttemptCancelled("aborted");
+    }
+  }
+  /** an attempt that failed or was cancelled: the link is closed, unless a newer attempt is using it */
+  #onAttemptFailed(attempt: number, error: unknown) {
+    if (error instanceof ConnectionAttemptCancelled) {
+      logger.log(`connection attempt ${error.message}`);
+    } else {
+      logger.error(error);
+    }
+    const isCurrent = attempt == this.#attempt;
+    if (isCurrent || this.status == "notConnected") {
+      this.#forgetCharacteristics();
+      this.server?.disconnect();
+    }
+    if (isCurrent) {
+      this.status = "notConnected";
+    }
+  }
+
+  async #getServicesAndCharacteristics(attempt: number) {
+    logger.log("getting services...");
+    const services = (await this.server!.getPrimaryServices()) as BluetoothService[];
+    this.#check(attempt);
+    logger.log("got services", services.length);
+
+    for (const service of services) {
+      const serviceName = getServiceNameFromUUID(service.uuid);
+      if (!serviceName) {
+        // a service the SDK doesn't know about - skip it
+        logger.log(`no name found for service uuid "${service.uuid}" - skipping`);
+        continue;
+      }
+      if (ignoredServiceNames.includes(serviceName)) {
+        logger.log(`skipping "${serviceName}" service`);
+        continue;
+      }
+      service.name = serviceName;
+      this.#services.set(serviceName, service);
+      logger.log(`getting characteristics for "${serviceName}" service`);
+      const characteristics = (await service.getCharacteristics()) as BluetoothCharacteristic[];
+      this.#check(attempt);
+      for (const characteristic of characteristics) {
+        const characteristicName = getCharacteristicNameFromUUID(characteristic.uuid)!;
+        logger.assertWithError(
+          Boolean(characteristicName),
+          `no name found for characteristic uuid "${characteristic.uuid}" in "${serviceName}" service`,
+        );
+        logger.log(`got "${characteristicName}" characteristic in "${serviceName}" service`);
+        characteristic.name = characteristicName;
+        this.#characteristics.set(characteristicName, characteristic);
+        addEventListeners(characteristic, this.#boundBluetoothCharacteristicEventListeners);
+        const characteristicProperties =
+          characteristic.properties || getCharacteristicProperties(characteristicName);
+        if (characteristicProperties.notify || characteristicProperties.indicate) {
+          logger.log(`starting notifications for "${characteristicName}" characteristic`);
+          await characteristic.startNotifications();
+          this.#check(attempt);
+        }
+        if (characteristicProperties.read) {
+          logger.log(`reading "${characteristicName}" characteristic...`);
+          await characteristic.readValue();
+          this.#check(attempt);
+          if (isInBluefy || isInWebBLE) {
+            this.#onCharacteristicValueChanged(characteristic);
+          }
+        }
+      }
+    }
+  }
+  /**
+   * the services and characteristics, and the characteristics' listeners: whenever the connection ends or before
+   * finding them again, so they're always the device's current ones (eg after a firmware update). Closing the link
+   * ends their notifications. (The device's "gattserverdisconnected" listener stays while it's this connection's
+   * device - see the device setter - so a disconnection is always noticed)
+   */
+  #forgetCharacteristics() {
+    this.#characteristics.forEach((characteristic) =>
+      removeEventListeners(characteristic, this.#boundBluetoothCharacteristicEventListeners),
+    );
+    this.#characteristics.clear();
+    this.#services.clear();
+  }
+
+  #onCharacteristicvaluechanged(event: Event) {
+    logger.log("oncharacteristicvaluechanged");
+
+    const characteristic = event.target as BluetoothCharacteristic;
+    this.#onCharacteristicValueChanged(characteristic);
+  }
+
+  #onCharacteristicValueChanged(characteristic: BluetoothCharacteristic) {
+    logger.log("onCharacteristicValue");
+
+    const characteristicName = characteristic.name!;
+    logger.assertWithError(
+      Boolean(characteristicName),
+      `no name found for characteristic with uuid "${characteristic.uuid}"`,
+    );
+
+    logger.log(
+      `oncharacteristicvaluechanged for "${characteristicName}" characteristic`,
+    );
+    const dataView = characteristic.value! as DataView<ArrayBuffer>;
+    logger.assertWithError(
+      dataView,
+      `no data found for "${characteristicName}" characteristic`,
+    );
+    logger.log(
+      `data for "${characteristicName}" characteristic`,
+      Array.from(new Uint8Array(dataView.buffer)),
+    );
+
+    try {
+      this.onCharacteristicValueChanged(characteristicName, dataView);
+    } catch (error) {
+      logger.error(error);
+    }
+  }
+
+  async writeCharacteristic(
+    characteristicName: BluetoothCharacteristicName,
+    data: ArrayBuffer,
+  ) {
+    super.writeCharacteristic(characteristicName, data);
+
+    const characteristic = this.#characteristics.get(characteristicName)!;
+    logger.assertWithError(
+      characteristic,
+      `${characteristicName} characteristic not found`,
+    );
+    logger.log("writing characteristic", characteristic, data);
+    const characteristicProperties =
+      characteristic.properties ||
+      getCharacteristicProperties(characteristicName);
+    logger.assertWithError(
+      characteristicProperties.write ||
+        characteristicProperties.writeWithoutResponse,
+      `characteristic doesn't have "write" or "writeWithoutResponse" properties`,
+    );
+    if (characteristicProperties.writeWithoutResponse) {
+      logger.log("writing without response");
+      await characteristic.writeValueWithoutResponse(data);
+    } else {
+      logger.log("writing with response");
+      await characteristic.writeValueWithResponse(data);
+    }
+    logger.log("wrote characteristic");
+
+    if (characteristicProperties.read && !characteristicProperties.notify) {
+      logger.log("reading value after write...");
+      await characteristic.readValue();
+      if (isInBluefy || isInWebBLE) {
+        this.#onCharacteristicValueChanged(characteristic);
+      }
+    }
+  }
+
+  #onGattserverdisconnected() {
+    logger.log("gattserverdisconnected");
+    this.#forgetCharacteristics();
+    this.status = "notConnected";
   }
 
   remove() {

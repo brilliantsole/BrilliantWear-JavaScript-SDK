@@ -1,5 +1,5 @@
 import { unzipSync } from "fflate";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { textDecoder } from "../../utils/Text.ts";
 import {
   DfuImageTypes,
@@ -11,7 +11,7 @@ import type {
   DfuType,
 } from "./DfuTypes.ts";
 
-const _console = createConsole("DfuPackage", { log: false });
+const logger = createLogger("DfuPackage", { log: false });
 
 /** zip files start with "PK\x03\x04" */
 export function isZip(data: ArrayBuffer | Uint8Array) {
@@ -53,7 +53,7 @@ export function parseDfuPackage(data: ArrayBuffer | Uint8Array): DfuPackage {
     textDecoder.decode(getFile("manifest.json")),
   );
   const manifest = manifestJson.manifest ?? manifestJson;
-  _console.log("manifest", manifest);
+  logger.log("manifest", manifest);
 
   const images: DfuImage[] = [];
   let hasLegacyFields = manifest.dfu_version != undefined;
@@ -89,7 +89,7 @@ export function parseDfuPackage(data: ArrayBuffer | Uint8Array): DfuPackage {
       ? "legacyDfu"
       : "dfu";
 
-  _console.log("parsed DFU package", {
+  logger.log("parsed DFU package", {
     type,
     images: images.map((image) => ({
       type: image.type,

@@ -1,5 +1,5 @@
 import autoBind from "auto-bind";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import Device from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 
@@ -41,7 +41,7 @@ export type ButtonSensorEventDispatcher = EventDispatcher<
   ButtonSensorEventMessages
 >;
 
-const _console = createConsole("ButtonSensorDataManager", { log: false });
+const logger = createLogger("ButtonSensorDataManager", { log: false });
 
 class ButtonSensorDataManager {
   constructor() {
@@ -56,7 +56,7 @@ class ButtonSensorDataManager {
     if (this.#eventDispatcher == eventDispatcher) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       !this.#eventDispatcher,
       "eventDispatcher already defined",
     );
@@ -74,12 +74,12 @@ class ButtonSensorDataManager {
       const value = dataView.getUint8(offset++);
       const isDown = value > 0;
       const button: Button = { index, isDown, value };
-      _console.log("button", button);
+      logger.log("button", button);
       buttons.push(button);
     }
 
     buttons.forEach((button) => {
-      _console.assertRangeWithError(
+      logger.assertRangeWithError(
         "button.index",
         button.index,
         0,
@@ -110,7 +110,7 @@ class ButtonSensorDataManager {
   }
   set numberOfButtons(newNumberOfButtons) {
     this.#numberOfButtons = newNumberOfButtons;
-    _console.log({ numberOfButtons: this.numberOfButtons });
+    logger.log({ numberOfButtons: this.numberOfButtons });
     this.buttons = Array.from({ length: this.numberOfButtons }, (_, index) => ({
       index,
       value: 0,
@@ -125,7 +125,7 @@ class ButtonSensorDataManager {
   buttons: InternalButton[] = [];
 
   clear() {
-    _console.log("clear");
+    logger.log("clear");
   }
 }
 

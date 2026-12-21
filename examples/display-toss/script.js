@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -48,7 +49,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -306,7 +307,7 @@ senseDevice.addEventListener("connectionStatus", (event) => {
 
 // SENSE SENSOR CONFIGURATION
 /** @type {BW.SensorType[]} */
-const requiredSensorTypes = ["linearAcceleration", "gameRotation"];
+const requiredSensorTypes = ["linearAcceleration", "orientation"];
 senseDevice.addEventListener("connected", () => {
   const hasAllSensorTypes = requiredSensorTypes.every((sensorType) =>
     senseDevice.sensorTypes.includes(sensorType),
@@ -365,7 +366,7 @@ const setSenseSensorData = async (enable) => {
     ? senseDevice
     : BW.DeviceManager.connectedDevices.find(
         (device) =>
-          device.sensorTypes.includes("gameRotation") &&
+          device.sensorTypes.includes("orientation") &&
           !device.isDisplayAvailable,
       );
   if (!device) {
@@ -388,7 +389,7 @@ const setSenseSensorData = async (enable) => {
 };
 
 let isSensorDataEnabled = false;
-senseDevice.addEventListener("getSensorConfiguration", () => {
+senseDevice.addEventListener("sensorConfiguration", () => {
   const newIsSensorDataEnabled =
     senseDevice.sensorConfiguration[requiredSensorTypes[0]] > 0;
   setIsSensorDataEnabled(newIsSensorDataEnabled);
@@ -540,17 +541,17 @@ const onQuaternion = (_quaternion) => {
   }
   quaternion.multiply(yawQuaternion);
 };
-senseDevice.addEventListener("gameRotation", (event) => {
-  onQuaternion(event.message.gameRotation);
+senseDevice.addEventListener("orientation", (event) => {
+  onQuaternion(event.message.orientation.quaternion);
 });
-senseDevice.addEventListener("rotation", (event) => {
-  onQuaternion(event.message.rotation);
+senseDevice.addEventListener("earthOrientation", (event) => {
+  onQuaternion(event.message.earthOrientation.quaternion);
 });
-BW.DeviceManager.addEventListener("deviceGameRotation", (event) => {
-  onQuaternion(event.message.gameRotation);
+BW.DeviceManager.addEventListener("deviceOrientation", (event) => {
+  onQuaternion(event.message.orientation.quaternion);
 });
-BW.DeviceManager.addEventListener("deviceRotation", (event) => {
-  onQuaternion(event.message.rotation);
+BW.DeviceManager.addEventListener("deviceEarthOrientation", (event) => {
+  onQuaternion(event.message.earthOrientation.quaternion);
 });
 
 const resetYawButton = document.getElementById("resetYaw");
@@ -838,12 +839,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BW.fontToSpriteSheet(
-      font,
-      fontSize,
-      "english",
-      fontOptions,
-    );
+    const spriteSheet = await BW.fontToSpriteSheet(font, { fontSize, name: "english", ...fontOptions });
     fontSpriteSheets[fullName] = spriteSheet;
     await updateFontSelect();
     await selectFont(fullName);
@@ -878,7 +874,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvas.uploadSpriteSheet(spriteSheet);
   await displayCanvas.selectSpriteSheet(spriteSheet.name);

@@ -9,10 +9,10 @@
 // with takeDisplayInternalCall as it starts (before anything else can run, so no other call can take them).
 // e.g. callDisplayInternal({ isSending: true }, displayManager.show, sendImmediately)
 
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import type DisplayCanvas from "./DisplayCanvas.ts";
 
-const _console = createConsole("DisplayInternalCall", { log: false });
+const logger = createLogger("DisplayInternalCall", { log: false });
 
 export interface DisplayInternalCall {
   /** the display canvas is sending what was drawn on it to the device (not a new drawing) */
@@ -47,7 +47,7 @@ export function runWithDisplayInternalCall<T>(call: DisplayInternalCall, methodN
     return callback();
   } finally {
     if (pendingCall === call) {
-      _console.error(`"${methodName}" didn't take its internal call (it should start with takeDisplayInternalCall)`);
+      logger.error(`"${methodName}" didn't take its internal call (it should start with takeDisplayInternalCall)`);
     }
     pendingCall = previousCall;
   }

@@ -1,12 +1,13 @@
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
-import Device, { SendMessagesCallback } from "./Device.ts";
-import { createConsole } from "./utils/Console.ts";
+import Device from "./Device.ts";
+import { SendMessagesCallback } from "./DeviceMessages.ts";
+import { createLogger } from "./utils/Logger.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { enumToArrayBuffer } from "./utils/ParseUtils.ts";
 import { textDecoder, textEncoder } from "./utils/Text.ts";
 import autoBind from "auto-bind";
 
-const _console = createConsole("InformationManager", { log: false });
+const logger = createLogger("InformationManager", { log: false });
 
 export const DeviceTypes = [
   "leftInsole",
@@ -17,6 +18,8 @@ export const DeviceTypes = [
   "generic",
   "leftRing",
   "rightRing",
+  "leftWristband",
+  "rightWristband",
 ] as const;
 export type DeviceType = (typeof DeviceTypes)[number];
 
@@ -53,20 +56,31 @@ export const InformationMessageTypes = [
   "getRequiredInformation",
   /** whether the device takes commands and settings (a device that requires authentication ignores them until then) */
   "isAuthenticated",
+  /** the types the device can be set to (its firmware's list), the default first */
+  "getAvailableTypes",
 ] as const;
 export type InformationMessageType = (typeof InformationMessageTypes)[number];
 
-export const InformationEventTypes = InformationMessageTypes;
+/** (named after the values they update: see the getters of the same names) */
+export const InformationEventTypes = [
+  "isCharging",
+  "mtu",
+  "id",
+  "name",
+  "type",
+  "isAuthenticated",
+  "availableTypes",
+] as const;
 export type InformationEventType = (typeof InformationEventTypes)[number];
 
 export interface InformationEventMessages {
   isCharging: { isCharging: boolean; chargingStatus: ChargingStatus };
-  getMtu: { mtu: number };
-  getId: { id: string };
-  getName: { name: string };
-  getType: { type: DeviceType };
-  getCurrentTime: { currentTime: number };
+  mtu: { mtu: number };
+  id: { id: string };
+  name: { name: string };
+  type: { type: DeviceType };
   isAuthenticated: { isAuthenticated: boolean };
+  availableTypes: { availableTypes: DeviceType[] };
 }
 
 export type InformationEventDispatcher = EventDispatcher<
@@ -105,7 +119,7 @@ class InformationManager {
   }
   #updateChargingStatus(updatedChargingStatus: ChargingStatus) {
     this.#chargingStatus = updatedChargingStatus;
-    _console.log({ chargingStatus: this.#chargingStatus });
+    logger.log({ chargingStatus: this.#chargingStatus });
     this.#dispatchEvent("isCharging", {
       isCharging: this.isCharging,
       chargingStatus: this.#chargingStatus,
@@ -117,10 +131,10 @@ class InformationManager {
     return this.#id;
   }
   #updateId(updatedId: string) {
-    _console.assertTypeWithError(updatedId, "string");
+    logger.assertTypeWithError(updatedId, "string");
     this.#id = updatedId;
-    _console.log({ id: this.#id });
-    this.#dispatchEvent("getId", { id: this.#id });
+    logger.log({ id: this.#id });
+    this.#dispatchEvent("id", { id: this.#id });
   }
 
   #name = "";
@@ -129,23 +143,23 @@ class InformationManager {
   }
 
   updateName(updatedName: string) {
-    _console.assertTypeWithError(updatedName, "string");
+    logger.assertTypeWithError(updatedName, "string");
     this.#name = updatedName;
-    _console.log({ updatedName: this.#name });
-    this.#dispatchEvent("getName", { name: this.#name });
+    logger.log({ updatedName: this.#name });
+    this.#dispatchEvent("name", { name: this.#name });
   }
   async setName(newName: string) {
-    _console.assertTypeWithError(newName, "string");
-    _console.assertRangeWithError(
+    logger.assertTypeWithError(newName, "string");
+    logger.assertRangeWithError(
       "newName",
       newName.length,
       MinNameLength,
       MaxNameLength,
     );
     const setNameData = textEncoder.encode(newName);
-    _console.log({ setNameData });
+    logger.log({ setNameData });
 
-    const promise = this.waitForEvent("getName");
+    const promise = this.waitForEvent("name");
     this.sendMessages([{ type: "setName", data: setNameData.buffer }]);
     await promise;
   }
@@ -159,11 +173,11 @@ class InformationManager {
     return DeviceTypes.indexOf(this.type);
   }
   #assertValidDeviceType(type: DeviceType) {
-    _console.assertEnumWithError(DeviceTypes, type);
+    logger.assertEnumWithError(DeviceTypes, type);
   }
   #assertValidDeviceTypeEnum(typeEnum: number) {
-    _console.assertTypeWithError(typeEnum, "number");
-    _console.assertWithError(
+    logger.assertTypeWithError(typeEnum, "number");
+    logger.assertWithError(
       typeEnum in DeviceTypes,
       `invalid typeEnum ${typeEnum}`,
     );
@@ -171,17 +185,42 @@ class InformationManager {
   updateType(updatedType: DeviceType) {
     this.#assertValidDeviceType(updatedType);
     // if (updatedType == this.type) {
-    //   _console.log("redundant type assignment");
+    //   logger.log("redundant type assignment");
     //   return;
     // }
     this.#type = updatedType;
-    _console.log({ updatedType: this.#type });
+    logger.log({ updatedType: this.#type });
 
-    this.#dispatchEvent("getType", { type: this.#type });
+    this.#dispatchEvent("type", { type: this.#type });
   }
+  #availableTypes: DeviceType[] = [];
+  /** the types the device can be set to (its firmware decides), the default first, eg ["generic", "leftInsole", ...] */
+  get availableTypes() {
+    return this.#availableTypes.slice();
+  }
+  /** whether the device's type can be changed (it has more than one available type) */
+  get canSetType() {
+    return this.#availableTypes.length > 1;
+  }
+  #updateAvailableTypes(availableTypes: DeviceType[]) {
+    this.#availableTypes = availableTypes;
+    logger.log({ availableTypes });
+    this.#dispatchEvent("availableTypes", {
+      availableTypes: this.availableTypes,
+    });
+  }
+
+  /**
+   * Sets the device's type (it keeps it)
+   * @throws {Error} if "newType" isn't one of the device's availableTypes
+   */
   async setType(newType: DeviceType) {
     this.#assertValidDeviceType(newType);
-    const promise = this.waitForEvent("getType");
+    logger.assertWithError(
+      this.#availableTypes.includes(newType),
+      `this device can't be set to "${newType}" (its availableTypes: ${this.#availableTypes.map((type) => `"${type}"`).join(", ") || "none"})`,
+    );
+    const promise = this.waitForEvent("type");
     this.sendMessages([
       { type: "setType", data: enumToArrayBuffer(DeviceTypes, newType) },
     ]);
@@ -227,6 +266,16 @@ class InformationManager {
     }
   }
 
+  get isWristband() {
+    switch (this.type) {
+      case "leftWristband":
+      case "rightWristband":
+        return true;
+      default:
+        return false;
+    }
+  }
+
   get isGeneric() {
     switch (this.type) {
       case "generic":
@@ -241,10 +290,12 @@ class InformationManager {
       case "leftInsole":
       case "leftGlove":
       case "leftRing":
+      case "leftWristband":
         return "left";
       case "rightInsole":
       case "rightGlove":
       case "rightRing":
+      case "rightWristband":
         return "right";
       default:
         return "left";
@@ -256,14 +307,14 @@ class InformationManager {
     return this.#mtu;
   }
   #updateMtu(newMtu: number) {
-    _console.assertTypeWithError(newMtu, "number");
+    logger.assertTypeWithError(newMtu, "number");
     // if (this.#mtu == newMtu) {
-    //   _console.log("redundant mtu assignment", newMtu);
+    //   logger.log("redundant mtu assignment", newMtu);
     //   return;
     // }
     this.#mtu = newMtu;
 
-    this.#dispatchEvent("getMtu", { mtu: this.#mtu });
+    this.#dispatchEvent("mtu", { mtu: this.#mtu });
   }
 
   #isCurrentTimeSet = false;
@@ -273,30 +324,29 @@ class InformationManager {
 
   #currentTimeThreshold = 10_000;
   #onCurrentTime(currentTime: number) {
-    _console.log({ currentTime });
+    logger.log({ currentTime });
     const timeDifference = Date.now() - currentTime;
     const absTimeDifference = Math.abs(timeDifference);
-    _console.log({ timeDifference, absTimeDifference });
+    logger.log({ timeDifference, absTimeDifference });
     this.#isCurrentTimeSet = currentTime != 0;
     if (false) {
       this.#isCurrentTimeSet &&= absTimeDifference < this.#currentTimeThreshold;
     }
-    _console.log("isCurrentTimeSet", this.#isCurrentTimeSet);
+    logger.log("isCurrentTimeSet", this.#isCurrentTimeSet);
     if (!this.#isCurrentTimeSet) {
       this.#setCurrentTime(false);
     }
   }
   async #setCurrentTime(sendImmediately?: boolean) {
     const now = Date.now();
-    _console.log("setting current time...", { now });
+    logger.log("setting current time...", { now });
     const dataView = new DataView(new ArrayBuffer(8));
     dataView.setBigUint64(0, BigInt(now), true);
-    const promise = this.waitForEvent("getCurrentTime");
-    this.sendMessages(
+    // (the device replies with its time, but nothing waits for it)
+    await this.sendMessages(
       [{ type: "setCurrentTime", data: dataView.buffer }],
       sendImmediately,
     );
-    await promise;
   }
 
   // MESSAGE
@@ -305,43 +355,54 @@ class InformationManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "isCharging":
         // (a value newer firmware might add counts as "unknown")
         const chargingStatus = ChargingStatuses[dataView.getUint8(0)] ?? "unknown";
-        _console.log({ chargingStatus });
+        logger.log({ chargingStatus });
         this.#updateChargingStatus(chargingStatus);
         break;
       case "getId":
         const id = textDecoder.decode(dataView.buffer);
-        _console.log({ id });
+        logger.log({ id });
         this.#updateId(id);
         break;
       case "getName":
       case "setName":
         const name = textDecoder.decode(dataView.buffer);
-        _console.log({ name });
+        logger.log({ name });
         this.updateName(name);
         break;
       case "getType":
       case "setType":
         const typeEnum = dataView.getUint8(0);
         const type = DeviceTypes[typeEnum];
-        _console.log({ typeEnum, type });
+        logger.log({ typeEnum, type });
         this.updateType(type);
         break;
+      case "getAvailableTypes": {
+        // (types newer firmware might add are left out)
+        const availableTypes = Array.from(
+          new Uint8Array(dataView.buffer, dataView.byteOffset, dataView.byteLength),
+        )
+          .map((typeEnum) => DeviceTypes[typeEnum])
+          .filter((type) => type != undefined);
+        this.#updateAvailableTypes(availableTypes);
+        break;
+      }
       case "getMtu":
         let mtu = dataView.getUint16(0, true);
         if (
           this.connectionType != "client" &&
           this.connectionType != "webSocket" &&
-          this.connectionType != "udp"
+          this.connectionType != "udp" &&
+          this.connectionType != "virtual"
         ) {
           mtu = Math.min(mtu, 512);
         }
-        _console.log({ mtu });
+        logger.log({ mtu });
         this.#updateMtu(mtu);
         break;
       case "getCurrentTime":
@@ -354,7 +415,7 @@ class InformationManager {
         break;
       case "isAuthenticated":
         this.#isAuthenticated = dataView.getUint8(0) != 0;
-        _console.log({ isAuthenticated: this.#isAuthenticated });
+        logger.log({ isAuthenticated: this.#isAuthenticated });
         this.#dispatchEvent("isAuthenticated", {
           isAuthenticated: this.#isAuthenticated,
         });

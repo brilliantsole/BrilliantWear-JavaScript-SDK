@@ -1,23 +1,13 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { addEventListeners } from "../../utils/EventUtils.ts";
-import { parseMessage } from "../../utils/ParseUtils.ts";
 import BaseClient from "../BaseClient.ts";
-import {
-  createServerMessage,
-  ServerMessageOrMessageType,
-} from "../ServerUtils.ts";
 import {
   default as BroadcastManager,
   BroadcastManagerEventMap,
 } from "../../broadcast/BroadcastManager.ts";
 import { Singleton } from "../../utils/TypeScriptUtils.ts";
-import {
-  createWindowManagerMessage,
-  WindowManagerMessageType,
-  WindowManagerMessageTypes,
-} from "../../window/WindowManagerUtils.ts";
 
-const _console = createConsole("BroadcastClient", { log: false });
+const logger = createLogger("BroadcastClient", { log: false });
 
 /**
  * A client of the broadcast server (another page of this origin), while this page is a broadcast client (see
@@ -47,7 +37,7 @@ class BroadcastClient extends BaseClient {
   };
   #onConnectionStatus(event: BroadcastManagerEventMap["connectionStatus"]) {
     const { connectionStatus } = event.message;
-    _console.log("connectionStatus", connectionStatus);
+    logger.log("connectionStatus", connectionStatus);
     switch (connectionStatus) {
       case "connecting":
         this._connectionStatus = "connecting";
@@ -63,17 +53,7 @@ class BroadcastClient extends BaseClient {
     }
   }
   #onServerMessage(event: BroadcastManagerEventMap["serverMessage"]) {
-    parseMessage(
-      event.message.dataView,
-      WindowManagerMessageTypes,
-      (messageType: WindowManagerMessageType, dataView: DataView<ArrayBuffer>) => {
-        if (messageType == "serverMessage") {
-          this.parseMessage(dataView);
-        }
-      },
-      undefined,
-      true,
-    );
+    this._receiveFromServer(event.message.dataView);
   }
 
   // CONNECTION (automatic: see BroadcastManager.start() and stop())
@@ -99,15 +79,9 @@ class BroadcastClient extends BaseClient {
     else this.connect();
   }
 
-  // MESSAGING
-  sendToServer(...messages: ServerMessageOrMessageType[]) {
-    _console.log("sendToServer", messages);
-    BroadcastManager.sendToServer(
-      createWindowManagerMessage({
-        type: "serverMessage",
-        data: createServerMessage(...messages),
-      }),
-    );
+  // TRANSPORT
+  protected _sendTransportToServer(arrayBuffer: ArrayBuffer) {
+    BroadcastManager.sendToServer(arrayBuffer);
   }
 }
 

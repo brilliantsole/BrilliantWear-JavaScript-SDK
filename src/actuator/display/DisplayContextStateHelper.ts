@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { serializeContextState } from "./DisplayContextCommand.ts";
 import {
   DefaultDisplayContextState,
@@ -10,7 +10,7 @@ import {
 } from "./DisplayContextState.ts";
 import { DisplayManagerInterface } from "./DisplayManagerInterface.ts";
 
-const _console = createConsole("DisplayContextStateHelper", { log: false });
+const logger = createLogger("DisplayContextStateHelper", { log: false });
 
 class DisplayContextStateHelper {
   #state: DisplayContextState = Object.assign({}, DefaultDisplayContextState);

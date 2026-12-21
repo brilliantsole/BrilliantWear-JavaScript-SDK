@@ -146,7 +146,7 @@ function render() {
 // (vibration effects to pick from)
 const effects = document.createElement("datalist");
 effects.id = "effects";
-effects.innerHTML = BW.VibrationWaveformEffects.map((effect) => `<option value="${effect}"></option>`).join("");
+effects.innerHTML = BW.VibrationEffects.map((effect) => `<option value="${effect}"></option>`).join("");
 document.body.append(effects);
 
 document.getElementById("addMapping").addEventListener("click", () => {

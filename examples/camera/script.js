@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -60,7 +61,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -124,7 +125,7 @@ takePictureButton.addEventListener("click", () => {
 onCurrentDevice((device) => {
   updateTakePictureButton();
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateTakePictureButton();
     },
@@ -139,7 +140,7 @@ const updateTakePictureButton = () => {
 onCurrentDevice((device) => {
   updateTakePictureButton();
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateTakePictureButton();
     },
@@ -166,7 +167,7 @@ focusCameraButton.addEventListener("click", () => {
 onCurrentDevice((device) => {
   updateFocusCameraButton();
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateFocusCameraButton();
     },
@@ -206,7 +207,7 @@ document.getElementById("cameraImage").addEventListener("click", (event) => {
   currentDevice.focusCamera(point);
 });
 onCurrentDevice((device) => {
-  device.addEventListener("getCameraInformation", () => updateTapToFocus());
+  device.addEventListener("cameraInformation", () => updateTapToFocus());
 });
 onCurrentDevice((device) => {
   device.addEventListener(
@@ -235,7 +236,7 @@ sleepCameraButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateSleepCameraButton();
     },
@@ -262,7 +263,7 @@ const updateSleepCameraButton = () => {
   sleepCameraButton.disabled = disabled;
 };
 onCurrentDevice((device) => {
-  device.addEventListener("getCameraInformation", () =>
+  device.addEventListener("cameraInformation", () =>
     updateSleepCameraButton(),
   );
 });
@@ -315,7 +316,7 @@ const cameraConfigurationPre = document.getElementById(
 );
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       cameraConfigurationPre.textContent = JSON.stringify(
         device.cameraConfiguration,
@@ -410,7 +411,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     );
 
     device.addEventListener(
-      "getCameraConfiguration",
+      "cameraConfiguration",
       () => {
         updateInput();
       },
@@ -430,7 +431,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => currentDevice.takePicture()), 100);
         },
@@ -452,7 +453,7 @@ takePictureAfterUpdateCheckbox.addEventListener("input", () => {
 
 /** @type {HTMLInputElement} */
 const cameraWhiteBalanceInput = document.getElementById("cameraWhiteBalance");
-const updateWhiteBalance = BW.ThrottleUtils.throttle(
+const updateWhiteBalance = throttle(
   (config) => {
     if (currentDevice.cameraStatus != "idle") {
       return;
@@ -462,7 +463,7 @@ const updateWhiteBalance = BW.ThrottleUtils.throttle(
 
     if (takePictureAfterUpdate) {
       currentDevice.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => currentDevice.takePicture()), 100);
         },
@@ -502,7 +503,7 @@ const updateCameraWhiteBalanceInput = () => {
 onCurrentDevice((device) => {
   updateCameraWhiteBalanceInput();
   device.addEventListener(
-    "getCameraConfiguration",
+    "cameraConfiguration",
     () => {
       updateCameraWhiteBalanceInput();
     },
@@ -538,8 +539,8 @@ onCurrentDevice((device) => {
     () => {
       const enabled =
         device.isConnected &&
-        (device.hasSensorType("gameRotation") ||
-          device.hasSensorType("orientation"));
+        (device.hasSensorType("orientation") ||
+          device.hasSensorType("earthOrientation"));
       rotatePictureCheckbox.disabled = !enabled;
     },
     { immediate: true },
@@ -554,25 +555,22 @@ const updateRotation = () => {
     return;
   }
   /** @type {BW.SensorType} */
-  const sensorType = currentDevice.hasSensorType("gameRotation")
-    ? "gameRotation"
-    : "orientation";
+  const sensorType = currentDevice.hasSensorType("orientation")
+    ? "orientation"
+    : "earthOrientation";
   currentDevice.setSensorConfiguration({
     [sensorType]: rotatePicture ? 40 : 0,
   });
 };
 onCurrentDevice((device) => {
-  device.addEventListener("gameRotation", (event) => {
-    quaternion.copy(event.message.gameRotation);
-    euler.setFromQuaternion(quaternion);
-    console.log({ cameraRoll: euler.z });
-  });
-  device.addEventListener("orientation", (event) => {
-    const { heading, pitch, roll } = event.message.orientation;
-    orientationVector3.set(pitch, heading, roll).multiplyScalar(Math.PI / 180);
-    euler.setFromVector3(orientationVector3);
-    console.log({ cameraRoll: euler.z });
-  });
+  // (whichever the device has: without a magnetometer, or with one)
+  for (const sensorType of /** @type {const} */ (["orientation", "earthOrientation"])) {
+    device.addEventListener(sensorType, (event) => {
+      quaternion.copy(event.message[sensorType].quaternion);
+      euler.setFromQuaternion(quaternion);
+      console.log({ cameraRoll: euler.z });
+    });
+  }
 
   device.addEventListener(
     "cameraStatus",
@@ -608,7 +606,7 @@ const updateResetCameraConfigurationButton = () => {
     currentDevice.cameraStatus != "idle";
 };
 onCurrentDevice((device = currentDevice) => {
-  ["isConnected", "getCameraInformation", "cameraStatus"].forEach((type) =>
+  ["isConnected", "cameraInformation", "cameraStatus"].forEach((type) =>
     device.addEventListener(type, updateResetCameraConfigurationButton, {
       immediate: true,
     }),

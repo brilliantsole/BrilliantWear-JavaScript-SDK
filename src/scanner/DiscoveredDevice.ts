@@ -1,9 +1,8 @@
 import { DeviceType } from "../InformationManager.ts";
-import { createConsole } from "../utils/Console.ts";
-import { BoundDeviceEventListeners, default as Device } from "../Device.ts";
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
+import { default as Device } from "../Device.ts";
+import { BoundDeviceEventListeners } from "../DeviceEvents.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import { ScannerLike } from "./Scanner.ts";
 import {
   DeviceConnectionEventTypes,
@@ -13,7 +12,7 @@ import {
 import ClientConnectionManager from "../connection/ClientConnectionManager.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
 
-const _console = createConsole("DiscoveredDevice", { log: false });
+const logger = createLogger("DiscoveredDevice", { log: false });
 
 export interface DiscoveredDeviceMetadata {
   bluetoothId: string;
@@ -25,10 +24,11 @@ export interface DiscoveredDeviceMetadata {
 export type DiscoveredDeviceMetadataKeys = (keyof DiscoveredDeviceMetadata)[];
 
 export const DiscoveredDeviceEventTypes = [
+  "change",
   "expired",
   "rssi",
   "name",
-  "deviceType",
+  "type",
   "ipAddress",
   "update",
   "device",
@@ -37,15 +37,30 @@ export const DiscoveredDeviceEventTypes = [
 export type DiscoveredDeviceEventType =
   (typeof DiscoveredDeviceEventTypes)[number];
 
+/** the discovered device's values that have an event of the same name: each also dispatches a "change" event */
+export const DiscoveredDeviceChangeKeys = [
+  "name",
+  "type",
+  "rssi",
+  "ipAddress",
+  "device",
+  "connectionStatus",
+  "isConnected",
+] as const satisfies readonly (DiscoveredDeviceEventType & keyof DiscoveredDevice)[];
+export type DiscoveredDeviceChangeKey = (typeof DiscoveredDeviceChangeKeys)[number];
+
 export interface DiscoveredDeviceEventMessages {
+  /** one of its values changed (see DiscoveredDeviceChangeKeys): read it as `discoveredDevice[key]` */
+  change: { key: DiscoveredDeviceChangeKey };
   expired: {};
   rssi: { rssi: number };
   name: { name: string };
-  deviceType: { deviceType: DeviceType };
+  type: { type: DeviceType };
   ipAddress: { ipAddress: string };
   device: { device: Device };
   update: { keys: DiscoveredDeviceMetadataKeys };
   connectionStatus: { connectionStatus: DeviceConnectionStatus; device: Device };
+  isConnected: { isConnected: boolean; device: Device };
   connected: { device: Device };
   notConnected: { device: Device };
   connecting: { device: Device };
@@ -69,7 +84,7 @@ export type DiscoveredDeviceEventDispatcher =
 export type BoundDiscoveredDeviceEventListeners =
   DiscoveredDeviceEventDispatcherTypes["BoundEventListeners"];
 
-class DiscoveredDevice {
+class DiscoveredDevice extends Listenable<DiscoveredDevice, DiscoveredDeviceEventType, DiscoveredDeviceEventMessages> {
   scanner: ScannerLike;
   #bluetoothId!: string;
   get bluetoothId() {
@@ -86,21 +101,22 @@ class DiscoveredDevice {
     }
     if (newName) {
       this.#_name = newName;
-      this.#dispatchEvent("name", { name: this.#_name });
+      this.dispatchEvent("name", { name: this.#_name });
     }
   }
 
-  #_deviceType?: DeviceType;
-  get deviceType() {
-    return this.#_deviceType;
+  #_type?: DeviceType;
+  /** its device type, as it advertises it (like `device.type`) */
+  get type() {
+    return this.#_type;
   }
-  set #deviceType(newDeviceType: DeviceType) {
-    if (this.deviceType == newDeviceType) {
+  set #type(newType: DeviceType) {
+    if (this.type == newType) {
       return;
     }
-    if (newDeviceType) {
-      this.#_deviceType = newDeviceType;
-      this.#dispatchEvent("deviceType", { deviceType: this.#_deviceType });
+    if (newType) {
+      this.#_type = newType;
+      this.dispatchEvent("type", { type: this.#_type });
     }
   }
 
@@ -120,15 +136,15 @@ class DiscoveredDevice {
     if (this.#lastTimeRssiUpdated != undefined) {
       const rssiInterval = now - this.#lastTimeRssiUpdated;
       this.#lastTimeRssiUpdated = now;
-      _console.log({ oldRssi, newRssi, rssiInterval });
+      logger.log({ oldRssi, newRssi, rssiInterval });
       if (oldRssi == newRssi && rssiInterval < 6) {
-        _console.log("skipping rssi event - redundant");
+        logger.log("skipping rssi event - redundant");
         return;
       }
     }
 
     if (this.rssi != undefined) {
-      this.#dispatchEvent("rssi", { rssi: this.rssi });
+      this.dispatchEvent("rssi", { rssi: this.rssi });
     }
   }
 
@@ -142,7 +158,7 @@ class DiscoveredDevice {
     }
     this.#_ipAddress = newIpAddress;
     if (this.ipAddress) {
-      this.#dispatchEvent("ipAddress", { ipAddress: this.ipAddress });
+      this.dispatchEvent("ipAddress", { ipAddress: this.ipAddress });
     }
   }
 
@@ -166,7 +182,7 @@ class DiscoveredDevice {
       addEventListeners(this.#device, this.#boundDeviceEventListeners, {
         signal: this.#deviceAbortController.signal,
       });
-      this.#dispatchEvent("device", { device: this.device });
+      this.dispatchEvent("device", { device: this.device });
       this.#onDeviceConnectionStatus();
     }
   }
@@ -180,12 +196,19 @@ class DiscoveredDevice {
     }
     const { connectionStatus } = device;
 
-    this.#dispatchEvent("connectionStatus", {
+    this.dispatchEvent("connectionStatus", {
       device,
       connectionStatus,
     });
-    this.#dispatchEvent(connectionStatus, { device });
+    this.dispatchEvent(connectionStatus, { device });
+
+    const { isConnected } = device;
+    if (isConnected != this.#lastIsConnected) {
+      this.#lastIsConnected = isConnected;
+      this.dispatchEvent("isConnected", { device, isConnected });
+    }
   }
+  #lastIsConnected = false;
 
   #expired = false;
   get expired() {
@@ -197,6 +220,7 @@ class DiscoveredDevice {
     metadata: DiscoveredDeviceMetadata,
     device?: Device,
   ) {
+    super(DiscoveredDeviceEventTypes, DiscoveredDeviceChangeKeys);
     this.scanner = scanner;
     this.#device = device;
     this.update(metadata);
@@ -224,64 +248,58 @@ class DiscoveredDevice {
     }
   }
 
+  /** @internal (for the SDK's own classes) */
   _expire() {
-    _console.assertWithError(!this.#expired, "already expired");
-    _console.log("discoveredDevice expired", this);
+    logger.assertWithError(!this.#expired, "already expired");
+    logger.log("discoveredDevice expired", this);
     this.#expired = true;
-    this.#dispatchEvent("expired", {});
+    this.dispatchEvent("expired", {});
     if (this.#deviceAbortController) {
       this.#deviceAbortController.abort();
     }
   }
 
-  update(metadata: DiscoveredDeviceMetadata) {
-    _console.log("update discoveredDevice", metadata);
+  /** updates the values in metadata (a server's updates only have the ones that changed); returns those that did */
+  update(metadata: Partial<DiscoveredDeviceMetadata> & { bluetoothId: string }) {
+    logger.log("update discoveredDevice", metadata);
 
     const keys: DiscoveredDeviceMetadataKeys = [];
     const _keys = Object.keys(metadata) as DiscoveredDeviceMetadataKeys;
     _keys.forEach((key) => {
       const value = metadata[key];
-      if (this[key] != value || key == "rssi") {
+      const currentValue = key == "deviceType" ? this.type : this[key];
+      if (currentValue != value || key == "rssi") {
         keys.push(key);
       }
     });
 
     this.#bluetoothId = metadata.bluetoothId;
-    this.#deviceType = metadata.deviceType;
-    this.#ipAddress = metadata.ipAddress;
-    this.#name = metadata.name;
-    this.#rssi = metadata.rssi;
+    if ("deviceType" in metadata) {
+      this.#type = metadata.deviceType!;
+    }
+    if ("ipAddress" in metadata) {
+      this.#ipAddress = metadata.ipAddress;
+    }
+    if ("name" in metadata) {
+      this.#name = metadata.name!;
+    }
+    if ("rssi" in metadata) {
+      this.#rssi = metadata.rssi!;
+    }
 
-    _console.log("keys", keys);
-    this.#dispatchEvent("update", { keys });
+    logger.log("keys", keys);
+    this.dispatchEvent("update", { keys });
 
     return keys;
   }
 
-  // EVENT DISPATCHER
-  #eventDispatcher: DiscoveredDeviceEventDispatcher = new EventDispatcher(
-    this as DiscoveredDevice,
-    DiscoveredDeviceEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
-
   toJSON() {
-    const { bluetoothId, name, deviceType, rssi, ipAddress } = this;
+    const { bluetoothId, name, type, rssi, ipAddress } = this;
     return {
       bluetoothId,
       name,
-      deviceType,
+      // (deviceType: the name servers and clients use for it)
+      deviceType: type,
       rssi,
       ipAddress,
     };

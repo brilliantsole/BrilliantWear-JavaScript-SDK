@@ -1,6 +1,6 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("DfuUtils", { log: false });
+const logger = createLogger("DfuUtils", { log: false });
 
 // CRC32 (zlib/IEEE), used by Nordic Secure DFU
 const crc32Table = (() => {
@@ -88,7 +88,7 @@ export class DfuNotificationQueue {
         dataView.byteOffset + dataView.byteLength,
       ),
     );
-    _console.log("notification", Array.from(new Uint8Array(dataView.buffer)));
+    logger.log("notification", Array.from(new Uint8Array(dataView.buffer)));
     const index = this.#waiters.findIndex((waiter) =>
       waiter.predicate(dataView),
     );

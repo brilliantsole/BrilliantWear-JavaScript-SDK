@@ -67,7 +67,7 @@ if (isVerbose) {
     "DfuPackage",
     "NobleDfuTransport",
     "uploadDfuFirmware",
-  ].forEach((type) => BW.setConsoleLevelFlagsForType(type, { log: true }));
+  ].forEach((type) => BW.LogManager.setPrintLevels(type, { log: true }));
 }
 
 console.log(`BrilliantWear SDK v${BW.Version} (built ${BW.BuildTime})`);

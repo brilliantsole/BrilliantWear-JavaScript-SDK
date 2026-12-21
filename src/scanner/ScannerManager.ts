@@ -1,9 +1,5 @@
-import EventDispatcher, {
-  EventDispatcherTypes,
-  WildcardEventType,
-  wildcardEventType,
-} from "../utils/EventDispatcher.ts";
-import { createConsole } from "../utils/Console.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes, WildcardEventType, wildcardEventType } from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { addEventListeners } from "../utils/EventUtils.ts";
 import {
   AddPrefixToInterfaceKeys,
@@ -28,7 +24,7 @@ import { capitalizeFirstCharacter } from "../utils/stringUtils.ts";
 import { ScannerLike } from "./Scanner.ts";
 import { DiscoveredDevicesMap } from "./DiscoveredDevice.ts";
 
-const _console = createConsole("ScannerManager", { log: false });
+const logger = createLogger("ScannerManager", { log: false });
 
 interface BaseScannerManagerScannerEventMessage {
   scanner: ScannerLike;
@@ -106,25 +102,31 @@ export type BoundScannerManagerEventListeners =
   ScannerManagerEventDisptcherTypes["BoundEventListeners"];
 
 @Singleton
-class ScannerManager {
+class ScannerManager extends Listenable<ScannerManager, ScannerManagerEventType, ScannerManagerEventMessages> {
   static readonly shared: ScannerManager;
 
   constructor() {
-    _console.log("assigning OnScanner");
+    super(ScannerManagerEventTypes);
+    logger.log("assigning OnScanner");
     // @ts-expect-error
     BaseScanner.OnScanner = this._onScanner.bind(this);
+    // @ts-expect-error
+    BaseScanner.EarlyScanners.splice(0).forEach((scanner) => this._onScanner(scanner));
 
     addEventListeners(ClientManager, this.#boundClientManagerListeners);
   }
 
   #scanners: ScannerLike[] = [];
+  /** the SDK's own scanners (eg Web Bluetooth's, Node's noble), then those of the clients of servers */
   get scanners() {
-    return this.#scanners;
+    // (a copy: changing it doesn't change the SDK's list)
+    return this.#scanners.slice();
   }
 
   #discoveredDevices: DiscoveredDevicesMap = {};
   get discoveredDevices() {
-    return this.#discoveredDevices;
+    // (a copy: changing it doesn't change the SDK's list)
+    return { ...this.#discoveredDevices };
   }
 
   #boundScannerEventListeners: BoundScannerEventListeners = {
@@ -133,13 +135,19 @@ class ScannerManager {
     expiredDiscoveredDevice: this.#onExpiredDiscoveredDevice.bind(this),
   };
   private _onScanner(scanner: ScannerLike) {
-    _console.log("_onScanner", scanner);
+    logger.log("_onScanner", scanner);
     addEventListeners(scanner, this.#boundScannerEventListeners);
     if (!this.#scanners.includes(scanner)) {
-      _console.log("adding scanner", scanner);
-      this.#scanners.push(scanner);
-      this.#dispatchEvent("scanner", { scanner });
-      this.#dispatchEvent("scanners", {
+      logger.log("adding scanner", scanner);
+      // (the SDK's own scanners first, then clients', each in the order they were added)
+      const firstClientIndex = this.#scanners.findIndex((other) => other.isClient);
+      if (scanner.isClient || firstClientIndex == -1) {
+        this.#scanners.push(scanner);
+      } else {
+        this.#scanners.splice(firstClientIndex, 0, scanner);
+      }
+      this.dispatchEvent("scanner", { scanner });
+      this.dispatchEvent("scanners", {
         scanners: this.scanners,
       });
     }
@@ -147,14 +155,14 @@ class ScannerManager {
   #onDiscoveredDevice(scannerEvent: ScannerEventMap["discoveredDevice"]) {
     const { type: scannerEventType, target: scanner, message } = scannerEvent;
     const { discoveredDevice } = message;
-    _console.log("#onDiscoveredDevice", discoveredDevice);
+    logger.log("#onDiscoveredDevice", discoveredDevice);
     const firstTime = !(
       discoveredDevice.bluetoothId in this.#discoveredDevices
     );
     this.#discoveredDevices[discoveredDevice.bluetoothId] = discoveredDevice;
     if (firstTime) {
-      this.#dispatchEvent("discoveredDevices", {
-        discoveredDevices: this.#discoveredDevices,
+      this.dispatchEvent("discoveredDevices", {
+        discoveredDevices: { ...this.#discoveredDevices },
       });
     }
   }
@@ -163,12 +171,12 @@ class ScannerManager {
   ) {
     const { type: scannerEventType, target: scanner, message } = scannerEvent;
     const { discoveredDevice } = message;
-    _console.log("#onExpiredDiscoveredDevice", discoveredDevice);
+    logger.log("#onExpiredDiscoveredDevice", discoveredDevice);
     const existed = discoveredDevice.bluetoothId in this.#discoveredDevices;
     delete this.#discoveredDevices[discoveredDevice.bluetoothId];
     if (existed) {
-      this.#dispatchEvent("discoveredDevices", {
-        discoveredDevices: this.#discoveredDevices,
+      this.dispatchEvent("discoveredDevices", {
+        discoveredDevices: { ...this.#discoveredDevices },
       });
     }
   }
@@ -179,10 +187,10 @@ class ScannerManager {
       return;
     }
 
-    _console.log("#onScannerEvent", scannerEvent);
+    logger.log("#onScannerEvent", scannerEvent);
 
     // @ts-expect-error
-    this.#dispatchEvent(wildcardScannerEventType, {
+    this.dispatchEvent(wildcardScannerEventType, {
       ...message,
       scanner: scanner as ScannerLike,
       scannerEventType,
@@ -191,7 +199,7 @@ class ScannerManager {
     getScannerManagerScannerEventTypes(
       scannerEventType as ScannerEventType,
     ).forEach((eventType) => {
-      this.#dispatchEvent(eventType, {
+      this.dispatchEvent(eventType, {
         ...message,
         scanner: scanner as ScannerLike,
       });
@@ -208,32 +216,13 @@ class ScannerManager {
   };
   #onClient(event: ClientManagerEventMap["client"]) {
     const { message } = event;
-    _console.log("#onClient", message);
+    logger.log("#onClient", message);
 
     this._onScanner(message.client);
   }
 
   // STATIC EVENTLISTENERS
-  #eventDispatcher: ScannerManagerEventDispatcher = new EventDispatcher(
-    this as ScannerManager,
-    ScannerManagerEventTypes,
-  );
 
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
-  // removeAllEventListeners() {
-  //   this.#eventDispatcher.removeAllEventListeners();
-  // }
 }
 
 export default ScannerManager.shared;

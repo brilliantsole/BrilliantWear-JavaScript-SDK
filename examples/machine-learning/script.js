@@ -2,24 +2,19 @@ import * as BW from "brilliantwear";
 import * as THREE from "../utils/three/three.module.min.js";
 window.BW = BW;
 console.log({ BW });
-BW.setAllConsoleLevelFlags({ log: false });
-//BW.setConsoleLevelFlagsForType("EventDispatcher", { log: true });
+BW.LogManager.setAllPrintLevels({ log: false });
+//BW.LogManager.setPrintLevels("EventDispatcher", { log: true });
 
 // VIBRATION
 
 /**
- * vibrates all connected insoles with a single waveformEffect - use to indicate stuff
- * @param {BW.VibrationWaveformEffect} effect
+ * vibrates all connected devices (that have vibration) with an effect - use to indicate stuff
+ * @param {BW.VibrationEffect} effect
  */
 function vibrate(effect) {
-  BW.DeviceManager.connectedDevices.forEach((device) => {
-    device.triggerVibration([
-      {
-        type: "waveformEffect",
-        segments: [{ effect }],
-      },
-    ]);
-  });
+  BW.DeviceManager.connectedDevices
+    .filter((device) => device.hasVibration)
+    .forEach((device) => device.playVibrationEffects([effect]));
 }
 
 // GET DEVICES
@@ -76,13 +71,6 @@ function onAvailableDevices(availableDevices) {
       availableDevicesContainer.appendChild(availableDeviceContainer);
     });
   }
-}
-async function getDevices() {
-  const availableDevices = await BW.DeviceManager.getDevices();
-  if (!availableDevices) {
-    return;
-  }
-  onAvailableDevices(availableDevices);
 }
 
 BW.DeviceManager.addEventListener("availableDevices", (event) => {
@@ -206,7 +194,7 @@ function selectDevice(device) {
         2,
       );
     };
-    device.addEventListener("getSensorConfiguration", () => {
+    device.addEventListener("sensorConfiguration", () => {
       updateSensorConfigurationPre();
     });
     updateSensorConfigurationPre();
@@ -314,8 +302,8 @@ function getInputs() {
           _inputs.push(`${sensorType}.${component}`);
         });
         break;
-      case "gameRotation":
-      case "rotation":
+      case "orientation":
+      case "earthOrientation":
         ["x", "y", "z", "w"].forEach((component) => {
           _inputs.push(`${sensorType}.${component}`);
         });
@@ -828,11 +816,11 @@ function flattenDeviceData(deviceData) {
             );
           }
           break;
-        case "gameRotation":
-        case "rotation":
+        case "orientation":
+        case "earthOrientation":
           {
             /** @type {BW.Quaternion} */
-            const quaternion = sensorData;
+            const quaternion = sensorData.quaternion;
             const { x, y, z, w } = quaternion;
             flattenedDeviceData.push(
               ...[x, y, z, w].map((value) => value * scalar),
@@ -844,7 +832,7 @@ function flattenDeviceData(deviceData) {
             /** @type {BW.PressureData} */
             const pressure = sensorData;
             flattenedDeviceData.push(
-              ...pressure.sensors.map((sensor) => sensor.value * scalar),
+              ...pressure.sensors.map((sensor) => sensor.load * scalar),
             );
           }
           break;
@@ -877,37 +865,38 @@ async function collectData() {
       devicesData[index] = deviceData;
 
       const onDeviceSensorData = (event) => {
-        console.log(`received sensorData data from device #${index}`);
+        // (one update: each of its sensor types)
+        event.message.sensorTypes.forEach((sensorType) => {
+          console.log(`received sensorData data from device #${index}`);
 
-        /** @type {BW.ContinuousSensorType} */
-        const sensorType = event.message.sensorType;
 
-        if (!(sensorType in deviceData)) {
-          return;
-        }
-
-        if (didFinishCollectingDeviceData(deviceData)) {
-          console.log(`finished collecting data for device #${index}`);
-          console.log("removing sensorData eventListener");
-          device.removeEventListener("sensorData", onDeviceSensorData);
-
-          if (didFinishCollectingDevicesData(devicesData)) {
-            console.log(`finished collecting devices data`);
-            const flattenedDevicesData = flattenDevicesData(devicesData);
-            resolve(flattenedDevicesData);
+          if (!(sensorType in deviceData)) {
+            return;
           }
-          return;
-        }
 
-        if (deviceData[sensorType].length == numberOfSamples) {
-          console.log(
-            `finished collecting ${sensorType} data for device #${index}`,
-          );
-          return;
-        }
+          if (didFinishCollectingDeviceData(deviceData)) {
+            console.log(`finished collecting data for device #${index}`);
+            console.log("removing sensorData eventListener");
+            device.removeEventListener("sensorData", onDeviceSensorData);
 
-        const { [sensorType]: data } = event.message;
-        deviceData[sensorType].push(data);
+            if (didFinishCollectingDevicesData(devicesData)) {
+              console.log(`finished collecting devices data`);
+              const flattenedDevicesData = flattenDevicesData(devicesData);
+              resolve(flattenedDevicesData);
+            }
+            return;
+          }
+
+          if (deviceData[sensorType].length == numberOfSamples) {
+            console.log(
+              `finished collecting ${sensorType} data for device #${index}`,
+            );
+            return;
+          }
+
+          const { [sensorType]: data } = event.message;
+          deviceData[sensorType].push(data);
+        });
       };
 
       console.log("adding sensorData eventListener");
@@ -1142,31 +1131,32 @@ window.addEventListener(
   () => {
     if (selectedDevices.length == 1) {
       selectedDevices[0].addEventListener("sensorData", (event) => {
-        if (!thresholdsEnabled) {
-          return;
-        }
+        // (one update: each of its sensor types)
+        event.message.sensorTypes.forEach((sensorType) => {
+          if (!thresholdsEnabled) {
+            return;
+          }
 
-        /** @type {BW.ContinuousSensorType} */
-        const sensorType = event.message.sensorType;
-        if (!thresholdSensorTypes.includes(sensorType)) {
-          return;
-        }
+          if (!thresholdSensorTypes.includes(sensorType)) {
+            return;
+          }
 
-        const { [sensorType]: data } = event.message;
-        let value = 0;
-        switch (sensorType) {
-          case "linearAcceleration":
-            value = getVectorMagnitude(data);
-            break;
-          case "gyroscope":
-            value = getEulerMagnitude(data);
-            break;
-          default:
-            throw Error(`uncaught sensorType ${sensorType}`);
-        }
-        window.dispatchEvent(
-          new CustomEvent(`threshold.${sensorType}`, { detail: { value } }),
-        );
+          const { [sensorType]: data } = event.message;
+          let value = 0;
+          switch (sensorType) {
+            case "linearAcceleration":
+              value = getVectorMagnitude(data);
+              break;
+            case "gyroscope":
+              value = getEulerMagnitude(data);
+              break;
+            default:
+              throw Error(`uncaught sensorType ${sensorType}`);
+          }
+          window.dispatchEvent(
+            new CustomEvent(`threshold.${sensorType}`, { detail: { value } }),
+          );
+        });
       });
     }
   },
@@ -1766,7 +1756,7 @@ window.addEventListener(
         setTfliteIsReadyInput.checked = device.tfliteIsReady;
         toggleTfliteInferencingEnabledButton.disabled = !device.tfliteIsReady;
       });
-      device.addEventListener("getTfliteConfiguration", () => {
+      device.addEventListener("tfliteConfiguration", () => {
         toggleTfliteInferencingEnabledButton.innerText =
           device.tfliteInferencingEnabled
             ? "disable inferencing"

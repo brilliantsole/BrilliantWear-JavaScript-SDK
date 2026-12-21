@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import BluetoothConnectionManager from "./BluetoothConnectionManager.ts";
 import {
   BluetoothCharacteristicName,
@@ -8,19 +8,23 @@ import {
   ignoredServiceNames,
 } from "./bluetoothUUIDs.ts";
 import { ConnectionManagerConnectOptions } from "../BaseConnectionManager.ts";
-import { FirmwareUpdateType } from "../../firmware/dfu/DfuTypes.ts";
+import { DfuType, FirmwareUpdateType } from "../../firmware/dfu/DfuTypes.ts";
 import type { BluetoothAdapter, BluetoothAdapterCharacteristic } from "../../scanner/adapter/BluetoothAdapter.ts";
 
-const _console = createConsole("BluetoothAdapterConnectionManager", { log: false });
+const logger = createLogger("BluetoothAdapterConnectionManager", { log: false });
+
+/** (thrown inside a connection attempt that's been cancelled, to stop it) */
+class ConnectionAttemptCancelled extends Error {}
 
 /** what the connection manager needs from its scanner (BluetoothAdapterScanner) */
 export interface BluetoothAdapterConnectionManagerScanner {
   readonly adapter: BluetoothAdapter;
-  /** runs `operation` once the ones before it are done (one Bluetooth call at a time) */
+  readonly isScanning: boolean;
+  startScan(): unknown;
+  stopScan(): unknown;
+  /** @internal runs `operation` once the ones before it are done (one Bluetooth call at a time) */
   _queue<T>(operation: () => Promise<T>): Promise<T>;
-  /** the device was connected to: remembered for next time */
-  _onConnected(connectionManager: BluetoothAdapterConnectionManager): void;
-  /** the name the device advertised, if it was discovered */
+  /** @internal the name the device advertised, if it was discovered */
   _getAdvertisedName(deviceId: string): string | undefined;
 }
 
@@ -64,17 +68,23 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     return this.#characteristics.has(characteristicName);
   }
 
-  // Nordic DFU needs a connection to the bootloader (another device): not done through an adapter (yet)
+  // Nordic DFU needs a connection to the bootloader (another device): only through adapters that can make one
   get firmwareUpdateTypes() {
+    if (this.#adapter.createDfuTransport) {
+      return super.firmwareUpdateTypes;
+    }
     return super.firmwareUpdateTypes.filter(
       (firmwareUpdateType: FirmwareUpdateType) => firmwareUpdateType != "dfu" && firmwareUpdateType != "legacyDfu",
     );
+  }
+  createDfuTransport(type: DfuType) {
+    return this.#adapter.createDfuTransport?.(type, this.#deviceId, this.#scanner);
   }
 
   // whether the link is up (the status is "connecting" while the characteristics are set up)
   #isLinked = false;
   #onDisconnect = () => {
-    _console.log("disconnected", this.#deviceId);
+    logger.log("disconnected", this.#deviceId);
     this.#isLinked = false;
     this.#characteristics.clear();
     if (this.status != "notConnected") {
@@ -103,53 +113,73 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     return this.#connect();
   }
 
+  /**
+   * Each connection attempt's number: disconnect() and a new attempt change it, so an attempt that's no longer the
+   * current one stops at its next step (see #check)
+   */
+  #attempt = 0;
+  /** @throws if the attempt was cancelled: by disconnect() or another attempt, or by the connection's abort signal */
+  #check(attempt: number) {
+    if (attempt != this.#attempt) {
+      throw new ConnectionAttemptCancelled("cancelled");
+    }
+    if (this._checkSignalIfAborted(false)) {
+      throw new ConnectionAttemptCancelled("aborted");
+    }
+  }
+
   async #connect() {
     const deviceId = this.#deviceId;
+    const attempt = ++this.#attempt;
     try {
-      await this.#queue(() => this.#adapter.connect(deviceId, this.#onDisconnect));
-      this.#isLinked = true;
-      if (this._checkSignalIfAborted()) {
-        return false;
+      try {
+        await this.#queue(() => this.#adapter.connect(deviceId, this.#onDisconnect));
+      } catch (error) {
+        this.isInRange = false;
+        throw error;
       }
+      this.#isLinked = true;
+      this.isInRange = true;
+      this.#check(attempt);
       if (this.#adapter.requestMtu) {
         try {
           const mtu = await this.#queue(() => this.#adapter.requestMtu!(deviceId, requestedMtu));
-          _console.log("mtu", mtu);
+          logger.log("mtu", mtu);
         } catch (error) {
           // (e.g. iOS: negotiated by the system)
-          _console.log("couldn't request the mtu", error);
+          logger.log("couldn't request the mtu", error);
         }
-        if (this._checkSignalIfAborted()) {
-          return false;
-        }
+        this.#check(attempt);
       }
-      if (!(await this.#setUpCharacteristics())) {
-        return false;
-      }
+      await this.#setUpCharacteristics(attempt);
+      this.#check(attempt);
       this.#didConnect = true;
-      this.isInRange = true;
       this.status = "connected";
-      this.#scanner._onConnected(this);
       return true;
     } catch (error) {
-      _console.error(`couldn't connect to "${deviceId}"`, error);
-      this.isInRange = false;
-      await this.#disconnectLink();
-      if (this.status != "notConnected") {
+      if (error instanceof ConnectionAttemptCancelled) {
+        logger.log(`connection attempt ${error.message}`);
+      } else {
+        logger.error(`couldn't connect to "${deviceId}"`, error);
+      }
+      // (the link is closed, unless a newer attempt is using it)
+      const isCurrent = attempt == this.#attempt;
+      if (isCurrent || this.status == "notConnected") {
+        await this.#disconnectLink();
+      }
+      if (isCurrent && this.status != "notConnected") {
         this.status = "notConnected";
       }
       return false;
     }
   }
 
-  /** finds the device's characteristics, starts their notifications and reads them: false if it couldn't */
-  async #setUpCharacteristics() {
+  /** finds the device's characteristics, starts their notifications and reads them */
+  async #setUpCharacteristics(attempt: number) {
     const deviceId = this.#deviceId;
     this.#characteristics.clear();
     const services = await this.#queue(() => this.#adapter.getServices(deviceId));
-    if (this._checkSignalIfAborted()) {
-      return false;
-    }
+    this.#check(attempt);
     for (const service of services) {
       const serviceName = getServiceNameFromUUID(service.uuid);
       if (!serviceName || ignoredServiceNames.includes(serviceName)) {
@@ -158,7 +188,7 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
       for (const characteristic of service.characteristics) {
         const characteristicName = getCharacteristicNameFromUUID(characteristic.uuid);
         if (!characteristicName) {
-          _console.log(`skipping unknown characteristic "${characteristic.uuid}" in "${serviceName}" service`);
+          logger.log(`skipping unknown characteristic "${characteristic.uuid}" in "${serviceName}" service`);
           continue;
         }
         const properties = characteristic.properties ?? getCharacteristicProperties(characteristicName);
@@ -170,15 +200,11 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
               this.#onValue(characteristicName, value),
             ),
           );
-          if (this._checkSignalIfAborted()) {
-            return false;
-          }
+          this.#check(attempt);
         }
         if (properties.read) {
           const value = await this.#queue(() => this.#adapter.read(deviceId, service.uuid, characteristic.uuid));
-          if (this._checkSignalIfAborted()) {
-            return false;
-          }
+          this.#check(attempt);
           this.#onValue(characteristicName, value);
         }
       }
@@ -188,7 +214,6 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     if (missing.length > 0) {
       throw Error(`missing characteristics: ${missing.join(", ")}`);
     }
-    return true;
   }
 
   #onValue(characteristicName: BluetoothCharacteristicName, value: DataView) {
@@ -199,14 +224,14 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     try {
       this.onCharacteristicValueChanged(characteristicName, dataView);
     } catch (error) {
-      _console.error(error);
+      logger.error(error);
     }
   }
 
   async writeCharacteristic(characteristicName: BluetoothCharacteristicName, data: ArrayBuffer) {
     super.writeCharacteristic(characteristicName, data);
     const characteristic = this.#characteristics.get(characteristicName);
-    _console.assertWithError(characteristic, `no "${characteristicName}" characteristic`);
+    logger.assertWithError(characteristic, `no "${characteristicName}" characteristic`);
     const { service, uuid, properties } = characteristic!;
     const deviceId = this.#deviceId;
     await this.#queue(() =>
@@ -224,6 +249,8 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     if (!canContinue) {
       return false;
     }
+    // (an attempt in progress stops at its next step)
+    this.#attempt++;
     await this.#disconnectLink();
     this.#onDisconnect();
     return true;
@@ -235,7 +262,7 @@ class BluetoothAdapterConnectionManager extends BluetoothConnectionManager {
     try {
       await this.#queue(() => this.#adapter.disconnect(this.#deviceId));
     } catch (error) {
-      _console.warn(`couldn't disconnect from "${this.#deviceId}"`, error);
+      logger.warn(`couldn't disconnect from "${this.#deviceId}"`, error);
     }
     this.#isLinked = false;
   }

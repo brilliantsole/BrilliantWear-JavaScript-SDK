@@ -1,25 +1,14 @@
-import { createConsole } from "../utils/Console.ts";
-import { concatenateArrayBuffers } from "../utils/ArrayBufferUtils.ts";
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { createLogger } from "../utils/Logger.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import {
   addEventListeners,
   removeEventListeners,
 } from "../utils/EventUtils.ts";
-import { parseMessage } from "../utils/ParseUtils.ts";
-import {
-  createWindowManagerMessage,
-  windowManagerMessageKey,
-  WindowManagerMessageType,
-  WindowManagerMessageTypes,
-  windowManagerPongMessage,
-} from "./WindowManagerUtils.ts";
+import { windowManagerMessageKey } from "./WindowManagerUtils.ts";
 
 import { Singleton } from "../utils/TypeScriptUtils.ts";
-import type { BaseServerClientContext } from "../server/BaseServer.ts";
 
-const _console = createConsole("WindowManagerServer", { log: false });
+const logger = createLogger("WindowManagerServer", { log: false });
 
 export interface WindowManagerServerClient {
   type: "window";
@@ -33,20 +22,8 @@ export interface WindowManagerServerClient {
 export interface WindowManagerServerServer {
   /** (again after removeAllEventListeners()) */
   addEventListeners(): void;
-  parseClientMessage(
-    client: WindowManagerServerClient,
-    dataView: DataView<ArrayBuffer>,
-  ):
-    | Pick<
-        BaseServerClientContext<WindowManagerServerClient>,
-        "responseMessages" | "broadcastMessages" | "localBroadcastMessages"
-      >
-    | undefined;
-  sendClientContext(clientContext: WindowManagerServerClientContext): void;
-}
-
-export interface WindowManagerServerClientContext extends BaseServerClientContext<WindowManagerServerClient> {
-  transfer: Transferable[];
+  /** a packet (transport frames) from a client */
+  receiveFromClient(client: WindowManagerServerClient, dataView: DataView<ArrayBuffer>): void;
 }
 
 export const WindowManagerServerEventTypes = [
@@ -78,36 +55,21 @@ export type BoundWindowManagerServerEventListeners =
   WindowManagerServerEventDispatcherTypes["BoundEventListeners"];
 
 @Singleton
-class WindowManagerServer {
-  // EVENT DISPATCHER
-  #eventDispatcher: WindowManagerServerEventDispatcher = new EventDispatcher(
-    this as WindowManagerServer,
-    WindowManagerServerEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
+class WindowManagerServer extends Listenable<
+  WindowManagerServer,
+  WindowManagerServerEventType,
+  WindowManagerServerEventMessages
+> {
+  // EVENTS
   removeAllEventListeners() {
-    this.#eventDispatcher.removeAllEventListeners();
+    super.removeAllEventListeners();
     this.#server?.addEventListeners();
   }
 
   // WINDOW SERVER
   #server?: WindowManagerServerServer;
   /**
-   * @private for WindowServer, which handles the device messages ("serverMessage") from other windows.
+   * @internal for WindowServer, which handles what clients send (this only carries it: see TransportUtils).
    * (WindowServer imports this module - not the other way around - so the two load in any order)
    */
   _setServer(server: WindowManagerServerServer) {
@@ -119,15 +81,16 @@ class WindowManagerServer {
   static readonly shared: WindowManagerServer;
 
   constructor() {
+    super(WindowManagerServerEventTypes);
     if (typeof window == "undefined" || typeof document == "undefined") {
       return; // eg in a web worker (the SDK's bitmap and font functions still work there)
     }
     addEventListeners(window, this.#boundWindowEventListeners);
 
     this.#iframeObserver = new MutationObserver((mutations) => {
-      // _console.log("mutations", mutations);
+      // logger.log("mutations", mutations);
       for (const mutation of mutations) {
-        // _console.log("mutation", mutation);
+        // logger.log("mutation", mutation);
         // Handle added iframes
         for (const node of mutation.addedNodes) {
           this.#collectIframes(node).forEach((iframe) => {
@@ -135,11 +98,14 @@ class WindowManagerServer {
           });
         }
 
-        // Handle removed iframes
+        // Handle removed iframes (and elements added with addIframe, eg a <wa-zoomable-frame>)
         for (const node of mutation.removedNodes) {
           this.#collectIframes(node).forEach((iframe) => {
             this.#onIframeRemoved(iframe);
           });
+          this.#iframes
+            .filter((iframe) => iframe == node || node.contains(iframe))
+            .forEach((iframe) => this.#onIframeRemoved(iframe));
         }
       }
     });
@@ -149,7 +115,7 @@ class WindowManagerServer {
       subtree: true,
     });
 
-    document.querySelectorAll("iframe").forEach((iframe) => {
+    this.#collectIframes(document).forEach((iframe) => {
       this.#onIframeAdded(iframe);
     });
   }
@@ -172,13 +138,13 @@ class WindowManagerServer {
 
   #sendToClient(client: WindowManagerServerClient, arrayBuffer: ArrayBuffer) {
     if (arrayBuffer.byteLength == 0) {
-      _console.log("nothing to send to client");
+      logger.log("nothing to send to client");
       return false;
     }
 
-    _console.log("sendToClient", client, arrayBuffer);
+    logger.log("sendToClient", client, arrayBuffer);
     const { messageChannel, iframe, didSendMessagePort } = client;
-    // _console.log({ messageChannel, didSendMessagePort });
+    // logger.log({ messageChannel, didSendMessagePort });
     if (messageChannel && didSendMessagePort) {
       messageChannel.port1.postMessage(arrayBuffer, {
         transfer: client.transfer,
@@ -221,7 +187,7 @@ class WindowManagerServer {
     if (event.source == window.parent) {
       return;
     }
-    _console.log("onWindowMessage", event);
+    logger.log("onWindowMessage", event);
 
     const data: ArrayBuffer | undefined = event.data[windowManagerMessageKey];
     if (!data) {
@@ -233,12 +199,21 @@ class WindowManagerServer {
       client = this.#getClientBySource(event.source);
     }
     if (!client) {
-      const iframe = this.#iframes.find(
+      let iframe = this.#iframes.find(
         (iframe) => iframe.contentWindow == event.source,
       );
+      if (!iframe) {
+        // (eg an iframe a component drew in its shadow root after it was added to the page, like <wa-zoomable-frame>'s)
+        iframe = this.#collectIframes(document).find(
+          (iframe) => iframe.contentWindow == event.source,
+        );
+        if (iframe) {
+          this.#onIframeAdded(iframe);
+        }
+      }
 
       if (!iframe) {
-        _console.error("no iframe found for event", event);
+        logger.error("no iframe found for event", event);
         return;
       }
       client = await this.#createClient(iframe);
@@ -246,38 +221,38 @@ class WindowManagerServer {
         return;
       }
     }
-    _console.log("onWindowMessage", client, data);
+    logger.log("onWindowMessage", client, data);
     const dataView = new DataView(data) as DataView<ArrayBuffer>;
-    _console.log(
+    logger.log(
       `received ${dataView.byteLength} bytes via window`,
       dataView.buffer,
     );
     this.#parseClientMessage(client, dataView);
   }
   async #waitForClientToLoad(client: WindowManagerServerClient) {
-    _console.log("waitForClientToLoad", client);
+    logger.log("waitForClientToLoad", client);
     await this.#waitForiframeToLoad(client.iframe);
   }
   async #waitForiframeToLoad(iframe: HTMLIFrameElement) {
-    _console.log("waitForiframeToLoad", iframe);
+    logger.log("waitForiframeToLoad", iframe);
     await new Promise<void>((resolve) => {
       if (iframe.contentDocument) {
         if (iframe.contentDocument.readyState === "complete") {
-          _console.log("iframe complete");
+          logger.log("iframe complete");
           resolve();
         } else {
-          _console.log("waiting for iframe to load...");
+          logger.log("waiting for iframe to load...");
           iframe.addEventListener(
             "load",
             () => {
-              _console.log("iframe loaded");
+              logger.log("iframe loaded");
               resolve();
             },
             { once: true },
           );
         }
       } else {
-        _console.log("iframe has no contentDocument");
+        logger.log("iframe has no contentDocument");
         resolve();
       }
     });
@@ -291,7 +266,7 @@ class WindowManagerServer {
       type: "window",
     };
     this.#clients.push(client);
-    this.#dispatchEvent("clientConnected", { client });
+    this.dispatchEvent("clientConnected", { client });
     iframe.dispatchEvent(
       new CustomEvent("bw-client-connected", {
         detail: { client },
@@ -301,7 +276,7 @@ class WindowManagerServer {
     return client;
   }
   #destroyClient(client: WindowManagerServerClient) {
-    _console.log("onClientNotConnected", client);
+    logger.log("onClientNotConnected", client);
     const { messageChannel } = client;
     if (messageChannel) {
       messageChannel.port1.close();
@@ -312,7 +287,7 @@ class WindowManagerServer {
     }
 
     this.#clients.splice(this.#clients.indexOf(client), 1);
-    this.#dispatchEvent("clientNotConnected", { client });
+    this.dispatchEvent("clientNotConnected", { client });
     client.iframe.dispatchEvent(
       new CustomEvent("bw-client-not-connected", {
         detail: { client },
@@ -324,42 +299,59 @@ class WindowManagerServer {
 
   // IFRAME
   #iframeObserver?: MutationObserver;
-  #collectIframes(node: Node): HTMLIFrameElement[] {
-    if (node.nodeType !== Node.ELEMENT_NODE) return [];
-
-    const element = node as Element;
-
-    const direct =
-      element.tagName === "IFRAME" ? [element as HTMLIFrameElement] : [];
-
-    const nested = Array.from(element.querySelectorAll?.("iframe") ?? []);
-
-    return [...direct, ...nested];
+  /** the iframes in a node, including those in open shadow roots (eg the one inside a <wa-zoomable-frame>) */
+  #collectIframes(
+    node: Node,
+    iframes: HTMLIFrameElement[] = [],
+  ): HTMLIFrameElement[] {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      const element = node as Element;
+      if (element.tagName === "IFRAME") {
+        iframes.push(element as HTMLIFrameElement);
+      }
+      if (element.shadowRoot) {
+        this.#collectIframes(element.shadowRoot, iframes);
+      }
+    } else if (
+      node.nodeType !== Node.DOCUMENT_NODE &&
+      node.nodeType !== Node.DOCUMENT_FRAGMENT_NODE
+    ) {
+      return iframes;
+    }
+    for (const child of Array.from((node as ParentNode).children ?? [])) {
+      this.#collectIframes(child, iframes);
+    }
+    return iframes;
   }
   #iframes: HTMLIFrameElement[] = [];
   #onIframeAdded(iframe: HTMLIFrameElement) {
     if (this.#iframes.includes(iframe)) {
-      _console.log("redundant iframe added", iframe);
+      logger.log("redundant iframe added", iframe);
       return;
     }
-    _console.log("iframe added", iframe);
+    logger.log("iframe added", iframe);
     this.#iframes.push(iframe);
   }
+  /**
+   * Shares devices with an iframe the window server can't find itself: it finds the iframes in the page and in open
+   * shadow roots (eg the one inside a <wa-zoomable-frame>), so this is only for ones in closed shadow roots. It also
+   * takes an element that stands for its iframe (with its contentWindow, and its "load" event)
+   */
   addIframe(iframe: HTMLIFrameElement) {
-    _console.log("addIframe", iframe);
+    logger.log("addIframe", iframe);
     this.#onIframeAdded(iframe);
   }
   #onIframeRemoved(iframe: HTMLIFrameElement) {
     if (!this.#iframes.includes(iframe)) {
       return;
     }
-    _console.log("iframe removed", iframe);
-    this.#iframes.splice(this.#iframes.indexOf(iframe));
+    logger.log("iframe removed", iframe);
+    this.#iframes.splice(this.#iframes.indexOf(iframe), 1);
     removeEventListeners(iframe, this.#boundIframeEventListeners);
 
     const client = this.#getClientByiFrame(iframe);
     if (!client) {
-      _console.error("no client found for iframe", iframe);
+      // (it never connected)
       return;
     }
 
@@ -373,19 +365,19 @@ class WindowManagerServer {
   };
 
   #onIframeLoad(event: WindowEventMap["load"]) {
-    _console.log("onIframeLoad", event);
+    logger.log("onIframeLoad", event);
     const iframe = event.currentTarget as HTMLIFrameElement;
     const client = this.#getClientByiFrame(iframe);
     if (!client) {
       return;
     }
-    _console.log("onIframeLoad client", client);
+    logger.log("onIframeLoad client", client);
     this.#destroyClient(client);
   }
 
   // MESSAGE PORT
   #createMessageChannel(client: WindowManagerServerClient) {
-    _console.log("createMessageChannel", client);
+    logger.log("createMessageChannel", client);
     const messageChannel = new MessageChannel();
     addEventListeners(
       messageChannel.port1,
@@ -402,16 +394,16 @@ class WindowManagerServer {
   };
 
   #onMessagePortMessage(event: MessagePortEventMap["message"]) {
-    // _console.log("onMessagePortMessage", event);
+    // logger.log("onMessagePortMessage", event);
     const port = event.currentTarget as MessagePort;
     const client = this.#getClientByMessagePort(port);
     if (!client) {
-      _console.error("no client found for port", port);
+      logger.error("no client found for port", port);
       return;
     }
     const arrayBuffer = event.data as ArrayBuffer;
     const dataView = new DataView(arrayBuffer) as DataView<ArrayBuffer>;
-    _console.log(
+    logger.log(
       `received ${dataView.byteLength} bytes via port`,
       dataView.buffer,
       client,
@@ -424,89 +416,17 @@ class WindowManagerServer {
     client: WindowManagerServerClient,
     dataView: DataView<ArrayBuffer>,
   ) {
-    _console.log("#parseClientMessage", client, dataView);
-
-    const clientContext: WindowManagerServerClientContext = {
-      responseMessages: [],
-      client,
-      transfer: [],
-      localBroadcastMessages: [],
-      broadcastMessages: [],
-    };
-
-    parseMessage(
-      dataView,
-      WindowManagerMessageTypes,
-      this.#onClientMessage.bind(this),
-      clientContext,
-      true,
-    );
-
-    client.transfer = clientContext.transfer;
-
-    this.#server?.sendClientContext(clientContext);
+    logger.log("#parseClientMessage", client, dataView);
+    this.#server?.receiveFromClient(client, dataView);
   }
 
-  #onClientMessage(
-    messageType: WindowManagerMessageType,
-    dataView: DataView<ArrayBuffer>,
-    clientContext: WindowManagerServerClientContext,
-  ) {
-    const {
-      responseMessages,
-      transfer,
-      client,
-      localBroadcastMessages,
-      broadcastMessages,
-    } = clientContext;
-    _console.log("onClientMessage", { messageType }, clientContext);
-
-    switch (messageType) {
-      case "ping":
-        this.#createMessageChannel(client);
-        transfer.push(client.messageChannel!.port2);
-        responseMessages.push(windowManagerPongMessage);
-        break;
-      case "pong":
-        break;
-      case "serverMessage":
-        const _clientContext = this.#server?.parseClientMessage(
-          client,
-          dataView,
-        );
-        if (_clientContext) {
-          if (_clientContext.responseMessages.length > 0) {
-            responseMessages.push(
-              createWindowManagerMessage({
-                type: "serverMessage",
-                data: concatenateArrayBuffers(_clientContext.responseMessages),
-              }),
-            );
-          }
-          if (_clientContext.broadcastMessages.length > 0) {
-            broadcastMessages.push(
-              createWindowManagerMessage({
-                type: "serverMessage",
-                data: concatenateArrayBuffers(_clientContext.broadcastMessages),
-              }),
-            );
-          }
-          if (_clientContext.localBroadcastMessages.length > 0) {
-            localBroadcastMessages.push(
-              createWindowManagerMessage({
-                type: "serverMessage",
-                data: concatenateArrayBuffers(
-                  _clientContext.localBroadcastMessages,
-                ),
-              }),
-            );
-          }
-        }
-        break;
-      default:
-        _console.error(`uncaught messageType "${messageType}"`);
-        break;
-    }
+  /**
+   * @internal for WindowServer: a client's ping (it's connecting) gets a message channel, whose port goes to the client
+   * with the pong (messages then go through the port)
+   */
+  _onClientPing(client: WindowManagerServerClient) {
+    this.#createMessageChannel(client);
+    client.transfer = [client.messageChannel!.port2];
   }
 }
 

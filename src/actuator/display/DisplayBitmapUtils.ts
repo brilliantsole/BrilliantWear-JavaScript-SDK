@@ -2,10 +2,10 @@ import {
   quantizeRgba,
   type RGB,
   type DitherMode,
-} from "../../utils/ColorQuantization.ts";
+} from "./ColorQuantization.ts";
 import { zlibSync } from "fflate";
-import { createCanvas, createCanvasSync } from "../../utils/CanvasUtils.ts";
-import { createConsole } from "../../utils/Console.ts";
+import { createCanvas, createCanvasSync } from "./CanvasUtils.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { hexToRGB, rgbToHex } from "../../utils/ColorUtils.ts";
 import { getVector3Length, Vector3 } from "../../utils/MathUtils.ts";
 import {
@@ -20,9 +20,9 @@ import {
   calculateSpriteSheetHeaderLength,
   DisplaySprite,
   DisplaySpriteSheet,
-} from "./DisplaySpriteSheetUtils.ts";
+} from "./DisplaySpriteSheet.ts";
 
-const _console = createConsole("DisplayBitmapUtils", { log: false });
+const logger = createLogger("DisplayBitmapUtils", { log: false });
 
 export const drawBitmapHeaderLength = 2 + 2 + 2 + 4 + 1 + 2; // x, y, width, numberOfPixels, numberOfColors, dataLength
 
@@ -41,7 +41,7 @@ export function getBitmapData(bitmap: DisplayBitmap) {
     value |= bitmapColorIndex << shift;
     dataView.setUint8(byteIndex, value);
   });
-  _console.log("getBitmapData", bitmap, dataView);
+  logger.log("getBitmapData", bitmap, dataView);
   return dataView;
 }
 
@@ -59,7 +59,7 @@ export function parseBitmap(dataView: DataView, offset: number) {
   const pixelDepth = numberOfColorsToPixelDepth(numberOfColors)!;
   const pixelsPerByte = pixelDepthToPixelsPerByte(pixelDepth);
   const pixelBitWidth = pixelDepthToPixelBitWidth(pixelDepth);
-  _console.log({
+  logger.log({
     width,
     numberOfPixels,
     numberOfColors,
@@ -139,7 +139,7 @@ function _quantizePixels(
   colors?: string[],
   options: DisplayImageOptions = {},
 ) {
-  _console.assertWithError(
+  logger.assertWithError(
     numberOfColors > 1,
     "numberOfColors must be greater than 1",
   );
@@ -154,7 +154,7 @@ function _quantizePixels(
   const givenPalette = colors?.map((color): RGB => {
     const rgb = hexToRGB(color);
     if (!rgb) {
-      _console.error(`invalid rgb hex "${color}"`);
+      logger.error(`invalid rgb hex "${color}"`);
       return [0, 0, 0];
     }
     return [rgb.r, rgb.g, rgb.b];
@@ -546,13 +546,13 @@ async function _canvasToBitmaps(
   const pixelDepth = DisplayPixelDepths.find(
     (pixelDepth) => pixelDepthToNumberOfColors(pixelDepth) >= numberOfColors,
   )!;
-  _console.assertWithError(
+  logger.assertWithError(
     pixelDepth,
     `no pixelDepth found that covers ${numberOfColors} colors`,
   );
   const pixelsPerByte = pixelDepthToPixelsPerByte(pixelDepth);
   const numberOfBytes = Math.ceil(numberOfPixels / pixelsPerByte);
-  _console.log({
+  logger.log({
     width,
     height,
     numberOfPixels,
@@ -570,7 +570,7 @@ async function _canvasToBitmaps(
     const bitmapRowPixelDataLength = Math.ceil(width / pixelsPerByte);
     maxBitmapHeight = Math.floor(maxPixelDataLength / bitmapRowPixelDataLength);
   }
-  _console.log({
+  logger.log({
     maxPixelDataLength,
     maxPixels,
     maxBitmapHeight,
@@ -578,7 +578,7 @@ async function _canvasToBitmaps(
   });
 
   if (maxBitmapHeight >= height) {
-    _console.log("image is small enough for a single bitmap");
+    logger.log("image is small enough for a single bitmap");
 
     const bitmap: DisplayBitmap = {
       numberOfColors,
@@ -638,7 +638,7 @@ export function getBitmapNumberOfBytes(bitmap: DisplayBitmap) {
   const pixelsPerByte = pixelDepthToPixelsPerByte(pixelDepth);
   const numberOfPixels = bitmap.pixels.length;
   const pixelDataLength = Math.ceil(numberOfPixels / pixelsPerByte);
-  _console.log({
+  logger.log({
     pixelDepth,
     pixelsPerByte,
     numberOfPixels,
@@ -647,15 +647,15 @@ export function getBitmapNumberOfBytes(bitmap: DisplayBitmap) {
   return pixelDataLength;
 }
 export function assertValidBitmapPixels(bitmap: DisplayBitmap) {
-  _console.log("assertValidBitmapPixels", bitmap);
-  _console.assertRangeWithError(
+  logger.log("assertValidBitmapPixels", bitmap);
+  logger.assertRangeWithError(
     "bitmap.pixels.length",
     bitmap.pixels.length,
     bitmap.width * (bitmap.height - 1) + 1,
     bitmap.width * bitmap.height,
   );
   bitmap.pixels.forEach((pixel, index) => {
-    _console.assertRangeWithError(
+    logger.assertRangeWithError(
       `bitmap.pixels[${index}]`,
       pixel,
       0,
@@ -688,9 +688,9 @@ async function _canvasToSprite(
     spriteSheet.palettes = spriteSheet.palettes || [];
     spriteSheet.palettes?.push(palette);
   }
-  _console.log("pallete", palette);
+  logger.log("pallete", palette);
 
-  // _console.assertWithError(
+  // logger.assertWithError(
   //   numberOfColors + paletteOffset <= palette.numberOfColors,
   //   `invalid numberOfColors ${numberOfColors} + offset ${paletteOffset} (max ${palette.numberOfColors})`
   // );
@@ -758,7 +758,7 @@ function addBitmapSprite(
   if (spriteIndex == -1) {
     spriteSheet.sprites.push(sprite);
   } else {
-    _console.log(`overwriting spriteIndex ${spriteIndex}`);
+    logger.log(`overwriting spriteIndex ${spriteIndex}`);
     spriteSheet.sprites[spriteIndex] = sprite;
   }
   return sprite;
@@ -830,13 +830,13 @@ async function _canvasToSpriteSheet(
     const pixelDepth = DisplayPixelDepths.find(
       (pixelDepth) => pixelDepthToNumberOfColors(pixelDepth) >= numberOfColors,
     )!;
-    _console.assertWithError(
+    logger.assertWithError(
       pixelDepth,
       `no pixelDepth found that covers ${numberOfColors} colors`,
     );
     const pixelsPerByte = pixelDepthToPixelsPerByte(pixelDepth);
     const numberOfBytes = Math.ceil(numberOfPixels / pixelsPerByte);
-    _console.log({
+    logger.log({
       width,
       height,
       numberOfPixels,
@@ -854,14 +854,14 @@ async function _canvasToSpriteSheet(
     const maxSpriteHeight = Math.floor(
       maxPixelDataLength / imageRowPixelDataLength,
     );
-    // _console.log({
+    // logger.log({
     //   maxPixelDataLength,
     //   imageRowPixelDataLength,
     //   maxSpriteHeight,
     // });
 
     if (maxSpriteHeight >= height) {
-      _console.log("image is small enough for a single sprite");
+      logger.log("image is small enough for a single sprite");
       await _canvasToSprite(
         canvas,
         spriteName,
@@ -926,17 +926,7 @@ async function _imageToSpriteSheet(
   );
 }
 
-// PUBLIC API: each function takes an options object. The old positional arguments still work (with a one-time
-// warning), and map onto the same options.
-
-const warnedDeprecatedSignatures = new Set<string>();
-function warnDeprecatedSignature(name: string, example: string) {
-  if (warnedDeprecatedSignatures.has(name)) return;
-  warnedDeprecatedSignatures.add(name);
-  _console.warn(`${name}(...) with positional arguments is deprecated: use ${example}`);
-}
-const isOptionsObject = (value: unknown): value is object =>
-  typeof value == "object" && value != null && !Array.isArray(value);
+// PUBLIC API: each function takes an options object
 
 /** the size to draw an image at (px) */
 export type DisplayImageSize = { width: number; height: number };
@@ -991,200 +981,64 @@ export type ImageToSpriteSheetOptions = CanvasToSpriteSheetOptions & DisplayImag
  * Reduces RGBA pixels (eg ImageData.data) to a few colors: no canvas needed (works in workers and Node)
  * @example const { colors, colorIndices } = quantizePixels(imageData.data, { width, height, numberOfColors: 4 });
  */
-export function quantizePixels(
-  pixels: Uint8ClampedArray | Uint8Array,
-  options: QuantizePixelsOptions,
-): ReturnType<typeof _quantizePixels>;
-/** @deprecated use quantizePixels(pixels, { width, height, numberOfColors, colors, ...options }) */
-export function quantizePixels(
-  pixels: Uint8ClampedArray | Uint8Array,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  colors?: string[],
-  options?: DisplayImageOptions,
-): ReturnType<typeof _quantizePixels>;
-export function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { width, height, numberOfColors, colors, ...options } = args[0] as QuantizePixelsOptions;
-    return _quantizePixels(pixels, width, height, numberOfColors, colors, options);
-  }
-  warnDeprecatedSignature("quantizePixels", "quantizePixels(pixels, { width, height, numberOfColors, colors })");
-  const [width, height, numberOfColors, colors, options] = args;
-  return _quantizePixels(pixels, width, height, numberOfColors, colors, options);
+export function quantizePixels(pixels: Uint8ClampedArray | Uint8Array, options: QuantizePixelsOptions) {
+  const { width, height, numberOfColors, colors, ...otherOptions } = options;
+  return _quantizePixels(pixels, width, height, numberOfColors, colors, otherOptions);
 }
 
 /**
  * Draws an image at a size, on a canvas (made if not given)
  * @example const canvas = resizeImage(image, { width: 160, height: 100, resize: "smooth" });
  */
-export function resizeImage(image: CanvasImageSource, options: ResizeImageOptions): HTMLCanvasElement;
-/** @deprecated use resizeImage(image, { width, height, canvas, resize }) */
-export function resizeImage(
-  image: CanvasImageSource,
-  width: number,
-  height: number,
-  canvas?: HTMLCanvasElement,
-  options?: Pick<DisplayImageOptions, "resize">,
-): HTMLCanvasElement;
-export function resizeImage(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { width, height, canvas, ...options } = args[0] as ResizeImageOptions;
-    return _resizeImage(image, width, height, canvas, options);
-  }
-  warnDeprecatedSignature("resizeImage", "resizeImage(image, { width, height, canvas })");
-  const [width, height, canvas, options] = args;
-  return _resizeImage(image, width, height, canvas, options);
+export function resizeImage(image: CanvasImageSource, options: ResizeImageOptions) {
+  const { width, height, canvas, ...otherOptions } = options;
+  return _resizeImage(image, width, height, canvas, otherOptions);
 }
 
 /**
  * Draws an image at a size and reduces it to a few colors: each pixel's color index, the colors, and a PNG preview
  * @example const { colors, colorIndices } = await resizeAndQuantizeImage(image, { width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg" });
  */
-export async function resizeAndQuantizeImage(
-  image: CanvasImageSource,
-  options: QuantizeImageOptions,
-): ReturnType<typeof _resizeAndQuantizeImage>;
-/** @deprecated use resizeAndQuantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
-export async function resizeAndQuantizeImage(
-  image: CanvasImageSource,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  colors?: string[],
-  canvas?: HTMLCanvasElement,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _resizeAndQuantizeImage>;
-export async function resizeAndQuantizeImage(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { width, height, numberOfColors, colors, canvas, ...options } = args[0] as QuantizeImageOptions;
-    return _resizeAndQuantizeImage(image, width, height, numberOfColors, colors, canvas, options);
-  }
-  warnDeprecatedSignature(
-    "resizeAndQuantizeImage",
-    "resizeAndQuantizeImage(image, { width, height, numberOfColors, colors })",
-  );
-  const [width, height, numberOfColors, colors, canvas, options] = args;
-  return _resizeAndQuantizeImage(image, width, height, numberOfColors, colors, canvas, options);
+export async function resizeAndQuantizeImage(image: CanvasImageSource, options: QuantizeImageOptions) {
+  const { width, height, numberOfColors, colors, canvas, ...otherOptions } = options;
+  return _resizeAndQuantizeImage(image, width, height, numberOfColors, colors, canvas, otherOptions);
 }
 
 /** the same as resizeAndQuantizeImage */
-export async function quantizeImage(
-  image: CanvasImageSource,
-  options: QuantizeImageOptions,
-): ReturnType<typeof _quantizeImage>;
-/** @deprecated use quantizeImage(image, { width, height, numberOfColors, colors, canvas, ...options }) */
-export async function quantizeImage(
-  image: CanvasImageSource,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  colors?: string[],
-  canvas?: HTMLCanvasElement,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _quantizeImage>;
-export async function quantizeImage(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { width, height, numberOfColors, colors, canvas, ...options } = args[0] as QuantizeImageOptions;
-    return _quantizeImage(image, width, height, numberOfColors, colors, canvas, options);
-  }
-  warnDeprecatedSignature("quantizeImage", "quantizeImage(image, { width, height, numberOfColors, colors })");
-  const [width, height, numberOfColors, colors, canvas, options] = args;
-  return _quantizeImage(image, width, height, numberOfColors, colors, canvas, options);
+export async function quantizeImage(image: CanvasImageSource, options: QuantizeImageOptions) {
+  const { width, height, numberOfColors, colors, canvas, ...otherOptions } = options;
+  return _quantizeImage(image, width, height, numberOfColors, colors, canvas, otherOptions);
 }
 
 /**
  * Reduces a canvas to a few colors, split into bitmaps that each fit in a message of mtu bytes (rows of bitmaps)
  * @example const { bitmapRows, colors } = await canvasToBitmaps(canvas, { numberOfColors: 4, mtu: 247 });
  */
-export async function canvasToBitmaps(
-  canvas: HTMLCanvasElement,
-  options: CanvasToBitmapsOptions,
-): ReturnType<typeof _canvasToBitmaps>;
-/** @deprecated use canvasToBitmaps(canvas, { numberOfColors, mtu, ...options }) */
-export async function canvasToBitmaps(
-  canvas: HTMLCanvasElement,
-  numberOfColors: number,
-  mtu: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _canvasToBitmaps>;
-export async function canvasToBitmaps(canvas: HTMLCanvasElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { numberOfColors, mtu, ...options } = args[0] as CanvasToBitmapsOptions;
-    return _canvasToBitmaps(canvas, numberOfColors, mtu, options);
-  }
-  warnDeprecatedSignature("canvasToBitmaps", "canvasToBitmaps(canvas, { numberOfColors, mtu })");
-  const [numberOfColors, mtu, options] = args;
-  return _canvasToBitmaps(canvas, numberOfColors, mtu, options);
+export async function canvasToBitmaps(canvas: HTMLCanvasElement, options: CanvasToBitmapsOptions) {
+  const { numberOfColors, mtu, ...otherOptions } = options;
+  return _canvasToBitmaps(canvas, numberOfColors, mtu, otherOptions);
 }
 
 /** canvasToBitmaps for an image drawn at a size */
-export async function imageToBitmaps(
-  image: CanvasImageSource,
-  options: ImageToBitmapsOptions,
-): ReturnType<typeof _imageToBitmaps>;
-/** @deprecated use imageToBitmaps(image, { width, height, numberOfColors, mtu, ...options }) */
-export async function imageToBitmaps(
-  image: CanvasImageSource,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  mtu: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _imageToBitmaps>;
-export async function imageToBitmaps(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const { width, height, numberOfColors, mtu, ...options } = args[0] as ImageToBitmapsOptions;
-    return _imageToBitmaps(image, width, height, numberOfColors, mtu, options);
-  }
-  warnDeprecatedSignature("imageToBitmaps", "imageToBitmaps(image, { width, height, numberOfColors, mtu })");
-  const [width, height, numberOfColors, mtu, options] = args;
-  return _imageToBitmaps(image, width, height, numberOfColors, mtu, options);
+export async function imageToBitmaps(image: CanvasImageSource, options: ImageToBitmapsOptions) {
+  const { width, height, numberOfColors, mtu, ...otherOptions } = options;
+  return _imageToBitmaps(image, width, height, numberOfColors, mtu, otherOptions);
 }
 
 /**
  * Adds a canvas to a sprite sheet as a sprite (a bitmap, with its colors in one of the sheet's palettes)
  * @example await canvasToSprite(canvas, { spriteSheet, spriteName: "logo", numberOfColors: 4 });
  */
-export async function canvasToSprite(
-  canvas: HTMLCanvasElement,
-  options: CanvasToSpriteOptions,
-): ReturnType<typeof _canvasToSprite>;
-/** @deprecated use canvasToSprite(canvas, { spriteSheet, spriteName, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
-export async function canvasToSprite(
-  canvas: HTMLCanvasElement,
-  spriteName: string,
-  numberOfColors: number,
-  paletteName: string,
-  overridePalette: boolean,
-  spriteSheet: DisplaySpriteSheet,
-  paletteOffset?: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _canvasToSprite>;
-export async function canvasToSprite(canvas: HTMLCanvasElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      spriteSheet,
-      spriteName,
-      numberOfColors,
-      paletteName = spriteSheet.name,
-      overridePalette = true,
-      paletteOffset = 0,
-      ...options
-    } = args[0] as CanvasToSpriteOptions;
-    return _canvasToSprite(
-      canvas,
-      spriteName,
-      numberOfColors,
-      paletteName,
-      overridePalette,
-      spriteSheet,
-      paletteOffset,
-      options,
-    );
-  }
-  warnDeprecatedSignature("canvasToSprite", "canvasToSprite(canvas, { spriteSheet, spriteName, numberOfColors })");
-  const [spriteName, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, options] = args;
+export async function canvasToSprite(canvas: HTMLCanvasElement, options: CanvasToSpriteOptions) {
+  const {
+    spriteSheet,
+    spriteName,
+    numberOfColors,
+    paletteName = spriteSheet.name,
+    overridePalette = true,
+    paletteOffset = 0,
+    ...otherOptions
+  } = options;
   return _canvasToSprite(
     canvas,
     spriteName,
@@ -1193,60 +1047,23 @@ export async function canvasToSprite(canvas: HTMLCanvasElement, ...args: any[]) 
     overridePalette,
     spriteSheet,
     paletteOffset,
-    options,
+    otherOptions,
   );
 }
 
 /** canvasToSprite for an image drawn at a size */
-export async function imageToSprite(
-  image: CanvasImageSource,
-  options: ImageToSpriteOptions,
-): ReturnType<typeof _imageToSprite>;
-/** @deprecated use imageToSprite(image, { spriteSheet, spriteName, width, height, numberOfColors, paletteName, overridePalette, paletteOffset, ...options }) */
-export async function imageToSprite(
-  image: CanvasImageSource,
-  spriteName: string,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  paletteName: string,
-  overridePalette: boolean,
-  spriteSheet: DisplaySpriteSheet,
-  paletteOffset?: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _imageToSprite>;
-export async function imageToSprite(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      spriteSheet,
-      spriteName,
-      width,
-      height,
-      numberOfColors,
-      paletteName = spriteSheet.name,
-      overridePalette = true,
-      paletteOffset = 0,
-      ...options
-    } = args[0] as ImageToSpriteOptions;
-    return _imageToSprite(
-      image,
-      spriteName,
-      width,
-      height,
-      numberOfColors,
-      paletteName,
-      overridePalette,
-      spriteSheet,
-      paletteOffset,
-      options,
-    );
-  }
-  warnDeprecatedSignature(
-    "imageToSprite",
-    "imageToSprite(image, { spriteSheet, spriteName, width, height, numberOfColors })",
-  );
-  const [spriteName, width, height, numberOfColors, paletteName, overridePalette, spriteSheet, paletteOffset, options] =
-    args;
+export async function imageToSprite(image: CanvasImageSource, options: ImageToSpriteOptions) {
+  const {
+    spriteSheet,
+    spriteName,
+    width,
+    height,
+    numberOfColors,
+    paletteName = spriteSheet.name,
+    overridePalette = true,
+    paletteOffset = 0,
+    ...otherOptions
+  } = options;
   return _imageToSprite(
     image,
     spriteName,
@@ -1257,7 +1074,7 @@ export async function imageToSprite(image: CanvasImageSource, ...args: any[]) {
     overridePalette,
     spriteSheet,
     paletteOffset,
-    options,
+    otherOptions,
   );
 }
 
@@ -1265,95 +1082,42 @@ export async function imageToSprite(image: CanvasImageSource, ...args: any[]) {
  * A sprite sheet with a canvas as its sprite (split into strips if it's bigger than maxFileLength)
  * @example const spriteSheet = await canvasToSpriteSheet(canvas, { name: "photo", numberOfColors: 4 });
  */
-export async function canvasToSpriteSheet(
-  canvas: HTMLCanvasElement,
-  options: CanvasToSpriteSheetOptions,
-): ReturnType<typeof _canvasToSpriteSheet>;
-/** @deprecated use canvasToSpriteSheet(canvas, { name, spriteName, numberOfColors, paletteName, maxFileLength, ...options }) */
-export async function canvasToSpriteSheet(
-  canvas: HTMLCanvasElement,
-  spriteSheetName: string,
-  spriteName: string,
-  numberOfColors: number,
-  paletteName: string,
-  maxFileLength?: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _canvasToSpriteSheet>;
-export async function canvasToSpriteSheet(canvas: HTMLCanvasElement, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      name,
-      spriteName = "image",
-      numberOfColors,
-      paletteName = name,
-      maxFileLength,
-      ...options
-    } = args[0] as CanvasToSpriteSheetOptions;
-    return _canvasToSpriteSheet(canvas, name, spriteName, numberOfColors, paletteName, maxFileLength, options);
-  }
-  warnDeprecatedSignature("canvasToSpriteSheet", "canvasToSpriteSheet(canvas, { name, numberOfColors })");
-  const [spriteSheetName, spriteName, numberOfColors, paletteName, maxFileLength, options] = args;
-  return _canvasToSpriteSheet(canvas, spriteSheetName, spriteName, numberOfColors, paletteName, maxFileLength, options);
+export async function canvasToSpriteSheet(canvas: HTMLCanvasElement, options: CanvasToSpriteSheetOptions) {
+  const {
+    name,
+    spriteName = "image",
+    numberOfColors,
+    paletteName = name,
+    maxFileLength,
+    ...otherOptions
+  } = options;
+  return _canvasToSpriteSheet(canvas, name, spriteName, numberOfColors, paletteName, maxFileLength, otherOptions);
 }
 
 /**
  * A sprite sheet with an image drawn at a size as its sprite (split into strips if it's bigger than maxFileLength)
  * @example const spriteSheet = await imageToSpriteSheet(image, { name: "photo", width: 160, height: 100, numberOfColors: 4, dither: "floyd-steinberg", resize: "smooth" });
  */
-export async function imageToSpriteSheet(
-  image: CanvasImageSource,
-  options: ImageToSpriteSheetOptions,
-): ReturnType<typeof _imageToSpriteSheet>;
-/** @deprecated use imageToSpriteSheet(image, { name, spriteName, width, height, numberOfColors, paletteName, maxFileLength, ...options }) */
-export async function imageToSpriteSheet(
-  image: CanvasImageSource,
-  spriteSheetName: string,
-  spriteName: string,
-  width: number,
-  height: number,
-  numberOfColors: number,
-  paletteName: string,
-  maxFileLength?: number,
-  options?: DisplayImageOptions,
-): ReturnType<typeof _imageToSpriteSheet>;
-export async function imageToSpriteSheet(image: CanvasImageSource, ...args: any[]) {
-  if (isOptionsObject(args[0])) {
-    const {
-      name,
-      spriteName = "image",
-      width,
-      height,
-      numberOfColors,
-      paletteName = name,
-      maxFileLength,
-      ...options
-    } = args[0] as ImageToSpriteSheetOptions;
-    return _imageToSpriteSheet(
-      image,
-      name,
-      spriteName,
-      width,
-      height,
-      numberOfColors,
-      paletteName,
-      maxFileLength,
-      options,
-    );
-  }
-  warnDeprecatedSignature(
-    "imageToSpriteSheet",
-    "imageToSpriteSheet(image, { name, width, height, numberOfColors })",
-  );
-  const [spriteSheetName, spriteName, width, height, numberOfColors, paletteName, maxFileLength, options] = args;
+export async function imageToSpriteSheet(image: CanvasImageSource, options: ImageToSpriteSheetOptions) {
+  const {
+    name,
+    spriteName = "image",
+    width,
+    height,
+    numberOfColors,
+    paletteName = name,
+    maxFileLength,
+    ...otherOptions
+  } = options;
   return _imageToSpriteSheet(
     image,
-    spriteSheetName,
+    name,
     spriteName,
     width,
     height,
     numberOfColors,
     paletteName,
     maxFileLength,
-    options,
+    otherOptions,
   );
 }

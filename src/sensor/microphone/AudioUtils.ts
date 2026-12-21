@@ -1,6 +1,6 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 
-const _console = createConsole("AudioUtils", { log: false });
+const logger = createLogger("AudioUtils", { log: false });
 
 export function float32ArrayToWav(
   audioData: Float32Array,

@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle, RangeHelper } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
@@ -134,7 +135,7 @@ client.addEventListener("discoveredDevice", (event) => {
     return;
   }
   const { discoveredDevice } = event.message;
-  if (discoveredDevice.deviceType == "glasses") {
+  if (discoveredDevice.type == "glasses") {
     console.log("connecting to discoveredDevice", discoveredDevice);
     clientDevice = client.connectToDevice(discoveredDevice.bluetoothId);
   }
@@ -197,7 +198,7 @@ setDisplayBrightnessSelect.value = displayCanvas.brightness;
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -244,7 +245,7 @@ const displayColorOpacityTemplate = document.getElementById(
 const displayColorOpacitiesContainer = document.getElementById(
   "displayColorOpacities",
 );
-const setDisplayColorOpacity = BW.ThrottleUtils.throttle(
+const setDisplayColorOpacity = throttle(
   (colorIndex, opacity) => {
     console.log({ colorIndex, opacity });
     displayCanvas.setColorOpacity(colorIndex, opacity, true);
@@ -287,7 +288,7 @@ const displayOpacityContainer = document.getElementById("displayOpacity");
 const displayOpacitySpan = displayOpacityContainer.querySelector("span");
 const displayOpacityInput = displayOpacityContainer.querySelector("input");
 
-const setDisplayOpacity = BW.ThrottleUtils.throttle(
+const setDisplayOpacity = throttle(
   (opacity) => {
     console.log({ opacity });
     displayCanvas.setOpacity(opacity, true);
@@ -1872,16 +1873,16 @@ setShowFaceTracking(true);
 let lastFaceTrackingTime;
 let drawingUtils;
 const eyeBlinkRangeHelpers = {
-  left: new BW.RangeHelper(),
-  right: new BW.RangeHelper(),
+  left: new RangeHelper(),
+  right: new RangeHelper(),
 };
 eyeBlinkRangeHelpers.left.update(0.01);
 eyeBlinkRangeHelpers.right.update(0.01);
 eyeBlinkRangeHelpers.left.update(0.6);
 eyeBlinkRangeHelpers.right.update(0.6);
 const eyebrowRangeHelpers = {
-  left: new BW.RangeHelper(),
-  right: new BW.RangeHelper(),
+  left: new RangeHelper(),
+  right: new RangeHelper(),
 };
 eyebrowRangeHelpers.left.update(0.0);
 eyebrowRangeHelpers.right.update(0.0);
@@ -1889,8 +1890,8 @@ eyebrowRangeHelpers.left.update(0.6);
 eyebrowRangeHelpers.right.update(0.6);
 
 const cheekRangeHelpers = {
-  left: new BW.RangeHelper(),
-  right: new BW.RangeHelper(),
+  left: new RangeHelper(),
+  right: new RangeHelper(),
 };
 cheekRangeHelpers.left.update(0.0);
 cheekRangeHelpers.left.update(0.032);

@@ -1,4 +1,4 @@
-import { createConsole } from "./utils/Console.ts";
+import { createLogger } from "./utils/Logger.ts";
 import { MessageHeaderLength } from "./utils/MessageIds.ts";
 import { crc32 } from "./utils/checksum.ts";
 import {
@@ -6,7 +6,8 @@ import {
   getFileBuffer,
 } from "./utils/ArrayBufferUtils.ts";
 import { FileLike } from "./utils/ArrayBufferUtils.ts";
-import Device, { SendMessagesCallback } from "./Device.ts";
+import Device from "./Device.ts";
+import { SendMessagesCallback } from "./DeviceMessages.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import autoBind from "auto-bind";
 import { ConnectionType } from "./connection/BaseConnectionManager.ts";
@@ -27,7 +28,7 @@ import {
 import {
 } from "./WifiManager.ts";
 
-const _console = createConsole("FileTransferManager", { log: false });
+const logger = createLogger("FileTransferManager", { log: false });
 
 const emptyHeaderDataView = new DataView(new ArrayBuffer(2));
 
@@ -142,11 +143,17 @@ export const FileTransferDirections = ["sending", "receiving"] as const;
 export type FileTransferDirection = (typeof FileTransferDirections)[number];
 
 export const FileTransferEventTypes = [
-  ...FileTransferMessageTypes,
+  "fileTransferInformation",
+  "fileTransferConfiguration",
+  "fileTransferStatus",
+  "fileBlockReceived",
+  "fileBlockSent",
+  "fileBytesTransferred",
   "fileTransferProgress",
   "fileTransferComplete",
   "fileReceived",
   "fileSent",
+  "fileTransferCancelled",
 ] as const;
 export type FileTransferEventType = (typeof FileTransferEventTypes)[number];
 
@@ -177,20 +184,27 @@ export type ExtendedFileConfiguration =
   | ExtendedCameraImageFileConfiguration
 ;
 
+export interface FileTransferInformation {
+  fileTypes: FileType[];
+  fileTypeCompressions: FileTypeCompressions;
+  maxFileLength: number;
+}
+
 export interface FileTransferEventMessages {
-  getFileTransferInformation: {
+  fileTransferInformation: {
+    fileTransferInformation: FileTransferInformation;
     fileTypes: FileType[];
     fileTypeCompressions: FileTypeCompressions;
     maxFileLength: number;
   };
-  getFileTransferConfiguration: {
+  fileTransferConfiguration: {
     fileTransferConfiguration: FileTransferConfiguration;
   };
   fileTransferStatus: {
     fileType: FileType;
     fileTransferStatus: FileTransferStatus;
   };
-  getFileBlock: { fileTransferBlock: DataView };
+  fileBlockReceived: { fileTransferBlock: DataView };
   fileTransferProgress: {
     fileType: FileType;
     progress: number;
@@ -221,6 +235,8 @@ export interface FileTransferEventMessages {
     fileConfiguration: ExtendedFileConfiguration;
   };
   fileBytesTransferred: { bytesTransferred: number };
+  /** a transfer stopped by cancel() (the device went back to "idle") */
+  fileTransferCancelled: { fileType: FileType };
 }
 
 /** the compressions the device can take each of its file types in */
@@ -269,26 +285,26 @@ class FileTransferManager {
   }
 
   #assertValidType(type: FileType) {
-    _console.assertEnumWithError(FileTypes, type);
+    logger.assertEnumWithError(FileTypes, type);
   }
   #isValidType(type: FileType) {
     return FileTypes.includes(type);
   }
   #assertValidTypeEnum(typeEnum: number) {
-    _console.assertWithError(
+    logger.assertWithError(
       typeEnum in FileTypes,
       `invalid typeEnum ${typeEnum}`,
     );
   }
 
   #assertValidStatusEnum(statusEnum: number) {
-    _console.assertWithError(
+    logger.assertWithError(
       statusEnum in FileTransferStatuses,
       `invalid statusEnum ${statusEnum}`,
     );
   }
   #assertValidCommand(command: FileTransferCommand) {
-    _console.assertEnumWithError(FileTransferCommands, command);
+    logger.assertEnumWithError(FileTransferCommands, command);
   }
 
   // INFORMATION
@@ -302,6 +318,14 @@ class FileTransferManager {
   /** the file types the device takes */
   get fileTypes() {
     return this.#fileTypes;
+  }
+  /** the file types, their compressions and the maximum file length, together */
+  get information(): FileTransferInformation {
+    return {
+      fileTypes: this.#fileTypes,
+      fileTypeCompressions: this.#fileTypeCompressions,
+      maxFileLength: this.#maxLength,
+    };
   }
   /** compress files the device can take compressed, when that saves enough (default true) */
   compressFiles = true;
@@ -320,7 +344,7 @@ class FileTransferManager {
     if (isSending) {
       return;
     }
-    _console.log("parseFileTransferInformation", dataView);
+    logger.log("parseFileTransferInformation", dataView);
     parseTypeLengthValues(
       dataView,
       FileTransferInformationTypes,
@@ -338,7 +362,7 @@ class FileTransferManager {
               }
               const fileType = FileTypes[value.getUint8(0)];
               if (!fileType) {
-                _console.log(`skipping unknown fileType ${value.getUint8(0)}`);
+                logger.log(`skipping unknown fileType ${value.getUint8(0)}`);
                 break;
               }
               const compressions: FileCompression[] = [];
@@ -360,11 +384,12 @@ class FileTransferManager {
     this.#fileTypes = FileTypes.filter(
       (fileType) => fileType in this.#fileTypeCompressions,
     );
-    _console.log({
+    logger.log({
       maxLength: this.#maxLength,
       fileTypeCompressions: this.#fileTypeCompressions,
     });
-    this.#dispatchEvent("getFileTransferInformation", {
+    this.#dispatchEvent("fileTransferInformation", {
+      fileTransferInformation: this.information,
       fileTypes: this.#fileTypes,
       fileTypeCompressions: this.#fileTypeCompressions,
       maxFileLength: this.#maxLength,
@@ -404,7 +429,7 @@ class FileTransferManager {
     );
   }
   #assertValidLength(length: number) {
-    _console.assertWithError(
+    logger.assertWithError(
       length <= this.maxLength,
       `file length ${(length / 1024).toFixed(1)}kB too large - must be ${(this.maxLength / 1024).toFixed(1)}kB or less`,
     );
@@ -443,7 +468,7 @@ class FileTransferManager {
     if (isSending) {
       return;
     }
-    _console.log("parseFileTransferConfiguration", dataView);
+    logger.log("parseFileTransferConfiguration", dataView);
     parseTypeLengthValues(
       dataView,
       FileTransferConfigurationTypes,
@@ -476,8 +501,8 @@ class FileTransferManager {
       },
     );
     const fileTransferConfiguration = this.configuration;
-    _console.log({ fileTransferConfiguration });
-    this.#dispatchEvent("getFileTransferConfiguration", {
+    logger.log({ fileTransferConfiguration });
+    this.#dispatchEvent("fileTransferConfiguration", {
       fileTransferConfiguration,
     });
   }
@@ -491,15 +516,15 @@ class FileTransferManager {
       this.#assertValidType(fileType);
     }
     if (compression != undefined) {
-      _console.assertEnumWithError(FileCompressions, compression);
+      logger.assertEnumWithError(FileCompressions, compression);
     }
     if (length != undefined) {
-      _console.assertTypeWithError(length, "number");
+      logger.assertTypeWithError(length, "number");
       this.#assertValidLength(length);
     }
-    _console.log("#setConfiguration", configuration, { sendImmediately });
+    logger.log("#setConfiguration", configuration, { sendImmediately });
 
-    const promise = this.waitForEvent("getFileTransferConfiguration");
+    const promise = this.waitForEvent("fileTransferConfiguration");
     this.sendMessages(
       [
         {
@@ -532,7 +557,7 @@ class FileTransferManager {
               abortController.abort();
               resolve();
             } else {
-              _console.log(
+              logger.log(
                 `different fileTransferStatus "${fileTransferStatus}" - waiting for "${expectedStatus}"`,
               );
             }
@@ -542,7 +567,7 @@ class FileTransferManager {
       });
     }
 
-    _console.log(`setting command ${command}`);
+    logger.log(`setting command ${command}`);
     this.sendMessages(
       [
         {
@@ -556,11 +581,11 @@ class FileTransferManager {
     await promise;
   }
   #parseFileTransferCommand(dataView: DataView<ArrayBuffer>) {
-    _console.log("parseFileTransferCommand", dataView);
+    logger.log("parseFileTransferCommand", dataView);
     const commandEnum = dataView.getUint8(0);
     const command = FileTransferCommands[commandEnum];
-    _console.assertEnumWithError(FileTransferCommands, command);
-    _console.log({ command });
+    logger.assertEnumWithError(FileTransferCommands, command);
+    logger.log({ command });
   }
 
   #status: FileTransferStatus = "idle";
@@ -571,16 +596,22 @@ class FileTransferManager {
     if (isSending) {
       return;
     }
-    _console.log("parseFileTransferStatus", dataView);
+    logger.log("parseFileTransferStatus", dataView);
     const statusEnum = dataView.getUint8(0);
     this.#assertValidStatusEnum(statusEnum);
     const status = FileTransferStatuses[statusEnum];
     this.#updateStatus(status);
   }
   #updateStatus(status: FileTransferStatus) {
-    _console.log({ status });
+    logger.log({ status });
+    const wasCancelled = this.#isCancelling && status == "idle";
     this.#status = status;
     this.#receivedBlocks.length = 0;
+    if (status == "idle") {
+      // (a transfer relayed through a server that stopped partway - eg cancelled - leaves its blocks: the next one starts
+      // over)
+      this.#indirectSentBlocks.length = 0;
+    }
     this.#isCancelling = false;
     this.#buffer = undefined;
     this.#bytesTransferred = 0;
@@ -588,6 +619,9 @@ class FileTransferManager {
       fileTransferStatus: status,
       fileType: this.type!,
     });
+    if (wasCancelled) {
+      this.#dispatchEvent("fileTransferCancelled", { fileType: this.type! });
+    }
     if (this.#isRequestingReceive && this.status != "receiving") {
       this.#isRequestingReceive = false;
     }
@@ -596,22 +630,22 @@ class FileTransferManager {
     }
   }
   #assertIsIdle() {
-    _console.assertWithError(this.#status == "idle", "status is not idle");
+    logger.assertWithError(this.#status == "idle", "status is not idle");
   }
   #assertIsNotIdle() {
-    _console.assertWithError(this.#status != "idle", "status is idle");
+    logger.assertWithError(this.#status != "idle", "status is idle");
   }
 
   // BLOCK
 
   #receivedBlocks: ArrayBuffer[] = [];
   async #parseFileBlock(dataView: DataView<ArrayBuffer>, isSending?: boolean) {
-    _console.log("parseFileBlock", dataView, { isSending });
+    logger.log("parseFileBlock", dataView, { isSending });
 
     if (this.#receivedBlocks.length == 0) {
       if (this.isClientConnectionType) {
         const headerLength = dataView.getUint16(0, true);
-        _console.log({ headerLength });
+        logger.log({ headerLength });
         this.#headerLength = headerLength;
       } else {
         this.#receivedBlocks.push(emptyHeaderDataView.buffer);
@@ -635,7 +669,7 @@ class FileTransferManager {
       : this.#length;
     const progress = bytesReceived / length;
 
-    _console.log(
+    logger.log(
       `received ${bytesReceived}/${length}} bytes (${progress * 100}%) - ${
         length - bytesReceived
       } bytes remaining`,
@@ -646,15 +680,15 @@ class FileTransferManager {
     const fileType = this.type!;
     let file: FileOrBlob | undefined;
     const isComplete = progress == 1;
-    _console.log({ isComplete });
+    logger.log({ isComplete });
 
     let buffer: ArrayBuffer | undefined;
     let fileConfiguration: BaseExtendedFileConfiguration | undefined;
     if (isComplete) {
       buffer = concatenateArrayBuffers(this.#receivedBlocks);
       file = this.#createFile(buffer);
-      _console.assertWithError(file, "file not created");
-      _console.log("received file", file);
+      logger.assertWithError(file, "file not created");
+      logger.log("received file", file);
 
       file = file!;
       buffer = buffer!;
@@ -683,7 +717,7 @@ class FileTransferManager {
       fileConfiguration: fileConfiguration as ExtendedFileConfiguration,
       indirectly,
     });
-    this.#dispatchEvent("getFileBlock", { fileTransferBlock: dataView });
+    this.#dispatchEvent("fileBlockReceived", { fileTransferBlock: dataView });
 
     if (isComplete) {
       this.onFileConfiguration(fileConfiguration as ExtendedFileConfiguration);
@@ -694,12 +728,12 @@ class FileTransferManager {
       ) {
         const dataView = new DataView(new ArrayBuffer(4));
         dataView.setUint32(0, bytesReceived, true);
-        _console.log("sending fileBytesTransferred", { bytesReceived });
+        logger.log("sending fileBytesTransferred", { bytesReceived });
         await this.sendMessages([
           { type: "fileBytesTransferred", data: dataView.buffer },
         ]);
       } else {
-        _console.log("not sending fileBytesTransferred (not requesting)");
+        logger.log("not sending fileBytesTransferred (not requesting)");
       }
     }
   }
@@ -709,7 +743,7 @@ class FileTransferManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "getFileTransferInformation":
@@ -741,17 +775,17 @@ class FileTransferManager {
 
   #file: FileOrBlob | undefined;
   async send(type: FileType, file: FileLike, includesHeader?: boolean) {
-    _console.log("send", { type, includesHeader }, file);
+    logger.log("send", { type, includesHeader }, file);
     if (true) {
       this.#assertIsIdle();
       this.#assertValidType(type);
     } else {
       if (this.status != "idle") {
-        _console.warn(`cannot send file - status is ${this.status}`);
+        logger.warn(`cannot send file - status is ${this.status}`);
         return false;
       }
       if (!this.#isValidType(type)) {
-        _console.warn(`invalid fileType ${type}`);
+        logger.warn(`invalid fileType ${type}`);
         return false;
       }
     }
@@ -764,7 +798,7 @@ class FileTransferManager {
 
       let offset = 0;
       headerLength = fileDataView.getUint16(offset, true);
-      _console.log({ headerLength });
+      logger.log({ headerLength });
       // offset += 2; // headerLength includes "headerLength" itself
 
       offset += headerLength;
@@ -779,7 +813,7 @@ class FileTransferManager {
     }
     this.#headerLength = headerLength;
 
-    _console.log({
+    logger.log({
       fileBufferWithHeader,
       fileBuffer,
     });
@@ -798,23 +832,23 @@ class FileTransferManager {
       if (compressed.byteLength <= fileBuffer.byteLength * (1 - minCompressionSaving)) {
         compression = "lz4";
         sentBuffer = compressed.buffer as ArrayBuffer;
-        _console.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
+        logger.log(`compressed ${type} file: ${fileBuffer.byteLength} -> ${compressed.byteLength} bytes`);
       }
     }
 
     const fileLength = sentBuffer.byteLength;
     const checksum = crc32(sentBuffer);
-    _console.log({ checksum, fileLength, compression });
+    logger.log({ checksum, fileLength, compression });
     this.#assertValidLength(fileLength);
 
     if (type != this.type) {
-      _console.log("different fileTypes - sending");
+      logger.log("different fileTypes - sending");
     } else if (fileLength != this.length) {
-      _console.log("different fileLengths - sending");
+      logger.log("different fileLengths - sending");
     } else if (checksum != this.checksum) {
-      _console.log("different fileChecksums - sending");
+      logger.log("different fileChecksums - sending");
     } else {
-      _console.log("attempted sending similar file");
+      logger.log("attempted sending similar file");
       // return false;
     }
 
@@ -839,19 +873,19 @@ class FileTransferManager {
     await Promise.all(promises);
 
     if (this.#pendingBufferWithHeader != fileBufferWithHeader) {
-      _console.log("file uploaded early - exiting");
+      logger.log("file uploaded early - exiting");
       return;
     }
 
     this.#pendingBufferWithHeader = undefined;
 
     if (this.#status != "sending") {
-      _console.log(`status is not "sending" - not gonna send file`);
+      logger.log(`status is not "sending" - not gonna send file`);
       return false;
     }
 
     if (this.#buffer) {
-      _console.log("existing buffer");
+      logger.log("existing buffer");
       await this.cancel();
       return false;
     }
@@ -859,7 +893,7 @@ class FileTransferManager {
       (key) => this.configuration[key] != configuration[key],
     );
     if (mismatch) {
-      _console.error(
+      logger.error(
         `the device didn't take the file transfer configuration - expected ${mismatch} ${configuration[mismatch]}, got ${this.configuration[mismatch]}`,
       );
       await this.cancel();
@@ -882,55 +916,8 @@ class FileTransferManager {
     return this.#pendingBufferWithHeader;
   }
   onFileConfiguration!: OnFileConfigurationCallback;
-  async onParseFile<T extends FileConfiguration>(
-    partialFileConfiguration: Partial<T>,
-  ) {
-    _console.log("onParseFile", partialFileConfiguration);
-    _console.assertWithError(
-      this.#type == partialFileConfiguration.fileType,
-      `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`,
-    );
-
-    // TODO: - replace files (e.g. 2 spriteSheets with the same name or spriteSheetIndex)
-
-    let fileConfiguration = this.getCurrentFileConfiguration();
-
-    if (fileConfiguration) {
-      _console.log("fileConfiguration - assigning", partialFileConfiguration);
-      Object.assign(fileConfiguration, partialFileConfiguration);
-    } else {
-      _console.log("no fileConfiguration - checking #pendingBufferWithHeader");
-      if (!this.#pendingBufferWithHeader) {
-        _console.log("no pendingBuffer - skipping");
-        return;
-      }
-
-      const file = this.#createFile(this.#pendingBufferWithHeader, this.#pendingBufferChecksum);
-      const buffer = this.#pendingBufferWithHeader;
-      this.#pendingBufferWithHeader = undefined;
-      if (!file) {
-        _console.error("no file defined");
-        return;
-      }
-
-      const fileType = partialFileConfiguration.fileType!;
-      const indirectly = false;
-
-      // @ts-expect-error
-      fileConfiguration = {
-        ...partialFileConfiguration,
-        fileType,
-        file,
-        length: this.#length,
-        checksum: this.#checksum,
-        indirectly,
-        buffer,
-        direction: "sending",
-      };
-      this.fileConfigurations.push(fileConfiguration!);
-    }
-    fileConfiguration = fileConfiguration!;
-
+  /** forgets older files this one replaces: the camera image or model, or a sprite sheet with the same name */
+  _removeReplacedFileConfigurations(fileConfiguration: ExtendedFileConfiguration) {
     switch (fileConfiguration.fileType) {
       case "cameraImage":
       case "tflite":
@@ -955,23 +942,75 @@ class FileTransferManager {
               break;
             case "spriteSheet":
               remove =
+                fileConfiguration.spriteSheet != undefined &&
                 fileConfiguration.spriteSheet.name ==
                 (_fileConfiguration as DisplaySpriteSheetFileConfiguration)
-                  .spriteSheet.name;
+                  .spriteSheet?.name;
               break;
           }
 
           if (remove) {
-            _console.log("removing fileConfiguration", _fileConfiguration);
+            logger.log("removing fileConfiguration", _fileConfiguration);
             _fileConfiguration.removed = true;
             this.fileConfigurations.splice(i, 1);
           }
         }
         break;
     }
+  }
+  async onParseFile<T extends FileConfiguration>(
+    partialFileConfiguration: Partial<T>,
+  ) {
+    logger.log("onParseFile", partialFileConfiguration);
+    logger.assertWithError(
+      this.#type == partialFileConfiguration.fileType,
+      `wrong fileType - expected "${this.#type}", received "${partialFileConfiguration.fileType}"`,
+    );
+
+    // TODO: - replace files (e.g. 2 spriteSheets with the same name or spriteSheetIndex)
+
+    let fileConfiguration = this.getCurrentFileConfiguration();
+
+    if (fileConfiguration) {
+      logger.log("fileConfiguration - assigning", partialFileConfiguration);
+      Object.assign(fileConfiguration, partialFileConfiguration);
+    } else {
+      logger.log("no fileConfiguration - checking #pendingBufferWithHeader");
+      if (!this.#pendingBufferWithHeader) {
+        logger.log("no pendingBuffer - skipping");
+        return;
+      }
+
+      const file = this.#createFile(this.#pendingBufferWithHeader, this.#pendingBufferChecksum);
+      const buffer = this.#pendingBufferWithHeader;
+      this.#pendingBufferWithHeader = undefined;
+      if (!file) {
+        logger.error("no file defined");
+        return;
+      }
+
+      const fileType = partialFileConfiguration.fileType!;
+      const indirectly = false;
+
+      // @ts-expect-error
+      fileConfiguration = {
+        ...partialFileConfiguration,
+        fileType,
+        file,
+        length: this.#length,
+        checksum: this.#checksum,
+        indirectly,
+        buffer,
+        direction: "sending",
+      };
+      this.fileConfigurations.push(fileConfiguration!);
+    }
+    fileConfiguration = fileConfiguration!;
+
+    this._removeReplacedFileConfigurations(fileConfiguration);
 
     const { indirectly, fileType, file } = fileConfiguration!;
-    _console.log("onParseFile", {
+    logger.log("onParseFile", {
       fileConfiguration,
       indirectly,
     });
@@ -1009,7 +1048,7 @@ class FileTransferManager {
   async #send(buffer: ArrayBuffer, bufferWithHeader: ArrayBuffer) {
     this.#buffer = buffer;
     this.#bufferWithHeader = bufferWithHeader;
-    _console.log("#buffer", this.#buffer);
+    logger.log("#buffer", this.#buffer);
     return this.#sendBlock();
   }
 
@@ -1019,29 +1058,29 @@ class FileTransferManager {
       return;
     }
     if (this.#isCancelling) {
-      _console.error("not sending block - busy cancelling");
+      logger.log("not sending block - busy cancelling");
       return;
     }
     if (!this.#buffer) {
-      _console.log("can't send block - no buffer defined");
+      logger.log("can't send block - no buffer defined");
       return;
     }
 
     const buffer = this.#buffer;
     let offset = this.#bytesTransferred;
 
-    _console.log("sending block", { buffer, offset, mtu: this.mtu });
+    logger.log("sending block", { buffer, offset, mtu: this.mtu });
 
     // (minus the ATT header and the message's)
     const slicedBuffer = buffer.slice(
       offset,
       offset + (this.mtu - 3 - MessageHeaderLength),
     );
-    _console.log("slicedBuffer", slicedBuffer);
+    logger.log("slicedBuffer", slicedBuffer);
     const bytesLeft = buffer.byteLength - offset;
 
     const progress = 1 - bytesLeft / buffer.byteLength;
-    _console.log(
+    logger.log(
       `sending bytes ${offset}-${offset + slicedBuffer.byteLength} of ${
         buffer.byteLength
       } bytes (currently ${progress * 100}%)`,
@@ -1053,7 +1092,7 @@ class FileTransferManager {
     const direction: FileTransferDirection = "sending";
     let fileConfiguration: BaseExtendedFileConfiguration | undefined;
     if (isComplete) {
-      _console.log("finished sending buffer");
+      logger.log("finished sending buffer");
 
       fileConfiguration = {
         file,
@@ -1063,7 +1102,7 @@ class FileTransferManager {
         buffer: this.#bufferWithHeader!,
         direction,
       };
-      _console.log("sent file directly", fileConfiguration);
+      logger.log("sent file directly", fileConfiguration);
       this.fileConfigurations.push(
         fileConfiguration as ExtendedFileConfiguration,
       );
@@ -1111,7 +1150,7 @@ class FileTransferManager {
     const arrayBufferWithHeader = buffer;
     const arrayBuffer = arrayBufferWithHeader.slice(headerLength);
     const checksum = crc32(arrayBuffer);
-    _console.log({
+    logger.log({
       arrayBufferWithHeader,
       arrayBuffer,
       checksum,
@@ -1119,12 +1158,12 @@ class FileTransferManager {
     });
 
     if (checksum != expectedChecksum) {
-      _console.error(
+      logger.error(
         `wrong checksum - expected ${expectedChecksum}, got ${checksum}`,
       );
       return;
     }
-    _console.log("created file", file);
+    logger.log("created file", file);
     return file;
   }
 
@@ -1143,7 +1182,7 @@ class FileTransferManager {
         );
       },
     );
-    _console.log(
+    logger.log(
       "currentFileConfiguration",
       currentFileConfiguration,
       this.fileConfigurations,
@@ -1158,14 +1197,14 @@ class FileTransferManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log("parseFileBlock", dataView, { isSending });
+    logger.log("parseFileBlock", dataView, { isSending });
     if (!isSending) {
       return;
     }
 
     if (this.#indirectSentBlocks.length == 0) {
       const headerLength = dataView.getUint16(0, true);
-      _console.log({ headerLength });
+      logger.log({ headerLength });
       this.#headerLength = headerLength;
     }
 
@@ -1180,7 +1219,7 @@ class FileTransferManager {
     const progress = bytesReceived / lengthPlusHeader;
     const isComplete = progress == 1;
 
-    _console.log(
+    logger.log(
       `sent ${bytesReceived}/${lengthPlusHeader} bytes indirectly (${progress * 100}%) - ${
         lengthPlusHeader - bytesReceived
       } bytes remaining`,
@@ -1196,8 +1235,8 @@ class FileTransferManager {
 
     if (isComplete) {
       file = this.#createFile(bufferWithHeader);
-      _console.assertWithError(file, "file not created");
-      _console.log("file transfer complete", file);
+      logger.assertWithError(file, "file not created");
+      logger.log("file transfer complete", file);
     }
 
     const direction: FileTransferDirection = "sending";
@@ -1218,7 +1257,7 @@ class FileTransferManager {
       };
       const currentSentFileConfiguration = this.getCurrentFileConfiguration();
       if (currentSentFileConfiguration) {
-        _console.log(
+        logger.log(
           "replacing currentSentFileConfiguration...",
           currentSentFileConfiguration,
         );
@@ -1230,7 +1269,7 @@ class FileTransferManager {
       this.fileConfigurations.push(
         fileConfiguration as ExtendedFileConfiguration,
       );
-      _console.log("sent file indirectly", fileConfiguration);
+      logger.log("sent file indirectly", fileConfiguration);
     }
 
     this.#dispatchEvent("fileTransferProgress", {
@@ -1243,38 +1282,38 @@ class FileTransferManager {
       file,
       fileConfiguration: fileConfiguration as ExtendedFileConfiguration,
     });
-    this.#dispatchEvent("setFileBlock", { fileTransferBlock: dataView });
+    this.#dispatchEvent("fileBlockSent", { fileTransferBlock: dataView });
   }
 
   async #parseBytesTransferred(
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log("parseBytesTransferred", dataView);
+    logger.log("parseBytesTransferred", dataView);
     const bytesTransferred = dataView.getUint32(0, true);
-    _console.log({ bytesTransferred });
+    logger.log({ bytesTransferred });
     this.#dispatchEvent("fileBytesTransferred", { bytesTransferred });
     if (isSending) {
-      _console.log("skipping parseBytesTransferred (isSending)");
+      logger.log("skipping parseBytesTransferred (isSending)");
       return;
     }
     // if (bytesTransferred == this.#bytesTransferred) {
-    //   _console.log("finished");
+    //   logger.log("finished");
     //   this.#sendBlock();
     //   return;
     // }
     if (this.status != "sending") {
-      _console.log(
+      logger.log(
         "skipping parseBytesTransferred (not currently sending file)",
       );
       return;
     }
     if (!this.#buffer) {
-      _console.log("skipping parseBytesTransferred (no buffer defined)");
+      logger.log("skipping parseBytesTransferred (no buffer defined)");
       return;
     }
     if (this.#bytesTransferred != bytesTransferred) {
-      _console.error(
+      logger.error(
         `bytesTransferred are not equal - got ${bytesTransferred}, expected ${
           this.#bytesTransferred
         }`,
@@ -1306,7 +1345,7 @@ class FileTransferManager {
   #isCancelling = false;
   async cancel() {
     this.#assertIsNotIdle();
-    _console.log("cancelling file transfer...");
+    logger.log("cancelling file transfer...");
     this.#isCancelling = true;
     await this.#setCommand("cancel");
   }

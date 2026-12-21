@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { wait } from "../utils/helpers.js";
 window.BW = BW;
 
 // DEVICE
@@ -101,7 +102,7 @@ takePictureButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateTakePictureButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateTakePictureButton();
 });
 const updateTakePictureButton = () => {
@@ -125,7 +126,7 @@ focusCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateFocusCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateFocusCameraButton();
 });
 const updateFocusCameraButton = () => {
@@ -175,7 +176,7 @@ cameraRateInput.addEventListener("focusout", () => {
 device.addEventListener("isConnected", () => {
   cameraRateInput.disabled = !device.isConnected;
 });
-device.addEventListener("getSensorConfiguration", (event) => {
+device.addEventListener("sensorConfiguration", (event) => {
   cameraRateInput.value = device.sensorConfiguration.camera ?? 0;
 });
 
@@ -190,7 +191,7 @@ cameraResolutionInput.addEventListener("focusout", () => {
 device.addEventListener("isConnected", () => {
   cameraResolutionInput.disabled = !device.isConnected;
 });
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   cameraResolutionInput.value = device.cameraConfiguration.width;
 });
 
@@ -205,7 +206,7 @@ cameraQualityInput.addEventListener("focusout", () => {
 device.addEventListener("isConnected", () => {
   cameraQualityInput.disabled = !device.isConnected;
 });
-device.addEventListener("getCameraConfiguration", () => {
+device.addEventListener("cameraConfiguration", () => {
   cameraQualityInput.value = device.cameraConfiguration.quality;
 });
 
@@ -221,7 +222,7 @@ webcamSelect.addEventListener("cameraStreamStart", (event) => {
   webcamVideo.addEventListener(
     "loadeddata",
     async () => {
-      await BW.wait(100);
+      await wait(100);
       grabWebcamFrame();
       // setMirrorCamera(true);
     },
@@ -364,23 +365,25 @@ const setVibration = async (sendImmediately) => {
     return;
   }
 
-  /** @type {BW.VibrationWaveformSegment[]} */
-  const segments = [];
+  /** how long to vibrate (ms) */
+  let duration = 0;
   switch (depthStatus) {
     case "safe":
       break;
     case "close":
-      segments.push({ amplitude: 1, duration: 100 });
+      duration = 100;
       break;
     case "too close":
-      segments.push({ amplitude: 1, duration: 300 });
+      duration = 300;
       break;
     default:
       console.log(`uncaught depthStatus "${depthStatus}"`);
       break;
   }
 
-  device.triggerVibration({ type: "waveform", segments }, sendImmediately);
+  if (duration > 0) {
+    device.vibrate(duration, { sendImmediately });
+  }
 };
 
 /** @type {HTMLSpanElement} */

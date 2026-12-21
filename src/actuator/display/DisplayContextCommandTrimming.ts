@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { deepEqual } from "../../utils/ObjectUtils.ts";
 import type { DisplayContextCommand } from "./DisplayContextCommand.ts";
 import {
@@ -6,7 +6,7 @@ import {
   type PartialDisplayContextState,
 } from "./DisplayContextState.ts";
 
-const _console = createConsole("DisplayContextCommandTrimming", {
+const logger = createLogger("DisplayContextCommandTrimming", {
   log: false,
 });
 
@@ -481,7 +481,7 @@ function removeRedundantWrites(
               known.has(field) && isEqualValue(known.get(field), value),
           );
         if (isRedundant) {
-          _console.log("redundant", commands[i]);
+          logger.log("redundant", commands[i]);
           keep[i] = false;
           return;
         }
@@ -544,7 +544,7 @@ function removeDeadWrites(
           !fields.some((field) => live.has(field)) &&
           !touched?.some((field) => live.has(field));
         if (isDead) {
-          _console.log("dead", commands[i]);
+          logger.log("dead", commands[i]);
           keep[i] = false;
           break;
         }
@@ -680,7 +680,7 @@ function mergeCommands(commands: DisplayContextCommand[]): DisplayContextCommand
       const isShorter =
         run.length > 1 || merged.type != runCommands[0].type || commandLength(merged) < commandLength(runCommands[0]);
       if (!isShorter) continue;
-      _console.log("merged", runCommands, "->", merged);
+      logger.log("merged", runCommands, "->", merged);
       run.forEach((index) => (out[index] = undefined));
       out[run.at(-1)!] = merged;
     }
@@ -694,7 +694,7 @@ export function trimContextCommands(
   options: TrimContextCommandsOptions = {},
 ): DisplayContextCommand[] {
   const { keepFinalState = false, initialState, merge = true } = options;
-  _console.log("trimming commands", commands, options);
+  logger.log("trimming commands", commands, options);
 
   const kinds = commands.map(classify);
   const keep = commands.map(() => true);
@@ -715,7 +715,7 @@ export function trimContextCommands(
   if (merge) {
     trimmedCommands = mergeCommands(trimmedCommands);
   }
-  _console.log(
+  logger.log(
     `trimmed ${commands.length - trimmedCommands.length} of ${commands.length} commands`,
     trimmedCommands,
   );

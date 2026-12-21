@@ -18,4 +18,4 @@ if (!isWeb) {
 }
 console.log("scanner", scanner);
 
-// BW.setConsoleLevelFlagsForType("Device", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: true });

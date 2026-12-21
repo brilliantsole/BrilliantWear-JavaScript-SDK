@@ -102,7 +102,7 @@ BW.DeviceManager.addEventListener("deviceNotConnected", (event) => {
 });
 
 /** device types that come in left/right pairs: their type names them (eg "leftInsole") */
-const sidedDeviceTypes = ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "leftRing", "rightRing"];
+const sidedDeviceTypes = ["leftInsole", "rightInsole", "leftGlove", "rightGlove", "leftRing", "rightRing", "leftWristband", "rightWristband"];
 /**
  * A short name for a device in addresses: one given in `names` (by Bluetooth id), else its type for paired devices
  * ("leftInsole", "rightRing"...), else its name in lowercase letters and digits (eg "frame")

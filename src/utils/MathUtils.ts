@@ -1,7 +1,6 @@
-import { PressureSensorPosition } from "../sensor/pressure/PressureSensorDataManager.ts";
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 
-const _console = createConsole("MathUtils", { log: false });
+const logger = createLogger("MathUtils", { log: false });
 
 export function getInterpolation(
   value: number,
@@ -38,10 +37,10 @@ export function parseTimestamp(
   let timestamp = nowWithoutLower2Bytes + lower2Bytes;
   const timestampDifference = Math.abs(now - timestamp);
   if (timestampDifference > timestampThreshold) {
-    _console.log("correcting timestamp delta");
+    logger.log("correcting timestamp delta");
     timestamp += Uint16Max * Math.sign(now - timestamp);
   }
-  _console.log({
+  logger.log({
     now,
     nowWithoutLower2Bytes,
     lower2Bytes,
@@ -56,11 +55,6 @@ export interface Vector2 {
   y: number;
 }
 
-export function getVector2Length(vector: Vector2) {
-  const { x, y } = vector;
-  return Math.sqrt(x ** 2 + y ** 2);
-}
-
 export function getVector2Distance(a: Vector2, b: Vector2) {
   return Math.sqrt((b.x - a.x) ** 2 + (b.y - a.y) ** 2);
 }
@@ -69,29 +63,11 @@ export function getVector2DistanceSquared(a: Vector2, b: Vector2) {
   return (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
 }
 
-export function getVector2Angle(vector: Vector2) {
-  const { x, y } = vector;
-  return Math.atan2(y, x);
-}
-
 export function getVector2Midpoint(a: Vector2, b: Vector2): Vector2 {
   return {
     x: (a.x + b.x) / 2,
     y: (a.y + b.y) / 2,
   };
-}
-
-export function multiplyVector2ByScalar(
-  vector: Vector2,
-  scalar: number,
-): Vector2 {
-  let { x, y } = vector;
-  x *= scalar;
-  y *= scalar;
-  return { x, y };
-}
-export function normalizedVector2(vector: Vector2): Vector2 {
-  return multiplyVector2ByScalar(vector, 1 / getVector2Length(vector));
 }
 
 export interface Vector3 extends Vector2 {
@@ -105,18 +81,17 @@ export interface Quaternion {
   w: number;
 }
 
+/** angles in degrees */
 export interface Euler {
+  /** degrees */
   heading: number;
+  /** degrees */
   pitch: number;
+  /** degrees */
   roll: number;
+  /** whether the heading is relative to north (from a magnetometer), or to where it started */
   absolute?: boolean;
 }
-export const defaultEuler: Euler = {
-  heading: 0,
-  pitch: 0,
-  roll: 0,
-  absolute: false,
-};
 
 export function getVector3Length(vector: Vector3) {
   const { x, y, z } = vector;
@@ -188,18 +163,6 @@ export function quaternionToEulerYXZ(q: Quaternion): Euler {
     heading: eulerY,
     roll: eulerZ,
   };
-}
-
-export function getSetBitIndices(mask: number): number[] {
-  const indices: number[] = [];
-
-  while (mask) {
-    const bit = mask & -mask; // isolate lowest set bit
-    indices.push(Math.log2(bit));
-    mask &= mask - 1; // clear lowest set bit
-  }
-
-  return indices;
 }
 
 export interface Size2 {

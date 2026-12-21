@@ -1,6 +1,7 @@
 let didLoad = false;
 
 import * as BW from "brilliantwear";
+import { throttle, RangeHelper } from "../utils/helpers.js";
 
 import * as three from "../utils/three/three.module.min.js";
 /** @type {import("../utils/three/three.module.min")} */
@@ -55,7 +56,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -113,27 +114,28 @@ const graphTypes = [
   "pressure",
   "gyroscope",
   "linearAcceleration",
-  "orientation",
+  "euler",
   "magnetometer",
 ];
 /** @type {Record<GraphType, BW.ContinuousSensorType[]>} */
 const graphSensorTypes = {
-  pressure: ["pressure"],
-  linearAcceleration: ["linearAcceleration", "gameRotation"],
-  gyroscope: ["gyroscope", "gameRotation"],
-  magnetometer: ["magnetometer", "gameRotation"],
-  orientation: ["gameRotation"],
+  // (the sum and center come from their own sensor types)
+  pressure: ["pressure", "pressureTotal", "pressureCenter"],
+  linearAcceleration: ["linearAcceleration", "orientation"],
+  gyroscope: ["gyroscope", "orientation"],
+  magnetometer: ["magnetometer", "orientation"],
+  euler: ["orientation"],
 };
 
-/** @typedef {BW.ContinuousSensorType | "pressureMetadata" | "gameRotationEuler" | "rotationEuler" | "linearAccelerationCorrected" | "gyroscopeCorrected" | "magnetometerCorrected"} GraphType */
+/** @typedef {BW.ContinuousSensorType | "pressureMetadata" | "euler" | "orientationEuler" | "earthOrientationEuler" | "linearAccelerationCorrected" | "gyroscopeCorrected" | "magnetometerCorrected"} GraphType */
 /** @type {GraphType[]} */
 const allGraphTypes = [
   "pressure",
   "linearAcceleration",
   "gyroscope",
   "magnetometer",
-  "gameRotation",
-  "rotation",
+  "orientation",
+  "earthOrientation",
 ];
 
 /** @type {Record<GraphType, {min: number, max: number}>} */
@@ -144,12 +146,11 @@ const graphRanges = {
   linearAcceleration: { min: -4, max: 4 },
   gyroscope: { min: -360, max: 360 },
   magnetometer: { min: -100, max: 100 },
-  gameRotation: { min: -1, max: 1 },
-  rotation: { min: -1, max: 1 },
-  orientation: { min: -360, max: 360 },
+  orientation: { min: -1, max: 1 },
+  earthOrientation: { min: -1, max: 1 },
 
-  gameRotationEuler: { min: -Math.PI, max: Math.PI },
-  rotationEuler: { min: -Math.PI, max: Math.PI },
+  orientationEuler: { min: -Math.PI, max: Math.PI },
+  earthOrientationEuler: { min: -Math.PI, max: Math.PI },
 
   linearAccelerationCorrected: { min: -2, max: 2 },
   gyroscopeCorrected: { min: -360, max: 360 },
@@ -166,12 +167,11 @@ const sensorLabels = {
   linearAcceleration: ["x", "y", "z"],
   gyroscope: ["x", "y", "z"],
   magnetometer: ["x", "y", "z"],
-  gameRotation: ["x", "y", "z", "w"],
-  rotation: ["x", "y", "z", "w"],
-  orientation: ["heading", "pitch", "roll"],
+  orientation: ["x", "y", "z", "w"],
+  earthOrientation: ["x", "y", "z", "w"],
 
-  gameRotationEuler: ["yaw", "pitch", "roll"],
-  rotationEuler: ["yaw", "pitch", "roll"],
+  orientationEuler: ["yaw", "pitch", "roll"],
+  earthOrientationEuler: ["yaw", "pitch", "roll"],
 
   linearAccelerationCorrected: ["x", "y", "z"],
   gyroscopeCorrected: ["x", "y", "z"],
@@ -180,7 +180,7 @@ const sensorLabels = {
   pressureMetadata: ["sum", "x", "y"],
 };
 
-const rangeHelper = new BW.RangeHelper();
+const rangeHelper = new RangeHelper();
 
 /** @type {GraphType} */
 let graphType = "linearAcceleration";
@@ -198,8 +198,8 @@ const selectGraphType = async (newGraphType) => {
   graphTypeSelect.value = graphType;
   console.log({ graphType });
   let range = graphRanges[graphType];
-  if (graphType == "orientation") {
-    range = graphRanges["gameRotationEuler"];
+  if (graphType == "euler") {
+    range = graphRanges["orientationEuler"];
   }
   rangeHelper.min = range.min;
   rangeHelper.max = range.max;
@@ -277,18 +277,18 @@ const drawGraph = (x, y, senseGraphData) => {
     case "magnetometer":
       _graphData = graphData["magnetometerCorrected"];
       break;
-    case "orientation":
+    case "euler":
       _graphData =
         graphData[
-          sensorTypes.includes("gameRotation")
-            ? "gameRotationEuler"
-            : "rotationEuler"
+          sensorTypes.includes("orientation")
+            ? "orientationEuler"
+            : "earthOrientationEuler"
         ];
       _sensorLabels =
         sensorLabels[
-          sensorTypes.includes("gameRotation")
-            ? "gameRotationEuler"
-            : "rotationEuler"
+          sensorTypes.includes("orientation")
+            ? "orientationEuler"
+            : "earthOrientationEuler"
         ];
       break;
   }
@@ -645,12 +645,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BW.fontToSpriteSheet(
-      font,
-      fontSize,
-      "english",
-      fontOptions,
-    );
+    const spriteSheet = await BW.fontToSpriteSheet(font, { fontSize, name: "english", ...fontOptions });
     fontSpriteSheets[fullName] = spriteSheet;
     await updateFontSelect();
     await selectFont(fullName);
@@ -685,7 +680,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   console.log({ spritesLineHeight });
   await displayCanvas.uploadSpriteSheet(spriteSheet);
@@ -732,8 +727,8 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
       magnetometerCorrected: [],
       linearAccelerationCorrected: [],
 
-      rotationEuler: [],
-      gameRotationEuler: [],
+      earthOrientationEuler: [],
+      orientationEuler: [],
     };
     console.log("graphData", graphData);
 
@@ -857,35 +852,40 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
           }
         };
 
-        device.addEventListener(sensorType, (event) => {
-          let { timestamp, isLast, [sensorType]: data } = event.message;
+        if (sensorType == "pressure") {
+          // the summary (sum, x, y): each total, with the latest center (it's only sent while the foot is down)
+          let latestCenter;
+          device.addEventListener("pressureCenter", (event) => {
+            latestCenter = { center: event.message.pressureCenter.autoRangedPosition, timestamp: event.message.timestamp };
+          });
+          device.addEventListener("pressureTotal", (event) => {
+            const { timestamp, autoRangedTotal } = event.message;
+            const center = latestCenter && timestamp - latestCenter.timestamp < 200 ? latestCenter.center : undefined;
+            addData("pressureMetadata", timestamp, { sum: autoRangedTotal, x: center?.x ?? 0, y: center?.y ?? 0 });
+          });
+        }
 
-          //console.log({ timestamp, sensorType, data, isLast });
+        device.addEventListener(sensorType, (event) => {
+          let { timestamp, [sensorType]: data } = event.message;
+
+          //console.log({ timestamp, sensorType, data });
 
           if (sensorType == "pressure") {
             /** @type {BW.PressureData} */
             let pressure = data;
-            data = pressure.sensors.map((sensor) => sensor.normalizedValue);
+            data = pressure.sensors.map((sensor) => sensor.autoRangedLoad);
+          }
+
+          if (sensorType == "orientation" || sensorType == "earthOrientation") {
+            // (an orientation's quaternion: its Euler angles are added below)
+            data = data.quaternion;
           }
 
           addData(sensorType, timestamp, data);
 
-          switch (event.message.sensorType) {
-            case "pressure":
-              {
-                const { pressure } = event.message;
-                addData("pressureMetadata", timestamp, {
-                  sum: pressure.normalizedSum,
-                  x: pressure.normalizedCenter?.x || 0,
-                  y: pressure.normalizedCenter?.y || 0,
-                });
-              }
-              break;
-          }
-
           switch (sensorType) {
-            case "gameRotation":
-            case "rotation":
+            case "orientation":
+            case "earthOrientation":
               {
                 quaternion.copy(data);
                 euler.setFromQuaternion(quaternion);
@@ -916,8 +916,8 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
           }
 
           if (
-            device.sensorConfiguration.gameRotation ||
-            device.sensorConfiguration.rotation
+            device.sensorConfiguration.orientation ||
+            device.sensorConfiguration.earthOrientation
           ) {
             switch (sensorType) {
               case "linearAcceleration":
@@ -964,39 +964,40 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
                 break;
             }
           }
-
-          if (isLast) {
-            let shouldDraw = false;
-
-            const includesQuaternion =
-              sensorTypes.includes("gameRotation") ||
-              sensorTypes.includes("rotation");
-
-            switch (graphType) {
-              case "pressure":
-                if (sensorTypes.includes("pressure")) {
-                  shouldDraw = true;
-                }
-                break;
-              case "linearAcceleration":
-              case "gyroscope":
-              case "magnetometer":
-                if (sensorTypes.includes(graphType) && includesQuaternion) {
-                  shouldDraw = true;
-                }
-                break;
-              case "orientation":
-                if (includesQuaternion) {
-                  shouldDraw = true;
-                }
-                break;
-            }
-
-            if (shouldDraw) {
-              draw();
-            }
-          }
         });
+      });
+
+      // after each update (every sensor type the device sent with the same timestamp): draw once
+      device.addEventListener("sensorData", () => {
+        let shouldDraw = false;
+
+        const includesQuaternion =
+          sensorTypes.includes("orientation") ||
+          sensorTypes.includes("earthOrientation");
+
+        switch (graphType) {
+          case "pressure":
+            if (sensorTypes.includes("pressure")) {
+              shouldDraw = true;
+            }
+            break;
+          case "linearAcceleration":
+          case "gyroscope":
+          case "magnetometer":
+            if (sensorTypes.includes(graphType) && includesQuaternion) {
+              shouldDraw = true;
+            }
+            break;
+          case "euler":
+            if (includesQuaternion) {
+              shouldDraw = true;
+            }
+            break;
+        }
+
+        if (shouldDraw) {
+          draw();
+        }
       });
 
     /** @type {HTMLInputElement} */
@@ -1036,7 +1037,7 @@ BW.DeviceManager.addEventListener("deviceIsConnected", (event) => {
         .forEach((input) => (input.disabled = enable));
     };
 
-    device.addEventListener("getSensorConfiguration", () => {
+    device.addEventListener("sensorConfiguration", () => {
       const newIsSensorDataEnabled =
         device.sensorConfiguration[sensorTypes[0]] > 0;
       setIsSensorDataEnabled(newIsSensorDataEnabled);
@@ -1063,7 +1064,7 @@ addSenseButton.addEventListener("click", () => {
   addSense();
 });
 const addSense = () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 };
 
 document.addEventListener("keydown", (event) => {
@@ -1097,7 +1098,7 @@ let cycleGraphType = async (isPositive) => {
   const newGraphType = graphTypes[graphTypeIndex];
   await selectGraphType(newGraphType);
 };
-cycleGraphType = BW.ThrottleUtils.throttle(cycleGraphType, 400);
+cycleGraphType = throttle(cycleGraphType, 400);
 didLoad = true;
 
 draw();

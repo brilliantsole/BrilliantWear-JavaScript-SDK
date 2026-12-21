@@ -8,7 +8,7 @@
  * --name connects to devices whose names include the text when it starts (without it, scan and connect on the page).
  * In VRChat, turn on OSC (Action Menu > Options > OSC > Enabled). VRChat receives on port 9000 and sends on 9001.
  *
- * A mapping takes one sensor value - eg "leftInsole/pressure/sum" - and sends it to one VRChat address:
+ * A mapping takes one sensor value - eg "leftInsole/pressureTotal/autoRanged" - and sends it to one VRChat address:
  *   value from [from0, from1] -> [to0, to1] (clamped), smoothed (0: none, 0.9: very smooth), then 0 within
  *   ±deadzone, then sent as a float, an int (rounded) or a bool (true from 0.5)
  * VRChat's addresses: https://docs.vrchat.com/docs/osc-as-input-controller and
@@ -40,7 +40,7 @@ const { values: options } = parseArgs({
  * @typedef {object} Mapping
  * @property {boolean} enabled
  * @property {string} note what it's for
- * @property {string} source "<device>/<sensor>/<value>", eg "leftInsole/pressure/sum" (the page lists them)
+ * @property {string} source "<device>/<sensor>/<value>", eg "leftInsole/pressureTotal/autoRanged" (the page lists them)
  * @property {string} target a VRChat address, eg "/input/Vertical" or "/avatar/parameters/LeftFootPressure"
  * @property {"float" | "int" | "bool"} type
  * @property {[number, number]} from the source's range
@@ -63,7 +63,7 @@ const defaultSettings = {
     {
       enabled: true,
       note: "left foot pressure, for your avatar (add the parameter to it)",
-      source: "leftInsole/pressure/sum",
+      source: "leftInsole/pressureTotal/autoRanged",
       target: "/avatar/parameters/LeftFootPressure",
       type: "float",
       from: [0, 1],
@@ -74,7 +74,7 @@ const defaultSettings = {
     {
       enabled: true,
       note: "right foot pressure, for your avatar (add the parameter to it)",
-      source: "rightInsole/pressure/sum",
+      source: "rightInsole/pressureTotal/autoRanged",
       target: "/avatar/parameters/RightFootPressure",
       type: "float",
       from: [0, 1],
@@ -85,7 +85,7 @@ const defaultSettings = {
     {
       enabled: false,
       note: "lean forward or back on your left foot to walk",
-      source: "leftInsole/pressure/centerY",
+      source: "leftInsole/pressureCenter/autoRangedY",
       target: "/input/Vertical",
       type: "float",
       from: [0.3, 0.7],
@@ -96,7 +96,7 @@ const defaultSettings = {
     {
       enabled: false,
       note: "lean left or right on your left foot to strafe",
-      source: "leftInsole/pressure/centerX",
+      source: "leftInsole/pressureCenter/autoRangedX",
       target: "/input/Horizontal",
       type: "float",
       from: [0.3, 0.7],
@@ -107,7 +107,7 @@ const defaultSettings = {
     {
       enabled: false,
       note: "tilt your right foot to turn",
-      source: "rightInsole/gameRotation/roll",
+      source: "rightInsole/orientation/roll",
       target: "/input/LookHorizontal",
       type: "float",
       from: [-30, 30],
@@ -118,7 +118,7 @@ const defaultSettings = {
     {
       enabled: false,
       note: "stomp with your right foot to jump",
-      source: "rightInsole/pressure/sum",
+      source: "rightInsole/pressureTotal/autoRanged",
       target: "/input/Jump",
       type: "int",
       from: [0.7, 0.9],
@@ -182,27 +182,39 @@ const sources = {};
 /** when each source last changed (ms) */
 const sourceTimes = {};
 /**
- * A sensor data event's values, by name: eg pressure -> sum, centerX, centerY, sensor0, sensor1...
- * @param {any} message
+ * A sensor type's values in a sensor data update, by name: eg pressureTotal -> value, autoRanged; pressure -> sensor0,
+ * sensor1...
+ * @param {any} message the update
+ * @param {string} sensorType
  * @returns {{ [name: string]: number }}
  */
-function getSensorValues(message) {
-  const { sensorType } = message;
+function getSensorValues(message, sensorType) {
   const value = message[sensorType];
   switch (sensorType) {
     case "pressure": {
-      const values = { sum: value.normalizedSum };
-      if (value.normalizedCenter) {
-        values.centerX = value.normalizedCenter.x;
-        values.centerY = value.normalizedCenter.y;
-      }
-      value.sensors.forEach((sensor, index) => (values[`sensor${index}`] = sensor.normalizedValue));
+      const values = {};
+      value.sensors.forEach((sensor, index) => (values[`sensor${index}`] = sensor.autoRangedLoad));
       return values;
     }
-    case "gameRotation":
-    case "rotation": {
+    case "pressureTotal":
+      return { value, autoRanged: message.autoRangedTotal };
+    case "pressureCenter":
+      // (only while the foot is down: inputs mapped from it go back to 0 when it's lifted)
+      // (x, y: 0 to 1 of the layout; autoRanged: relative to the range it's been in)
+      return {
+        x: value.normalizedPosition.x,
+        y: value.normalizedPosition.y,
+        autoRangedX: value.autoRangedPosition.x,
+        autoRangedY: value.autoRangedPosition.y,
+      };
+    case "pressureContact":
+      return { isDown: value.isDown ? 1 : 0 };
+    case "pressureContactArea":
+      return { count: value.count, fraction: value.fraction };
+    case "orientation":
+    case "earthOrientation": {
       // (degrees)
-      const { heading, pitch, roll } = message[`${sensorType}Euler`];
+      const { heading, pitch, roll } = value.euler;
       return { heading, pitch, roll };
     }
     default:
@@ -215,14 +227,17 @@ function getSensorValues(message) {
       return {};
   }
 }
+// (each update: every sensor type the device sent with the same timestamp)
 BW.DeviceManager.addEventListener("deviceSensorData", (event) => {
-  const prefix = `${getDeviceKey(event.message.device)}/${event.message.sensorType}`;
   const now = Date.now();
   const changed = [];
-  Object.entries(getSensorValues(event.message)).forEach(([name, value]) => {
-    sources[`${prefix}/${name}`] = value;
-    sourceTimes[`${prefix}/${name}`] = now;
-    changed.push(`${prefix}/${name}`);
+  event.message.sensorTypes.forEach((sensorType) => {
+    const prefix = `${getDeviceKey(event.message.device)}/${sensorType}`;
+    Object.entries(getSensorValues(event.message, sensorType)).forEach(([name, value]) => {
+      sources[`${prefix}/${name}`] = value;
+      sourceTimes[`${prefix}/${name}`] = now;
+      changed.push(`${prefix}/${name}`);
+    });
   });
   settings.mappings.filter((mapping) => isActive(mapping) && changed.includes(mapping.source)).forEach(applyMapping);
 });
@@ -324,7 +339,7 @@ function onVRChatMessage({ address, args }) {
         const onError = (error) => console.error(`"${device.name}": ${parameter}: ${error.message}`);
         if (feedback.action == "vibrate" && isOn && device.hasVibration) {
           device
-            .triggerVibration({ type: "waveformEffect", segments: [{ effect: feedback.effect || "buzz100" }] })
+            .playVibrationEffects([feedback.effect || "buzz100"])
             .catch(onError);
         }
         if (feedback.action == "led" && device.hasLeds) {

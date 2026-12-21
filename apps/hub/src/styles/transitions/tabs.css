@@ -1,0 +1,312 @@
+/* View transitions: the shared setup, and sliding to the previous/next tab */
+
+::view-transition {
+  pointer-events: none;
+}
+:root {
+  view-transition-name: none;
+}
+
+&::view-transition-group(*),
+&::view-transition-old(*),
+&::view-transition-new(*) {
+  animation-fill-mode: forwards;
+}
+
+html[data-disable-view-transitions]:active-view-transition {
+  &::view-transition-group(*),
+  &::view-transition-old(*),
+  &::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:active-view-transition {
+    &::view-transition-group(*),
+    &::view-transition-old(*),
+    &::view-transition-new(*) {
+      animation: none !important;
+    }
+  }
+}
+
+html:active-view-transition {
+  :root {
+    view-transition-name: none;
+  }
+
+  #header,
+  #mainOverlay,
+  main,
+  #tab,
+  bw-tab-breadcrumb,
+  [data-slide-on-enter] {
+    transition: none !important;
+  }
+}
+
+
+html:active-view-transition-type(previous-tab, next-tab) {
+  --animation-duration: 300ms;
+  --animation-timing-function: ease;
+}
+
+html:active-view-transition-type(previous-tab, next-tab) {
+  main {
+    view-transition-name: main;
+    view-transition-class: main;
+  }
+
+  bw-layers {
+    view-transition-name: layers;
+    view-transition-class: main;
+  }
+  &::view-transition-group(.main) {
+    z-index: 0;
+    animation-duration: var(--animation-duration);
+    animation-timing-function: var(--animation-timing-function);
+  }
+
+  &::view-transition-old(main) {
+    background-color: var(--old-background-color);
+  }
+
+  #mainOverlay :is([data-main-align], [data-cross-align]) {
+    view-transition-class: overlay;
+  }
+  &::view-transition-group(.overlay) {
+    z-index: 1;
+  }
+  &::view-transition-old(.overlay),
+  &::view-transition-new(.overlay) {
+    animation: none;
+  }
+
+  header {
+  }
+  &::view-transition-group(header) {
+    animation: none;
+    pointer-events: none;
+  }
+}
+
+html:active-view-transition-type(previous-tab) {
+  --previous-tab-main-old-animation-name: none;
+  --previous-tab-main-new-animation-name: none;
+
+  &::view-transition-old(.main) {
+    animation-name: var(--previous-tab-main-old-animation-name);
+  }
+  &::view-transition-new(.main) {
+    animation-name: var(--previous-tab-main-new-animation-name);
+  }
+}
+
+html:active-view-transition-type(next-tab) {
+  --next-tab-main-old-animation-name: none;
+  --next-tab-main-new-animation-name: none;
+
+  &::view-transition-old(.main) {
+    animation-name: var(--next-tab-main-old-animation-name);
+  }
+  &::view-transition-new(.main) {
+    animation-name: var(--next-tab-main-new-animation-name);
+  }
+}
+
+/* touch screens */
+@media (pointer: coarse) {
+  @media (orientation: landscape) {
+    /* vertical header */
+    html:active-view-transition-type(previous-tab) {
+      --previous-tab-main-old-animation-name: slide-out-to-bottom-main;
+      --previous-tab-main-new-animation-name: slide-in-from-top-main;
+    }
+    html:active-view-transition-type(next-tab) {
+      --next-tab-main-old-animation-name: slide-out-to-top-main;
+      --next-tab-main-new-animation-name: slide-in-from-bottom-main;
+    }
+  }
+
+  @media (orientation: portrait) {
+    /* horizontal header on bottom */
+    html:active-view-transition-type(previous-tab) {
+      --previous-tab-main-old-animation-name: slide-out-to-left-main;
+      --previous-tab-main-new-animation-name: slide-in-from-right-main;
+    }
+    html:active-view-transition-type(next-tab) {
+      --next-tab-main-old-animation-name: slide-out-to-right-main;
+      --next-tab-main-new-animation-name: slide-in-from-left-main;
+    }
+
+    /* reversed horizontal header on bottom */
+    html[data-left-handed]:active-view-transition-type(previous-tab) {
+      --previous-tab-main-old-animation-name: slide-out-to-right-main;
+      --previous-tab-main-new-animation-name: slide-in-from-left-main;
+    }
+    html[data-left-handed]:active-view-transition-type(next-tab) {
+      --next-tab-main-old-animation-name: slide-out-to-left-main;
+      --next-tab-main-new-animation-name: slide-in-from-right-main;
+    }
+  }
+}
+
+/* non-touch screens */
+@media (pointer: fine) {
+  @media (orientation: landscape) {
+    /* vertical header */
+    html:active-view-transition-type(previous-tab) {
+      --previous-tab-main-old-animation-name: slide-out-to-bottom-main;
+      --previous-tab-main-new-animation-name: slide-in-from-top-main;
+    }
+    html:active-view-transition-type(next-tab) {
+      --next-tab-main-old-animation-name: slide-out-to-top-main;
+      --next-tab-main-new-animation-name: slide-in-from-bottom-main;
+    }
+  }
+
+  @media (orientation: portrait) {
+    /* horizontal header on top */
+    html:active-view-transition-type(previous-tab) {
+      --previous-tab-main-old-animation-name: slide-out-to-right-main;
+      --previous-tab-main-new-animation-name: slide-in-from-left-main;
+    }
+    html:active-view-transition-type(next-tab) {
+      --next-tab-main-old-animation-name: slide-out-to-left-main;
+      --next-tab-main-new-animation-name: slide-in-from-right-main;
+    }
+  }
+}
+
+@keyframes slide-out-to-left {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100%);
+  }
+}
+@keyframes slide-out-to-right {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes slide-out-to-top {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100%);
+  }
+}
+@keyframes slide-out-to-bottom {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes slide-in-from-right {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-top {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes slide-in-from-bottom {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes slide-out-to-left-main {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-100cqw);
+  }
+}
+@keyframes slide-out-to-right-main {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100cqw);
+  }
+}
+@keyframes slide-out-to-top-main {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-100dvh);
+  }
+}
+@keyframes slide-out-to-bottom-main {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100dvh);
+  }
+}
+
+@keyframes slide-in-from-right-main {
+  from {
+    transform: translateX(100cqw);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-left-main {
+  from {
+    transform: translateX(-100cqw);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes slide-in-from-top-main {
+  from {
+    transform: translateY(-100dvh);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes slide-in-from-bottom-main {
+  from {
+    transform: translateY(100dvh);
+  }
+  to {
+    transform: translateY(0);
+  }
+}

@@ -1,0 +1,13 @@
+/* Small utilities */
+
+wa-button::part(button) {
+  padding-left: var(--wa-space-s);
+  padding-right: var(--wa-space-s);
+}
+
+.bw-wa-color {
+  color: var(--wa-color-on-quiet);
+}
+.bw-row-gap-normal {
+  row-gap: normal;
+}

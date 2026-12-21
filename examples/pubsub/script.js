@@ -1,8 +1,8 @@
 import * as BW from "brilliantwear";
 window.BW = BW;
 
-// BW.setConsoleLevelFlagsForType("PubSubManager", { log: true });
-// BW.setConsoleLevelFlagsForType("BroadcastManager", { log: true });
+// BW.LogManager.setPrintLevels("PubSubManager", { log: true });
+// BW.LogManager.setPrintLevels("BroadcastManager", { log: true });
 
 const { PubSubManager, BroadcastManager, BroadcastClient, WindowClient } = BW;
 

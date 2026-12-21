@@ -88,12 +88,12 @@ AFRAME.registerComponent("hand-punch", {
 
       withEl.emit("punch", { velocity, position });
 
-      /** @type {BW.VibrationWaveformEffect} */
-      let waveformEffect = "strongClick100";
+      /** @type {BW.VibrationEffect} */
+      let effect = "strongClick100";
       this.el.sceneEl.emit("bs-trigger-vibration", {
         side: this.side,
         type: "glove",
-        waveformEffect,
+        effect,
       });
     }
   },

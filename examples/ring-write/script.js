@@ -532,7 +532,8 @@ function onTouch(message) {
 function onPosition(message) {
   if (message.trackpadIndex != 0 || message.touchIndex != 0) return;
   const time = now();
-  const { x, y } = message.position;
+  // (0 to 1 of the pad, like the heatmap's centroid: toPad turns both into mm)
+  const { x, y } = message.normalizedPosition;
   live.stats.positions++;
 
   if (!live.isDown) {
@@ -634,7 +635,7 @@ let device = null;
 const connectButton = $("#connect");
 const connectionStatus = $("#connectionStatus");
 const dataStatus = $("#dataStatus");
-connectButton.disabled = !(await BW.Device.CanConnect);
+connectButton.disabled = !(BW.DeviceManager.canConnectViaBluetooth);
 
 connectButton.addEventListener("click", async () => {
   if (device) {
@@ -646,7 +647,7 @@ connectButton.addEventListener("click", async () => {
   connectButton.disabled = true;
   connectButton.textContent = "connecting...";
   try {
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
   } catch (error) {
     console.error(error);
   }

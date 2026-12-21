@@ -1,9 +1,9 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { Vector2 } from "../../utils/MathUtils.ts";
 import { DisplayBezierCurve } from "./DisplayManager.ts";
 import fitCurve from "fit-curve";
 
-const _console = createConsole("PathUtils", { log: false });
+const logger = createLogger("PathUtils", { log: false });
 
 // GEOMETRY
 
@@ -281,4 +281,13 @@ export function simplifyCurves(curves: DisplayBezierCurve[], epsilon = 1, closed
     type: curve.type,
     controlPoints: index == 0 ? [{ ...start }, ...curve.points] : curve.points,
   }));
+}
+
+/** a closed contour's signed area (×2) - its sign is its winding direction */
+export function contourArea(points: Vector2[]) {
+  let area = 0;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    area += (points[j].x - points[i].x) * (points[j].y + points[i].y);
+  }
+  return area;
 }

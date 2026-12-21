@@ -1,9 +1,9 @@
 import Device from "./Device.ts";
-import { createConsole } from "./utils/Console.ts";
+import { createLogger } from "./utils/Logger.ts";
 import EventDispatcher from "./utils/EventDispatcher.ts";
 import { textDecoder } from "./utils/Text.ts";
 
-const _console = createConsole("DeviceInformationManager", { log: false });
+const logger = createLogger("DeviceInformationManager", { log: false });
 
 export interface PnpId {
   source: "Bluetooth" | "USB";
@@ -77,7 +77,7 @@ class DeviceInformationManager {
   }
 
   #update(partialDeviceInformation: Partial<DeviceInformation>) {
-    _console.log({ partialDeviceInformation });
+    logger.log({ partialDeviceInformation });
     const deviceInformationNames = Object.keys(
       partialDeviceInformation,
     ) as (keyof DeviceInformation)[];
@@ -90,9 +90,9 @@ class DeviceInformationManager {
     });
 
     Object.assign(this.#information, partialDeviceInformation);
-    _console.log({ deviceInformation: this.#information });
+    logger.log({ deviceInformation: this.#information });
     if (this.#isComplete) {
-      _console.log("completed deviceInformation");
+      logger.log("completed deviceInformation");
       this.#dispatchEvent("deviceInformation", {
         deviceInformation: this.information,
       });
@@ -104,32 +104,32 @@ class DeviceInformationManager {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, isSending }, dataView);
+    logger.log({ messageType, isSending }, dataView);
 
     switch (messageType) {
       case "manufacturerName":
         const manufacturerName = textDecoder.decode(dataView.buffer);
-        _console.log({ manufacturerName });
+        logger.log({ manufacturerName });
         this.#update({ manufacturerName });
         break;
       case "modelNumber":
         const modelNumber = textDecoder.decode(dataView.buffer);
-        _console.log({ modelNumber });
+        logger.log({ modelNumber });
         this.#update({ modelNumber });
         break;
       case "softwareRevision":
         const softwareRevision = textDecoder.decode(dataView.buffer);
-        _console.log({ softwareRevision });
+        logger.log({ softwareRevision });
         this.#update({ softwareRevision });
         break;
       case "hardwareRevision":
         const hardwareRevision = textDecoder.decode(dataView.buffer);
-        _console.log({ hardwareRevision });
+        logger.log({ hardwareRevision });
         this.#update({ hardwareRevision });
         break;
       case "firmwareRevision":
         const firmwareRevision = textDecoder.decode(dataView.buffer);
-        _console.log({ firmwareRevision });
+        logger.log({ firmwareRevision });
         this.#update({ firmwareRevision });
         break;
       case "pnpId":
@@ -144,12 +144,12 @@ class DeviceInformationManager {
         } else {
           // no need to implement
         }
-        _console.log({ pnpId });
+        logger.log({ pnpId });
         this.#update({ pnpId });
         break;
       case "serialNumber":
         const serialNumber = textDecoder.decode(dataView.buffer);
-        _console.log({ serialNumber });
+        logger.log({ serialNumber });
         // will only be used for node
         break;
       default:

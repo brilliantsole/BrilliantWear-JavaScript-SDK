@@ -142,7 +142,7 @@ for (let i = 0; i < 2; i++) {
   // MODEL
   /** @type {HTMLInputElement} */
   const isModelReadyCheckbox = container.querySelector(".isModelReady");
-  device.addEventListener("getTfliteConfiguration", () => {
+  device.addEventListener("tfliteConfiguration", () => {
     isModelReadyCheckbox.checked = device.tfliteInferencingEnabled;
   });
 
@@ -246,9 +246,7 @@ const setupDevice = (device) => {
       let data = [];
       switch (event.message.sensorType) {
         case "pressure":
-          data = event.message.pressure.sensors.map(
-            (sensor) => sensor.rawValue,
-          );
+          data = event.message.pressure.sensors.map((sensor) => sensor.load);
           break;
         case "linearAcceleration":
           {
@@ -276,7 +274,7 @@ const setupDevice = (device) => {
 };
 
 const sensorScalars = {
-  pressure: 1 / (2 ** 16 - 1),
+  pressure: 1, // (each sensor's load is 0 to 1, like the device gives a model)
   linearAcceleration: 1 / 4,
   gyroscope: 1 / 720,
   magnetometer: 1 / 2500,

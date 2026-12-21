@@ -1,5 +1,5 @@
 import autoBind from "auto-bind";
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import Device from "../../Device.ts";
 import EventDispatcher from "../../utils/EventDispatcher.ts";
 import { Size2, Vector2 } from "../../utils/MathUtils.ts";
@@ -26,6 +26,59 @@ export const TrackpadSwipeGestures = [
   "swipeDown",
 ] as const;
 export type TrackpadSwipeGesture = (typeof TrackpadSwipeGestures)[number];
+
+/** a swipe's direction: the nearest to its angle */
+export const TrackpadSwipeDirections = ["left", "right", "up", "down"] as const;
+export type TrackpadSwipeDirection = (typeof TrackpadSwipeDirections)[number];
+
+/*
+ * Positions and movements come in two forms, with y up and from the pad's bottom left:
+ * - `normalizedPosition`, `normalizedDelta`: a fraction of the pad's width (x) and height (y), 0 to 1 - eg to map a
+ *   touch onto something on the screen. Always there
+ * - `position`, `delta`: in mm on the pad - for real directions and distances (`Math.atan2(delta.y, delta.x)` is the
+ *   angle the finger moved at). Only if the device sends the pad's size (`device.sensorSizes`): undefined otherwise
+ * (a fraction of the width and of the height are different distances on a pad that isn't square, so an angle from the
+ * normalized values is skewed)
+ */
+
+export interface TrackpadTapMessage {
+  trackpadIndex: number;
+  gesture: TrackpadTapGesture;
+  /** where it was tapped: a fraction of the pad's width and height (0 to 1), y up */
+  normalizedPosition: Vector2;
+  /** where it was tapped, in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
+  position?: Vector2;
+}
+/**
+ * A swipe. Every swipe has the nearest `direction` (each covers 90°, so one always fires): to accept only straighter
+ * swipes, check `offAxis`, eg `device.stream("trackpadSwipeLeft").filter((swipe) => swipe.offAxis < 20)`.
+ */
+export interface TrackpadSwipeMessage {
+  trackpadIndex: number;
+  /** `"swipe"` + the direction (eg "swipeLeft") */
+  gesture: TrackpadSwipeGesture;
+  /** the nearest direction to `angle` */
+  direction: TrackpadSwipeDirection;
+  /** how far it had moved when the device recognized the swipe: a fraction of the pad's width and height, y up */
+  normalizedDelta: Vector2;
+  /**
+   * how far it had moved when the device recognized the swipe, in mm, y up (undefined if the device doesn't send the
+   * pad's size)
+   */
+  delta?: Vector2;
+  /**
+   * degrees, counterclockwise from right: 0 is right, 90 up, -90 down, 180 left (like `Math.atan2`) - the angle of
+   * `delta`, so a 45° swipe is diagonal on your finger (from `normalizedDelta` if the device doesn't send the pad's size)
+   */
+  angle: number;
+  /** degrees away from the direction's axis: 0 is straight, 45 diagonal */
+  offAxis: number;
+  /**
+   * how far it had moved in mm when the device recognized the swipe - not the whole swipe (follow `trackpadTouchMovement`
+   * for that) - so mostly for comparing swipes (undefined if the device doesn't send the pad's size)
+   */
+  distance?: number;
+}
 
 export const TrackpadGestures = [
   ...TrackpadTapGestures,
@@ -57,7 +110,13 @@ export interface TrackpadTouch {
   touchIndex: number;
   value: number;
   isDown: boolean;
+  /** its last position: a fraction of the pad's width and height, y up */
+  normalizedPosition?: Vector2;
+  /** its last position in mm, y up (if the device sends the pad's size) */
   position?: Vector2;
+  /** its last movement: a fraction of the pad's width and height, y up */
+  normalizedDelta?: Vector2;
+  /** its last movement in mm, y up (if the device sends the pad's size) */
   delta?: Vector2;
   area?: number;
   strength?: number;
@@ -65,7 +124,6 @@ export interface TrackpadTouch {
 
 export interface InternalTrackpadTouch extends TrackpadTouch {
   lastTimeDown?: number;
-  delta?: Vector2;
 }
 
 export interface TrackpadBitmap {
@@ -111,7 +169,7 @@ export interface TrackpadSensorDataEventMessages {
 export const TrackpadSensorEventTypes = [
   ...TrackpadSensorTypes,
 
-  "getTrackpadInformation",
+  "trackpadsInformation",
   "trackpadInformation",
 
   "trackpadBitmap",
@@ -149,24 +207,20 @@ export interface TrackpadSensorEventMessages {
   trackpadTouchMovement: {
     trackpadIndex: number;
     touchIndex: number;
-    delta: Vector2;
+    /** a fraction of the pad's width and height, y up */
+    normalizedDelta: Vector2;
+    /** in mm, y up (undefined if the device doesn't send the pad's size) */
+    delta?: Vector2;
   };
   trackpadTouchPosition: {
     trackpadIndex: number;
     touchIndex: number;
-    position: Vector2;
+    /** a fraction of the pad's width and height (0 to 1), from its bottom left, y up */
+    normalizedPosition: Vector2;
+    /** in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
+    position?: Vector2;
   };
-  trackpadGesture:
-    | {
-        trackpadIndex: number;
-        gesture: TrackpadTapGesture;
-        position: Vector2;
-      }
-    | {
-        trackpadIndex: number;
-        gesture: TrackpadSwipeGesture;
-        delta: Vector2;
-      };
+  trackpadGesture: TrackpadTapMessage | TrackpadSwipeMessage;
   trackpadTouchStrength: {
     trackpadIndex: number;
     touchIndex: number;
@@ -185,7 +239,7 @@ export interface TrackpadSensorEventMessages {
   trackpadInformation: {
     trackpadInformation: TrackpadInformation;
   };
-  getTrackpadInformation: {
+  trackpadsInformation: {
     trackpadsInformation: TrackpadsInformation;
   };
   trackpadTouchDown: {
@@ -198,36 +252,12 @@ export interface TrackpadSensorEventMessages {
     touchIndex: number;
     position?: Vector2;
   };
-  trackpadTap: {
-    trackpadIndex: number;
-    gesture: TrackpadTapGesture;
-    position: Vector2;
-  };
-  trackpadSwipe: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeLeft: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeRight: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeUp: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
-  trackpadSwipeDown: {
-    trackpadIndex: number;
-    gesture: TrackpadSwipeGesture;
-    delta: Vector2;
-  };
+  trackpadTap: TrackpadTapMessage;
+  trackpadSwipe: TrackpadSwipeMessage;
+  trackpadSwipeLeft: TrackpadSwipeMessage;
+  trackpadSwipeRight: TrackpadSwipeMessage;
+  trackpadSwipeUp: TrackpadSwipeMessage;
+  trackpadSwipeDown: TrackpadSwipeMessage;
 }
 
 export type TrackpadSensorEventDispatcher = EventDispatcher<
@@ -236,7 +266,26 @@ export type TrackpadSensorEventDispatcher = EventDispatcher<
   TrackpadSensorEventMessages
 >;
 
-const _console = createConsole("TrackpadSensorDataManager", { log: false });
+const logger = createLogger("TrackpadSensorDataManager", { log: false });
+
+const swipeGestureDirections: Record<TrackpadSwipeGesture, TrackpadSwipeDirection> = {
+  swipeLeft: "left",
+  swipeRight: "right",
+  swipeUp: "up",
+  swipeDown: "down",
+};
+const swipeDirectionGestures: Record<TrackpadSwipeDirection, TrackpadSwipeGesture> = {
+  left: "swipeLeft",
+  right: "swipeRight",
+  up: "swipeUp",
+  down: "swipeDown",
+};
+const swipeEventTypes = {
+  left: "trackpadSwipeLeft",
+  right: "trackpadSwipeRight",
+  up: "trackpadSwipeUp",
+  down: "trackpadSwipeDown",
+} as const satisfies Record<TrackpadSwipeDirection, TrackpadSensorEventType>;
 
 class TrackpadSensorDataManager {
   constructor() {
@@ -251,7 +300,7 @@ class TrackpadSensorDataManager {
     if (this.#eventDispatcher == eventDispatcher) {
       return;
     }
-    _console.assertWithError(
+    logger.assertWithError(
       !this.#eventDispatcher,
       "eventDispatcher already defined",
     );
@@ -269,7 +318,7 @@ class TrackpadSensorDataManager {
     return this.information.length;
   }
   parseInformation(dataView: DataView<ArrayBuffer>) {
-    _console.log("parseInformation", dataView);
+    logger.log("parseInformation", dataView);
 
     // [type][length][value] entries, which a long reply splits between messages (on entry boundaries), so entries
     // are merged into the current information. An empty message means no trackpads
@@ -292,7 +341,7 @@ class TrackpadSensorDataManager {
       const length = dataView.getUint8(offset++);
       const valueOffset = offset;
       offset += length;
-      _console.assertWithError(
+      logger.assertWithError(
         offset <= dataView.byteLength,
         `trackpad information entry overruns the message (${offset} > ${dataView.byteLength})`,
       );
@@ -317,7 +366,7 @@ class TrackpadSensorDataManager {
           }
           break;
         default:
-          _console.log(`skipping unknown trackpad information type ${typeIndex}`);
+          logger.log(`skipping unknown trackpad information type ${typeIndex}`);
           break;
       }
     }
@@ -327,7 +376,7 @@ class TrackpadSensorDataManager {
       this.touches.push([]);
     });
 
-    _console.log("getTrackpadInformation", ...trackpadsInformation);
+    logger.log("getTrackpadInformation", ...trackpadsInformation);
     this.#information = trackpadsInformation.slice();
 
     trackpadsInformation.forEach((trackpadInformation) => {
@@ -335,7 +384,7 @@ class TrackpadSensorDataManager {
         trackpadInformation,
       });
     });
-    this.#eventDispatcher.dispatchEvent("getTrackpadInformation", {
+    this.#eventDispatcher.dispatchEvent("trackpadsInformation", {
       trackpadsInformation,
     });
   }
@@ -369,11 +418,11 @@ class TrackpadSensorDataManager {
   }
 
   #assertValidTrackpadIndex(trackpadIndex: number) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.numberOfTrackPads > 0,
       "no trackpads defined",
     );
-    _console.assertRangeWithError(
+    logger.assertRangeWithError(
       "trackpadIndex",
       trackpadIndex,
       0,
@@ -390,7 +439,7 @@ class TrackpadSensorDataManager {
       this.#assertValidTrackpadIndex(trackpadIndex);
       const rawBitmap = dataView.getUint32(offset, true);
       offset += 4;
-      _console.log({ trackpadIndex, rawBitmap });
+      logger.log({ trackpadIndex, rawBitmap });
 
       const { width, height } = this.information[trackpadIndex].bitmapSize!;
       const rows: Boolean[][] = [];
@@ -401,7 +450,7 @@ class TrackpadSensorDataManager {
           rows[y][x] = Boolean(rawBitmap & (1 << bitOffset++));
         }
         if (bitOffset >= 32) {
-          _console.log(`max bitOffset 32 reached (${bitOffset})`);
+          logger.log(`max bitOffset 32 reached (${bitOffset})`);
           break;
         }
       }
@@ -410,7 +459,7 @@ class TrackpadSensorDataManager {
         height,
         rows,
       };
-      _console.log("bitmap", bitmap);
+      logger.log("bitmap", bitmap);
 
       const bitmapMessage = { trackpadIndex, bitmap };
       bitmaps.push(bitmapMessage);
@@ -438,7 +487,7 @@ class TrackpadSensorDataManager {
       const isDown = value > 0;
 
       const touch: TrackpadTouch = { trackpadIndex, touchIndex, value, isDown };
-      _console.log("touch", touch);
+      logger.log("touch", touch);
       touches.push(touch);
     }
 
@@ -453,13 +502,13 @@ class TrackpadSensorDataManager {
       );
       if (existingTouch) {
         if (!touch.isDown) {
-          _console.log("removing touch", existingTouch);
+          logger.log("removing touch", existingTouch);
           trackpadTouches.splice(trackpadTouches.indexOf(existingTouch), 1);
           this.#eventDispatcher.dispatchEvent("trackpadTouchUp", touchMessage);
         }
       } else {
         if (touch.isDown) {
-          _console.log("adding touch", touch);
+          logger.log("adding touch", touch);
           trackpadTouches.push(touch);
           this.#eventDispatcher.dispatchEvent(
             "trackpadTouchDown",
@@ -479,7 +528,7 @@ class TrackpadSensorDataManager {
     const touchMovements: TrackpadSensorDataEventMessages["trackpadTouchMovements"]["trackpadTouchMovements"] =
       [];
 
-    _console.log("parseTouchMovements", dataView, { scalar });
+    logger.log("parseTouchMovements", dataView, { scalar });
 
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -493,9 +542,14 @@ class TrackpadSensorDataManager {
       const y = dataView.getInt16(offset, true) * scalar;
       offset += 2;
 
-      const delta = { x, y };
-      _console.log({ trackpadIndex, touchIndex, ...delta });
-      touchMovements.push({ trackpadIndex, touchIndex, delta });
+      const normalizedDelta = { x, y };
+      logger.log({ trackpadIndex, touchIndex, ...normalizedDelta });
+      touchMovements.push({
+        trackpadIndex,
+        touchIndex,
+        normalizedDelta,
+        delta: this.#toMm(trackpadIndex, normalizedDelta),
+      });
     }
 
     touchMovements.forEach((touchMovement) => {
@@ -503,6 +557,7 @@ class TrackpadSensorDataManager {
         (touch) => touch.touchIndex == touchMovement.touchIndex,
       );
       if (touch) {
+        touch.normalizedDelta = touchMovement.normalizedDelta;
         touch.delta = touchMovement.delta;
       }
 
@@ -518,7 +573,7 @@ class TrackpadSensorDataManager {
     const touchPositions: TrackpadSensorDataEventMessages["trackpadTouchPositions"]["trackpadTouchPositions"] =
       [];
 
-    _console.log("parseTouchPositions", dataView, { scalar });
+    logger.log("parseTouchPositions", dataView, { scalar });
 
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -532,9 +587,14 @@ class TrackpadSensorDataManager {
       const y = dataView.getUint16(offset, true) * scalar;
       offset += 2;
 
-      const position = { x, y };
-      _console.log({ trackpadIndex, touchIndex, ...position });
-      touchPositions.push({ trackpadIndex, touchIndex, position });
+      const normalizedPosition = { x, y };
+      logger.log({ trackpadIndex, touchIndex, ...normalizedPosition });
+      touchPositions.push({
+        trackpadIndex,
+        touchIndex,
+        normalizedPosition,
+        position: this.#toMm(trackpadIndex, normalizedPosition),
+      });
     }
 
     touchPositions.forEach((touchPosition) => {
@@ -542,6 +602,7 @@ class TrackpadSensorDataManager {
         (touch) => touch.touchIndex == touchPosition.touchIndex,
       );
       if (touch) {
+        touch.normalizedPosition = touchPosition.normalizedPosition;
         touch.position = touchPosition.position;
       }
 
@@ -553,6 +614,49 @@ class TrackpadSensorDataManager {
 
     return touchPositions;
   }
+  /** the pad's size in mm, if the device sent it (for swipes' angles and distances) */
+  getTrackpadSize?: (trackpadIndex: number) => Size2 | undefined;
+
+  /** a normalized position or movement in mm (undefined if the pad's size isn't known) */
+  #toMm(trackpadIndex: number, normalized: Vector2): Vector2 | undefined {
+    const size = this.getTrackpadSize?.(trackpadIndex);
+    if (!size) {
+      return;
+    }
+    return { x: normalized.x * size.width, y: normalized.y * size.height };
+  }
+
+  /**
+   * a swipe's angle, distance and direction - in mm when the pad's size is known (its width and height differ) - with
+   * the direction from the angle, so the direction events, `direction` and `offAxis` agree
+   */
+  #createSwipe(trackpadIndex: number, deviceGesture: TrackpadSwipeGesture, normalizedDelta: Vector2): TrackpadSwipeMessage {
+    const delta = this.#toMm(trackpadIndex, normalizedDelta);
+    const { x, y } = delta ?? normalizedDelta;
+    let direction: TrackpadSwipeDirection;
+    let angle: number;
+    if (x == 0 && y == 0) {
+      // (no movement to go by: the device's direction)
+      direction = swipeGestureDirections[deviceGesture];
+      angle = { right: 0, up: 90, left: 180, down: -90 }[direction];
+    } else {
+      angle = (Math.atan2(y, x) * 180) / Math.PI;
+      direction =
+        Math.abs(angle) <= 45 ? "right" : Math.abs(angle) >= 135 ? "left" : angle > 0 ? "up" : "down";
+    }
+    const fromAxis = Math.abs(angle) % 90;
+    return {
+      trackpadIndex,
+      gesture: swipeDirectionGestures[direction],
+      direction,
+      normalizedDelta,
+      delta,
+      angle,
+      offAxis: Math.min(fromAxis, 90 - fromAxis),
+      distance: delta ? Math.hypot(x, y) : undefined,
+    };
+  }
+
   parseGestures(dataView: DataView<ArrayBuffer>, scalar: number) {
     const gestureMessage: TrackpadSensorDataEventMessages["trackpadGestures"]["trackpadGestures"] =
       [];
@@ -563,10 +667,10 @@ class TrackpadSensorDataManager {
       this.#assertValidTrackpadIndex(trackpadIndex);
 
       const gestureIndex = dataView.getUint8(offset++);
-      _console.log({ trackpadIndex, gestureIndex });
+      logger.log({ trackpadIndex, gestureIndex });
       const gesture = TrackpadGestures[gestureIndex];
-      _console.assertEnumWithError(TrackpadGestures, gesture);
-      _console.log({ gesture });
+      logger.assertEnumWithError(TrackpadGestures, gesture);
+      logger.log({ gesture });
 
       if (TrackpadTapGestures.includes(gesture as TrackpadTapGesture)) {
         const x = dataView.getUint16(offset, true) * scalar;
@@ -576,7 +680,8 @@ class TrackpadSensorDataManager {
         gestureMessage.push({
           trackpadIndex,
           gesture: gesture as TrackpadTapGesture,
-          position: { x, y },
+          normalizedPosition: { x, y },
+          position: this.#toMm(trackpadIndex, { x, y }),
         });
       } else if (
         TrackpadSwipeGestures.includes(gesture as TrackpadSwipeGesture)
@@ -585,11 +690,9 @@ class TrackpadSensorDataManager {
         offset += 2;
         const y = dataView.getInt16(offset, true) * scalar;
         offset += 2;
-        gestureMessage.push({
-          trackpadIndex,
-          gesture: gesture as TrackpadSwipeGesture,
-          delta: { x, y },
-        });
+        gestureMessage.push(
+          this.#createSwipe(trackpadIndex, gesture as TrackpadSwipeGesture, { x, y }),
+        );
       } else {
         throw `uncaught gesture "${gesture}"`;
         // return { trackpadIndex, gesture };
@@ -598,42 +701,12 @@ class TrackpadSensorDataManager {
 
     gestureMessage.forEach((gestureMessage) => {
       this.#eventDispatcher.dispatchEvent("trackpadGesture", gestureMessage);
-      switch (gestureMessage.gesture) {
-        case "tap":
-          this.#eventDispatcher.dispatchEvent("trackpadTap", gestureMessage);
-          break;
-        case "swipeLeft":
-          this.#eventDispatcher.dispatchEvent(
-            "trackpadSwipeLeft",
-            gestureMessage,
-          );
-          break;
-        case "swipeRight":
-          this.#eventDispatcher.dispatchEvent(
-            "trackpadSwipeRight",
-            gestureMessage,
-          );
-          break;
-        case "swipeUp":
-          this.#eventDispatcher.dispatchEvent(
-            "trackpadSwipeUp",
-            gestureMessage,
-          );
-          break;
-        case "swipeDown":
-          this.#eventDispatcher.dispatchEvent(
-            "trackpadSwipeDown",
-            gestureMessage,
-          );
-          break;
-      }
-      if (
-        TrackpadSwipeGestures.includes(
-          gestureMessage.gesture as TrackpadSwipeGesture,
-        )
-      ) {
-        // @ts-expect-error
-        this.#eventDispatcher.dispatchEvent("trackpadSwipe", gestureMessage);
+      if (gestureMessage.gesture == "tap") {
+        this.#eventDispatcher.dispatchEvent("trackpadTap", gestureMessage as TrackpadTapMessage);
+      } else {
+        const swipe = gestureMessage as TrackpadSwipeMessage;
+        this.#eventDispatcher.dispatchEvent("trackpadSwipe", swipe);
+        this.#eventDispatcher.dispatchEvent(swipeEventTypes[swipe.direction], swipe);
       }
     });
 
@@ -649,12 +722,12 @@ class TrackpadSensorDataManager {
       this.#assertValidTrackpadIndex(trackpadIndex);
 
       const touchIndex = dataView.getUint8(offset++);
-      _console.log({ trackpadIndex, touchIndex });
+      logger.log({ trackpadIndex, touchIndex });
 
       const strength = dataView.getUint16(offset, true) * scalar;
       offset += 2;
 
-      _console.log({ trackpadIndex, touchIndex, strength });
+      logger.log({ trackpadIndex, touchIndex, strength });
       touchStrengths.push({ trackpadIndex, touchIndex, strength });
     }
 
@@ -684,12 +757,12 @@ class TrackpadSensorDataManager {
       this.#assertValidTrackpadIndex(trackpadIndex);
 
       const touchIndex = dataView.getUint8(offset++);
-      _console.log({ trackpadIndex, touchIndex });
+      logger.log({ trackpadIndex, touchIndex });
 
       const area = dataView.getUint16(offset, true) * scalar;
       offset += 2;
 
-      _console.log({ trackpadIndex, touchIndex, area });
+      logger.log({ trackpadIndex, touchIndex, area });
       touchAreas.push({ trackpadIndex, touchIndex, area });
     }
 
@@ -715,7 +788,7 @@ class TrackpadSensorDataManager {
     const heatmaps: TrackpadSensorDataEventMessages["trackpadHeatmaps"]["trackpadHeatmaps"] =
       [];
 
-    _console.log("parseHeatmaps", dataView, { scalar });
+    logger.log("parseHeatmaps", dataView, { scalar });
 
     let offset = 0;
     while (offset < dataView.byteLength) {
@@ -723,13 +796,13 @@ class TrackpadSensorDataManager {
       this.#assertValidTrackpadIndex(trackpadIndex);
 
       const bitmapSize = this.information[trackpadIndex].bitmapSize;
-      _console.assertWithError(
+      logger.assertWithError(
         bitmapSize,
         `no bitmapSize for trackpad ${trackpadIndex}`,
       );
       const { width, height } = bitmapSize!;
       const _finalOffset = offset + width * height * 2;
-      _console.assertWithError(
+      logger.assertWithError(
         _finalOffset <= dataView.byteLength,
         `invalid heatmap length: need ${_finalOffset} bytes, got ${dataView.byteLength}`,
       );
@@ -744,7 +817,7 @@ class TrackpadSensorDataManager {
         rows.push(row);
       }
       const heatmap: TrackpadHeatmap = { width, height, rows };
-      _console.log("heatmap", heatmap);
+      logger.log("heatmap", heatmap);
       heatmaps.push({ trackpadIndex, heatmap });
     }
 
@@ -756,7 +829,7 @@ class TrackpadSensorDataManager {
   }
 
   clear() {
-    _console.log("clear");
+    logger.log("clear");
     this.#information.length = 0;
   }
 }

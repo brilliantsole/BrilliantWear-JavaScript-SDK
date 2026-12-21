@@ -1,20 +1,21 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 window.BW = BW;
 
-// BW.setConsoleLevelFlagsForType("DisplayManager", { log: false });
-// BW.setConsoleLevelFlagsForType("DeviceManager", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayCanvas", { log: true });
-// BW.setConsoleLevelFlagsForType("WebBluetoothConnectionManager", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextStateHelper", { log: true });
-// BW.setConsoleLevelFlagsForType("BaseServer", { log: true });
-// BW.setConsoleLevelFlagsForType("WindowManagerServer", { log: true });
-// BW.setConsoleLevelFlagsForType("Device", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayManagerInterface", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayContextCommand", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplaySpriteSheetUtils", { log: true });
-// BW.setConsoleLevelFlagsForType("DisplayBitmapUtils", { log: true });
+// BW.LogManager.setPrintLevels("DisplayManager", { log: false });
+// BW.LogManager.setPrintLevels("DeviceManager", { log: true });
+// BW.LogManager.setPrintLevels("DisplayCanvas", { log: true });
+// BW.LogManager.setPrintLevels("WebBluetoothConnectionManager", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextCommand", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextStateHelper", { log: true });
+// BW.LogManager.setPrintLevels("BaseServer", { log: true });
+// BW.LogManager.setPrintLevels("WindowManagerServer", { log: true });
+// BW.LogManager.setPrintLevels("Device", { log: true });
+// BW.LogManager.setPrintLevels("DisplayManagerInterface", { log: true });
+// BW.LogManager.setPrintLevels("DisplayContextCommand", { log: true });
+// BW.LogManager.setPrintLevels("DisplayBitmapUtils", { log: true });
+// BW.LogManager.setPrintLevels("DisplayFont", { log: true });
+// BW.LogManager.setPrintLevels("DisplayBitmapUtils", { log: true });
 
 // WEBWOCKET CLIENT
 const client = new BW.WebSocketClient();
@@ -97,7 +98,7 @@ client.addEventListener("connectionStatus", () => {
 
 const addDeviceButton = document.getElementById("addDevice");
 addDeviceButton.addEventListener("click", () => {
-  BW.Device.Connect();
+  BW.DeviceManager.connectViaBluetooth();
 });
 
 // AVAILABLE DEVICES
@@ -120,7 +121,7 @@ BW.DeviceManager.addEventListener("availableDevice", (event) => {
   const availableDeviceNameSpan =
     availableDeviceContainer.querySelector(".name");
   device.addEventListener(
-    "getName",
+    "name",
     () => {
       availableDeviceNameSpan.innerText = device.name;
     },
@@ -130,7 +131,7 @@ BW.DeviceManager.addEventListener("availableDevice", (event) => {
   const availableDeviceTypeSpan =
     availableDeviceContainer.querySelector(".type");
   device.addEventListener(
-    "getType",
+    "type",
     () => {
       availableDeviceTypeSpan.innerText = device.type;
     },
@@ -174,12 +175,12 @@ BW.DeviceManager.addEventListener("availableDevice", (event) => {
   }
 });
 
-// GET DEVICES
+// DEVICES USED BEFORE
+// (connects to the devices this browser remembers as they come into range: see BW.WebBluetoothScanner)
 const connectOnLoad = false;
-if (connectOnLoad) {
-  const devices = await BW.DeviceManager.getDevices();
-  console.log("getDevices", devices);
-  devices.forEach((device) => device.reconnect());
+if (connectOnLoad && BW.WebBluetoothScanner.isScanningAvailable) {
+  BW.WebBluetoothScanner.addEventListener("discoveredDevice", (event) => event.message.discoveredDevice.connect());
+  BW.WebBluetoothScanner.startScan();
 }
 
 // CANVAS
@@ -207,7 +208,7 @@ BW.DeviceManager.addEventListener("deviceConnected", async (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -408,9 +409,9 @@ BW.ServerManager.clientDisplayContextCommandToDeviceGuardManager.add(
   },
 );
 
-BW.ServerManager.clientVibrationConfigurationToDeviceGuardManager.add(
-  ({ client, message, vibrationConfiguration }) => {
-    console.log("allow vibrationConfiguration?", vibrationConfiguration);
+BW.ServerManager.clientVibrationToDeviceGuardManager.add(
+  ({ client, message, vibration }) => {
+    console.log("allow vibration?", vibration);
     return true;
   },
 );

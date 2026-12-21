@@ -7,6 +7,7 @@
 
 import * as BW from "brilliantwear";
 import http from "node:http";
+import https from "node:https";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +33,7 @@ const contentTypes = {
  * @param {number} [options.port] (if it's taken: any free port, logged, and in `listening`)
  * @param {string} [options.host] the network address to listen on: leave out for every one (other devices on the network
  * can connect), or "127.0.0.1" for this computer only
+ * @param {{ cert: Buffer, key: Buffer }} [options.https] serve the page over HTTPS, with this certificate (see https.js)
  * @param {boolean} [options.clearSensorsWithoutPages] turn devices' sensors off when no page is open (the SDK's default:
  * saves battery when nothing uses the data). false when Node uses the data itself (eg to send it over OSC)
  * @param {(send: (message: object) => void, request: http.IncomingMessage) => void} [options.onAppConnection] a page
@@ -43,6 +45,7 @@ export function startHub({
   publicFolder,
   port = 8080,
   host,
+  https: certificate,
   clearSensorsWithoutPages = true,
   onAppConnection,
   onAppMessage,
@@ -55,7 +58,7 @@ export function startHub({
     ["/", publicFolder],
   ];
 
-  const httpServer = http.createServer(async (request, response) => {
+  const onRequest = async (request, response) => {
     const { pathname } = new URL(request.url, "http://localhost");
     const [prefix, folder] = folders.find(([prefix]) => pathname.startsWith(prefix));
     let file = path.join(folder, decodeURIComponent(pathname.slice(prefix.length)));
@@ -74,7 +77,8 @@ export function startHub({
     } catch {
       response.writeHead(404).end("not found");
     }
-  });
+  };
+  const httpServer = certificate ? https.createServer(certificate, onRequest) : http.createServer(onRequest);
 
   // the SDK's endpoint
   const deviceSockets = new WebSocketServer({ noServer: true });
@@ -113,7 +117,7 @@ export function startHub({
     });
     httpServer.on("listening", () => {
       const { port } = httpServer.address();
-      console.log(`page: http://localhost:${port}`);
+      console.log(`page: ${certificate ? "https" : "http"}://localhost:${port}`);
       resolve(port);
     });
   });

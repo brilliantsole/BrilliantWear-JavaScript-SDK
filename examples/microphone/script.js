@@ -59,7 +59,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection();
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -120,7 +120,7 @@ const microphoneConfigurationPre = document.getElementById(
 );
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getMicrophoneConfiguration",
+    "microphoneConfiguration",
     () => {
       microphoneConfigurationPre.textContent = JSON.stringify(
         device.microphoneConfiguration,
@@ -212,7 +212,7 @@ BW.MicrophoneConfigurationTypes.forEach((microphoneConfigurationType) => {
     );
 
     device.addEventListener(
-      "getMicrophoneConfiguration",
+      "microphoneConfiguration",
       () => {
         updateSelect();
       },
@@ -240,7 +240,7 @@ toggleMicrophoneButton.addEventListener("click", () => {
 onCurrentDevice((device) => {
   updateToggleMicrophoneButton();
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateToggleMicrophoneButton();
     },
@@ -311,7 +311,7 @@ onCurrentDevice((device) => {
     { immediate: true },
   );
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateMicrophoneButtons();
     },
@@ -383,7 +383,7 @@ toggleMicrophoneRecordingButton.addEventListener("click", () => {
 });
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getSensorConfiguration",
+    "sensorConfiguration",
     () => {
       updateToggleMicrophoneRecordingButton();
     },
@@ -546,7 +546,7 @@ const updateResetMicrophoneConfigurationButton = () => {
     currentDevice.microphoneStatus == "inferencing";
 };
 onCurrentDevice((device = currentDevice) => {
-  ["isConnected", "getMicrophoneInformation", "microphoneStatus"].forEach(
+  ["isConnected", "microphoneInformation", "microphoneStatus"].forEach(
     (type) =>
       device.addEventListener(type, updateResetMicrophoneConfigurationButton, {
         immediate: true,

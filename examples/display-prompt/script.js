@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -53,7 +54,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -128,15 +129,13 @@ const uploadPictureSpriteSheet = async () => {
   isUploadingPicture = true;
   await draw();
   const aspectRatio = cameraImage.naturalWidth / cameraImage.naturalHeight;
-  cameraImageSpriteSheet = await BW.imageToSpriteSheet(
-    cameraImage,
-    cameraImageName,
-    cameraImageName,
-    drawnImageWidth,
-    drawnImageWidth / aspectRatio,
-    getImageNumberOfColors(),
-    cameraImageName,
-  );
+  cameraImageSpriteSheet = await BW.imageToSpriteSheet(cameraImage, {
+    name: cameraImageName,
+    spriteName: cameraImageName,
+    width: drawnImageWidth,
+    height: drawnImageWidth / aspectRatio,
+    numberOfColors: getImageNumberOfColors(),
+  });
   cameraImageSpriteSheet.palettes[0].colors[0] = "black";
   console.log("cameraImageSpriteSheet", cameraImageSpriteSheet);
   await displayCanvas.uploadSpriteSheet(cameraImageSpriteSheet);
@@ -224,16 +223,12 @@ const draw = async () => {
     if (isThinking) {
       text += " (Thinking...)";
     }
-    await displayCanvas.drawSpriteText(
-      0,
-      0,
-      text,
-      false,
-      displayCanvas.width -
-        (includePicture
-          ? drawnImageWidth * cameraImageScale + imagePadding
-          : 0),
-    );
+    await displayCanvas.drawSpriteText(0, 0, text, {
+      requireAll: false,
+      maxLineBreadth:
+        displayCanvas.width -
+        (includePicture ? drawnImageWidth * cameraImageScale + imagePadding : 0),
+    });
     await displayCanvas.restoreContext();
   }
 
@@ -522,7 +517,7 @@ device.addEventListener("connected", () => {
   updateTakePictureButton();
   updateToggleIncludePictureCheckbox();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateTakePictureButton();
   updateToggleIncludePictureCheckbox();
 });
@@ -546,7 +541,7 @@ focusCameraButton.addEventListener("click", () => {
 device.addEventListener("connected", () => {
   updateFocusCameraButton();
 });
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   updateFocusCameraButton();
 });
 const updateFocusCameraButton = () => {
@@ -645,7 +640,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     setIncludePicture(true);
   });
 
-  device.addEventListener("getCameraConfiguration", () => {
+  device.addEventListener("cameraConfiguration", () => {
     updateInput();
   });
 
@@ -661,7 +656,7 @@ BW.CameraConfigurationTypes.forEach((cameraConfigurationType) => {
     });
     if (true) {
       device.addEventListener(
-        "getCameraConfiguration",
+        "cameraConfiguration",
         () => {
           (setTimeout(() => device.takePicture()), 100);
         },
@@ -789,7 +784,7 @@ let togglePrompt = async () => {
     await startPrompting();
   }
 };
-togglePrompt = BW.ThrottleUtils.throttle(togglePrompt, 2000, true);
+togglePrompt = throttle(togglePrompt, 2000, true);
 const startPrompting = async () => {
   console.log("starting prompting");
   textarea.value = "";
@@ -1104,12 +1099,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BW.fontToSpriteSheet(
-      font,
-      fontSize,
-      "english",
-      fontOptions,
-    );
+    const spriteSheet = await BW.fontToSpriteSheet(font, { fontSize, name: "english", ...fontOptions });
     fontSpriteSheets[fullName] = spriteSheet;
     await updateFontSelect();
     await selectFont(fullName);
@@ -1151,7 +1141,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvas.uploadSpriteSheet(spriteSheet);
   await displayCanvas.selectSpriteSheet(spriteSheet.name);
@@ -1848,7 +1838,7 @@ const toggleSpeechDetectionButton = document.getElementById(
 toggleSpeechDetectionButton.addEventListener("click", () => {
   toggleSpeechDetection();
 });
-device.addEventListener("getTfliteConfiguration", () => {
+device.addEventListener("tfliteConfiguration", () => {
   const { tfliteInferencingEnabled } = device;
   console.log({ tfliteInferencingEnabled });
   toggleSpeechDetectionButton.innerText = tfliteInferencingEnabled

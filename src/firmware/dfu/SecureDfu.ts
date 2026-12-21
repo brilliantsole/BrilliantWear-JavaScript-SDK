@@ -1,4 +1,4 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import type {
   DfuImage,
   DfuProgressCallback,
@@ -12,7 +12,7 @@ import {
   wait,
 } from "./DfuUtils.ts";
 
-const _console = createConsole("SecureDfu", { log: false });
+const logger = createLogger("SecureDfu", { log: false });
 
 // https://docs.nordicsemi.com/bundle/sdk_nrf5_v17.1.0/page/lib_dfu_transport.html
 const OpCode = {
@@ -140,7 +140,7 @@ export async function performSecureDfu(
       `response to opcode 0x${opCode.toString(16)}`,
     );
     responsePromise.catch(() => {}); // handled below
-    _console.log("command", Array.from(command));
+    logger.log("command", Array.from(command));
     await transport.writeControl(command);
     const response = await responsePromise;
     const result = response.getUint8(2);
@@ -202,7 +202,7 @@ export async function performSecureDfu(
     if (packetSizeIndex < PacketSizes.length - 1) {
       packetSizeIndex++;
       transport.packetSize = PacketSizes[packetSizeIndex];
-      _console.log(`lowered packet size to ${transport.packetSize}`);
+      logger.log(`lowered packet size to ${transport.packetSize}`);
       return true;
     }
     return false;
@@ -251,7 +251,7 @@ export async function performSecureDfu(
       return false;
     }
     prn = nextPrn;
-    _console.log(`packet receipt notification interval lowered to ${prn}`);
+    logger.log(`packet receipt notification interval lowered to ${prn}`);
     await setPrn();
     return true;
   };
@@ -330,7 +330,7 @@ export async function performSecureDfu(
           throw error;
         }
       }
-      _console.warn(
+      logger.warn(
         `object transfer failed (attempt ${attempt}, packet size ${packetSize}, prn ${prn})`,
         error,
       );
@@ -352,7 +352,7 @@ export async function performSecureDfu(
         // whole packets went missing: the bootloader couldn't keep up, so slow down
         if (dataObjectPreparationDelay < DefaultDataObjectPreparationDelay) {
           dataObjectPreparationDelay = DefaultDataObjectPreparationDelay;
-          _console.log(
+          logger.log(
             `data object preparation delay raised to ${dataObjectPreparationDelay}ms`,
           );
         }
@@ -371,7 +371,7 @@ export async function performSecureDfu(
     }
   };
 
-  _console.log("starting secure dfu", {
+  logger.log("starting secure dfu", {
     imageType: image.type,
     binLength: image.bin.length,
     datLength: image.dat.length,
@@ -382,7 +382,7 @@ export async function performSecureDfu(
 
   // INIT PACKET (always resent - this also resets any previous progress if it's a different package)
   const commandObject = await select(ObjectType.command);
-  _console.log("command object", commandObject);
+  logger.log("command object", commandObject);
   if (image.dat.length > commandObject.maxSize) {
     throw new SecureDfuError(
       `init packet is too big (${image.dat.length} > ${commandObject.maxSize})`,
@@ -390,13 +390,13 @@ export async function performSecureDfu(
   }
   await sendObject(ObjectType.command, image.dat, 0, image.dat.length);
   await execute();
-  _console.log("sent init packet");
+  logger.log("sent init packet");
 
   // FIRMWARE
   const firmware = image.bin;
   const totalBytes = firmware.length;
   const dataObject = await select(ObjectType.data);
-  _console.log("data object", dataObject);
+  logger.log("data object", dataObject);
   const { maxSize } = dataObject;
 
   // resume from the last executed object if the device already has some of this firmware
@@ -415,11 +415,11 @@ export async function performSecureDfu(
           await execute();
         } catch (error) {
           // already executed
-          _console.log("resume execute", error);
+          logger.log("resume execute", error);
         }
       }
     }
-    _console.log(`resuming from ${start}`);
+    logger.log(`resuming from ${start}`);
   }
 
   onProgress?.({ progress: start / totalBytes, bytesSent: start, totalBytes });
@@ -438,7 +438,7 @@ export async function performSecureDfu(
           error.resultCode == undefined &&
           !transport.isConnected
         ) {
-          _console.warn(
+          logger.warn(
             "bootloader disconnected while executing the last object - assuming it reset into the new firmware",
           );
         } else {
@@ -456,5 +456,5 @@ export async function performSecureDfu(
     });
   }
 
-  _console.log("secure dfu complete");
+  logger.log("secure dfu complete");
 }

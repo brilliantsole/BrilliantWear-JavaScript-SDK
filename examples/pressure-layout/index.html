@@ -1,0 +1,117 @@
+<html>
+  <head>
+    <title>Pressure Layout | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 960px;
+        margin: 1rem auto;
+        padding: 0 1rem;
+      }
+      main {
+        display: flex;
+        gap: 1.5rem;
+        flex-wrap: wrap;
+        align-items: flex-start;
+      }
+      canvas {
+        border: 1px solid #8886;
+        border-radius: 6px;
+        touch-action: none;
+        cursor: crosshair;
+      }
+      .note {
+        opacity: 0.7;
+      }
+      table {
+        border-collapse: collapse;
+      }
+      td,
+      th {
+        padding: 1px 6px;
+        text-align: left;
+      }
+      tr.selected {
+        background: #8883;
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Pressure Layout | BrilliantWear JavaScript SDK</h1>
+    <p class="note">
+      Set up a device's pressure sensors for whatever material is plugged in (an insole, a glove, a mat): where each
+      sensor is, and which of the board's inputs it's on. The device keeps the layout.
+    </p>
+
+    <p>
+      <button id="toggleConnection">connect</button>
+      <span id="status" class="note"></span>
+    </p>
+
+    <p id="viewControls" hidden>
+      <button id="edit">edit the layout</button>
+      <button id="reset">back to the default layout</button>
+      <button id="zero">zero (nothing on the sensors)</button>
+      <button id="download">download it</button>
+      <label>load one <input id="load" type="file" accept=".json" /></label>
+    </p>
+
+    <div id="editControls" hidden>
+      <p>
+        <b>Editing</b> <span class="note">(the device reads every input meanwhile)</span>
+        <button id="save">save to the device</button>
+        <button id="cancel">cancel</button>
+      </p>
+      <p>
+        <button id="add">add a sensor</button>
+        <span id="addStatus" class="note">then click where it is, and press it</span>
+      </p>
+      <p>
+        start from:
+        <button id="presetInsoleLeft">insole (left)</button>
+        <button id="presetInsoleRight">insole (right)</button>
+        <button id="presetGrid">grid</button>
+        <input id="gridColumns" type="number" min="1" max="8" value="4" style="width: 3em" /> x
+        <input id="gridRows" type="number" min="1" max="8" value="4" style="width: 3em" />
+        <button id="clear">nothing</button>
+      </p>
+      <p>
+        size
+        <input id="width" type="number" min="0.1" max="2000" step="0.1" style="width: 5em" /> x
+        <input id="height" type="number" min="0.1" max="2000" step="0.1" style="width: 5em" /> mm
+      </p>
+    </div>
+
+    <main>
+      <canvas id="canvas" width="360" height="540"></canvas>
+      <div>
+        <table>
+          <thead>
+            <tr><th>sensor</th><th>input</th><th>x</th><th>y</th><th>value</th><th>baseline</th><th>status</th><th>gain</th><th></th></tr>
+          </thead>
+          <tbody id="sensors"></tbody>
+        </table>
+        <p class="note" id="tableNote"></p>
+      </div>
+    </main>
+  </body>
+</html>

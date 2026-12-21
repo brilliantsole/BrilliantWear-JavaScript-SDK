@@ -34,7 +34,6 @@ interface CommunityBleClient {
   read(deviceId: string, service: string, characteristic: string): Promise<DataView>;
   write(deviceId: string, service: string, characteristic: string, value: DataView): Promise<void>;
   writeWithoutResponse(deviceId: string, service: string, characteristic: string, value: DataView): Promise<void>;
-  getDevices(deviceIds: string[]): Promise<{ deviceId: string; name?: string }[]>;
 }
 
 /**
@@ -76,7 +75,6 @@ export function capacitorCommunityAdapter(BleClient: CommunityBleClient): Blueto
       withResponse
         ? BleClient.write(deviceId, service, characteristic, value)
         : BleClient.writeWithoutResponse(deviceId, service, characteristic, value),
-    getKnownDevices: (deviceIds) => BleClient.getDevices(deviceIds),
   };
 }
 

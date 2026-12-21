@@ -1,5 +1,5 @@
-import { createConsole } from "../utils/Console.ts";
-import { SensorTypes } from "../sensor/SensorDataManager.ts";
+import { createLogger } from "../utils/Logger.ts";
+import { getSensorTypeId } from "../sensor/SensorDataManager.ts";
 import {
   createTfliteModel,
   TfliteModelMetadata,
@@ -11,7 +11,7 @@ import {
   TfliteSensorTypes,
 } from "./TfliteMetadata.ts";
 
-const _console = createConsole("EdgeImpulse", { log: false });
+const logger = createLogger("EdgeImpulse", { log: false });
 
 /**
  * Import an Edge Impulse deployment ("Custom block" export: its deployment-metadata.json and trained.tflite) as a model
@@ -60,8 +60,8 @@ const motionSensorTypes: TfliteSensorType[] = [
   "gravity",
   "gyroscope",
   "magnetometer",
-  "tiltCompensatedGameRotatedGyroscope",
-  "tiltCompensatedGameRotatedLinearAcceleration",
+  "levelGyroscope",
+  "levelLinearAcceleration",
 ];
 
 const resizeModes: Record<string, TfliteResizeMode> = {
@@ -86,7 +86,7 @@ function numberOption(options: Record<string, unknown>, ...names: string[]) {
     return undefined;
   }
   const number = Number(value);
-  _console.assertWithError(
+  logger.assertWithError(
     Number.isFinite(number),
     `Edge Impulse option ${names[0]} isn't a number (${value})`,
   );
@@ -98,7 +98,7 @@ function secondsToMilliseconds(seconds: number | undefined, name: string) {
     return undefined;
   }
   const milliseconds = Math.round(seconds * 1000);
-  _console.assertWithError(
+  logger.assertWithError(
     Math.abs(milliseconds - seconds * 1000) < 1e-6,
     `${name} ${seconds}s isn't a whole number of ms`,
   );
@@ -118,7 +118,7 @@ export function getEdgeImpulseTfliteMetadata(
       ? JSON.parse(deploymentMetadata)
       : deploymentMetadata;
   const { impulse } = deployment;
-  _console.assertWithError(
+  logger.assertWithError(
     impulse?.inputBlocks?.length == 1 && impulse.dspBlocks?.length == 1 && impulse.learnBlocks?.length >= 1,
     "only impulses with one input block, one processing block and a learn block are supported",
   );
@@ -130,7 +130,7 @@ export function getEdgeImpulseTfliteMetadata(
     ...(dspBlock.metadata?.dspConfig?.options ?? {}),
   };
   const normalizeData = dspBlock.metadata?.dspConfig?.normalizeData;
-  _console.assertWithError(
+  logger.assertWithError(
     normalizeData == undefined || normalizeData == "none",
     `the processing block's "${normalizeData}" normalization isn't supported`,
   );
@@ -149,7 +149,7 @@ export function getEdgeImpulseTfliteMetadata(
   if (idleClass != undefined) {
     const index =
       typeof idleClass == "number" ? idleClass : (metadata.classes ?? []).indexOf(idleClass);
-    _console.assertWithError(
+    logger.assertWithError(
       index >= 0 && index < (metadata.classes?.length ?? 0),
       `idle class ${idleClass} isn't one of the classes (${metadata.classes?.join(", ")})`,
     );
@@ -171,7 +171,7 @@ export function getEdgeImpulseTfliteMetadata(
     metadata.colorDepth = channels == "grayscale" ? "grayscale" : "rgb";
     if (inputBlock.resizeMode) {
       const resizeMode = resizeModes[inputBlock.resizeMode];
-      _console.assertWithError(resizeMode, `resize mode "${inputBlock.resizeMode}" isn't supported`);
+      logger.assertWithError(resizeMode, `resize mode "${inputBlock.resizeMode}" isn't supported`);
       metadata.resizeMode = resizeMode;
     }
     return metadata;
@@ -184,7 +184,7 @@ export function getEdgeImpulseTfliteMetadata(
   if (isMicrophone) {
     metadata.sensorTypes = ["microphone"];
     metadata.sampleRate = frequency;
-    _console.assertWithError(
+    logger.assertWithError(
       ["raw", "spectrogram", "mfe", "mfcc"].includes(dspType),
       `the "${dspType}" processing block isn't supported for audio (raw, spectrogram, mfe or mfcc)`,
     );
@@ -215,7 +215,7 @@ export function getEdgeImpulseTfliteMetadata(
   }
 
   // motion / pressure: axes like "acceleration.x" or "pressure.3", in the order the device sends them
-  _console.assertWithError(
+  logger.assertWithError(
     dspType == "raw",
     `the "${dspType}" processing block isn't supported for ${axes.join(", ")} (use "raw")`,
   );
@@ -223,7 +223,7 @@ export function getEdgeImpulseTfliteMetadata(
   const sensorTypes: TfliteSensorType[] = [];
   for (const axis of axes) {
     const sensorType = axis.split(".")[0] as TfliteSensorType;
-    _console.assertWithError(
+    logger.assertWithError(
       TfliteSensorTypes.includes(sensorType) && sensorType != "microphone" && sensorType != "camera",
       `axis "${axis}" isn't a motion or pressure sensor axis (like "acceleration.x" or "pressure.0")`,
     );
@@ -232,20 +232,20 @@ export function getEdgeImpulseTfliteMetadata(
     }
   }
   // the device sends each sensor type's axes together, in sensor type order (x, y, z for motion)
-  sensorTypes.sort((a, b) => SensorTypes.indexOf(a) - SensorTypes.indexOf(b));
+  sensorTypes.sort((a, b) => getSensorTypeId(a) - getSensorTypeId(b));
   const expectedAxes = sensorTypes.flatMap((sensorType) =>
     motionSensorTypes.includes(sensorType)
       ? ["x", "y", "z"].map((component) => `${sensorType}.${component}`)
       : axes.filter((axis) => axis.startsWith(`${sensorType}.`)),
   );
-  _console.assertWithError(
+  logger.assertWithError(
     expectedAxes.length == axes.length && expectedAxes.every((axis, index) => axis == axes[index]),
     `the impulse's axes (${axes.join(", ")}) must be every axis of its sensor types, in the order the device sends them (${expectedAxes.join(", ")})`,
   );
   metadata.sensorTypes = sensorTypes;
-  _console.assertWithError(frequency > 0, "the impulse has no frequency");
+  logger.assertWithError(frequency > 0, "the impulse has no frequency");
   const sampleInterval = 1000 / frequency;
-  _console.assertWithError(
+  logger.assertWithError(
     Number.isInteger(sampleInterval),
     `${frequency}Hz isn't a whole number of ms per sample`,
   );
@@ -268,6 +268,6 @@ export function importEdgeImpulseModel(
   { idleClass, name, threshold, ...validationOptions }: EdgeImpulseImportOptions = {},
 ): ArrayBuffer {
   const metadata = getEdgeImpulseTfliteMetadata(deploymentMetadata, { idleClass, name, threshold });
-  _console.log("Edge Impulse metadata", metadata);
+  logger.log("Edge Impulse metadata", metadata);
   return createTfliteModel(model, metadata, validationOptions);
 }

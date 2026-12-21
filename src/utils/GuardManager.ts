@@ -1,7 +1,8 @@
-import { createConsole } from "./Console.ts";
+import { createLogger } from "./Logger.ts";
 
-const _console = createConsole("GuardManager");
+const logger = createLogger("GuardManager");
 
+/** returns whether to allow it (every guard has to). A guard that throws refuses (the error is logged) */
 export type Guard<TArgs extends unknown[]> = (...args: TArgs) => boolean;
 
 export type GuardManagerOptions = {
@@ -25,7 +26,7 @@ class GuardManager<TArgs extends unknown[]> {
     options: GuardManagerOptions = structuredClone(DefaultGuardManagerOptions),
   ): void {
     if (this.#findGuardObjectByGuard(guard)) {
-      _console.log("already added guard", guard);
+      logger.log("already added guard", guard);
       return;
     }
     let signalAbortController: AbortController | undefined;
@@ -52,14 +53,21 @@ class GuardManager<TArgs extends unknown[]> {
     this.#guardObjects.splice(this.#guardObjects.indexOf(guardObject), 1);
   }
 
+  /** whether every guard allows it (a guard that throws refuses: one guard's mistake doesn't stop the messages) */
   evaluate(...args: TArgs): boolean {
-    return this.#guardObjects.every((guardObjects) =>
-      guardObjects.guard(...args),
-    );
+    return this.#guardObjects.every((guardObject) => {
+      try {
+        return guardObject.guard(...args);
+      } catch (error) {
+        logger.error("a guard threw (counted as refusing)", error);
+        return false;
+      }
+    });
   }
 
   clear() {
-    this.#guardObjects.forEach((guardObject) => {
+    // (a copy: removing changes the list)
+    this.#guardObjects.slice().forEach((guardObject) => {
       this.remove(guardObject.guard);
     });
   }

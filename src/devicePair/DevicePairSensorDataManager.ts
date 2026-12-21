@@ -1,10 +1,10 @@
 import DevicePairPressureSensorDataManager, {
   DevicePairPressureDataEventMessages,
 } from "./DevicePairPressureSensorDataManager.ts";
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import { Side } from "../InformationManager.ts";
 import { SensorType } from "../sensor/SensorDataManager.ts";
-import { DeviceEventMap } from "../Device.ts";
+import { DeviceEventMap } from "../DeviceEvents.ts";
 import EventDispatcher from "../utils/EventDispatcher.ts";
 import DevicePair from "./DevicePair.ts";
 import {
@@ -13,7 +13,7 @@ import {
   ValueOf,
 } from "../utils/TypeScriptUtils.ts";
 
-const _console = createConsole("DevicePairSensorDataManager", { log: false });
+const logger = createLogger("DevicePairSensorDataManager", { log: false });
 
 export const DevicePairSensorTypes = ["pressure", "sensorData"] as const;
 export type DevicePairSensorType = (typeof DevicePairSensorTypes)[number];
@@ -67,10 +67,16 @@ class DevicePairSensorDataManager {
     this.pressureSensorDataManager.resetPressureRange();
   }
 
+  /** a side's sensor data update: each of its sensor types the pair uses */
   onDeviceSensorData(event: DeviceEventMap["sensorData"]) {
-    const { timestamp, sensorType } = event.message;
+    for (const sensorType of event.message.sensorTypes) {
+      this.#onDeviceSensorType(event, sensorType);
+    }
+  }
+  #onDeviceSensorType(event: DeviceEventMap["sensorData"], sensorType: SensorType) {
+    const { timestamp } = event.message;
 
-    _console.log({ sensorType, timestamp, event });
+    logger.log({ sensorType, timestamp, event });
 
     if (!this.#timestamps[sensorType]) {
       this.#timestamps[sensorType] = {};
@@ -78,34 +84,41 @@ class DevicePairSensorDataManager {
     this.#timestamps[sensorType]![event.target.side] = timestamp;
 
     let value;
+    // (the pair's sensor type: its "pressure" comes from each side's "pressureTotal" and "pressureCenter")
+    let pairSensorType: "pressure" | undefined;
     switch (sensorType) {
-      case "pressure":
-        value = this.pressureSensorDataManager.onDevicePressureData(
-          event as unknown as DeviceEventMap["pressure"],
+      case "pressureTotal":
+        pairSensorType = "pressure";
+        value = this.pressureSensorDataManager.onDevicePressureTotal(
+          event as unknown as DeviceEventMap["pressureTotal"],
         );
         break;
+      case "pressureCenter":
+        this.pressureSensorDataManager.onDevicePressureCenter(
+          event as unknown as DeviceEventMap["pressureCenter"],
+        );
+        break;
+      case "pressureContact":
+        if (!(event.message as unknown as DeviceEventMap["pressureContact"]["message"]).pressureContact.isDown) {
+          this.pressureSensorDataManager.onDevicePressureUp(event.target.side);
+        }
+        break;
       default:
-        _console.log(`uncaught sensorType "${sensorType}"`);
+        logger.log(`uncaught sensorType "${sensorType}"`);
         break;
     }
 
-    if (value) {
+    if (value && pairSensorType) {
+      // (each side's time of the device sensor type it came from)
       const timestamps = Object.assign(
         {},
         this.#timestamps[sensorType],
       ) as DevicePairSensorDataTimestamps;
-      this.dispatchEvent(sensorType as DevicePairSensorDataEventType, {
-        sensorType,
-        timestamps,
-        [sensorType]: value,
-      });
-      this.dispatchEvent("sensorData", {
-        sensorType,
-        timestamps,
-        [sensorType]: value,
-      });
+      const message = { sensorType: pairSensorType, timestamps, pressure: value };
+      this.dispatchEvent(pairSensorType, message);
+      this.dispatchEvent("sensorData", message);
     } else {
-      _console.log("no value received");
+      logger.log("no value received");
     }
   }
 }

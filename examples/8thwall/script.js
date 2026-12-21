@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { wait } from "../utils/helpers.js";
 window.BW = BW;
 
 const device = new BW.Device();
@@ -275,7 +276,7 @@ const toggleXR = () => {
   updateToggleXRButton();
 };
 const updateToggleXRButton = async () => {
-  await BW.wait(500);
+  await wait(500);
   toggleXRButton.innerText = XR.isPaused() ? "resume XR" : "pause XR";
 };
 const toggleXRButton = document.getElementById("toggleXR");
@@ -316,7 +317,6 @@ const absoluteOrientation = false;
 const sensorRate = 20;
 let includeAcceleration = true;
 const toggleSensorData = async () => {
-  latestSensorData = undefined;
   const _sensorRate = device.sensorConfiguration.linearAcceleration
     ? 0
     : sensorRate;
@@ -324,8 +324,8 @@ const toggleSensorData = async () => {
     acceleration: includeAcceleration ? _sensorRate : 0,
     linearAcceleration: _sensorRate,
     gyroscope: _sensorRate,
-    rotation: absoluteOrientation ? _sensorRate : 0,
-    gameRotation: !absoluteOrientation ? _sensorRate : 0,
+    earthOrientation: absoluteOrientation ? _sensorRate : 0,
+    orientation: !absoluteOrientation ? _sensorRate : 0,
   });
 };
 
@@ -334,7 +334,7 @@ toggleSensorDataButton.addEventListener("click", () => {
   toggleSensorData();
 });
 
-device.addEventListener("getSensorConfiguration", () => {
+device.addEventListener("sensorConfiguration", () => {
   const enabled = device.sensorConfiguration.linearAcceleration;
   toggleSensorDataButton.innerText = enabled
     ? "disable motion"
@@ -345,8 +345,7 @@ device.addEventListener("isConnected", () => {
 });
 
 const gravityScalar = 9.81;
-/** @type {{acceleration?: BW.Vector3, linearAcceleration: BW.Vector3, gyroscope: BW.Vector3, timestamp: number}} */
-let latestSensorData;
+
 
 const deviceOrientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
 const deviceOrientationQuaternion = new THREE.Quaternion();
@@ -445,43 +444,20 @@ const onQuaternion = (quaternion, timestamp, absolute = false) => {
   }
 };
 device.addEventListener("sensorData", (event) => {
-  const { message } = event;
-  const { timestamp } = message;
-  switch (message.sensorType) {
-    case "gameRotation":
-      onQuaternion(message.gameRotation, timestamp);
-      break;
-    case "rotation":
-      onQuaternion(message.rotation, timestamp, true);
-      break;
+  const { timestamp, orientation, earthOrientation } = event.message;
+  if (orientation) {
+    onQuaternion(orientation.quaternion, timestamp);
+  }
+  if (earthOrientation) {
+    onQuaternion(earthOrientation.quaternion, timestamp, true);
   }
 });
 
 const accelerationVector = new THREE.Vector3();
+// (one update: everything the device sent with the same timestamp)
 device.addEventListener("sensorData", (event) => {
-  const { message } = event;
-  const { timestamp } = message;
-  //console.log({ timestamp }, message.sensorType);
-
-  switch (message.sensorType) {
-    case "acceleration":
-    case "linearAcceleration":
-    case "gyroscope":
-      break;
-    default:
-      return;
-  }
-
-  latestSensorData = latestSensorData ?? { timestamp };
-  if (latestSensorData.timestamp != timestamp) {
-    console.warn(
-      `timestamp mismatch - updating from ${latestSensorData.timestamp} to ${timestamp}`,
-    );
-    latestSensorData = { timestamp };
-  }
-  latestSensorData[message.sensorType] = message[message.sensorType];
-
-  let { acceleration, linearAcceleration, gyroscope } = latestSensorData;
+  const { timestamp, linearAcceleration, gyroscope } = event.message;
+  let { acceleration } = event.message;
   if (
     linearAcceleration &&
     gyroscope &&
@@ -525,8 +501,6 @@ device.addEventListener("sensorData", (event) => {
         new DeviceMotionEvent(deviceMotionEventType, deviceMotionInitData),
       );
     }
-
-    latestSensorData = undefined;
   }
 });
 

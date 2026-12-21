@@ -1,8 +1,8 @@
-import { createConsole } from "../../utils/Console.ts";
+import { createLogger } from "../../utils/Logger.ts";
 import { crc32 } from "../../utils/checksum.ts";
 import { textDecoder } from "../../utils/Text.ts";
 
-const _console = createConsole("Ota", { log: false });
+const logger = createLogger("Ota", { log: false });
 
 /**
  * The OTA channel: firmware updates over a channel of their own (a Bluetooth service, and an "ota" WebSocket/UDP
@@ -187,11 +187,11 @@ export function parseOtaMessages(dataView: DataView<ArrayBuffer>) {
           break;
         default:
           // (a newer channel's message: skipped)
-          _console.log(`skipping unknown ota message type ${typeIndex}`);
+          logger.log(`skipping unknown ota message type ${typeIndex}`);
           break;
       }
     } catch (error) {
-      _console.error("couldn't parse ota message", type, error);
+      logger.error("couldn't parse ota message", type, error);
     }
   }
   return messages;
@@ -218,16 +218,16 @@ export async function uploadOtaFirmware(
 ) {
   const { info, send, nextResponse, onProgress, signal, timeout = 10_000 } =
     options;
-  _console.assertWithError(
+  logger.assertWithError(
     info.version <= OtaChannelVersion,
     `the device's update channel (version ${info.version}) is newer than this SDK's (${OtaChannelVersion}): update the SDK`,
   );
-  _console.assertWithError(firmware.byteLength > 0, "the firmware is empty");
-  _console.assertWithError(
+  logger.assertWithError(firmware.byteLength > 0, "the firmware is empty");
+  logger.assertWithError(
     info.maxLength > 0,
     OtaErrorDescriptions.notSupported,
   );
-  _console.assertWithError(
+  logger.assertWithError(
     firmware.byteLength <= info.maxLength,
     `the firmware (${firmware.byteLength} bytes) is too big for the device's OTA partition (${info.maxLength} bytes)`,
   );
@@ -235,7 +235,7 @@ export async function uploadOtaFirmware(
     info.maxBlockLength,
     options.maxBlockLength ?? Infinity,
   );
-  _console.assertWithError(blockLength > 0, "no room for firmware blocks");
+  logger.assertWithError(blockLength > 0, "no room for firmware blocks");
 
   const bytes = new Uint8Array(firmware);
   const abortController = new AbortController();
@@ -304,7 +304,7 @@ export async function uploadOtaFirmware(
       while (bytesReceived == offset) {
         const response = await next();
         if (response.type == "progress") {
-          _console.assertWithError(
+          logger.assertWithError(
             response.bytesReceived == offset + block.byteLength,
             `the device received ${response.bytesReceived} bytes, expected ${offset + block.byteLength}`,
           );

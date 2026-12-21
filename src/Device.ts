@@ -1,17 +1,9 @@
-import { createConsole } from "./utils/Console.ts";
-import EventDispatcher, {
-  EventDispatcherOptions,
-  EventDispatcherTypes,
-} from "./utils/EventDispatcher.ts";
+import { createLogger } from "./utils/Logger.ts";
+import { Listenable, EventDispatcherOptions } from "./utils/EventDispatcher.ts";
 import {
   TxMessage,
-  TxRxMessageType,
   ConnectionStatus,
   ConnectionMessageType,
-  MetaConnectionMessageTypes,
-  BatteryLevelMessageTypes,
-  DeviceConnectionEventTypes,
-  DeviceConnectionStatusEventMessages,
   DeviceConnectionStatus,
   ConnectOptions,
   type ConnectionType,
@@ -21,42 +13,26 @@ import { isInBrowser, isInNode } from "./utils/environment.ts";
 import WebBluetoothConnectionManager from "./connection/bluetooth/WebBluetoothConnectionManager.ts";
 import SensorConfigurationManager, {
   SendSensorConfigurationMessagesCallback,
-  SensorConfiguration,
   SensorConfigurationEventDispatcher,
-  SensorConfigurationEventMessages,
-  SensorConfigurationEventTypes,
-  SensorConfigurationMessageType,
   SensorConfigurationMessageTypes,
 } from "./sensor/SensorConfigurationManager.ts";
 import SensorDataManager, {
-  SensorDataEventMessages,
-  SensorDataEventTypes,
-  SensorDataMessageType,
   SensorDataMessageTypes,
   SensorType,
   ContinuousSensorTypes,
   SensorDataEventDispatcher,
   SensorMetaDataEventDispatcher,
   SensorMetaDataMessageTypes,
-  SensorMetaDataMessageType,
-  SensorMetaDataEventTypes,
-  SensorMetaDataEventMessages,
 } from "./sensor/SensorDataManager.ts";
 import VibrationManager, {
   SendVibrationMessagesCallback,
-  VibrationConfiguration,
   VibrationEventDispatcher,
-  VibrationEventTypes,
-  VibrationMessageType,
   VibrationMessageTypes,
 } from "./actuator/vibration/VibrationManager.ts";
 import FileTransferManager, {
-  FileTransferEventTypes,
-  FileTransferEventMessages,
   FileTransferEventDispatcher,
   SendFileTransferMessagesCallback,
   FileTransferMessageTypes,
-  FileTransferMessageType,
   FileType,
   FileTypes,
   SendFileCallback,
@@ -65,72 +41,47 @@ import FileTransferManager, {
   OnFileConfigurationCallback,
 } from "./FileTransferManager.ts";
 import TfliteManager, {
-  TfliteEventTypes,
-  TfliteEventMessages,
   TfliteEventDispatcher,
   SendTfliteMessagesCallback,
   TfliteMessageTypes,
-  TfliteMessageType,
-  TfliteSensorTypes,
-  TfliteFileConfiguration,
-  TfliteSensorType,
 } from "./tflite/TfliteManager.ts";
 import FirmwareManager, {
   FirmwareEventDispatcher,
-  FirmwareEventMessages,
-  FirmwareEventTypes,
   FirmwareMessageType,
   FirmwareMessageTypes,
 } from "./firmware/FirmwareManager.ts";
 import DeviceInformationManager, {
   DeviceInformationEventDispatcher,
-  DeviceInformationEventTypes,
   DeviceInformationType,
   DeviceInformationTypes,
-  DeviceInformationEventMessages,
 } from "./DeviceInformationManager.ts";
 import InformationManager, {
-  DeviceType,
   InformationEventDispatcher,
-  InformationEventTypes,
-  InformationMessageType,
   InformationMessageTypes,
   DeviceTypes,
-  InformationEventMessages,
   SendInformationMessagesCallback,
 } from "./InformationManager.ts";
 import { FileLike } from "./utils/ArrayBufferUtils.ts";
 import CameraManager, {
   CameraEventDispatcher,
-  CameraEventMessages,
-  CameraEventTypes,
-  CameraMessageType,
   CameraMessageTypes,
   SendCameraMessagesCallback,
   CameraFocusPoint,
 } from "./sensor/camera/CameraManager.ts";
 import MicrophoneManager, {
   MicrophoneEventDispatcher,
-  MicrophoneEventMessages,
-  MicrophoneEventTypes,
-  MicrophoneMessageType,
   MicrophoneMessageTypes,
   SendMicrophoneMessagesCallback,
 } from "./sensor/microphone/MicrophoneManager.ts";
 import DisplayManager, {
+  type DisplaySpriteSheetFileConfiguration,
   DisplayEventDispatcher,
-  DisplayEventMessages,
-  DisplayEventTypes,
-  DisplayMessageType,
   DisplayMessageTypes,
   SendDisplayMessagesCallback,
 } from "./actuator/display/DisplayManager.ts";
 import WifiManager, {
   SendWifiMessagesCallback,
   WifiEventDispatcher,
-  WifiEventMessages,
-  WifiEventTypes,
-  WifiMessageType,
   WifiMessageTypes,
   getWifiHostname,
 } from "./WifiManager.ts";
@@ -141,120 +92,68 @@ import { createUdpConnectionManager } from "#platform/udpConnectionManager";
 import autoBind from "auto-bind";
 import LedManager, {
   LedEventDispatcher,
-  LedEventMessages,
-  LedEventTypes,
-  LedMessageType,
   LedMessageTypes,
   SendLedMessagesCallback,
 } from "./actuator/led/LEDManager.ts";
-import { DeviceManager } from "./index.ts";
+import PressureConfigurationManager, {
+  PressureConfigurationUpdate,
+  PressureEventDispatcher,
+  PressureMessageTypes,
+  SendPressureMessagesCallback,
+} from "./sensor/pressure/PressureConfigurationManager.ts";
+import {
+  fitPressureGains,
+  PressureGainFit,
+  PressureGainSample,
+} from "./sensor/pressure/PressureGainCalibration.ts";
+import { PressureData } from "./sensor/pressure/PressureSensorDataManager.ts";
+import { Vector2, Vector3 } from "./utils/MathUtils.ts";
+import type { Orientation } from "./sensor/motion/MotionSensorDataManager.ts";
 import { ProtocolVersion, FirstOtaChannelProtocolVersion } from "./version.ts";
 import {
-  TrackpadMessageType,
   TrackpadMessageTypes,
 } from "./sensor/trackpad/TrackpadSensorDataManager.ts";
 
-const _console = createConsole("Device", { log: false });
+const logger = createLogger("Device", { log: false });
 
-export const DeviceEventTypes = [
-  "connectionMessage",
-  ...DeviceConnectionEventTypes,
-  ...MetaConnectionMessageTypes,
-  ...BatteryLevelMessageTypes,
-  ...InformationEventTypes,
-  ...DeviceInformationEventTypes,
-  ...SensorConfigurationEventTypes,
-  ...SensorDataEventTypes,
-  ...VibrationEventTypes,
-  ...FileTransferEventTypes,
-  ...TfliteEventTypes,
-  ...WifiEventTypes,
-  ...CameraEventTypes,
-  ...MicrophoneEventTypes,
-  ...DisplayEventTypes,
-  ...SensorMetaDataEventTypes,
-  ...LedEventTypes,
-  ...FirmwareEventTypes,
-] as const;
-export type DeviceEventType = (typeof DeviceEventTypes)[number];
-
-export interface DeviceEventMessages
-  extends
-    DeviceConnectionStatusEventMessages,
-    DeviceInformationEventMessages,
-    InformationEventMessages,
-    SensorDataEventMessages,
-    SensorConfigurationEventMessages,
-    TfliteEventMessages,
-    FileTransferEventMessages,
-    WifiEventMessages,
-    CameraEventMessages,
-    MicrophoneEventMessages,
-    DisplayEventMessages,
-    SensorMetaDataEventMessages,
-    LedEventMessages,
-    FirmwareEventMessages {
-  batteryLevel: { batteryLevel: number };
-  connectionMessage: {
-    messageType: ConnectionMessageType;
-    dataView: DataView<ArrayBuffer>;
-  };
-}
-
-export type SendMessagesCallback<MessageType extends string> = (
-  messages?: { type: MessageType; data?: ArrayBuffer }[],
-  sendImmediately?: boolean,
-) => Promise<void>;
-
-export type SendSmpMessageCallback = (data: ArrayBuffer) => Promise<void>;
-
-export type DeviceEventDispatcherTypes = EventDispatcherTypes<
-  Device,
+// (the types of the methods that forward to the managers)
+import type { DeviceType } from "./InformationManager.ts";
+import type { WifiConfigurationUpdate, WifiMode } from "./WifiManager.ts";
+import type {
+  DisplayAlignment,
+  DisplayAlignmentDirection,
+  DisplayDirection,
+} from "./actuator/display/DisplayContextState.ts";
+import type { DisplayBezierCurve } from "./actuator/display/DisplayManager.ts";
+import type { DisplayPoint } from "./actuator/display/DisplayPointRadii.ts";
+import type { DisplaySpriteSheet } from "./actuator/display/DisplaySpriteSheet.ts";
+import type { LedConfiguration } from "./actuator/led/LEDManager.ts";
+import type {
+  StopVibrationOptions,
+  VibrationEffectStep,
+  VibrationOptions,
+  VibrationPattern,
+} from "./actuator/vibration/VibrationManager.ts";
+import type {
+  CameraConfiguration,
+  CameraConfigurationNumberType,
+} from "./sensor/camera/CameraManager.ts";
+import type { MicrophoneConfiguration } from "./sensor/microphone/MicrophoneManager.ts";
+import type { TfliteConfiguration, TfliteUploadOptions } from "./tflite/TfliteManager.ts";
+import type { TfliteModelMetadata, TfliteModelValidationOptions } from "./tflite/TfliteMetadata.ts";
+import {
+  DeviceEventTypes,
   DeviceEventType,
-  DeviceEventMessages
->;
-export type DeviceEvent = DeviceEventDispatcherTypes["Event"];
-export type DeviceEventMap = DeviceEventDispatcherTypes["EventMap"];
-export type DeviceEventListenerMap =
-  DeviceEventDispatcherTypes["EventListenerMap"];
-export type DeviceEventDispatcher =
-  DeviceEventDispatcherTypes["EventDispatcher"];
-export type BoundDeviceEventListeners =
-  DeviceEventDispatcherTypes["BoundEventListeners"];
+  DeviceChangeKeys,
+  DeviceEventMessages,
+} from "./DeviceEvents.ts";
+import {
+  SendSmpMessageCallback,
+  StreamMessageTypes,
+  AuthRequiredMessageTypes,
+} from "./DeviceMessages.ts";
 
-/**
- * Stream messages: not part of a device's required information, even if one arrives while it's being sent
- * (see Device._requiredInformationMessageTypes)
- */
-const StreamMessageTypes: readonly ConnectionMessageType[] = [
-  "sensorData",
-  "cameraData",
-  "microphoneData",
-  "tfliteInference",
-  "getFileBlock",
-  "setFileBlock",
-  "fileBytesTransferred",
-  "batteryLevel",
-];
-
-/** the messages a device that requires authentication ignores until it's authenticated (commands and settings) */
-const AuthRequiredMessageTypes: readonly string[] = [
-  "setSensorConfiguration",
-  "triggerVibration",
-  "setLeds",
-  "clearLeds",
-  "setWifiConfiguration",
-  "cameraCommand",
-  "setCameraConfiguration",
-  "microphoneCommand",
-  "setMicrophoneConfiguration",
-  "displayCommand",
-  "setDisplayConfiguration",
-  "displayContextCommands",
-  "setDisplaySpriteSheetName",
-];
-
-class Device {
+class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
   // DEVICE MANAGER
   private static OnDevice: (device: Device) => void;
   private static OnDeviceConnectionStatusUpdated: (
@@ -271,34 +170,35 @@ class Device {
   }
 
   constructor() {
+    super(DeviceEventTypes, DeviceChangeKeys);
     autoBind(this);
 
     this.#deviceInformationManager.eventDispatcher = this
-      .#eventDispatcher as DeviceInformationEventDispatcher;
+      .eventDispatcher as DeviceInformationEventDispatcher;
 
     this._informationManager.sendMessages = this
       .sendTxMessages as SendInformationMessagesCallback;
     this._informationManager.eventDispatcher = this
-      .#eventDispatcher as InformationEventDispatcher;
+      .eventDispatcher as InformationEventDispatcher;
 
     this.#sensorConfigurationManager.sendMessages = this
       .sendTxMessages as SendSensorConfigurationMessagesCallback;
     this.#sensorConfigurationManager.eventDispatcher = this
-      .#eventDispatcher as SensorConfigurationEventDispatcher;
+      .eventDispatcher as SensorConfigurationEventDispatcher;
 
     this.#sensorDataManager.eventDispatcher = this
-      .#eventDispatcher as SensorDataEventDispatcher &
+      .eventDispatcher as SensorDataEventDispatcher &
       SensorMetaDataEventDispatcher;
 
     this.#vibrationManager.sendMessages = this
       .sendTxMessages as SendVibrationMessagesCallback;
     this.#vibrationManager.eventDispatcher = this
-      .#eventDispatcher as VibrationEventDispatcher;
+      .eventDispatcher as VibrationEventDispatcher;
 
     this.#tfliteManager.sendMessages = this
       .sendTxMessages as SendTfliteMessagesCallback;
     this.#tfliteManager.eventDispatcher = this
-      .#eventDispatcher as TfliteEventDispatcher;
+      .eventDispatcher as TfliteEventDispatcher;
     this.#tfliteManager.sendFile = this.#fileTransferManager
       .send as SendFileCallback;
     this.#tfliteManager.onParseFile = this.#fileTransferManager
@@ -307,31 +207,31 @@ class Device {
     this.#fileTransferManager.sendMessages = this
       .sendTxMessages as SendFileTransferMessagesCallback;
     this.#fileTransferManager.eventDispatcher = this
-      .#eventDispatcher as FileTransferEventDispatcher;
+      .eventDispatcher as FileTransferEventDispatcher;
     this.#fileTransferManager.onFileConfiguration =
       this.#onFileConfiguration.bind(this) as OnFileConfigurationCallback;
 
     this.#wifiManager.sendMessages = this
       .sendTxMessages as SendWifiMessagesCallback;
     this.#wifiManager.eventDispatcher = this
-      .#eventDispatcher as WifiEventDispatcher;
+      .eventDispatcher as WifiEventDispatcher;
 
     this.#cameraManager.sendMessages = this
       .sendTxMessages as SendCameraMessagesCallback;
     this.#cameraManager.eventDispatcher = this
-      .#eventDispatcher as CameraEventDispatcher;
+      .eventDispatcher as CameraEventDispatcher;
     this.#cameraManager.onParseFile = this.#fileTransferManager
       .onParseFile as OnParseFileCallback;
 
     this.#microphoneManager.sendMessages = this
       .sendTxMessages as SendMicrophoneMessagesCallback;
     this.#microphoneManager.eventDispatcher = this
-      .#eventDispatcher as MicrophoneEventDispatcher;
+      .eventDispatcher as MicrophoneEventDispatcher;
 
     this.#displayManager.sendMessages = this
       .sendTxMessages as SendDisplayMessagesCallback;
     this.#displayManager.eventDispatcher = this
-      .#eventDispatcher as DisplayEventDispatcher;
+      .eventDispatcher as DisplayEventDispatcher;
     this.#displayManager.sendFile = this.#fileTransferManager
       .send as SendFileCallback;
     this.#displayManager.onParseFile = this.#fileTransferManager
@@ -340,12 +240,20 @@ class Device {
     this.#ledManager.sendMessages = this
       .sendTxMessages as SendLedMessagesCallback;
     this.#ledManager.eventDispatcher = this
-      .#eventDispatcher as LedEventDispatcher;
+      .eventDispatcher as LedEventDispatcher;
+
+    this.#pressureConfigurationManager.sendMessages = this
+      .sendTxMessages as SendPressureMessagesCallback;
+    this.#pressureConfigurationManager.eventDispatcher = this
+      .eventDispatcher as PressureEventDispatcher;
+    // (the baselines are in raw ADC units: scaled like "pressureRaw")
+    this.#pressureConfigurationManager.getRawScalar = () =>
+      this.#sensorDataManager.scalars.get("pressureRaw") ?? 1;
 
     this.#firmwareManager.sendMessages = this
       .sendSmpMessage as SendSmpMessageCallback;
     this.#firmwareManager.eventDispatcher = this
-      .#eventDispatcher as FirmwareEventDispatcher;
+      .eventDispatcher as FirmwareEventDispatcher;
     this.#firmwareManager.sendDfuMessage = (messageType, data) => {
       this.#assertCanUpdateFirmware();
       return this.#connectionManager!.sendDfuMessage(messageType, data);
@@ -385,7 +293,7 @@ class Device {
         !didDisconnect &&
         (this.connectionStatus as ConnectionStatus) != "notConnected"
       ) {
-        _console.warn("device didn't disconnect - disconnecting");
+        logger.warn("device didn't disconnect - disconnecting");
         await this.#connectionManager?.disconnect();
       }
     };
@@ -403,6 +311,8 @@ class Device {
         this.#startReconnectInterval();
       }
     };
+
+    this.#addMessageParsers();
 
     this.#initThisEventListeners();
 
@@ -431,44 +341,46 @@ class Device {
     }
   }
 
-  static #DefaultConnectionManager(): ConnectionManager {
-    return new WebBluetoothConnectionManager();
+  /**
+   * @internal a Bluetooth connection through the app's Bluetooth adapter (Node: noble; set with useBluetoothAdapter),
+   * for a device it's seen - undefined without one (then it's Web Bluetooth)
+   */
+  static _createAdapterConnectionManager?: (
+    bluetoothId: string,
+  ) => ConnectionManager | undefined;
+  /** a Bluetooth connection for this device, when it doesn't have one yet */
+  async #createBluetoothConnectionManager(): Promise<ConnectionManager> {
+    const bluetoothId = this.bluetoothId || undefined;
+    if (bluetoothId) {
+      const adapterConnectionManager =
+        Device._createAdapterConnectionManager?.(bluetoothId);
+      if (adapterConnectionManager) {
+        return adapterConnectionManager;
+      }
+    }
+    const connectionManager = new WebBluetoothConnectionManager();
+    if (bluetoothId) {
+      // (no picker if the browser remembers it)
+      await connectionManager._useRememberedDevice(bluetoothId);
+    }
+    return connectionManager;
   }
 
-  #eventDispatcher: DeviceEventDispatcher = new EventDispatcher(
-    this as Device,
-    DeviceEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
-  get removeEventListeners() {
-    return this.#eventDispatcher.removeEventListeners;
-  }
   removeAllEventListeners() {
-    this.#eventDispatcher.removeAllEventListeners();
+    super.removeAllEventListeners();
     this.#initThisEventListeners();
   }
 
   #initThisEventListeners() {
-    this.addEventListener("getMtu", () => {
-      _console.log("updating mtu", { mtu: this.mtu });
+    this.addEventListener("mtu", () => {
+      logger.log("updating mtu", { mtu: this.mtu });
       this.#firmwareManager.mtu = this.mtu;
       this.#fileTransferManager.mtu = this.mtu;
       this.connectionManager!.mtu = this.mtu;
       this.#displayManager.mtu = this.mtu;
     });
 
-    this.addEventListener("getSensorConfiguration", (event) => {
+    this.addEventListener("sensorConfiguration", (event) => {
       const { sensorConfiguration } = event.message;
       if (
         this.connectionType != "client" &&
@@ -482,14 +394,14 @@ class Device {
       const { fileType, progress } = event.message;
       switch (fileType) {
         case "spriteSheet":
-          this.#dispatchEvent("displaySpriteSheetUploadProgress", {
+          this.dispatchEvent("displaySpriteSheetUploadProgress", {
             spriteSheet: this.#displayManager.pendingSpriteSheet!,
             spriteSheetName: this.#displayManager.pendingSpriteSheetName!,
             progress,
           });
           break;
         case "cameraImage":
-          this.#dispatchEvent("cameraImageProgress", {
+          this.dispatchEvent("cameraImageProgress", {
             progress,
             type: "image",
           });
@@ -498,12 +410,17 @@ class Device {
           break;
       }
     });
+    this.addEventListener("fileTransferCancelled", (event) => {
+      if (event.message.fileType == "spriteSheet") {
+        this.#displayManager._onUploadCancelled();
+      }
+    });
     this.addEventListener("fileTransferStatus", (event) => {
       const { fileType, fileTransferStatus } = event.message;
       switch (fileType) {
         case "spriteSheet":
           if (fileTransferStatus == "sending") {
-            this.#dispatchEvent("displaySpriteSheetUploadStart", {
+            this.dispatchEvent("displaySpriteSheetUploadStart", {
               spriteSheet: this.#displayManager.pendingSpriteSheet!,
               spriteSheetName: this.#displayManager.pendingSpriteSheetName!,
             });
@@ -519,46 +436,104 @@ class Device {
 
   // CONNECTION MANAGER
 
-  get #isWebBluetooth() {
-    return (
-      this.#connectionManager?.constructor == WebBluetoothConnectionManager
-    );
+  /**
+   * The device keeps one connection of each type it has used (Bluetooth, WebSocket, UDP, a client's), so switching
+   * from one to another and back reuses the first - e.g. the Bluetooth device it was connected to. One of them is the
+   * one in use (connectionManager): the others' updates are ignored
+   */
+  #connectionManagers = new Map<ConnectionType, ConnectionManager>();
+  static #DevicesByConnectionManager = new WeakMap<ConnectionManager, Device>();
+  /** @internal the Device a connection is one of */
+  static _getDeviceByConnectionManager(connectionManager: ConnectionManager) {
+    return this.#DevicesByConnectionManager.get(connectionManager);
   }
-  #connectionManager?: ConnectionManager;
-  get connectionManager() {
-    return this.#connectionManager;
+  /** @internal the device's connection of that type (connected or not), if it has one */
+  _getConnectionManager(type: ConnectionType): ConnectionManager | undefined {
+    return this.#connectionManagers.get(type);
   }
-  set connectionManager(newConnectionManager) {
-    if (this.connectionManager == newConnectionManager) {
-      _console.log("same connectionManager is already assigned");
+  /**
+   * @internal adds a connection, replacing the one of the same type it had (if any); `use`: makes it the one in use
+   */
+  _addConnectionManager(connectionManager: ConnectionManager, use = false) {
+    const { type } = connectionManager;
+    const existingConnectionManager = this.#connectionManagers.get(type);
+    if (existingConnectionManager != connectionManager) {
+      if (existingConnectionManager) {
+        if (existingConnectionManager == this.#connectionManager) {
+          this.#useConnectionManager(undefined);
+        }
+        existingConnectionManager.remove();
+      }
+      const ifInUse =
+        <Args extends unknown[]>(callback: (...args: Args) => unknown) =>
+        (...args: Args) => {
+          if (this.#connectionManager == connectionManager) {
+            callback.apply(this, args);
+          }
+        };
+      connectionManager.onStatusUpdated = ifInUse(
+        this.#onConnectionStatusUpdated,
+      );
+      connectionManager.onMessageReceived = ifInUse(
+        this.#onConnectionMessageReceived,
+      );
+      connectionManager.onMessagesReceived = ifInUse(
+        this.#onConnectionMessagesReceived,
+      );
+      connectionManager.onMessageSent = ifInUse(this.#onConnectionMessageSent);
+      connectionManager.onMessagesSent = ifInUse(
+        this.#onConnectionMessagesSent,
+      );
+      this.#connectionManagers.set(type, connectionManager);
+      Device.#DevicesByConnectionManager.set(connectionManager, this);
+      logger.log("added connectionManager", connectionManager);
+    }
+    if (use) {
+      this.#useConnectionManager(connectionManager);
+    }
+  }
+  #useConnectionManager(connectionManager?: ConnectionManager) {
+    if (this.#connectionManager == connectionManager) {
       return;
     }
-
-    if (this.connectionManager) {
-      this.connectionManager.remove();
+    const previousConnectionManager = this.#connectionManager;
+    if (
+      previousConnectionManager &&
+      previousConnectionManager.status != "notConnected"
+    ) {
+      // (the device has one connection at a time)
+      logger.warn(
+        `disconnecting the ${previousConnectionManager.type} connection: another one is used now`,
+      );
+      previousConnectionManager.disconnect();
     }
-    if (newConnectionManager) {
-      newConnectionManager.onStatusUpdated =
-        this.#onConnectionStatusUpdated.bind(this);
-      newConnectionManager.onMessageReceived =
-        this.#onConnectionMessageReceived.bind(this);
-      newConnectionManager.onMessagesReceived =
-        this.#onConnectionMessagesReceived.bind(this);
-      newConnectionManager.onMessageSent =
-        this.#onConnectionMessageSent.bind(this);
-      newConnectionManager.onMessagesSent =
-        this.#onConnectionMessagesSent.bind(this);
-    }
-
-    this.#connectionManager = newConnectionManager;
-    _console.log("assigned new connectionManager", this.#connectionManager);
+    this.#connectionManager = connectionManager;
+    logger.log("using connectionManager", connectionManager);
 
     this._informationManager.connectionType = this.connectionType;
     this.#fileTransferManager.connectionType = this.connectionType;
     this.#displayManager.connectionType = this.connectionType;
-    if (this.connectionManager?.type == "client") {
-      this.#displayManager.clientMtu = this.connectionManager!.client.clientMtu;
+    if (connectionManager?.type == "client") {
+      this.#displayManager.clientMtu = connectionManager.client.clientMtu;
     }
+  }
+
+  #connectionManager?: ConnectionManager;
+  /** the connection in use (the last one used, when it's not connected) */
+  get connectionManager() {
+    return this.#connectionManager;
+  }
+  /** (the SDK's scanners and clients set it) makes this connection the one used - undefined: removes them all */
+  set connectionManager(newConnectionManager) {
+    if (!newConnectionManager) {
+      this.#useConnectionManager(undefined);
+      this.#connectionManagers.forEach((connectionManager) =>
+        connectionManager.remove(),
+      );
+      this.#connectionManagers.clear();
+      return;
+    }
+    this._addConnectionManager(newConnectionManager, true);
   }
   /**
    * whether the device takes commands and settings - a device that requires authentication (REQUIRE_AUTH in its firmware)
@@ -571,17 +546,17 @@ class Device {
     const unauthorizedMessageTypes = messages
       ?.map((message) => message.type)
       .filter((type) => AuthRequiredMessageTypes.includes(type));
-    _console.assertWithError(
+    logger.assertWithError(
       this.isAuthenticated || !unauthorizedMessageTypes?.length,
       `"${this.name}" isn't authenticated (device id ${this.id}), so it ignores ${unauthorizedMessageTypes?.join(", ")}`,
     );
   }
   async #sendTxMessages(messages?: TxMessage[], sendImmediately = true) {
-    _console.log("sendTxMessages", messages, { sendImmediately });
+    logger.log("sendTxMessages", messages, { sendImmediately });
     if (this.#isProtocolMismatched) {
       // (its messages may mean something else to it)
       if (messages?.length) {
-        _console.warn(
+        logger.warn(
           `not sending ${messages.map((message) => message.type).join(", ")} to the incompatible device (only firmware updates work - see device.outdated)`,
         );
       }
@@ -599,133 +574,173 @@ class Device {
     return this.#sendTxMessages(messages, sendImmediately);
   };
 
-  async connect(options?: ConnectOptions) {
-    if (this.isConnected) {
-      _console.log("already connected");
-      return;
-    }
+  /**
+   * Connects (resolves once it's connected, with whether it did). The type is how: without one, it connects the way it
+   * last did, or over Bluetooth. `ipAddress` (WebSocket, UDP) defaults to the device's own on its Wi-Fi network
+   * (device.ipAddress).
+   *
+   * Already connected another way, it switches: the device has one connection at a time, so the current one ends
+   * first - and if the new one doesn't connect, it goes back to it (and resolves false)
+   */
+  async connect(options?: ConnectOptions): Promise<boolean> {
     if (this.connectionStatus == "connecting") {
-      _console.log("already connecting");
-      return;
-    }
-    if (this.connectionStatus == "incompatible") {
-      _console.log("already connected (incompatible)");
+      logger.log("already connecting");
       return false;
     }
-
-    _console.log("connect options", options, {
-      connectionManagerType: this.connectionManager?.type,
-    });
-
-    if (
-      options?.reconnect &&
-      this.canReconnect &&
-      (!options?.type || options.type == this.connectionType)
-    ) {
-      return this.reconnect();
+    if (this.isConnected || this.connectionStatus == "incompatible") {
+      if (
+        options?.type &&
+        options.type != "client" &&
+        options.type != this.connectionType
+      ) {
+        return this.#switchConnection(options);
+      }
+      logger.log("already connected");
+      return this.isConnected;
     }
 
-    if (options) {
-      switch (options.type) {
-        case "bluetooth":
-          if (this.connectionManager?.type != "bluetooth") {
-            this.connectionManager = new WebBluetoothConnectionManager();
-          }
-          if (navigator?.bluetooth?.getDevices) {
-            const bluetoothDevices = await navigator.bluetooth.getDevices();
-            const bluetoothDevice = bluetoothDevices.find(
-              (bluetoothDevice) =>
-                bluetoothDevice.id == this.bluetoothId ||
-                DeviceManager.bluetoothDeviceMap[bluetoothDevice.id] == this,
-            );
-            _console.log("bluetoothDevice", bluetoothDevice, {
-              isWebBluetooth:
-                this.connectionManager.constructor ==
-                WebBluetoothConnectionManager,
-            });
-            if (
-              bluetoothDevice &&
-              this.connectionManager.constructor ==
-                WebBluetoothConnectionManager
-            ) {
-              _console.log("assigning bluetoothDevice", bluetoothDevice);
-              this.connectionManager.device = bluetoothDevice;
-            }
-          }
-          break;
-        case "webSocket":
-          {
-            let createConnectionManager = false;
-            if (this.connectionManager?.type == "webSocket") {
-              if (this.connectionManager.ipAddress != options.ipAddress) {
-                createConnectionManager = true;
-              }
-            } else {
-              createConnectionManager = true;
-            }
-            if (createConnectionManager) {
-              this.connectionManager = new WebSocketConnectionManager(
-                options.ipAddress,
-                this.bluetoothId,
-              );
-            }
-          }
+    logger.log("connect options", options, {
+      connectionType: this.connectionType,
+    });
+    const connectionManager = await this.#getConnectionManager(options);
+    return this.#connectUsing(
+      connectionManager,
+      options,
+      Boolean(options?.reconnect && connectionManager.canReconnect),
+    );
+  }
 
-          break;
-        case "udp":
-          {
-            let createConnectionManager = false;
-            // (UDP is Node only: in the browser's types, no connection manager is one)
-            const connectionManager = this.connectionManager as
-              | { type: string; ipAddress?: string }
-              | undefined;
-            if (connectionManager?.type == "udp") {
-              if (connectionManager.ipAddress != options.ipAddress) {
-                createConnectionManager = true;
-              }
-              this.reconnectOnDisconnection = true;
-            } else {
-              createConnectionManager = true;
-            }
-            if (createConnectionManager) {
-              this.connectionManager = createUdpConnectionManager(
-                options.ipAddress,
-                this.bluetoothId,
-              );
-            }
-          }
-          break;
+  /** the connection to use for these options: the one of that type it has, or a new one */
+  async #getConnectionManager(
+    options?: ConnectOptions,
+  ): Promise<ConnectionManager> {
+    switch (options?.type) {
+      case undefined:
+        return (
+          this.#connectionManager ??
+          this.#connectionManagers.get("bluetooth") ??
+          (await this.#createBluetoothConnectionManager())
+        );
+      case "bluetooth":
+        return (
+          this.#connectionManagers.get("bluetooth") ??
+          (await this.#createBluetoothConnectionManager())
+        );
+      case "webSocket":
+      case "udp": {
+        const { type } = options;
+        const ipAddress = options.ipAddress ?? this.ipAddress;
+        logger.assertWithError(
+          ipAddress,
+          `connecting over ${type} needs an ipAddress (the device's own is known once it's on Wi-Fi: see device.isWifiConnected)`,
+        );
+        const existingConnectionManager = this.#connectionManagers.get(type) as
+          | (ConnectionManager & { ipAddress?: string })
+          | undefined;
+        if (
+          existingConnectionManager &&
+          existingConnectionManager.ipAddress == ipAddress
+        ) {
+          return existingConnectionManager;
+        }
+        return type == "webSocket"
+          ? new WebSocketConnectionManager(ipAddress!, this.bluetoothId)
+          : (createUdpConnectionManager(
+              ipAddress!,
+              this.bluetoothId,
+              options.receivePort,
+            ) as ConnectionManager);
+      }
+      case "client": {
+        const connectionManager = this.#connectionManagers.get("client");
+        logger.assertWithError(
+          connectionManager,
+          "this device isn't a client's (connect to a client's devices through the client)",
+        );
+        return connectionManager!;
+      }
+      case "virtual": {
+        const connectionManager = this.#connectionManagers.get("virtual");
+        logger.assertWithError(
+          connectionManager,
+          "this device isn't virtual (see DeviceManager.connectVirtualDevice)",
+        );
+        return connectionManager!;
       }
     }
-    if (!this.connectionManager) {
-      this.connectionManager = Device.#DefaultConnectionManager();
-    }
+  }
+
+  /** makes this connection the one in use and connects with it, resolving once the device is connected (or isn't) */
+  async #connectUsing(
+    connectionManager: ConnectionManager,
+    options: ConnectOptions | undefined,
+    reconnect: boolean,
+  ) {
+    this._addConnectionManager(connectionManager, true);
     this.#clear();
 
-    if (options?.type == "client") {
-      _console.assertWithError(
-        this.connectionManager.type == "client",
-        "expected clientConnectionManager",
-      );
-      if (this.connectionManager.type == "client") {
-        this.connectionManager.subType = options.subType;
-      }
+    if (options?.type == "client" && connectionManager.type == "client") {
+      connectionManager.subType = options.subType;
     }
-    _console.log(`connectionManager type "${this.connectionManager.type}"`);
+    logger.log(`connectionManager type "${connectionManager.type}"`, {
+      reconnect,
+    });
     const abortController = new AbortController();
-    // (an incompatible device stays reached, but isn't connected)
+    // (an incompatible device stays reached, but isn't connected; a connection that didn't come up is "notConnected"
+    // again, without an "isConnected" change)
     const waitForIsConnected = Promise.race([
       this.waitForEvent("isConnected", { signal: abortController.signal }),
       this.waitForEvent("incompatible", { signal: abortController.signal }),
-    ]);
-    const isConnectionManagerConnected =
-      await this.connectionManager.connect(options);
-    _console.log({ isConnectionManagerConnected });
-    if (isConnectionManagerConnected) {
+      this.waitForEvent("notConnected", { signal: abortController.signal }),
+    ]).catch(() => {}); // (rejects when aborted below, if the connection failed)
+    const didReach = reconnect
+      ? await connectionManager.reconnect()
+      : await connectionManager.connect(options);
+    logger.log({ didReach });
+    if (didReach) {
       await waitForIsConnected;
     }
     abortController.abort();
     return this.isConnected;
+  }
+
+  /** connected one way, connects another way (see connect) */
+  async #switchConnection(options: ConnectOptions) {
+    const previousConnectionManager = this.#connectionManager!;
+    // (before anything ends, so connecting without an ipAddress fails right away)
+    const connectionManager = await this.#getConnectionManager(options);
+    logger.log(
+      `switching from ${previousConnectionManager.type} to ${connectionManager.type}`,
+    );
+
+    // (no reconnecting on its own in between: the old connection ends on purpose, and the new one may not come up)
+    const reconnectOnDisconnection = this.#reconnectOnDisconnection;
+    this.#reconnectOnDisconnection = false;
+    try {
+      // the device has one connection at a time: the current one ends first
+      await this.disconnect();
+      if (await this.#connectUsing(connectionManager, options, false)) {
+        return true;
+      }
+      logger.warn(
+        `couldn't connect over ${connectionManager.type}: going back to ${previousConnectionManager.type}`,
+      );
+      await this.#connectUsing(
+        previousConnectionManager,
+        undefined,
+        previousConnectionManager.canReconnect,
+      );
+      return false;
+    } finally {
+      this.#reconnectOnDisconnection = reconnectOnDisconnection;
+      if (
+        reconnectOnDisconnection &&
+        this.connectionStatus == "notConnected" &&
+        this.canReconnect
+      ) {
+        this.#startReconnectInterval();
+      }
+    }
   }
   #isConnected = false;
   get isConnected() {
@@ -733,7 +748,7 @@ class Device {
   }
   /** @throws {Error} if not connected */
   #assertIsConnected() {
-    _console.assertWithError(this.isConnected, "notConnected");
+    logger.assertWithError(this.isConnected, "notConnected");
   }
 
   #didReceiveMessageTypes(messageTypes: ConnectionMessageType[]) {
@@ -765,7 +780,7 @@ class Device {
   #isReceivingRequiredInformation = false;
   #requiredInformationMessageTypes = new Set<ConnectionMessageType>();
   /**
-   * @private the message types the device sent as its required information (what a server passes on to its clients,
+   * @internal the message types the device sent as its required information (what a server passes on to its clients,
    * with their latest values)
    */
   get _requiredInformationMessageTypes(): ReadonlySet<ConnectionMessageType> {
@@ -790,7 +805,7 @@ class Device {
     return this.#DefaultConnectionTimeout;
   }
   static set DefaultConnectionTimeout(newDefaultConnectionTimeout) {
-    _console.assertTypeWithError(newDefaultConnectionTimeout, "number");
+    logger.assertTypeWithError(newDefaultConnectionTimeout, "number");
     this.#DefaultConnectionTimeout = newDefaultConnectionTimeout;
   }
   /**
@@ -841,20 +856,22 @@ class Device {
    * just what's needed to update its firmware. (Clients get it from the server)
    */
   #requestInformation() {
-    if (
-      this.connectionType == "client" ||
-      this.#didRequestInformation ||
-      this.connectionManager?.status != "connected"
-    ) {
+    if (this.#didRequestInformation || this.connectionManager?.status != "connected") {
+      return;
+    }
+    if (this.connectionType == "client") {
+      // (the server sends it: what arrives before its "getRequiredInformation" is the required information - kept, so
+      // this page can pass the device on to its own clients)
+      this.#didRequestInformation = true;
+      this.#requiredInformationMessageTypes.clear();
+      this.#isReceivingRequiredInformation = true;
       return;
     }
     if (
-      // (UDP is Node only, so the browser's types have no "udp" connection type)
-      (this.connectionType == "webSocket" ||
-        (this.connectionType as ConnectionType) == "udp") &&
+      this.connectionManager.receivesDeviceInformationAfterConnecting &&
       this.deviceInformation.softwareRevision == undefined
     ) {
-      _console.log("waiting for the device information");
+      logger.log("waiting for the device information");
       return;
     }
     this.#didRequestInformation = true;
@@ -863,11 +880,11 @@ class Device {
     }
     if (this.#isProtocolMismatched) {
       // (only the OTA channel: it's the same in every protocol version)
-      _console.log("incompatible: only requesting the OTA channel's info");
+      logger.log("incompatible: only requesting the OTA channel's info");
       this.#checkIncompatible();
       return;
     }
-    _console.log("requesting the required information");
+    logger.log("requesting the required information");
     this.#requiredInformationMessageTypes.clear();
     this.#isReceivingRequiredInformation = true;
     this.#sendTxMessages([{ type: "getRequiredInformation" }]);
@@ -876,73 +893,21 @@ class Device {
   get canReconnect() {
     return this.connectionManager?.canReconnect;
   }
-  #assertCanReconnect() {
-    _console.assertWithError(this.canReconnect, "cannot reconnect to device");
-  }
   async reconnect() {
     if (this.isConnected) {
-      _console.log("already connected");
+      logger.log("already connected");
       return;
     }
     if (this.connectionStatus == "connecting") {
-      _console.log("already connecting");
+      logger.log("already connecting");
       return;
     }
     if (!this.canReconnect) {
-      _console.warn("cannot reconnect");
+      logger.warn("cannot reconnect");
       return false;
     }
-    // this.#assertCanReconnect();
-    _console.log("attempting to reconnect...");
-    this.#clear();
-    _console.log("reconnecting...");
-    return this.connectionManager?.reconnect();
-  }
-
-  static async CanConnect() {
-    if (!navigator.bluetooth) {
-      return false;
-    }
-    return navigator.bluetooth.getAvailability();
-  }
-  static async Connect(options?: ConnectOptions) {
-    const canConnect = await this.CanConnect();
-    _console.assertWithError(
-      canConnect,
-      `can't connect to any device - must connect to discovered device`,
-    );
-    const device = new Device();
-    const abortController = new AbortController();
-    const deviceConnectedEventPromise = DeviceManager.waitForEvent(
-      "deviceConnected",
-      {
-        signal: abortController.signal,
-      },
-    );
-    const getNumberOfConnectingDevices = () =>
-      DeviceManager.availableDevices.filter(
-        (device) => device.connectionStatus == "connecting",
-      ).length;
-    const numberOfConnectingDevices = getNumberOfConnectingDevices();
-
-    const isConnected = await device.connect({
-      type: "bluetooth",
-      useAvailableDevice: true,
-      ...options,
-    });
-
-    // (an incompatible device is returned too: only its firmware can be updated - check device.isConnected)
-    if (isConnected || device.connectionStatus == "incompatible") {
-      abortController.abort();
-      return device;
-    } else {
-      const newNumberOfConnectingDevices = getNumberOfConnectingDevices();
-      _console.log({ numberOfConnectingDevices, newNumberOfConnectingDevices });
-      if (newNumberOfConnectingDevices != numberOfConnectingDevices) {
-        const event = await deviceConnectedEventPromise;
-        return event.message.device;
-      }
-    }
+    logger.log("reconnecting...");
+    return this.#connectUsing(this.connectionManager!, undefined, true);
   }
 
   static #ReconnectOnDisconnection = false;
@@ -950,7 +915,7 @@ class Device {
     return this.#ReconnectOnDisconnection;
   }
   static set ReconnectOnDisconnection(newReconnectOnDisconnection) {
-    _console.assertTypeWithError(newReconnectOnDisconnection, "boolean");
+    logger.assertTypeWithError(newReconnectOnDisconnection, "boolean");
     this.#ReconnectOnDisconnection = newReconnectOnDisconnection;
   }
 
@@ -959,7 +924,7 @@ class Device {
     return this.#reconnectOnDisconnection;
   }
   set reconnectOnDisconnection(newReconnectOnDisconnection) {
-    _console.assertTypeWithError(newReconnectOnDisconnection, "boolean");
+    logger.assertTypeWithError(newReconnectOnDisconnection, "boolean");
     this.#reconnectOnDisconnection = newReconnectOnDisconnection;
   }
   #reconnectIntervalId?: NodeJS.Timeout | number;
@@ -967,35 +932,35 @@ class Device {
     if (this.#reconnectIntervalId != undefined) {
       return;
     }
-    _console.log("starting reconnect interval...");
+    logger.log("starting reconnect interval...");
     this.#reconnectIntervalId = setInterval(() => {
       if (!this.canReconnect) {
         return;
       }
-      _console.log("attempting reconnect...");
+      logger.log("attempting reconnect...");
       this.reconnect();
     }, 1000);
   }
   #stopReconnectInterval() {
     if (this.#reconnectIntervalId != undefined) {
-      _console.log("clearing reconnect interval");
+      logger.log("clearing reconnect interval");
       clearInterval(this.#reconnectIntervalId);
       this.#reconnectIntervalId = undefined;
     }
   }
 
-  get connectionType() {
+  get connectionType(): ConnectionType {
     return this.connectionManager?.type ?? "none";
   }
   async disconnect() {
     // disconnecting on purpose also stops reconnecting (eg while the device is out of range)
     this.#stopReconnectInterval();
     if (this.connectionStatus == "notConnected") {
-      _console.log("already not connected");
+      logger.log("already not connected");
       return;
     }
     if (this.connectionStatus == "disconnecting") {
-      _console.log("already disconnecting");
+      logger.log("already disconnecting");
       return;
     }
     //this.#assertIsConnected();
@@ -1029,10 +994,10 @@ class Device {
         reconnect = false;
         break;
       default:
-        _console.error("uncaught toggleConnection param", arg);
+        logger.error("uncaught toggleConnection param", arg);
         break;
     }
-    _console.log("reconnect", { reconnect, options });
+    logger.log("reconnect", { reconnect, options });
 
     switch (this.connectionStatus) {
       case "connecting":
@@ -1047,7 +1012,7 @@ class Device {
           try {
             await this.reconnect();
           } catch (error) {
-            _console.error("error trying to reconnect", error);
+            logger.error("error trying to reconnect", error);
             await this.connect(options);
           }
         } else {
@@ -1131,7 +1096,7 @@ class Device {
   }
 
   async #onConnectionStatusUpdated(connectionStatus: ConnectionStatus) {
-    _console.log({ connectionStatus });
+    logger.log({ connectionStatus });
 
     if (connectionStatus != "connected") {
       this.#didRequestInformation = false;
@@ -1139,6 +1104,7 @@ class Device {
     if (connectionStatus == "notConnected") {
       this.#clearConnection();
       this.#firmwareManager.onDisconnected();
+      this.#sensorDataManager.clearMotionAccuracy();
       if (this.connectionType == "client") {
         // (it may come back with new firmware: other connections clear it when they reconnect)
         this.#deviceInformationManager.clear();
@@ -1184,23 +1150,23 @@ class Device {
         this.#connectionAbortController = new AbortController();
       }
     }
-    this.#dispatchEvent("connectionStatus", {
+    this.dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
     });
     if (this.connectionStatus == "incompatible") {
-      this.#dispatchEvent("incompatible", {
+      this.dispatchEvent("incompatible", {
         protocolVersion: this.protocolVersion!,
         outdated: this.outdated!,
       });
     } else {
-      this.#dispatchEvent(this.connectionStatus, {});
+      this.dispatchEvent(this.connectionStatus, {});
     }
     if (includeIsConnected) {
-      this.#dispatchEvent("isConnected", { isConnected: this.isConnected });
+      this.dispatchEvent("isConnected", { isConnected: this.isConnected });
     }
   }
   get #latestDispatchedConnectionStatus() {
-    return this.#eventDispatcher.latestEvents["connectionStatus"]?.message
+    return this.eventDispatcher.latestEvents["connectionStatus"]?.message
       .connectionStatus;
   }
   #checkConnection() {
@@ -1210,17 +1176,16 @@ class Device {
       this.#hasRequiredInformation &&
       this._informationManager.isCurrentTimeSet;
 
-    _console.log("#isConnected", this.#isConnected);
+    logger.log("#isConnected", this.#isConnected);
     this.#updateConnectionTimeout();
 
     switch (this.connectionStatus) {
       case "connected":
         if (this.#isConnected) {
           if (
-            this.#connectionManager?.type == "bluetooth" &&
-            this.#isWebBluetooth
+            this.#connectionManager instanceof WebBluetoothConnectionManager
           ) {
-            _console.log(
+            logger.log(
               "assigning device to webBluetiothConnectionManager...",
             );
             // @ts-expect-error
@@ -1251,13 +1216,92 @@ class Device {
     this.#sensorConfigurationManager.clear();
     this.#displayManager.reset();
     this.#ledManager.clear();
+    this.#pressureConfigurationManager.clear();
     this.#firmwareManager.clearOta();
-    this.#batteryLevel = undefined;
+    if (this.#batteryLevel != undefined) {
+      this.#batteryLevel = undefined;
+      this.dispatchEvent("batteryLevel", { batteryLevel: undefined });
+    }
   }
   #clearConnection() {
-    _console.log("clearConnection");
+    logger.log("clearConnection");
     this.connectionManager?.clear();
     this.latestConnectionMessages.clear();
+  }
+
+  // MESSAGE PARSERS
+  /** the manager that parses each message type (see #addMessageParsers) */
+  #messageParsers = new Map<
+    string,
+    (dataView: DataView<ArrayBuffer>, isSending?: boolean) => void
+  >();
+  #addMessageParser<MessageType extends string>(
+    messageTypes: readonly MessageType[],
+    parse: (
+      messageType: MessageType,
+      dataView: DataView<ArrayBuffer>,
+      isSending?: boolean,
+    ) => void,
+  ) {
+    messageTypes.forEach((messageType) => {
+      logger.assertWithError(
+        !this.#messageParsers.has(messageType),
+        `two managers parse "${messageType}"`,
+      );
+      this.#messageParsers.set(messageType, (dataView, isSending) =>
+        parse(messageType, dataView, isSending),
+      );
+    });
+  }
+  #addMessageParsers() {
+    this.#addMessageParser(FileTransferMessageTypes, (type, dataView, isSending) =>
+      this.#fileTransferManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(TfliteMessageTypes, (type, dataView) =>
+      this.#tfliteManager.parseMessage(type, dataView),
+    );
+    this.#addMessageParser(SensorDataMessageTypes, (type, dataView, isSending) =>
+      this.#sensorDataManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(SensorMetaDataMessageTypes, (type, dataView, isSending) =>
+      this.#sensorDataManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(TrackpadMessageTypes, (type, dataView, isSending) =>
+      this.#sensorDataManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(FirmwareMessageTypes, (type, dataView, isSending) =>
+      this.#firmwareManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(DeviceInformationTypes, (type, dataView, isSending) =>
+      this.#deviceInformationManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(InformationMessageTypes, (type, dataView, isSending) =>
+      this._informationManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(SensorConfigurationMessageTypes, (type, dataView, isSending) =>
+      this.#sensorConfigurationManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(VibrationMessageTypes, (type, dataView, isSending) =>
+      this.#vibrationManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(WifiMessageTypes, (type, dataView, isSending) =>
+      this.#wifiManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(CameraMessageTypes, (type, dataView, isSending) =>
+      this.#cameraManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(MicrophoneMessageTypes, (type, dataView, isSending) =>
+      this.#microphoneManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(DisplayMessageTypes, (type, dataView, isSending) =>
+      this.#displayManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(LedMessageTypes, (type, dataView, isSending) =>
+      this.#ledManager.parseMessage(type, dataView, isSending),
+    );
+    this.#addMessageParser(PressureMessageTypes, (type, dataView) =>
+      this.#pressureConfigurationManager.parseMessage(type, dataView),
+    );
   }
 
   #onConnectionMessageReceived(
@@ -1265,152 +1309,28 @@ class Device {
     dataView: DataView<ArrayBuffer>,
     isSending?: boolean,
   ) {
-    _console.log({ messageType, dataView, isSending });
+    logger.log({ messageType, dataView, isSending });
     if (
       this.#isProtocolMismatched &&
       !this.#isIncompatibleDeviceMessageType(messageType)
     ) {
       // (its format may have changed: it could be misread)
-      _console.log(`ignoring "${messageType}" from the incompatible device`);
+      logger.log(`ignoring "${messageType}" from the incompatible device`);
       return;
     }
-    switch (messageType) {
-      case "batteryLevel":
-        const batteryLevel = dataView.getUint8(0);
-        _console.log("received battery level", { batteryLevel });
-        this.#updateBatteryLevel(batteryLevel);
-        break;
-
-      default:
-        if (
-          FileTransferMessageTypes.includes(
-            messageType as FileTransferMessageType,
-          )
-        ) {
-          this.#fileTransferManager.parseMessage(
-            messageType as FileTransferMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          TfliteMessageTypes.includes(messageType as TfliteMessageType)
-        ) {
-          this.#tfliteManager.parseMessage(
-            messageType as TfliteMessageType,
-            dataView,
-          );
-        } else if (
-          SensorDataMessageTypes.includes(messageType as SensorDataMessageType)
-        ) {
-          this.#sensorDataManager.parseMessage(
-            messageType as SensorDataMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          SensorMetaDataMessageTypes.includes(
-            messageType as SensorMetaDataMessageType,
-          )
-        ) {
-          this.#sensorDataManager.parseMessage(
-            messageType as SensorMetaDataMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          TrackpadMessageTypes.includes(messageType as TrackpadMessageType)
-        ) {
-          this.#sensorDataManager.parseMessage(
-            messageType as TrackpadMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          FirmwareMessageTypes.includes(messageType as FirmwareMessageType)
-        ) {
-          this.#firmwareManager.parseMessage(
-            messageType as FirmwareMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          DeviceInformationTypes.includes(messageType as DeviceInformationType)
-        ) {
-          this.#deviceInformationManager.parseMessage(
-            messageType as DeviceInformationType,
-            dataView,
-            isSending,
-          );
-          if (messageType == "softwareRevision") {
-            this.#checkProtocolVersion();
-          }
-        } else if (
-          InformationMessageTypes.includes(
-            messageType as InformationMessageType,
-          )
-        ) {
-          this._informationManager.parseMessage(
-            messageType as InformationMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          SensorConfigurationMessageTypes.includes(
-            messageType as SensorConfigurationMessageType,
-          )
-        ) {
-          this.#sensorConfigurationManager.parseMessage(
-            messageType as SensorConfigurationMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          VibrationMessageTypes.includes(messageType as VibrationMessageType)
-        ) {
-          this.#vibrationManager.parseMessage(
-            messageType as VibrationMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (WifiMessageTypes.includes(messageType as WifiMessageType)) {
-          this.#wifiManager.parseMessage(
-            messageType as WifiMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          CameraMessageTypes.includes(messageType as CameraMessageType)
-        ) {
-          this.#cameraManager.parseMessage(
-            messageType as CameraMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          MicrophoneMessageTypes.includes(messageType as MicrophoneMessageType)
-        ) {
-          this.#microphoneManager.parseMessage(
-            messageType as MicrophoneMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (
-          DisplayMessageTypes.includes(messageType as DisplayMessageType)
-        ) {
-          this.#displayManager.parseMessage(
-            messageType as DisplayMessageType,
-            dataView,
-            isSending,
-          );
-        } else if (LedMessageTypes.includes(messageType as LedMessageType)) {
-          this.#ledManager.parseMessage(
-            messageType as LedMessageType,
-            dataView,
-            isSending,
-          );
-        } else {
-          throw Error(`uncaught messageType "${messageType}"`);
-        }
+    if (messageType == "batteryLevel") {
+      const batteryLevel = dataView.getUint8(0);
+      logger.log("received battery level", { batteryLevel });
+      this.#updateBatteryLevel(batteryLevel);
+    } else {
+      const parse = this.#messageParsers.get(messageType);
+      if (!parse) {
+        throw Error(`uncaught messageType "${messageType}"`);
+      }
+      parse(dataView, isSending);
+      if (messageType == "softwareRevision") {
+        this.#checkProtocolVersion();
+      }
     }
 
     if (isSending) {
@@ -1426,7 +1346,7 @@ class Device {
       );
     }
     this.#onRequiredInformationMessage(messageType);
-    this.#dispatchEvent("connectionMessage", { messageType, dataView });
+    this.dispatchEvent("connectionMessage", { messageType, dataView });
     if (messageType == "ota") {
       // (the OTA channel's messages come on their own, not with the rx messages)
       this.#onConnectionMessagesReceived();
@@ -1448,20 +1368,21 @@ class Device {
     this.#sendTxMessages();
   }
 
+  /** @internal (for the SDK's own classes) */
   _onRemoteConnectionMessageSent(
     messageType: ConnectionMessageType,
     dataView: DataView<ArrayBuffer>,
     isSending = true,
   ) {
-    _console.log("_onConnectionMessageSent", { messageType }, dataView);
+    logger.log("_onConnectionMessageSent", { messageType }, dataView);
     this.#onConnectionMessageReceived(messageType, dataView, isSending);
   }
 
   #onConnectionMessageSent(message: TxMessage, indirectly?: boolean) {
-    _console.log("onConnectionMessageSent", message, { indirectly });
+    logger.log("onConnectionMessageSent", message, { indirectly });
   }
   #onConnectionMessagesSent(messages: TxMessage[], indirectly?: boolean) {
-    _console.log("onConnectionMessagesSent", messages, { indirectly });
+    logger.log("onConnectionMessagesSent", messages, { indirectly });
   }
 
   latestConnectionMessages: Map<ConnectionMessageType, DataView> = new Map();
@@ -1531,18 +1452,19 @@ class Device {
 
   // BATTERY LEVEL
   #batteryLevel?: number = undefined;
+  /** 0-100, or undefined until the device sends it */
   get batteryLevel() {
-    return this.#batteryLevel ?? 0;
+    return this.#batteryLevel;
   }
   #updateBatteryLevel(updatedBatteryLevel: number) {
-    _console.assertTypeWithError(updatedBatteryLevel, "number");
+    logger.assertTypeWithError(updatedBatteryLevel, "number");
     if (this.#batteryLevel == updatedBatteryLevel) {
-      _console.log(`duplicate batteryLevel assignment ${updatedBatteryLevel}`);
+      logger.log(`duplicate batteryLevel assignment ${updatedBatteryLevel}`);
       return;
     }
     this.#batteryLevel = updatedBatteryLevel;
-    _console.log({ updatedBatteryLevel: this.#batteryLevel });
-    this.#dispatchEvent("batteryLevel", { batteryLevel: this.#batteryLevel });
+    logger.log({ updatedBatteryLevel: this.#batteryLevel });
+    this.dispatchEvent("batteryLevel", { batteryLevel: this.#batteryLevel });
   }
 
   // INFORMATION
@@ -1564,17 +1486,18 @@ class Device {
     return this._informationManager.chargingStatus;
   }
 
-  get name() {
+  /** undefined until the device (or its advertisement) says it */
+  get name(): string | undefined {
     // (an incompatible device only says its name over the OTA channel, or in its advertisement)
     return (
       this._informationManager.name ||
       this.#firmwareManager.otaInfo?.name ||
       this.#connectionManager?.advertisedName ||
-      ""
+      undefined
     );
   }
-  get setName() {
-    return this._informationManager.setName;
+  setName(newName: string) {
+    return this._informationManager.setName(newName);
   }
 
   get type() {
@@ -1583,8 +1506,20 @@ class Device {
       DeviceTypes[this.#firmwareManager.otaInfo?.deviceType ?? -1]
     );
   }
-  get setType() {
-    return this._informationManager.setType;
+  /** the types the device can be set to (its firmware decides), the default first, eg ["generic", "leftInsole", ...] */
+  get availableTypes() {
+    return this._informationManager.availableTypes;
+  }
+  /** whether the device's type can be changed (it has more than one available type) */
+  get canSetType() {
+    return this._informationManager.canSetType;
+  }
+  /**
+   * Sets the device's type (it keeps it)
+   * @throws {Error} if "newType" isn't one of availableTypes
+   */
+  setType(newType: DeviceType) {
+    return this._informationManager.setType(newType);
   }
 
   get isInsole() {
@@ -1595,6 +1530,9 @@ class Device {
   }
   get isRing() {
     return this._informationManager.isRing;
+  }
+  get isWristband() {
+    return this._informationManager.isWristband;
   }
   get isGlasses() {
     return this._informationManager.isGlasses;
@@ -1628,10 +1566,62 @@ class Device {
   }
   /**
    * the size in mm of each instance of each sensor type that has them, by index: e.g. `get("pressure")[0]` for all the
-   * pressure sensors (their positions are relative to it), or `get("trackpadTouches")[trackpadIndex]` for a trackpad
+   * pressure sensors (their positions are relative to it), or `get("trackpadTouches")[trackpadIndex]` for a trackpad.
+   * Missing (undefined) for one the device doesn't send a size for
    */
   get sensorSizes() {
     return this.#sensorDataManager.sizes;
+  }
+  /**
+   * each sensor type's range, in its units (after its scalar: eg g for acceleration, degrees per second for the
+   * gyroscope, -1 to 1 for a quaternion, 0 to 1 for pressure), for those the device knows: `get("gyroscope")` →
+   * `{ min: -2000, max: 2000 }`
+   */
+  get sensorRanges() {
+    return this.#sensorDataManager.ranges;
+  }
+  /**
+   * the units the device says its sensor types are in, for those whose unit depends on the hardware (see SensorTypeUnits):
+   * eg `get("pressure")` → "newton" for calibrated load cells. Most code doesn't need it: use getSensorUnit, or the
+   * `unit` of each sensor data event
+   */
+  get sensorUnits() {
+    return this.#sensorDataManager.units;
+  }
+  /**
+   * a sensor type's unit: the device's, or its default (the first in SensorTypeUnits: "relative" for "pressure" and
+   * "pressureTotal") - undefined for a sensor type with one fixed unit (eg temperature, in celsius: see its event's types)
+   */
+  getSensorUnit<T extends SensorType>(sensorType: T) {
+    return this.#sensorDataManager.getUnit(sensorType);
+  }
+
+  // MOTION ACCURACY
+  /**
+   * how far each part of the IMU can be trusted, for the parts it reports that a sensor type being sent is built from:
+   * `{ gyroscope: "high", orientation: "medium", heading: "low", headingError: 12.5 }`. Each is "unreliable" (starting
+   * up, or disturbed: don't use it), "low" (usable, may drift), "medium" (mostly settled) or "high" (calibrated);
+   * `headingError` is how far the heading may be off, in degrees, when the device knows. The device sends it again
+   * whenever it changes (the "motionAccuracy" event); it empties when the device disconnects
+   */
+  get motionAccuracy() {
+    return this.#sensorDataManager.motionAccuracy;
+  }
+  /** asks the device for its motion accuracy (it also sends it on its own when it changes) */
+  async getMotionAccuracy(sendImmediately = true) {
+    this.#assertIsConnected();
+    const promise = this.waitForEvent("motionAccuracy");
+    this.sendTxMessages([{ type: "getMotionAccuracy" }], sendImmediately);
+    await promise;
+    return this.motionAccuracy;
+  }
+  /**
+   * how far a sensor type's values can be trusted: the lowest accuracy of the parts it's built from (eg
+   * "worldLinearAcceleration": orientation, gyroscope, accelerometer) that the device reports - undefined if it
+   * reports none of them
+   */
+  getSensorAccuracy(sensorType: SensorType) {
+    return this.#sensorDataManager.getSensorAccuracy(sensorType);
   }
 
   // SENSOR CONFIGURATION
@@ -1653,15 +1643,15 @@ class Device {
   get availableSensorTypes() {
     return this.#sensorConfigurationManager.availableSensorTypes;
   }
-  get hasSensorType() {
-    return this.#sensorConfigurationManager.hasSensorType;
+  hasSensorType(sensorType: SensorType) {
+    return this.#sensorConfigurationManager.hasSensorType(sensorType);
   }
-  get hasSensorTypes() {
-    return this.#sensorConfigurationManager.hasSensorTypes;
+  hasSensorTypes(sensorTypes: SensorType[]) {
+    return this.#sensorConfigurationManager.hasSensorTypes(sensorTypes);
   }
 
   get getLatestMessage() {
-    return this.#eventDispatcher.getLatestMessage;
+    return this.eventDispatcher.getLatestMessage;
   }
 
   async clearSensorConfiguration() {
@@ -1676,7 +1666,7 @@ class Device {
   static set ClearSensorConfigurationOnLeave(
     newClearSensorConfigurationOnLeave,
   ) {
-    _console.assertTypeWithError(newClearSensorConfigurationOnLeave, "boolean");
+    logger.assertTypeWithError(newClearSensorConfigurationOnLeave, "boolean");
     this.#ClearSensorConfigurationOnLeave = newClearSensorConfigurationOnLeave;
   }
 
@@ -1685,7 +1675,7 @@ class Device {
     return this.#clearSensorConfigurationOnLeave;
   }
   set clearSensorConfigurationOnLeave(newClearSensorConfigurationOnLeave) {
-    _console.assertTypeWithError(newClearSensorConfigurationOnLeave, "boolean");
+    logger.assertTypeWithError(newClearSensorConfigurationOnLeave, "boolean");
     this.#clearSensorConfigurationOnLeave = newClearSensorConfigurationOnLeave;
   }
 
@@ -1694,7 +1684,7 @@ class Device {
 
   // PRESSURE
   #assertPressure() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.hasSensorType("pressure"),
       "pressure sensorType not included in device",
     );
@@ -1722,8 +1712,159 @@ class Device {
   get togglePressureAutoRange() {
     return this.#sensorDataManager.pressureSensorDataManager.toggleAutoRange;
   }
+  /**
+   * forgets the recent peaks and range that the normalized pressure values are relative to (this app's only: the
+   * device's baselines stay - see resetPressureCalibration)
+   */
   get resetPressureRange() {
     return this.#sensorDataManager.pressureSensorDataManager.resetRange;
+  }
+
+  // PRESSURE CALIBRATION
+  /**
+   * the device's calibration of its pressure sensors: whether it's calibrated, each sensor's baseline and status
+   * (undefined without pressure sensors). It's the device's, so every app and client shares it
+   */
+  get pressureCalibration() {
+    return this.#pressureConfigurationManager.calibration;
+  }
+  /** asks the device for its calibration, eg for the latest baselines (they're only sent when asked) */
+  async getPressureCalibration(sendImmediately?: boolean) {
+    return this.#pressureConfigurationManager.getCalibration(sendImmediately);
+  }
+  /**
+   * Takes the pressure sensors' current readings as their baselines: do it with nothing on them (the foot lifted, the
+   * glove off). Resolves once the device is done (about half a second)
+   */
+  async zeroPressure(sendImmediately?: boolean) {
+    return this.#pressureConfigurationManager.zero(sendImmediately);
+  }
+  /** forgets the pressure sensors' baselines and statuses: the device learns them again (on an insole, in a few steps) */
+  async resetPressureCalibration(sendImmediately?: boolean) {
+    return this.#pressureConfigurationManager.resetCalibration(sendImmediately);
+  }
+
+  // PRESSURE LAYOUT
+  #pressureConfigurationManager = new PressureConfigurationManager();
+  /** what the device's board can read: its number of inputs, and the most sensors a layout can have */
+  get pressureInformation() {
+    return this.#pressureConfigurationManager.information;
+  }
+  /**
+   * the device's pressure layout: each sensor's input on the board, its position, the size of the area the positions
+   * are in, and whether it's the firmware's default (undefined without pressure sensors)
+   */
+  get pressureConfiguration() {
+    return this.#pressureConfigurationManager.configuration;
+  }
+  /** whether the device's pressure layout can be set (see setPressureConfiguration) */
+  get canSetPressureConfiguration() {
+    return this.#pressureConfigurationManager.isAvailable;
+  }
+  /**
+   * Sets the device's pressure layout, for a device that takes different pressure-sensitive materials (an insole, a
+   * glove...): which input each sensor is, their positions, and the size they're in. The device keeps it, and sends
+   * its new sensor counts and positions (so pressure data, the center of pressure and models follow)
+   */
+  async setPressureConfiguration(
+    pressureConfigurationUpdate: PressureConfigurationUpdate,
+    sendImmediately?: boolean,
+  ) {
+    return this.#pressureConfigurationManager.setConfiguration(
+      pressureConfigurationUpdate,
+      sendImmediately,
+    );
+  }
+  /** goes back to the firmware's default pressure layout */
+  async resetPressureConfiguration(sendImmediately?: boolean) {
+    return this.#pressureConfigurationManager.resetConfiguration(
+      sendImmediately,
+    );
+  }
+
+  /**
+   * Works out each pressure sensor's gain, so their different sensitivities even out: record while the wearer stands
+   * and slowly leans around (heel to toe, edge to edge, covering the whole foot). Their weight stays the same, so the
+   * total should too, and the center should follow the foot's tilt (from "gravity", or "orientation").
+   *
+   * It turns on "pressure" and the tilt's sensor for the recording, then puts the sensor configuration back. It doesn't
+   * change the gains: check the fit (coverage, quietSensors), then set them with setPressureConfiguration({ gains }).
+   * Needs a layout with positions, and every sensor working
+   */
+  async calibratePressureGains(options: {
+    /** how long to record (default 20 s) */
+    durationMs?: number;
+    /** stops the recording early (the fit uses what was recorded) */
+    signal?: AbortSignal;
+    /** how often to sample (default 20 ms) */
+    sensorRate?: number;
+  } = {}): Promise<PressureGainFit> {
+    this.#assertIsConnected();
+    const { durationMs = 20_000, signal, sensorRate = 20 } = options;
+    const configuration = this.pressureConfiguration;
+    const positions = this.pressureSensorPositions;
+    logger.assertWithError(
+      this.hasSensorType("pressure") && positions.length > 0,
+      "calibratePressureGains needs pressure sensors with positions",
+    );
+    const foundTiltSensorType = (["gravity", "orientation"] as const).find((sensorType) =>
+      this.hasSensorType(sensorType),
+    );
+    logger.assertWithError(
+      foundTiltSensorType,
+      "calibratePressureGains needs a \"gravity\" or \"orientation\" sensor",
+    );
+    const tiltSensorType = foundTiltSensorType!;
+
+    /** the foot's tilt: where "up" is, in the device's frame (any 2 numbers that follow the tilt do) */
+    let tilt: Vector2 | undefined;
+    const samples: PressureGainSample[] = [];
+    const onTilt = (event: any) => {
+      if (tiltSensorType == "gravity") {
+        const { x, y, z } = event.message.gravity as Vector3;
+        const length = Math.hypot(x, y, z) || 1;
+        tilt = { x: x / length, y: y / length };
+      } else {
+        const { x, y, z, w } = (event.message.orientation as Orientation).quaternion;
+        tilt = { x: 2 * (x * z - w * y), y: 2 * (y * z + w * x) };
+      }
+    };
+    const onPressure = (event: any) => {
+      if (!tilt) return;
+      const { sensors } = event.message.pressure as PressureData;
+      samples.push({ loads: sensors.map(({ load }) => load), tilt });
+    };
+    this.addEventListener(tiltSensorType, onTilt);
+    this.addEventListener("pressure", onPressure);
+    const previousSensorConfiguration = { ...this.sensorConfiguration };
+    try {
+      await this.setSensorConfiguration({ pressure: sensorRate, [tiltSensorType]: sensorRate });
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) return resolve();
+        const timeout = setTimeout(resolve, durationMs);
+        signal?.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timeout);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    } finally {
+      this.removeEventListener(tiltSensorType, onTilt);
+      this.removeEventListener("pressure", onPressure);
+      if (this.isConnected) {
+        await this.setSensorConfiguration({
+          pressure: previousSensorConfiguration.pressure ?? 0,
+          [tiltSensorType]: previousSensorConfiguration[tiltSensorType] ?? 0,
+        });
+      }
+    }
+    return fitPressureGains(samples, positions, {
+      areas: configuration?.areas,
+      gains: configuration?.gains,
+    });
   }
 
   // BUTTONS
@@ -1742,12 +1883,12 @@ class Device {
     return this.#sensorDataManager.touchSensorDataManager.numberOfTouches;
   }
 
-  // SWITCHES
-  get hasSwitches() {
-    return this.numberOfSwitches > 0;
+  // TOGGLES
+  get hasToggles() {
+    return this.numberOfToggles > 0;
   }
-  get numberOfSwitches() {
-    return this.#sensorDataManager.switchSensorDataManager.numberOfSwitches;
+  get numberOfToggles() {
+    return this.#sensorDataManager.toggleSensorDataManager.numberOfToggles;
   }
 
   // PPG
@@ -1779,15 +1920,42 @@ class Device {
   }
 
   #vibrationManager = new VibrationManager();
-  get triggerVibration() {
-    return this.#vibrationManager.triggerVibration;
+  /**
+   * Vibrates in a pattern: how strong, for how long. Replaces whatever its locations were playing
+   * @example
+   * device.vibrate(200); // 200 ms
+   * device.vibrate([200, 100, 200]); // on, off, on
+   * device.vibrate([{ intensity: 0.5, duration: 300 }, { pause: 100 }, { duration: 100 }], { times: 3 });
+   * device.vibrate([{ intensity: 1, duration: 500, ramp: true }, { intensity: 0, duration: 500, ramp: true }]); // fade in, out
+   * @throws {Error} if the pattern or options aren't valid, or the device has no vibration
+   */
+  vibrate(pattern: VibrationPattern, options?: VibrationOptions) {
+    return this.#vibrationManager.vibrate(pattern, options);
+  }
+  /**
+   * Plays built-in effects (VibrationEffects), with pauses. Replaces whatever its locations were playing
+   * @example
+   * device.playVibrationEffects(["doubleClick100"]);
+   * device.playVibrationEffects(["strongClick100", { pause: 200 }, { effect: "softBump60", times: 2 }], { times: 2 });
+   * @throws {Error} if an effect or option isn't valid, or the device has no vibration
+   */
+  playVibrationEffects(effects: readonly VibrationEffectStep[], options?: VibrationOptions) {
+    return this.#vibrationManager.playVibrationEffects(effects, options);
+  }
+  /**
+   * Stops vibrating (everywhere, or at { locations })
+   * @throws {Error} if the device has no vibration, or a location isn't one of its vibrationLocations
+   */
+  stopVibration(options?: StopVibrationOptions) {
+    return this.#vibrationManager.stopVibration(options);
   }
 
   // FILE TRANSFER
-  /** @private (for the server) */
+  /** @internal (for the server) */
   get _firmwareManager() {
     return this.#firmwareManager;
   }
+  /** @internal (for the SDK's own classes) */
   get _fileTransferManager() {
     return this.#fileTransferManager;
   }
@@ -1796,6 +1964,7 @@ class Device {
    * The latest of a message, for a server's new client: messages that are pieces of state (settings and information,
    * which the device can send in parts - e.g. a "set" reply has only what changed) are built from the current state,
    * as one whole message; the others are the last one the device sent
+   * @internal
    */
   _getLatestConnectionMessage(messageType: ConnectionMessageType) {
     if (!this.latestConnectionMessages.has(messageType)) {
@@ -1816,6 +1985,14 @@ class Device {
         return this.#fileTransferManager.serializeInformation();
       case "getTrackpadInformation":
         return this.#sensorDataManager.trackpadSensorDataManager.serializeInformation();
+      case "getPressureInformation":
+        return this.#pressureConfigurationManager.serializeInformation();
+      case "getPressureConfiguration":
+      case "setPressureConfiguration":
+        return this.#pressureConfigurationManager.serializeConfiguration();
+      case "getPressureCalibration":
+      case "setPressureCalibration":
+        return this.#pressureConfigurationManager.serializeCalibration();
       case "getTfliteInformation":
         return this.#tfliteManager.serializeInformation();
       case "tfliteStatus":
@@ -1831,7 +2008,7 @@ class Device {
   }
   #fileTransferManager = new FileTransferManager();
   async #onFileConfiguration(fileConfiguration: ExtendedFileConfiguration) {
-    _console.log("#onFileConfiguration", fileConfiguration);
+    logger.log("#onFileConfiguration", fileConfiguration);
     const { fileType, buffer, direction } = fileConfiguration;
     switch (fileType) {
       case "cameraImage":
@@ -1846,16 +2023,19 @@ class Device {
             dataView,
             this.pendingDisplaySpriteSheetName,
           );
+          // (recorded now: the upload below stops early if this sheet is already loaded)
+          (fileConfiguration as DisplaySpriteSheetFileConfiguration).spriteSheet = parsedSpriteSheet;
+          this.#fileTransferManager._removeReplacedFileConfigurations(fileConfiguration);
           const existingPendingSpriteSheet =
             this.#displayManager.pendingSpriteSheet;
-          _console.log(
+          logger.log(
             "existingPendingSpriteSheet",
             existingPendingSpriteSheet,
           );
           this.#displayManager.pendingSpriteSheet = parsedSpriteSheet;
           await this.uploadDisplaySpriteSheet(parsedSpriteSheet);
           if (existingPendingSpriteSheet) {
-            _console.log(
+            logger.log(
               "replacing existingPendingSpriteSheet",
               existingPendingSpriteSheet,
             );
@@ -1874,6 +2054,10 @@ class Device {
 
   get fileTypes() {
     return this.#fileTransferManager.fileTypes;
+  }
+  /** the file types, their compressions and the maximum file length, together (updated with the event of the same name) */
+  get fileTransferInformation() {
+    return this.#fileTransferManager.information;
   }
   get maxFileLength() {
     return this.#fileTransferManager.maxLength;
@@ -1898,7 +2082,7 @@ class Device {
   }
 
   async sendFile(fileType: FileType, file: FileLike) {
-    _console.assertWithError(
+    logger.assertWithError(
       this.validFileTypes.includes(fileType),
       `invalid fileType ${fileType}`,
     );
@@ -1973,12 +2157,16 @@ class Device {
    * Uploads a model that has "bw_tflite" metadata (or pass { metadata } to embed it), and resolves once the device
    * has loaded it. Throws a TfliteModelError if the device couldn't run it.
    */
-  get uploadTfliteModel() {
-    return this.#tfliteManager.uploadModel;
+  uploadTfliteModel(file: FileLike, options?: TfliteUploadOptions) {
+    return this.#tfliteManager.uploadModel(file, options);
   }
   /** checks a model against what this device supports, without uploading it */
-  get validateTfliteModel() {
-    return this.#tfliteManager.validateModel;
+  validateTfliteModel(
+    model: ArrayBuffer | ArrayBufferView,
+    metadata?: TfliteModelMetadata,
+    options?: Omit<TfliteModelValidationOptions, "information">,
+  ) {
+    return this.#tfliteManager.validateModel(model, metadata, options);
   }
 
   // TFLITE CONFIGURATION
@@ -1986,14 +2174,17 @@ class Device {
   get tfliteConfiguration() {
     return this.#tfliteManager.configuration;
   }
-  get setTfliteConfiguration() {
-    return this.#tfliteManager.setConfiguration;
+  setTfliteConfiguration(
+    newConfiguration: Partial<TfliteConfiguration>,
+    sendImmediately?: boolean,
+  ) {
+    return this.#tfliteManager.setConfiguration(newConfiguration, sendImmediately);
   }
   get tfliteInferencingEnabled() {
     return this.#tfliteManager.inferencingEnabled;
   }
-  get setTfliteInferencingEnabled() {
-    return this.#tfliteManager.setInferencingEnabled;
+  setTfliteInferencingEnabled(enabled: boolean, sendImmediately?: boolean) {
+    return this.#tfliteManager.setInferencingEnabled(enabled, sendImmediately);
   }
   async enableTfliteInferencing() {
     return this.setTfliteInferencingEnabled(true);
@@ -2001,26 +2192,26 @@ class Device {
   async disableTfliteInferencing() {
     return this.setTfliteInferencingEnabled(false);
   }
-  get toggleTfliteInferencing() {
-    return this.#tfliteManager.toggleInferencingEnabled;
+  toggleTfliteInferencing() {
+    return this.#tfliteManager.toggleInferencingEnabled();
   }
   get tfliteThreshold() {
     return this.#tfliteManager.threshold;
   }
-  get setTfliteThreshold() {
-    return this.#tfliteManager.setThreshold;
+  setTfliteThreshold(threshold: number, sendImmediately?: boolean) {
+    return this.#tfliteManager.setThreshold(threshold, sendImmediately);
   }
   get tfliteInferenceInterval() {
     return this.#tfliteManager.inferenceInterval;
   }
-  get setTfliteInferenceInterval() {
-    return this.#tfliteManager.setInferenceInterval;
+  setTfliteInferenceInterval(inferenceInterval: number, sendImmediately?: boolean) {
+    return this.#tfliteManager.setInferenceInterval(inferenceInterval, sendImmediately);
   }
   get tfliteCaptureDelay() {
     return this.#tfliteManager.captureDelay;
   }
-  get setTfliteCaptureDelay() {
-    return this.#tfliteManager.setCaptureDelay;
+  setTfliteCaptureDelay(captureDelay: number, sendImmediately?: boolean) {
+    return this.#tfliteManager.setCaptureDelay(captureDelay, sendImmediately);
   }
 
   // FIRMWARE MANAGER
@@ -2032,7 +2223,7 @@ class Device {
   }
 
   #assertCanUpdateFirmware() {
-    _console.assertWithError(this.canUpdateFirmware, "can't update firmware");
+    logger.assertWithError(this.canUpdateFirmware, "can't update firmware");
   }
 
   #sendSmpMessage(data: ArrayBuffer) {
@@ -2058,7 +2249,7 @@ class Device {
     return this.#firmwareManager.firmwareUpdateType;
   }
   #assertCanUpdateFirmwareViaSmp() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.firmwareUpdateTypes.includes("smp"),
       "firmware images are only available for smp (mcumgr) devices",
     );
@@ -2079,20 +2270,20 @@ class Device {
     return this.#firmwareManager.uploadFirmware;
   }
   /** browser only: if firmwareStatus is "waitingForBootloader", call this from a user gesture to choose the bootloader */
-  get connectToBootloader() {
-    return this.#firmwareManager.connectToBootloader;
+  connectToBootloader() {
+    return this.#firmwareManager.connectToBootloader();
   }
   get isWaitingForBootloader() {
     return this.#firmwareManager.isWaitingForBootloader;
   }
-  get abortFirmwareUpload() {
-    return this.#firmwareManager.abortFirmwareUpload;
+  abortFirmwareUpload() {
+    return this.#firmwareManager.abortFirmwareUpload();
   }
   get canReset() {
     return this.firmwareUpdateTypes.includes("smp");
   }
   async reset() {
-    _console.assertWithError(
+    logger.assertWithError(
       this.canReset,
       "reset is not enabled for this device",
     );
@@ -2132,8 +2323,8 @@ class Device {
     return this.#wifiManager.wifiConfiguration;
   }
   /** changes some of the Wi-Fi settings together (one reconnect): ssid, password, enabled, mode */
-  get setWifiConfiguration() {
-    return this.#wifiManager.setWifiConfiguration;
+  setWifiConfiguration(newWifiConfiguration: WifiConfigurationUpdate, sendImmediately?: boolean) {
+    return this.#wifiManager.setWifiConfiguration(newWifiConfiguration, sendImmediately);
   }
   get wifiSSID() {
     return this.#wifiManager.wifiSSID;
@@ -2167,8 +2358,8 @@ class Device {
   get wifiMode() {
     return this.#wifiManager.wifiMode;
   }
-  get setWifiMode() {
-    return this.#wifiManager.setWifiMode;
+  setWifiMode(newWifiMode: WifiMode, sendImmediately?: boolean) {
+    return this.#wifiManager.setWifiMode(newWifiMode, sendImmediately);
   }
   get ipAddress() {
     return this.#wifiManager.ipAddress;
@@ -2176,49 +2367,18 @@ class Device {
   get wifiConnectionEnabled() {
     return this.#wifiManager.wifiConnectionEnabled;
   }
-  get enableWifiConnection() {
-    return this.#wifiManager.enableWifiConnection;
+  enableWifiConnection() {
+    return this.#wifiManager.enableWifiConnection();
   }
-  get setWifiConnectionEnabled() {
-    return this.#wifiManager.setWifiConnectionEnabled;
+  setWifiConnectionEnabled(newWifiConnectionEnabled: boolean, sendImmediately?: boolean) {
+    return this.#wifiManager.setWifiConnectionEnabled(newWifiConnectionEnabled, sendImmediately);
   }
-  get disableWifiConnection() {
-    return this.#wifiManager.disableWifiConnection;
+  disableWifiConnection() {
+    return this.#wifiManager.disableWifiConnection();
   }
-  get toggleWifiConnection() {
-    return this.#wifiManager.toggleWifiConnection;
+  toggleWifiConnection() {
+    return this.#wifiManager.toggleWifiConnection();
   }
-  async reconnectViaWebSockets() {
-    _console.assertWithError(this.isWifiConnected, "wifi is not connected");
-    _console.assertWithError(
-      this.connectionType != "webSocket",
-      "already connected via webSockets",
-    );
-    _console.assertTypeWithError(this.ipAddress, "string");
-    _console.log("reconnecting via websockets...");
-    await this.disconnect();
-    await this.connect({
-      type: "webSocket",
-      ipAddress: this.ipAddress!,
-    });
-  }
-
-  async reconnectViaUDP() {
-    _console.assertWithError(isInNode, "udp is only available in node");
-    _console.assertWithError(this.isWifiConnected, "wifi is not connected");
-    _console.assertWithError(
-      (this.connectionType as ConnectionType) != "udp",
-      "already connected via udp",
-    );
-    _console.assertTypeWithError(this.ipAddress, "string");
-    _console.log("reconnecting via udp...");
-    await this.disconnect();
-    await this.connect({
-      type: "udp",
-      ipAddress: this.ipAddress!,
-    });
-  }
-
   // CAMERA
   #cameraManager = new CameraManager();
   private get _cameraManager() {
@@ -2235,7 +2395,7 @@ class Device {
     return this.#cameraManager.cameraStatus;
   }
   #assertHasCamera() {
-    _console.assertWithError(this.hasCamera, "camera not available");
+    logger.assertWithError(this.hasCamera, "camera not available");
   }
   async takePicture(sensorRate?: number, sendImmediately?: boolean) {
     this.#assertHasCamera();
@@ -2243,7 +2403,7 @@ class Device {
       sensorRate = 20;
     }
     if (sensorRate == 0 && this.fileTransferStatus != "idle") {
-      _console.error(
+      logger.error(
         "device is currently busy transferring file - cannot request cameraImage",
       );
       return;
@@ -2312,8 +2472,8 @@ class Device {
     return this.#cameraManager.cameraConfigurationRanges;
   }
   /** the closest value this device takes for a number setting (e.g. getClosestCameraConfigurationValue("width", 720)) */
-  get getClosestCameraConfigurationValue() {
-    return this.#cameraManager.getClosestCameraConfigurationValue;
+  getClosestCameraConfigurationValue(type: CameraConfigurationNumberType, value: number) {
+    return this.#cameraManager.getClosestCameraConfigurationValue(type, value);
   }
   /**
    * cameraConfiguration with each number setting from 0 to 1 across this device's range (-1 to 1 for brightness,
@@ -2323,8 +2483,11 @@ class Device {
     return this.#cameraManager.normalizedCameraConfiguration;
   }
   /** setCameraConfiguration with normalized values (see normalizedCameraConfiguration) */
-  get setNormalizedCameraConfiguration() {
-    return this.#cameraManager.setNormalizedCameraConfiguration;
+  setNormalizedCameraConfiguration(
+    newNormalizedCameraConfiguration: CameraConfiguration,
+    sendImmediately?: boolean,
+  ) {
+    return this.#cameraManager.setNormalizedCameraConfiguration(newNormalizedCameraConfiguration, sendImmediately);
   }
   /** the names each list setting (whiteBalancePreset, metering, imageFormat) takes on this device */
   get cameraConfigurationOptions() {
@@ -2339,21 +2502,21 @@ class Device {
     return this.#cameraManager.height;
   }
 
-  get setCameraConfiguration() {
-    return this.#cameraManager.setCameraConfiguration;
+  setCameraConfiguration(newCameraConfiguration: CameraConfiguration, sendImmediately?: boolean) {
+    return this.#cameraManager.setCameraConfiguration(newCameraConfiguration, sendImmediately);
   }
 
   get isRecordingCamera() {
     return this.#cameraManager.isRecording;
   }
-  get startRecordingCamera() {
-    return this.#cameraManager.startRecording;
+  startRecordingCamera(audioStream?: MediaStream) {
+    return this.#cameraManager.startRecording(audioStream);
   }
-  get stopRecordingCamera() {
-    return this.#cameraManager.stopRecording;
+  stopRecordingCamera() {
+    return this.#cameraManager.stopRecording();
   }
-  get toggleCameraRecording() {
-    return this.#cameraManager.toggleRecording;
+  toggleCameraRecording(audioStream?: MediaStream) {
+    return this.#cameraManager.toggleRecording(audioStream);
   }
 
   // MICROPHONE
@@ -2368,7 +2531,7 @@ class Device {
     return this.#microphoneManager.microphoneStatus;
   }
   #assertHasMicrophone() {
-    _console.assertWithError(this.hasMicrophone, "microphone not available");
+    logger.assertWithError(this.hasMicrophone, "microphone not available");
   }
 
   async startMicrophone(sensorRate?: number, sendImmediately?: boolean) {
@@ -2427,12 +2590,12 @@ class Device {
   get microphoneInformation() {
     return this.#microphoneManager.microphoneInformation;
   }
-  get setMicrophoneConfiguration() {
-    return this.#microphoneManager.setMicrophoneConfiguration;
+  setMicrophoneConfiguration(newMicrophoneConfiguration: MicrophoneConfiguration) {
+    return this.#microphoneManager.setMicrophoneConfiguration(newMicrophoneConfiguration);
   }
 
   #assertWebAudioSupport() {
-    _console.assertWithError(AudioContext, "WebAudio is not supported");
+    logger.assertWithError(AudioContext, "WebAudio is not supported");
   }
 
   get audioContext() {
@@ -2505,15 +2668,15 @@ class Device {
     return this.#displayManager.opacities;
   }
   #assertDisplayIsAvailable() {
-    _console.assertWithError(this.isDisplayAvailable, "display not available");
+    logger.assertWithError(this.isDisplayAvailable, "display not available");
   }
   get displayStatus() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.displayStatus;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.displayStatus : undefined;
   }
   get displayBrightness() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.brightness;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.brightness : undefined;
   }
   get setDisplayBrightness() {
     this.#assertDisplayIsAvailable();
@@ -2521,8 +2684,8 @@ class Device {
   }
   /** the display's settings (brightness, on displays whose brightness can be set) */
   get displayConfiguration() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.displayConfiguration;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.displayConfiguration : undefined;
   }
   get setDisplayConfiguration() {
     this.#assertDisplayIsAvailable();
@@ -2531,17 +2694,21 @@ class Device {
   get pendingDisplaySpriteSheetName() {
     return this.#displayManager.pendingSpriteSheetName;
   }
-  get parseDisplaySpriteSheet() {
-    return this.#displayManager.parseSpriteSheet;
+  parseDisplaySpriteSheet(
+    dataView: DataView<ArrayBuffer>,
+    name?: string,
+    includesHeader?: boolean,
+  ) {
+    return this.#displayManager.parseSpriteSheet(dataView, name, includesHeader);
   }
 
   get displayInformation() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.displayInformation;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.displayInformation : undefined;
   }
   get numberOfDisplayColors() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.numberOfColors;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.numberOfColors : undefined;
   }
 
   get wakeDisplay() {
@@ -2557,8 +2724,8 @@ class Device {
     return this.#displayManager.toggle;
   }
   get isDisplayAwake() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.isDisplayAwake;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.isDisplayAwake : undefined;
   }
 
   get showDisplay() {
@@ -2571,12 +2738,12 @@ class Device {
   }
 
   get isWaitingToDrawDisplay() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.isWaitingToDraw;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.isWaitingToDraw : undefined;
   }
   get isDrawingDisplay() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.isDrawing;
+    // (undefined if the device has no display)
+    return this.isDisplayAvailable ? this.#displayManager.isDrawing : undefined;
   }
   get drawDisplay() {
     this.#assertDisplayIsAvailable();
@@ -2929,56 +3096,63 @@ class Device {
     return this.#displayManager.spriteSheets;
   }
 
-  get serializeDisplaySpriteSheet() {
-    return this.#displayManager.serializeSpriteSheet;
+  serializeDisplaySpriteSheet(spriteSheet: DisplaySpriteSheet, includeHeader?: boolean) {
+    return this.#displayManager.serializeSpriteSheet(spriteSheet, includeHeader);
   }
 
-  get setDisplayAlignment() {
-    return this.#displayManager.setAlignment;
+  setDisplayAlignment(
+    alignmentDirection: DisplayAlignmentDirection,
+    alignment: DisplayAlignment,
+    sendImmediately?: boolean,
+  ) {
+    return this.#displayManager.setAlignment(alignmentDirection, alignment, sendImmediately);
   }
-  get setDisplayVerticalAlignment() {
-    return this.#displayManager.setVerticalAlignment;
+  setDisplayVerticalAlignment(verticalAlignment: DisplayAlignment, sendImmediately?: boolean) {
+    return this.#displayManager.setVerticalAlignment(verticalAlignment, sendImmediately);
   }
-  get setDisplayHorizontalAlignment() {
-    return this.#displayManager.setHorizontalAlignment;
+  setDisplayHorizontalAlignment(horizontalAlignment: DisplayAlignment, sendImmediately?: boolean) {
+    return this.#displayManager.setHorizontalAlignment(horizontalAlignment, sendImmediately);
   }
-  get resetDisplayAlignment() {
-    return this.#displayManager.resetAlignment;
-  }
-
-  get setDisplaySpritesDirection() {
-    return this.#displayManager.setSpritesDirection;
-  }
-  get setDisplaySpritesLineDirection() {
-    return this.#displayManager.setSpritesLineDirection;
-  }
-  get setDisplaySpritesSpacing() {
-    return this.#displayManager.setSpritesSpacing;
-  }
-  get setDisplaySpritesLineSpacing() {
-    return this.#displayManager.setSpritesLineSpacing;
-  }
-  get setDisplaySpritesAlignment() {
-    return this.#displayManager.setSpritesAlignment;
+  resetDisplayAlignment(sendImmediately?: boolean) {
+    return this.#displayManager.resetAlignment(sendImmediately);
   }
 
-  get drawDisplayQuadraticBezierCurve() {
-    return this.#displayManager.drawQuadraticBezierCurve;
+  setDisplaySpritesDirection(spritesDirection: DisplayDirection, sendImmediately?: boolean) {
+    return this.#displayManager.setSpritesDirection(spritesDirection, sendImmediately);
   }
-  get drawDisplayQuadraticBezierCurves() {
-    return this.#displayManager.drawQuadraticBezierCurves;
+  setDisplaySpritesLineDirection(
+    spritesLineDirection: DisplayDirection,
+    sendImmediately?: boolean,
+  ) {
+    return this.#displayManager.setSpritesLineDirection(spritesLineDirection, sendImmediately);
   }
-  get drawDisplayCubicBezierCurve() {
-    return this.#displayManager.drawCubicBezierCurve;
+  setDisplaySpritesSpacing(spritesSpacing: number, sendImmediately?: boolean) {
+    return this.#displayManager.setSpritesSpacing(spritesSpacing, sendImmediately);
   }
-  get drawDisplayCubicBezierCurves() {
-    return this.#displayManager.drawCubicBezierCurves;
+  setDisplaySpritesLineSpacing(spritesSpacing: number, sendImmediately?: boolean) {
+    return this.#displayManager.setSpritesLineSpacing(spritesSpacing, sendImmediately);
   }
-  get drawDisplayPath() {
-    return this.#displayManager.drawPath;
+  setDisplaySpritesAlignment(spritesAlignment: DisplayAlignment, sendImmediately?: boolean) {
+    return this.#displayManager.setSpritesAlignment(spritesAlignment, sendImmediately);
   }
-  get drawDisplayClosedPath() {
-    return this.#displayManager.drawClosedPath;
+
+  drawDisplayQuadraticBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean) {
+    return this.#displayManager.drawQuadraticBezierCurve(controlPoints, sendImmediately);
+  }
+  drawDisplayQuadraticBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean) {
+    return this.#displayManager.drawQuadraticBezierCurves(controlPoints, sendImmediately);
+  }
+  drawDisplayCubicBezierCurve(controlPoints: DisplayPoint[], sendImmediately?: boolean) {
+    return this.#displayManager.drawCubicBezierCurve(controlPoints, sendImmediately);
+  }
+  drawDisplayCubicBezierCurves(controlPoints: DisplayPoint[], sendImmediately?: boolean) {
+    return this.#displayManager.drawCubicBezierCurves(controlPoints, sendImmediately);
+  }
+  drawDisplayPath(curves: DisplayBezierCurve[], sendImmediately?: boolean) {
+    return this.#displayManager.drawPath(curves, sendImmediately);
+  }
+  drawDisplayClosedPath(curves: DisplayBezierCurve[], sendImmediately?: boolean) {
+    return this.#displayManager.drawClosedPath(curves, sendImmediately);
   }
 
   // Led
@@ -2990,14 +3164,14 @@ class Device {
   get hasLeds() {
     return this.leds.length > 0;
   }
-  get setLed() {
-    return this.#ledManager.setLed;
+  setLed(ledConfiguration: LedConfiguration, sendImmediately?: boolean) {
+    return this.#ledManager.setLed(ledConfiguration, sendImmediately);
   }
-  get setLeds() {
-    return this.#ledManager.setLeds;
+  setLeds(ledConfigurations: LedConfiguration[], sendImmediately?: boolean) {
+    return this.#ledManager.setLeds(ledConfigurations, sendImmediately);
   }
-  get clearLeds() {
-    return this.#ledManager.clearLeds;
+  clearLeds(sendImmediately?: boolean) {
+    return this.#ledManager.clearLeds(sendImmediately);
   }
 
   // TRACKPAD

@@ -1,6 +1,15 @@
-import { createConsole } from "../utils/Console.ts";
+import { createLogger } from "../utils/Logger.ts";
 import type { Client } from "./Client.ts";
 import {
+  parseTransportMessages,
+  transportPongMessage,
+  TransportMessageType,
+  wrapServerMessages,
+  wrapSharedDevicesMessages,
+  createTransportMessage,
+} from "./TransportUtils.ts";
+import {
+  createServerMessage,
   ServerMessageTypes,
   ClientDeviceMessage,
   createClientDeviceMessage,
@@ -12,20 +21,20 @@ import {
   describeProtocol,
   describeOwnProtocol,
   ServerProtocol,
+  parseDiscoveredDevice,
+  parseConnectedDevices,
+  parseDeviceKey,
+  serializeDeviceKey,
+  DeviceKey,
 } from "./ServerUtils.ts";
-import { parseMessage, parseStringFromDataView } from "../utils/ParseUtils.ts";
-import EventDispatcher, {
-  EventDispatcherTypes,
-} from "../utils/EventDispatcher.ts";
+import { parseMessage } from "../utils/ParseUtils.ts";
+import EventDispatcher, { Listenable, EventDispatcherTypes } from "../utils/EventDispatcher.ts";
 import Device from "../Device.ts";
-import {
-  concatenateArrayBuffers,
-  sliceDataView,
-  stringToArrayBuffer,
-} from "../utils/ArrayBufferUtils.ts";
+import { concatenateArrayBuffers, sliceDataView } from "../utils/ArrayBufferUtils.ts";
 import {
   ScannerEventMessages,
   ScannerEventTypes,
+  ScannerChangeKeys,
 } from "../scanner/BaseScanner.ts";
 import ClientConnectionManager from "../connection/ClientConnectionManager.ts";
 import DeviceManager from "../DeviceManager.ts";
@@ -34,14 +43,14 @@ import {
   ConnectionStatus,
   ConnectionTypes,
 } from "../connection/BaseConnectionManager.ts";
-import { serverMtus, ServerTypes } from "./BaseServer.ts";
+import { serverMtus, ServerTypes } from "./ServerUtils.ts";
 import { default as PubSubManager } from "../pubSub/PubSubManager.ts";
 import DiscoveredDevice, {
   DiscoveredDeviceMetadata,
   DiscoveredDevicesMap,
 } from "../scanner/DiscoveredDevice.ts";
 
-const _console = createConsole("BaseClient", { log: false });
+const logger = createLogger("BaseClient", { log: false });
 
 export const ClientTypes = ServerTypes;
 export type ClientType = (typeof ClientTypes)[number];
@@ -61,8 +70,18 @@ export const ClientEventTypes = [
   "connectionStatus",
   "isConnected",
   ...ScannerEventTypes,
+  "canConnectViaBluetooth",
 ] as const;
 export type ClientEventType = (typeof ClientEventTypes)[number];
+
+/** the client's values that have an event of the same name: each also dispatches a "change" event */
+export const ClientChangeKeys = [
+  "connectionStatus",
+  "isConnected",
+  ...ScannerChangeKeys,
+  "canConnectViaBluetooth",
+] as const;
+export type ClientChangeKey = (typeof ClientChangeKeys)[number];
 
 interface ClientConnectionEventMessages {
   notConnected: any;
@@ -73,10 +92,14 @@ interface ClientConnectionEventMessages {
   incompatible: { outdated: "client" | "server"; serverProtocol?: ServerProtocol };
   connectionStatus: { connectionStatus: ClientConnectionStatus };
   isConnected: { isConnected: boolean };
+  canConnectViaBluetooth: { canConnectViaBluetooth: boolean };
 }
 
 export type ClientEventMessages = ClientConnectionEventMessages &
-  ScannerEventMessages;
+  Omit<ScannerEventMessages, "change"> & {
+    /** one of its values changed (see ClientChangeKeys): read it as `client[key]` */
+    change: { key: ClientChangeKey };
+  };
 
 export type ClientEventDispatcherTypes = EventDispatcherTypes<
   BaseClient,
@@ -98,7 +121,17 @@ export interface ClientContext {
   responseMessages: ServerMessageOrMessageType[];
 }
 
-abstract class BaseClient {
+/** @internal a server of this page's own, serving the devices it shares with its server (see DeviceSharing.ts) */
+export interface SharingServerLike {
+  /** server messages from the server (in a "sharedDevicesMessage" frame) */
+  _receive(serverMessages: DataView<ArrayBuffer>): void;
+  /** whether it shares the page's devices */
+  _setSharing(isSharing: boolean): void;
+  /** the server is connected again (it starts over) */
+  _restart(): void;
+}
+
+abstract class BaseClient extends Listenable<BaseClient, ClientEventType, ClientEventMessages> {
   static type: ClientType;
   abstract readonly type: ClientType;
 
@@ -109,8 +142,15 @@ abstract class BaseClient {
   // DISPLAY CANVAS MANAGER
   private static OnClient: (client: BaseClient) => void;
 
-  constructor() {
-    BaseClient.OnClient(this);
+  /**
+   * @internal internal: a client of a server's own, for the devices one of its clients shares (see DeviceSharing.ts):
+   * it's not one of ClientManager's clients
+   */
+  constructor({ internal = false }: { internal?: boolean } = {}) {
+    super(ClientEventTypes, ClientChangeKeys);
+    if (!internal) {
+      BaseClient.OnClient(this);
+    }
   }
 
   readonly isClient = true;
@@ -124,6 +164,10 @@ abstract class BaseClient {
 
   #reset() {
     this.#isScanningAvailable = false;
+    this.#canConnectViaBluetooth = false;
+    // (the server is gone: its choosers' answers aren't coming)
+    this.#bluetoothRequests.forEach((resolve) => resolve(undefined));
+    this.#bluetoothRequests.clear();
     this.#isScanning = false;
     for (const id in this.#devices) {
       const device = this.#devices[id];
@@ -136,43 +180,58 @@ abstract class BaseClient {
       this.#onExpiredDiscoveredDevice(bluetoothId);
     }
     this.#receivedMessageTypes.length = 0;
+    // (a server assigns its keys anew each time it starts: devices are matched again by their bluetoothId)
+    this.#deviceKeyIds.clear();
+    this.#idDeviceKeys.clear();
     this.#serverProtocol = undefined;
     this.#didReceiveServerProtocol = false;
     //this.#devices = {};
   }
 
+  // DEVICE KEYS
+  // The server refers to devices by keys it assigns (see DeviceKey). Here, devices and discovered devices are listed by
+  // an id: the server's bluetoothId for it, or "#<key>" for a device without one (eg reached over Wi-Fi)
+  #deviceKeyIds = new Map<DeviceKey, string>();
+  #idDeviceKeys = new Map<string, DeviceKey>();
+  /** the id for a key (bluetoothId: the server's, when it says) */
+  #idOf(deviceKey: DeviceKey, bluetoothId?: string) {
+    let id = this.#deviceKeyIds.get(deviceKey);
+    if (id != undefined && bluetoothId && id != bluetoothId && !id.startsWith("#")) {
+      // (the server reused the key of a device it no longer has)
+      this.#deviceKeyIds.delete(deviceKey);
+      this.#idDeviceKeys.delete(id);
+      id = undefined;
+    }
+    if (id == undefined) {
+      id = bluetoothId && !this.#idDeviceKeys.has(bluetoothId) ? bluetoothId : `#${deviceKey}`;
+      this.#deviceKeyIds.set(deviceKey, id);
+      this.#idDeviceKeys.set(id, deviceKey);
+    }
+    return id;
+  }
+  #deviceKeyOf(id: string) {
+    const deviceKey = this.#idDeviceKeys.get(id);
+    logger.assertWithError(deviceKey != undefined, `the server hasn't told about a device "${id}"`);
+    return deviceKey!;
+  }
+
   // DEVICES
   #devices: { [bluetoothId: string]: Device } = {};
   get devices() {
-    return this.#devices;
+    // (a copy: changing it doesn't change the SDK's list)
+    return { ...this.#devices };
   }
 
-  #eventDispatcher: ClientEventDispatcher = new EventDispatcher(
-    this as BaseClient,
-    ClientEventTypes,
-  );
-  get addEventListener() {
-    return this.#eventDispatcher.addEventListener;
-  }
-  get #dispatchEvent() {
-    return this.#eventDispatcher.dispatchEvent;
-  }
-  get removeEventListener() {
-    return this.#eventDispatcher.removeEventListener;
-  }
-  get waitForEvent() {
-    return this.#eventDispatcher.waitForEvent;
-  }
 
   // CONNECTION
   abstract isConnected: boolean;
   protected assertConnection() {
-    _console.assertWithError(this.isConnected, "notConnected");
+    logger.assertWithError(this.isConnected, "notConnected");
   }
 
   abstract isDisconnected: boolean;
   protected assertDisconnection() {
-    _console.assertWithError(this.isDisconnected, "not disconnected");
+    logger.assertWithError(this.isDisconnected, "not disconnected");
   }
 
   abstract connect(): void;
@@ -187,7 +246,7 @@ abstract class BaseClient {
   static set DefaultReconnectOnDisconnection(
     newDefaultReconnectOnDisconnection,
   ) {
-    _console.assertTypeWithError(newDefaultReconnectOnDisconnection, "boolean");
+    logger.assertTypeWithError(newDefaultReconnectOnDisconnection, "boolean");
     this._defaultReconnectOnDisconnection = newDefaultReconnectOnDisconnection;
   }
 
@@ -198,8 +257,8 @@ abstract class BaseClient {
   protected set _isWaitingToReattemptConnection(
     newIsWaitingToReattemptConnection,
   ) {
-    _console.assertTypeWithError(newIsWaitingToReattemptConnection, "boolean");
-    _console.log({ newIsWaitingToReattemptConnection });
+    logger.assertTypeWithError(newIsWaitingToReattemptConnection, "boolean");
+    logger.log({ newIsWaitingToReattemptConnection });
     if (
       this.#_isWaitingToReattemptConnection == newIsWaitingToReattemptConnection
     ) {
@@ -217,11 +276,102 @@ abstract class BaseClient {
     return this._reconnectOnDisconnection;
   }
   set reconnectOnDisconnection(newReconnectOnDisconnection) {
-    _console.assertTypeWithError(newReconnectOnDisconnection, "boolean");
+    logger.assertTypeWithError(newReconnectOnDisconnection, "boolean");
     this._reconnectOnDisconnection = newReconnectOnDisconnection;
   }
 
-  abstract sendToServer(...messages: ServerMessageOrMessageType[]): void;
+  // TRANSPORT
+  // A client only carries bytes (WebSocket, an iframe's window, a BroadcastChannel...): server messages are wrapped in
+  // the transport frame (see TransportUtils) here, just before they're sent, and unwrapped as they arrive
+
+  /** sends bytes (transport frames) to the server, however this client reaches it */
+  protected abstract _sendTransportToServer(arrayBuffer: ArrayBuffer): void;
+
+  /** a frame other than server messages (eg "ping"): by default a ping gets a pong */
+  protected _onTransportMessage(messageType: TransportMessageType, dataView: DataView<ArrayBuffer>) {
+    switch (messageType) {
+      case "ping":
+        this._sendTransportToServer(transportPongMessage);
+        break;
+      case "pong":
+        break;
+      default:
+        logger.log(`ignoring "${messageType}" frame`);
+        break;
+    }
+  }
+
+  /** a packet from the server */
+  protected _receiveFromServer(dataView: DataView<ArrayBuffer>) {
+    parseTransportMessages(dataView, (messageType, _dataView) => {
+      if (messageType == "serverMessage") {
+        this.parseMessage(_dataView);
+      } else if (messageType == "sharedDevicesMessage") {
+        this._onSharedDevicesMessage(_dataView);
+      } else {
+        this._onTransportMessage(messageType, _dataView);
+      }
+    });
+  }
+
+  // SHARING DEVICES
+  /** @internal (set by DeviceSharing.ts) */
+  static _CreateSharingServer?: (client: BaseClient) => SharingServerLike;
+  #sharingServer?: SharingServerLike;
+  #shareDevices = false;
+  /**
+   * Whether this page shares the devices it connected itself (over Bluetooth, Wi-Fi..., not ones it got from a server)
+   * with its server: the server and its other clients can then use them like the server's own devices, if the server
+   * takes them (see server.acceptsSharedDevices). Off by default. The page keeps using its devices as before
+   */
+  get shareDevices() {
+    return this.#shareDevices;
+  }
+  set shareDevices(newShareDevices) {
+    logger.assertTypeWithError(newShareDevices, "boolean");
+    if (this.#shareDevices == newShareDevices) {
+      return;
+    }
+    this.#shareDevices = newShareDevices;
+    if (newShareDevices) {
+      logger.assertWithError(
+        BaseClient._CreateSharingServer,
+        "sharing devices isn't available in this build",
+      );
+      this.#sharingServer ??= BaseClient._CreateSharingServer!(this);
+      this.#sharingServer._setSharing(true);
+      if (this.isConnected) {
+        this.#announceSharedDevices();
+      }
+    } else {
+      this.#sharingServer?._setSharing(false);
+    }
+  }
+  /** tells the server this page shares devices: it then asks for them (an empty "sharedDevicesMessage" frame) */
+  #announceSharedDevices() {
+    logger.log("announcing shared devices");
+    this._sendTransportToServer(createTransportMessage({ type: "sharedDevicesMessage" }));
+  }
+  /** a "sharedDevicesMessage" frame from the server */
+  protected _onSharedDevicesMessage(dataView: DataView<ArrayBuffer>) {
+    if (!this.#shareDevices || dataView.byteLength == 0) {
+      return;
+    }
+    this.#sharingServer?._receive(dataView);
+  }
+  /** @internal (for the SDK's own classes) server messages to the server, for the devices this page shares */
+  _sendSharedDevicesMessages(serverMessages: ArrayBuffer) {
+    if (serverMessages.byteLength == 0 || !this.isConnected) {
+      return false;
+    }
+    this._sendTransportToServer(wrapSharedDevicesMessages(serverMessages));
+    return true;
+  }
+
+  sendToServer(...messages: ServerMessageOrMessageType[]) {
+    logger.log("sendToServer", messages);
+    this._sendTransportToServer(wrapServerMessages(createServerMessage(...messages)));
+  }
 
   // CONNECTION STATUS
   #hasConnectedOnce = false;
@@ -233,12 +383,12 @@ abstract class BaseClient {
     return this.#_connectionStatus;
   }
   get #latestDispatchedConnectionStatus() {
-    return this.#eventDispatcher.latestEvents["connectionStatus"]?.message
+    return this.eventDispatcher.latestEvents["connectionStatus"]?.message
       .connectionStatus;
   }
   protected set _connectionStatus(newConnectionStatus) {
-    _console.assertTypeWithError(newConnectionStatus, "string");
-    _console.log({ newConnectionStatus });
+    logger.assertTypeWithError(newConnectionStatus, "string");
+    logger.log({ newConnectionStatus });
 
     this.#_connectionStatus = newConnectionStatus;
     if (this.#_connectionStatus == "connected") {
@@ -246,30 +396,34 @@ abstract class BaseClient {
     }
 
     if (this.#latestDispatchedConnectionStatus == this.connectionStatus) {
-      _console.log(
+      logger.log(
         `redundant assignment "${this.#latestDispatchedConnectionStatus}" - skipping dispatch`,
       );
       return;
     }
 
-    this.#dispatchEvent("connectionStatus", {
+    this.dispatchEvent("connectionStatus", {
       connectionStatus: this.connectionStatus,
     });
     if (this.connectionStatus == "incompatible") {
-      this.#dispatchEvent("incompatible", {
+      this.dispatchEvent("incompatible", {
         outdated: this.outdated!,
         serverProtocol: this.#serverProtocol,
       });
     } else {
-      this.#dispatchEvent(this.connectionStatus, {});
+      this.dispatchEvent(this.connectionStatus, {});
     }
 
     switch (newConnectionStatus) {
       case "connected":
       case "notConnected":
-        this.#dispatchEvent("isConnected", { isConnected: this.isConnected });
+        this.dispatchEvent("isConnected", { isConnected: this.isConnected });
         if (this.isConnected) {
-          // this._sendRequiredMessages();
+          if (this.#shareDevices) {
+            // (a server that was connected before starts over)
+            this.#sharingServer?._restart();
+            this.#announceSharedDevices();
+          }
         } else {
           this.#reset();
         }
@@ -338,9 +492,10 @@ abstract class BaseClient {
     return BaseClient.RequiredMessageTypes;
   }
   protected _sendRequiredMessages() {
-    _console.log("sending required messages", this.#requiredMessageTypes);
+    logger.log("sending required messages", this.#requiredMessageTypes);
     // (the server only answers once it knows we use the same protocol versions)
-    this.sendToServer(protocolServerMessage, ...this.#requiredMessageTypes);
+    // ("canConnectViaBluetooth" is answered with them, but isn't required: a server that doesn't know it skips it)
+    this.sendToServer(protocolServerMessage, "canConnectViaBluetooth", ...this.#requiredMessageTypes);
   }
 
   #receivedMessageTypes: ServerMessageOrMessageType[] = [];
@@ -348,26 +503,26 @@ abstract class BaseClient {
     if (this.connectionStatus != "connecting") {
       return;
     }
-    _console.log("checking if fully connected...");
+    logger.log("checking if fully connected...");
 
     if (!this.#receivedMessageTypes.includes("isScanningAvailable")) {
-      _console.log("not fully connected - didn't receive isScanningAvailable");
+      logger.log("not fully connected - didn't receive isScanningAvailable");
       return;
     }
 
     if (this.isScanningAvailable) {
       if (!this.#receivedMessageTypes.includes("isScanning")) {
-        _console.log("not fully connected - didn't receive isScanning");
+        logger.log("not fully connected - didn't receive isScanning");
         return;
       }
     }
 
-    _console.log("fully connected");
+    logger.log("fully connected");
     this._connectionStatus = "connected";
   }
 
   protected parseMessage(dataView: DataView<ArrayBuffer>) {
-    _console.log("parseMessage", { dataView });
+    logger.log("parseMessage", { dataView });
 
     const context: ClientContext = {
       responseMessages: [],
@@ -384,7 +539,7 @@ abstract class BaseClient {
 
     const { responseMessages } = context;
     if (responseMessages.length == 0) {
-      _console.log("no responseMessages");
+      logger.log("no responseMessages");
       return;
     }
     this.sendToServer(...responseMessages);
@@ -397,12 +552,12 @@ abstract class BaseClient {
   ) {
     let byteOffset = 0;
 
-    _console.log({ messageType }, dataView, context);
+    logger.log({ messageType }, dataView, context);
 
     const { responseMessages } = context;
 
     if (messageType != "protocol" && this.isProtocolCompatible === false) {
-      _console.log(`ignoring "${messageType}" from an incompatible server`);
+      logger.log(`ignoring "${messageType}" from an incompatible server`);
       return;
     }
 
@@ -413,67 +568,81 @@ abstract class BaseClient {
       case "isScanningAvailable":
         {
           const isScanningAvailable = Boolean(dataView.getUint8(byteOffset++));
-          _console.log({ isScanningAvailable });
+          logger.log({ isScanningAvailable });
           this.#isScanningAvailable = isScanningAvailable;
+        }
+        break;
+      case "canConnectViaBluetooth":
+        this.#canConnectViaBluetooth = dataView.byteLength > 0 && dataView.getUint8(0) != 0;
+        break;
+      case "connectViaBluetooth":
+        {
+          if (dataView.byteLength < 1) {
+            break;
+          }
+          const requestId = dataView.getUint8(0);
+          const resolve = this.#bluetoothRequests.get(requestId);
+          this.#bluetoothRequests.delete(requestId);
+          const { deviceKey } = parseDeviceKey(dataView, 1);
+          resolve?.(deviceKey == undefined ? undefined : this.#idOf(deviceKey));
         }
         break;
       case "isScanning":
         {
           const isScanning = Boolean(dataView.getUint8(byteOffset++));
-          _console.log({ isScanning });
+          logger.log({ isScanning });
           this.#isScanning = isScanning;
         }
         break;
       case "discoveredDevice":
         {
-          const { string: discoveredDeviceString } = parseStringFromDataView(
-            dataView,
-            byteOffset,
-          );
-          _console.log({ discoveredDeviceString });
-
-          const discoveredDeviceMetadata: DiscoveredDeviceMetadata = JSON.parse(
-            discoveredDeviceString,
-          );
-          _console.log({ discoveredDeviceMetadata });
+          const { deviceKey, metadata } = parseDiscoveredDevice(dataView, byteOffset);
+          if (deviceKey == undefined) {
+            break;
+          }
+          const discoveredDeviceMetadata = { ...metadata, bluetoothId: this.#idOf(deviceKey, metadata.bluetoothId) };
+          logger.log({ discoveredDeviceMetadata });
 
           this.#onDiscoveredDevice(discoveredDeviceMetadata);
         }
         break;
       case "expiredDiscoveredDevice":
         {
-          const { string: bluetoothId } = parseStringFromDataView(
-            dataView,
-            byteOffset,
-          );
-          this.#onExpiredDiscoveredDevice(bluetoothId);
+          const { deviceKey } = parseDeviceKey(dataView, byteOffset);
+          if (deviceKey == undefined) {
+            break;
+          }
+          const id = this.#idOf(deviceKey);
+          this.#onExpiredDiscoveredDevice(id);
+          if (!this.#devices[id]) {
+            // (the server may give its key to another device)
+            this.#deviceKeyIds.delete(deviceKey);
+            this.#idDeviceKeys.delete(id);
+          }
         }
         break;
       case "connectedDevices":
         {
-          if (dataView.byteLength == 0) {
-            break;
-          }
-          const { string: connectedBluetoothDeviceIdStrings } =
-            parseStringFromDataView(dataView, byteOffset);
-          _console.log({ connectedBluetoothDeviceIdStrings });
-          const connectedBluetoothDeviceIds = JSON.parse(
-            connectedBluetoothDeviceIdStrings,
-          ).connectedDevices;
-          _console.log({ connectedBluetoothDeviceIds });
-          this.onConnectedBluetoothDeviceIds(connectedBluetoothDeviceIds);
+          const connectedDevices = parseConnectedDevices(dataView, byteOffset);
+          logger.log({ connectedDevices });
+          this.onConnectedBluetoothDeviceIds(
+            connectedDevices.map(({ deviceKey, bluetoothId }) => this.#idOf(deviceKey, bluetoothId)),
+          );
         }
         break;
       case "deviceMessage":
         {
-          const { string: bluetoothId, byteOffset: _byteOffset } =
-            parseStringFromDataView(dataView, byteOffset);
-          byteOffset = _byteOffset;
+          const { deviceKey, byteOffset: _byteOffset } = parseDeviceKey(dataView, byteOffset);
+          if (deviceKey == undefined) {
+            break;
+          }
+          byteOffset = _byteOffset!;
+          const bluetoothId = this.#idOf(deviceKey);
           let device = this.#devices[bluetoothId];
           if (!device) {
             device = this.onConnectedBluetoothDeviceIds([bluetoothId])[0];
           }
-          _console.assertWithError(
+          logger.assertWithError(
             device,
             `no device found for id ${bluetoothId}`,
           );
@@ -496,14 +665,95 @@ abstract class BaseClient {
         }
         break;
       default:
-        _console.error(`uncaught messageType "${messageType}"`);
+        logger.error(`uncaught messageType "${messageType}"`);
         break;
     }
 
     if (this.connectionStatus == "connecting") {
       this.#receivedMessageTypes.push(messageType);
     }
-    _console.log("responseMessages", responseMessages);
+    logger.log("responseMessages", responseMessages);
+  }
+
+  // CONNECTING VIA THE SERVER'S BLUETOOTH CHOOSER
+  #_canConnectViaBluetooth = false;
+  get #canConnectViaBluetooth() {
+    return this.#_canConnectViaBluetooth;
+  }
+  set #canConnectViaBluetooth(newValue) {
+    if (this.#_canConnectViaBluetooth == newValue) {
+      return;
+    }
+    this.#_canConnectViaBluetooth = newValue;
+    this.dispatchEvent("canConnectViaBluetooth", { canConnectViaBluetooth: newValue });
+  }
+  /**
+   * Whether connectViaBluetooth can ask the server to open its Bluetooth device chooser: its page can (see
+   * DeviceManager.canConnectViaBluetooth), and lets this client (see ServerManager.clientToServerGuardManager, for
+   * "connectViaBluetooth" messages). Kept up to date, with its "canConnectViaBluetooth" event.
+   *
+   * For a page that can't open the chooser itself (eg a cross-origin iframe without allow="bluetooth"), so its "Add
+   * Device" button can ask the page around it instead:
+   * ```js
+   * if (BW.DeviceManager.canConnectViaBluetooth) await BW.DeviceManager.connectViaBluetooth();
+   * else if (client.canConnectViaBluetooth) await client.connectViaBluetooth();
+   * ```
+   */
+  get canConnectViaBluetooth() {
+    return this.#canConnectViaBluetooth;
+  }
+
+  #bluetoothRequestId = 0;
+  #bluetoothRequests = new Map<number, (id: string | undefined) => void>();
+  /**
+   * Asks the server to open its Bluetooth device chooser (like DeviceManager.connectViaBluetooth, on the server's
+   * page), and resolves to the device the user picks once it's connected - or to undefined when the chooser is
+   * cancelled, the device couldn't connect, or the server doesn't allow it. The device is one of the server's: its
+   * other clients get it too.
+   *
+   * Call it from a user gesture (eg an "Add Device" button's click): browsers open the chooser only right after one.
+   * A click in an iframe counts for the pages around it, so a WindowServer's page can open it; other servers' pages
+   * (another tab's BroadcastServer) usually can't, and Node can't open one at all (see canConnectViaBluetooth).
+   * `signal` stops waiting (the chooser stays open on the server's page)
+   */
+  async connectViaBluetooth({ signal }: { signal?: AbortSignal } = {}): Promise<Device | undefined> {
+    this.assertConnection();
+    if (!this.canConnectViaBluetooth) {
+      logger.warn("the server doesn't open its Bluetooth chooser for this client (see canConnectViaBluetooth)");
+      return undefined;
+    }
+    const requestId = this.#bluetoothRequestId;
+    this.#bluetoothRequestId = (this.#bluetoothRequestId + 1) % 256;
+    const id = await new Promise<string | undefined>((resolve) => {
+      this.#bluetoothRequests.get(requestId)?.(undefined);
+      this.#bluetoothRequests.set(requestId, resolve);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          this.#bluetoothRequests.delete(requestId);
+          resolve(undefined);
+        },
+        { once: true },
+      );
+      this.sendToServer({ type: "connectViaBluetooth", data: Uint8Array.of(requestId).buffer });
+    });
+    const device = id == undefined ? undefined : this.#devices[id];
+    if (!device || signal?.aborted) {
+      return undefined;
+    }
+    if (!device.isConnected) {
+      // (its information is still on the way from the server)
+      const abortController = new AbortController();
+      const options = { signal: abortController.signal };
+      await Promise.race([
+        device.waitForEvent("isConnected", options),
+        device.waitForEvent("notConnected", options),
+        new Promise((resolve) => setTimeout(resolve, device.connectionTimeout || 10_000)),
+        ...(signal ? [new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }))] : []),
+      ]).catch(() => {});
+      abortController.abort();
+    }
+    return device.isConnected ? device : undefined;
   }
 
   // SCANNING
@@ -512,9 +762,9 @@ abstract class BaseClient {
     return this.#_isScanningAvailable;
   }
   set #isScanningAvailable(newIsAvailable) {
-    _console.assertTypeWithError(newIsAvailable, "boolean");
+    logger.assertTypeWithError(newIsAvailable, "boolean");
     this.#_isScanningAvailable = newIsAvailable;
-    this.#dispatchEvent("isScanningAvailable", {
+    this.dispatchEvent("isScanningAvailable", {
       isScanningAvailable: this.isScanningAvailable,
     });
   }
@@ -523,7 +773,7 @@ abstract class BaseClient {
   }
   #assertIsScanningAvailable() {
     this.assertConnection();
-    _console.assertWithError(
+    logger.assertWithError(
       this.isScanningAvailable,
       "scanning is not available",
     );
@@ -537,9 +787,9 @@ abstract class BaseClient {
     return this.#_isScanning;
   }
   set #isScanning(newIsScanning) {
-    _console.assertTypeWithError(newIsScanning, "boolean");
+    logger.assertTypeWithError(newIsScanning, "boolean");
     this.#_isScanning = newIsScanning;
-    this.#dispatchEvent("isScanning", { isScanning: this.isScanning });
+    this.dispatchEvent("isScanning", { isScanning: this.isScanning });
   }
   get isScanning() {
     return this.#isScanning;
@@ -549,10 +799,10 @@ abstract class BaseClient {
   }
 
   #assertIsScanning() {
-    _console.assertWithError(this.isScanning, "is not scanning");
+    logger.assertWithError(this.isScanning, "is not scanning");
   }
   #assertIsNotScanning() {
-    _console.assertWithError(!this.isScanning, "is already scanning");
+    logger.assertWithError(!this.isScanning, "is already scanning");
   }
 
   startScan() {
@@ -576,18 +826,24 @@ abstract class BaseClient {
   // PERIPHERALS
   #discoveredDevices: DiscoveredDevicesMap = {};
   get discoveredDevices(): Readonly<DiscoveredDevicesMap> {
-    return this.#discoveredDevices;
+    // (a copy: changing it doesn't change the SDK's list)
+    return { ...this.#discoveredDevices };
   }
 
-  #onDiscoveredDevice(discoveredDeviceMetadata: DiscoveredDeviceMetadata) {
-    _console.log({ discoveredDeviceMetadata });
+  #onDiscoveredDevice(discoveredDeviceMetadata: Partial<DiscoveredDeviceMetadata> & { bluetoothId: string }) {
+    logger.log({ discoveredDeviceMetadata });
     let discoveredDevice =
       this.#discoveredDevices[discoveredDeviceMetadata.bluetoothId];
     let exists = Boolean(discoveredDevice);
+    if (!discoveredDevice && discoveredDeviceMetadata.deviceType == undefined) {
+      // (an update about a device this client hasn't seen: the server sends all of it first, so this shouldn't happen)
+      logger.warn(`update for an unknown discovered device "${discoveredDeviceMetadata.bluetoothId}"`);
+      return;
+    }
     if (discoveredDevice) {
       const keys = discoveredDevice.update(discoveredDeviceMetadata);
       if (keys.length > 0) {
-        this.#dispatchEvent("discoveredDeviceUpdate", {
+        this.dispatchEvent("discoveredDeviceUpdate", {
           discoveredDevice,
           keys,
         });
@@ -595,7 +851,8 @@ abstract class BaseClient {
     } else {
       discoveredDevice = new DiscoveredDevice(
         this as unknown as Client,
-        discoveredDeviceMetadata,
+        // (a first message: it has all of them)
+        discoveredDeviceMetadata as DiscoveredDeviceMetadata,
         this.devices[discoveredDeviceMetadata.bluetoothId],
       );
 
@@ -604,10 +861,10 @@ abstract class BaseClient {
     }
 
     if (!exists) {
-      this.#dispatchEvent("discoveredDevice", {
+      this.dispatchEvent("discoveredDevice", {
         discoveredDevice,
       });
-      this.#dispatchEvent("discoveredDevices", {
+      this.dispatchEvent("discoveredDevices", {
         discoveredDevices: this.discoveredDevices,
       });
     }
@@ -616,19 +873,19 @@ abstract class BaseClient {
     this.sendToServer({ type: "discoveredDevices" });
   }
   #onExpiredDiscoveredDevice(bluetoothId: string) {
-    _console.log({ expiredBluetoothDeviceId: bluetoothId });
+    logger.log({ expiredBluetoothDeviceId: bluetoothId });
     const discoveredDevice = this.#discoveredDevices[bluetoothId];
     if (!discoveredDevice) {
-      _console.warn(`no discoveredDevice found with id "${bluetoothId}"`);
+      logger.warn(`no discoveredDevice found with id "${bluetoothId}"`);
       return;
     }
     if (discoveredDevice.isConnected) {
       return;
     }
-    _console.log({ expiredDiscoveredDevice: discoveredDevice });
+    logger.log({ expiredDiscoveredDevice: discoveredDevice });
     delete this.#discoveredDevices[bluetoothId];
     discoveredDevice._expire();
-    this.#dispatchEvent("expiredDiscoveredDevice", { discoveredDevice });
+    this.dispatchEvent("expiredDiscoveredDevice", { discoveredDevice });
   }
 
   // DEVICE CONNECTION
@@ -640,7 +897,7 @@ abstract class BaseClient {
     connectionType?: ClientConnectionType,
   ) {
     this.assertConnection();
-    _console.assertTypeWithError(bluetoothId, "string");
+    logger.assertTypeWithError(bluetoothId, "string");
     const device = this.#getOrCreateDevice(bluetoothId);
     if (device.connectionStatus == "notConnected") {
       if (connectionType) {
@@ -655,17 +912,13 @@ abstract class BaseClient {
     bluetoothId: string,
     connectionType?: ClientConnectionType,
   ) {
-    if (connectionType) {
-      this.sendToServer({
-        type: "connectToDevice",
-        data: concatenateArrayBuffers(
-          stringToArrayBuffer(bluetoothId),
-          ConnectionTypes.indexOf(connectionType),
-        ),
-      });
-    } else {
-      this.sendToServer({ type: "connectToDevice", data: bluetoothId });
-    }
+    const deviceKey = serializeDeviceKey(this.#deviceKeyOf(bluetoothId));
+    this.sendToServer({
+      type: "connectToDevice",
+      data: connectionType
+        ? concatenateArrayBuffers(deviceKey, ConnectionTypes.indexOf(connectionType))
+        : deviceKey,
+    });
   }
 
   // DEVICE CONNECTION
@@ -697,7 +950,7 @@ abstract class BaseClient {
     return device;
   }
   protected onConnectedBluetoothDeviceIds(bluetoothIds: string[]) {
-    _console.log({ bluetoothIds });
+    logger.log({ bluetoothIds });
     return bluetoothIds.map((bluetoothId) => {
       const device = this.#getOrCreateDevice(bluetoothId);
       const connectionManager =
@@ -714,14 +967,14 @@ abstract class BaseClient {
   }
   protected requestDisconnectionFromDevice(bluetoothId: string) {
     this.assertConnection();
-    _console.assertTypeWithError(bluetoothId, "string");
+    logger.assertTypeWithError(bluetoothId, "string");
     const device = this.devices[bluetoothId];
-    _console.assertWithError(device, `no device found with id ${bluetoothId}`);
+    logger.assertWithError(device, `no device found with id ${bluetoothId}`);
     device.disconnect();
     return device;
   }
   protected sendDisconnectFromDeviceMessage(bluetoothId: string) {
-    this.sendToServer({ type: "disconnectFromDevice", data: bluetoothId });
+    this.sendToServer({ type: "disconnectFromDevice", data: serializeDeviceKey(this.#deviceKeyOf(bluetoothId)) });
   }
 
   protected sendDeviceMessage(
@@ -730,14 +983,14 @@ abstract class BaseClient {
   ) {
     this.sendToServer({
       type: "deviceMessage",
-      data: [bluetoothId, createClientDeviceMessage(...messages)],
+      data: [serializeDeviceKey(this.#deviceKeyOf(bluetoothId)), createClientDeviceMessage(...messages)],
     });
   }
 
   protected sendRequiredDeviceInformationMessage(bluetoothId: string) {
     this.sendToServer({
       type: "requiredDeviceInformation",
-      data: [bluetoothId],
+      data: [serializeDeviceKey(this.#deviceKeyOf(bluetoothId))],
     });
   }
 }

@@ -31,8 +31,8 @@ const name = "BW";
 const fullName = "brilliantwear";
 
 const banner = `/**
- * @copyright Zack Qattan 2024
- * @license MIT
+ * @copyright 2026 Brilliant Sole, Inc.
+ * @license BUSL-1.1 (see LICENSE)
  * @version ${version}
  */`;
 

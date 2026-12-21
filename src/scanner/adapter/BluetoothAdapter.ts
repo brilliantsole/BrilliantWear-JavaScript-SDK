@@ -1,12 +1,14 @@
+import type { DfuTransport, DfuType } from "../../firmware/dfu/DfuTypes.ts";
+
 /**
- * A Bluetooth library (e.g. a Capacitor or React Native Bluetooth plugin), as the SDK uses it: plain calls into the
+ * A Bluetooth library (e.g. a Capacitor or React Native Bluetooth plugin, or noble in Node), as the SDK uses it: plain calls into the
  * library, with no SDK logic. BluetoothAdapterScanner and its connection manager do the rest (finding the device's
  * characteristics, connecting, messages, firmware updates), so an adapter only needs to change when the library does.
  *
  * Data is DataView in both directions, and UUIDs are strings (any case; full or 16-bit). Calls are made one at a time
  * (each waits for the last to finish), so the library doesn't need to queue them.
  *
- * See capacitorCommunityAdapter and capgoAdapter for adapters of 2 Capacitor plugins.
+ * See capacitorCommunityAdapter and capgoAdapter for adapters of 2 Capacitor plugins, and nobleAdapter (Node).
  */
 export interface BluetoothAdapter {
   /** for logs */
@@ -56,11 +58,21 @@ export interface BluetoothAdapter {
    */
   requestMtu?(deviceId: string, mtu: number): Promise<number | void>;
 
+  /** why Bluetooth can't be used at all, if it can't (e.g. a package that isn't installed): startScan throws it */
+  unavailableError?(): Error | undefined;
+  /** resets the Bluetooth library (see BaseScanner.reset) */
+  reset?(): void;
   /**
-   * the devices among `deviceIds` (ones connected to before) that can be connected to without scanning first, e.g.
-   * the community plugin's getDevices. Leave it out if the library can't
+   * a connection to the device's bootloader, for a Nordic DFU firmware update (`type` "dfu" or "legacyDfu"), once the
+   * app has rebooted into it. `scanner` is paused while the bootloader is scanned for. Leave it out if the library
+   * can't: the device then only offers its other firmware updates
    */
-  getKnownDevices?(deviceIds: string[]): Promise<{ deviceId: string; name?: string }[]>;
+  createDfuTransport?(
+    type: DfuType,
+    deviceId: string,
+    scanner: { readonly isScanning: boolean; startScan(): unknown; stopScan(): unknown },
+  ): DfuTransport | undefined;
+
 }
 
 export interface BluetoothAdapterScanResult {

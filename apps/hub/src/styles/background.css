@@ -1,0 +1,85 @@
+/* Background colors (and the iOS 26 Safari fix) */
+
+body {
+  background-color: var(--background-color);
+}
+/* background color fix for Safari iOS 26 */
+body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  right: 0;
+  height: 5px;
+  z-index: 8675309;
+}
+body::before {
+  content: "";
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: 0;
+  height: 5px;
+  z-index: 8675309;
+}
+
+html {
+  --background-color: var(--wa-color-neutral-fill-quiet);
+
+  --background-color-settings: var(--wa-color-neutral-fill-quiet);
+  --background-color-devices: hsl(
+    from var(--wa-color-brand-fill-quiet) h calc(s * 0.4) l
+  );
+  --background-color-apps: hsl(
+    from var(--wa-color-warning-fill-quiet) h calc(s * 0.1) l
+  );
+  --background-color-layers: hsl(
+    from var(--wa-color-success-fill-quiet) h calc(s * 0.2) l
+  );
+
+  &[data-active-tab="settings"] {
+    --background-color: var(--background-color-settings);
+  }
+  &[data-old-active-tab="settings"] {
+    --old-background-color: var(--background-color-settings);
+  }
+
+  &[data-active-tab="devices"] {
+    --background-color: var(--background-color-devices);
+  }
+  &[data-old-active-tab="devices"] {
+    --old-background-color: var(--background-color-devices);
+  }
+
+  &[data-active-tab="apps"] {
+    --background-color: var(--background-color-apps);
+  }
+  &[data-old-active-tab="apps"] {
+    --old-background-color: var(--background-color-apps);
+  }
+
+  &[data-active-tab="layers"] {
+    --background-color: var(--background-color-layers);
+  }
+  &[data-old-active-tab="layers"] {
+    --old-background-color: var(--background-color-layers);
+  }
+}
+
+:root {
+  --bw-breadcrumb-divider-color: var(--wa-color-surface-border);
+  --bw-breadcrumb-divider-color-normal: var(--wa-color-neutral-border-normal);
+}
+html[data-active-tab="apps"] {
+  @media (prefers-color-scheme: light) {
+    &:not(.wa-dark) {
+      --bw-breadcrumb-divider-color: var(--bw-breadcrumb-divider-color-normal);
+    }
+  }
+
+  @media (prefers-color-scheme: dark) {
+    &.wa-light {
+      --bw-breadcrumb-divider-color: var(--bw-breadcrumb-divider-color-normal);
+    }
+  }
+}

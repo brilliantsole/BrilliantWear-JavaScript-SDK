@@ -58,7 +58,7 @@ toggleConnectionButton.addEventListener("click", async () => {
     currentDevice.toggleConnection(false);
   } else {
     toggleConnectionButton.innerText = "connecting...";
-    await BW.Device.Connect();
+    await BW.DeviceManager.connectViaBluetooth();
     if (!currentDevice) {
       toggleConnectionButton.innerText = "connect";
     }
@@ -104,7 +104,7 @@ onCurrentDevice((device) => {
 const isModelReadyCheckbox = document.getElementById("isModelReady");
 onCurrentDevice((device) => {
   device.addEventListener(
-    "getTfliteConfiguration",
+    "tfliteConfiguration",
     () => {
       isModelReadyCheckbox.checked = device.tfliteInferencingEnabled;
     },
@@ -203,31 +203,25 @@ const forces = {
 function punch() {
   window.force = forces.punch;
   punchingBagEntities[1].click();
-  triggerWaveformEffect("strongClick100");
+  playVibrationEffect("strongClick100");
 }
 function hook() {
   window.force = forces.hook;
   punchingBagEntities[2].click();
-  triggerWaveformEffect("strongBuzz100");
+  playVibrationEffect("strongBuzz100");
 }
 function uppercut() {
   window.force = forces.uppercut;
   punchingBagEntities[2].click();
-  triggerWaveformEffect("pulsingStrong100");
+  playVibrationEffect("pulsingStrong100");
 }
 
-/** @param {BW.VibrationWaveformEffect} waveformEffect */
-function triggerWaveformEffect(waveformEffect) {
+/** @param {BW.VibrationEffect} effect */
+function playVibrationEffect(effect) {
   if (!currentDevice?.isConnected) {
     return;
   }
-  currentDevice.triggerVibration([
-    {
-      type: "waveformEffect",
-      locations: ["rear"],
-      segments: [{ effect: waveformEffect }],
-    },
-  ]);
+  currentDevice.playVibrationEffects([effect], { locations: ["rear"] });
 }
 
 document.addEventListener("keydown", (event) => {

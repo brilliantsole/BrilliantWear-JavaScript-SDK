@@ -1,4 +1,5 @@
 import * as BW from "brilliantwear";
+import { throttle } from "../utils/helpers.js";
 import {
   getCameraConfigurationInputValue,
   getCameraConfigurationRange,
@@ -10,7 +11,7 @@ import {
 } from "../utils/microphone-configuration.js";
 window.BW = BW;
 console.log({ BW });
-//BW.setAllConsoleLevelFlags({ log: true });
+//BW.LogManager.setAllPrintLevels({ log: true });
 
 // CLIENT
 
@@ -203,7 +204,7 @@ function updateDiscoveredDeviceContainer(discoveredDevice) {
   discoveredDeviceContainer.querySelector(".rssi").innerText =
     discoveredDevice.rssi;
   discoveredDeviceContainer.querySelector(".deviceType").innerText =
-    discoveredDevice.deviceType;
+    discoveredDevice.type;
 }
 
 /** @param {BW.DiscoveredDevice} discoveredDevice */
@@ -319,7 +320,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       const batteryLevelSpan =
         connectedDeviceContainer.querySelector(".batteryLevel");
       const setBatteryLevelSpan = () =>
-        (batteryLevelSpan.innerText = device.batteryLevel);
+        (batteryLevelSpan.innerText = device.batteryLevel ?? "");
       setBatteryLevelSpan();
       device.addEventListener("batteryLevel", () => setBatteryLevelSpan());
 
@@ -328,7 +329,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       const nameSpan = connectedDeviceContainer.querySelector(".name");
       const setNameSpan = () => (nameSpan.innerText = device.name);
       setNameSpan();
-      device.addEventListener("getName", () => setNameSpan());
+      device.addEventListener("name", () => setNameSpan());
 
       // DEVICE TYPE
       /** @type {HTMLSpanElement} */
@@ -336,7 +337,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         connectedDeviceContainer.querySelector(".deviceType");
       const setDeviceTypeSpan = () => (deviceTypeSpan.innerText = device.type);
       setDeviceTypeSpan();
-      device.addEventListener("getType", () => setDeviceTypeSpan());
+      device.addEventListener("type", () => setDeviceTypeSpan());
 
       // DEVICE SENSOR CONFIGURATION
       /** @type {HTMLPreElement} */
@@ -350,7 +351,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           2,
         ));
       setSensorConfigurationPre();
-      device.addEventListener("getSensorConfiguration", () =>
+      device.addEventListener("sensorConfiguration", () =>
         setSensorConfigurationPre(),
       );
 
@@ -394,7 +395,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           .forEach((input) => (input.disabled = !device.isConnected));
       });
 
-      device.addEventListener("getSensorConfiguration", () => {
+      device.addEventListener("sensorConfiguration", () => {
         for (const sensorType in device.sensorConfiguration) {
           connectedDeviceContainer.querySelector(
             `.sensorTypeConfiguration[data-sensor-type="${sensorType}"] .input`,
@@ -547,7 +548,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           2,
         );
       };
-      device.addEventListener("getCameraConfiguration", () => {
+      device.addEventListener("cameraConfiguration", () => {
         updateCameraConfigurationPre();
         updateCameraWhiteBalanceInput();
       });
@@ -640,7 +641,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         updateIsInputDisabled();
         updateContainerVisibility();
 
-        device.addEventListener("getCameraConfiguration", () => {
+        device.addEventListener("cameraConfiguration", () => {
           updateInput();
         });
 
@@ -656,7 +657,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           });
           if (takePictureAfterUpdate) {
             device.addEventListener(
-              "getCameraConfiguration",
+              "cameraConfiguration",
               () => {
                 (setTimeout(() => device.takePicture()), 100);
               },
@@ -670,7 +671,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       const cameraWhiteBalanceInput = deviceCameraContainer.querySelector(
         ".cameraWhiteBalance",
       );
-      const updateWhiteBalance = BW.ThrottleUtils.throttle(
+      const updateWhiteBalance = throttle(
         (config) => {
           if (device.cameraStatus != "idle") {
             return;
@@ -680,7 +681,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
 
           if (takePictureAfterUpdate) {
             device.addEventListener(
-              "getCameraConfiguration",
+              "cameraConfiguration",
               () => {
                 (setTimeout(() => device.takePicture()), 100);
               },
@@ -756,7 +757,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       /** @type {HTMLPreElement} */
       const microphoneConfigurationPre =
         deviceMicrophoneContainer.querySelector(".microphoneConfigurationPre");
-      device.addEventListener("getMicrophoneConfiguration", () => {
+      device.addEventListener("microphoneConfiguration", () => {
         updateMicrophoneConfiguration();
       });
       const updateMicrophoneConfiguration = () => {
@@ -835,7 +836,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         updateSelect();
         updateisInputDisabled();
 
-        device.addEventListener("getMicrophoneConfiguration", () => {
+        device.addEventListener("microphoneConfiguration", () => {
           updateSelect();
         });
 
@@ -860,7 +861,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       device.addEventListener("connected", () => {
         updateToggleMicrophoneButton();
       });
-      device.addEventListener("getSensorConfiguration", () => {
+      device.addEventListener("sensorConfiguration", () => {
         updateToggleMicrophoneButton();
       });
       const updateToggleMicrophoneButton = () => {
@@ -905,7 +906,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       device.addEventListener("connected", () => {
         updateToggleMicrophoneRecordingButton();
       });
-      device.addEventListener("getSensorConfiguration", () => {
+      device.addEventListener("sensorConfiguration", () => {
         updateToggleMicrophoneRecordingButton();
       });
       const updateToggleMicrophoneRecordingButton = () => {
@@ -944,7 +945,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
       device.addEventListener("connected", () => {
         updateMicrophoneButtons();
       });
-      device.addEventListener("getSensorConfiguration", () => {
+      device.addEventListener("sensorConfiguration", () => {
         updateMicrophoneButtons();
       });
 
@@ -1230,7 +1231,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         );
       };
       device.addEventListener("tfliteStatus", updateTfliteStatus);
-      device.addEventListener("getTfliteModel", updateTfliteStatus);
+      device.addEventListener("tfliteModel", updateTfliteStatus);
       updateTfliteStatus();
 
       /** @type {Record<string, HTMLInputElement>} */
@@ -1297,7 +1298,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
           !enabled || (!device.tfliteIsReady && !tfliteConfiguration.enabled);
         updateUploadTfliteModelButton();
       };
-      ["isConnected", "getTfliteConfiguration", "tfliteStatus", "getTfliteInformation"].forEach(
+      ["isConnected", "tfliteConfiguration", "tfliteStatus", "tfliteInformation"].forEach(
         (eventType) => {
           device.addEventListener(eventType, updateDeviceTfliteContainer);
         },
@@ -1315,12 +1316,7 @@ BW.DeviceManager.addEventListener("connectedDevices", (event) => {
         triggerVibrationButton.disabled = !device.isConnected;
       };
       triggerVibrationButton.addEventListener("click", () => {
-        device.triggerVibration([
-          {
-            type: "waveformEffect",
-            segments: [{ effect: "doubleClick100" }],
-          },
-        ]);
+        device.playVibrationEffects(["doubleClick100"]);
       });
 
       const updateDeviceVibrationContainer = () => {

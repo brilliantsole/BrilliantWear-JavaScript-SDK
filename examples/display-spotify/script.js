@@ -1,11 +1,12 @@
 import * as BW from "brilliantwear";
+import { throttle, englishRegex } from "../utils/helpers.js";
 
 // DEVICE
 const device = new BW.Device();
 window.device = device;
 window.BW = BW;
 
-BW.setConsoleLevelFlagsForType("BaseConnectionManager", { log: false });
+BW.LogManager.setPrintLevels("BaseConnectionManager", { log: false });
 
 // CONNECT
 
@@ -50,7 +51,7 @@ BW.DeviceManager.addEventListener("deviceConnected", (event) => {
 /** @type {HTMLTemplateElement} */
 const displayColorTemplate = document.getElementById("displayColorTemplate");
 const displayColorsContainer = document.getElementById("displayColors");
-const setDisplayColor = BW.ThrottleUtils.throttle(
+const setDisplayColor = throttle(
   (colorIndex, colorString) => {
     console.log({ colorIndex, colorString });
     displayCanvas.setColor(colorIndex, colorString, true);
@@ -306,8 +307,7 @@ const draw = async () => {
             lyricX,
             currentLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
             currentLyricLine,
-            false,
-            maxLyricWidth,
+            { requireAll: false, maxLineBreadth: maxLyricWidth },
           );
         };
 
@@ -324,8 +324,7 @@ const draw = async () => {
               lyricX,
               nextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextLyricLine,
-              false,
-              maxLyricWidth,
+              { requireAll: false, maxLineBreadth: maxLyricWidth },
             );
           };
         }
@@ -344,8 +343,7 @@ const draw = async () => {
               lyricX,
               nextNextLyricY - lyricInterpolationOffsetY + lyricsOffsetY,
               nextNextLyricLine,
-              false,
-              maxLyricWidth,
+              { requireAll: false, maxLineBreadth: maxLyricWidth },
             );
           };
         }
@@ -886,24 +884,21 @@ const setSpotifyState = async (newSpotifyState) => {
         .filter(
           (char) =>
             char.charCodeAt(0) != undefined &&
-            !BW.englishRegex.test(char) &&
+            !englishRegex.test(char) &&
             (useCustomNoteSprite ? char != noteCharacter : true),
         )
         .filter((char) => char != `\n`);
 
       console.log("newNonEnglishCharacters", newNonEnglishCharacters);
       const fullName = selectedFont.getEnglishName("fullName");
-      nonEnglishSpriteSheet = await BW.fontToSpriteSheet(
-        fonts[fullName],
+      nonEnglishSpriteSheet = await BW.fontToSpriteSheet(fonts[fullName], {
         fontSize,
-        "nonEnglish",
-        {
-          characterSet: "all",
-          characters: newNonEnglishCharacters.join(""),
-          render: "vector",
-          ...fontMetrics,
-        },
-      );
+        name: "nonEnglish",
+        characterSet: "all",
+        characters: newNonEnglishCharacters.join(""),
+        render: "vector",
+        ...fontMetrics,
+      });
       console.log("nonEnglishSpriteSheet", nonEnglishSpriteSheet);
       if (nonEnglishSpriteSheet.sprites.length > 0) {
         await displayCanvas.uploadSpriteSheet(nonEnglishSpriteSheet);
@@ -1068,7 +1063,7 @@ const setIsSpotifyTimeInputChanging = (newIsSpotifyTimeInputChanging) => {
     updateSpotifyTime();
   }
 };
-const seekSpotifyPlayer = BW.ThrottleUtils.throttle(
+const seekSpotifyPlayer = throttle(
   async (position, play) => {
     await spotifyPlayer.seek(position);
     if (play && spotifyPaused) {
@@ -1154,7 +1149,7 @@ const setIsSpotifyVolumeInputChanging = (newIsSpotifyVolumeInputChanging) => {
   isSpotifyVolumeInputChanging = newIsSpotifyVolumeInputChanging;
   console.log({ isSpotifyVolumeInputChanging });
 };
-const setSpotifyVolume = BW.ThrottleUtils.throttle(
+const setSpotifyVolume = throttle(
   async (newSpotifyVolume) => {
     newSpotifyVolume = Math.max(0, Math.min(1, newSpotifyVolume));
     if (isSpotifyMuted) {
@@ -1640,12 +1635,7 @@ const addFont = async (font) => {
   console.log(`added font "${fullName}"`);
 
   if (isEnglish) {
-    const spriteSheet = await BW.fontToSpriteSheet(
-      font,
-      fontSize,
-      "english",
-      fontOptions,
-    );
+    const spriteSheet = await BW.fontToSpriteSheet(font, { fontSize, name: "english", ...fontOptions });
     fontSpriteSheets[fullName] = spriteSheet;
     await updateFontSelect();
     await selectFont(fullName);
@@ -1680,7 +1670,7 @@ const selectFont = async (newFontName) => {
   }
   selectFontSelect.value = newFontName;
   const spriteSheet = fontSpriteSheets[newFontName];
-  fontMetrics = BW.getFontMetrics(selectedFont, fontSize, fontOptions);
+  fontMetrics = BW.getFontMetrics(selectedFont, { fontSize, ...fontOptions });
   spritesLineHeight = Math.ceil(BW.getFontMaxHeight(selectedFont, fontSize)); // the sprites' height
   await displayCanvas.uploadSpriteSheet(spriteSheet);
   await displayCanvas.selectSpriteSheet(spriteSheet.name);
