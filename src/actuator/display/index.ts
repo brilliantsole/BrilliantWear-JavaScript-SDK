@@ -2,6 +2,7 @@
 
 export {
   DisplayPixelDepths,
+  DisplayRefreshModes,
   DisplayInformationTypes,
   DisplayConfigurationTypes,
   MinSpriteSheetNameLength,
@@ -14,6 +15,7 @@ export type {
   DisplayInformation,
   DisplayConfiguration,
   DisplayConfigurationType,
+  DisplayRefreshMode,
   DisplayBitmap,
   DisplaySpriteColorPair,
   DisplayWireframeEdge,

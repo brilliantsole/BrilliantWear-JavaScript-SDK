@@ -80,7 +80,6 @@ export type DisplaySpriteSheetPalette = {
   name: string;
   numberOfColors: number;
   colors: string[];
-  opacities?: number[];
 };
 /** set on sprite sheets made from fonts (fontToSpriteSheet) */
 export type DisplaySpriteSheetMetrics = {
@@ -440,8 +439,7 @@ export function parseSpriteSheet(
 //   metrics:      ascent, descent, lineHeight, markRaise as float64 (markRaise NaN if not set)
 //   sprite flags: a byte per sprite (bit 0: markAbove, bit 1: tall)
 //   kerning:      numberOfPairs u16, ...[leftSpriteIndex u8, rightSpriteIndex u8, value int16 (hundredths of a px)]
-//   palettes:     numberOfPalettes u8, ...[nameLength u8, name, numberOfColors u8, ...[r, g, b] u8,
-//                 hasOpacities u8, ...opacity float32 (if hasOpacities)]
+//   palettes:     numberOfPalettes u8, ...[nameLength u8, name, numberOfColors u8, ...[r, g, b] u8]
 // Offsets are from the start of the header. Strings are UTF-8.
 
 const spriteSheetHeaderFlags = {
@@ -548,12 +546,6 @@ function serializeSpriteSheetHeader(spriteSheet: DisplaySpriteSheet) {
         u8(g);
         u8(b);
       }
-      u8(palette.opacities ? 1 : 0);
-      if (palette.opacities) {
-        for (let index = 0; index < palette.numberOfColors; index++) {
-          float(palette.opacities[index] ?? 1, 4);
-        }
-      }
     }
   }
 
@@ -647,13 +639,6 @@ function parseSpriteSheetHeader(
         numberOfColors,
         colors,
       };
-      if (dataView.getUint8(offset++)) {
-        palette.opacities = [];
-        for (let colorIndex = 0; colorIndex < numberOfColors; colorIndex++) {
-          palette.opacities.push(dataView.getFloat32(offset, true));
-          offset += 4;
-        }
-      }
       header.palettes.push(palette);
     }
   }

@@ -58,7 +58,7 @@ dgram = __toESM(dgram, 1);
 fit_curve = __toESM(fit_curve, 1);
 // src/version.ts
 const Version = "0.0.11";
-const BuildTime = "2026-12-21T07:28:25.797Z";
+const BuildTime = "2026-12-21T10:18:44.055Z";
 const ProtocolVersion = 4;
 const ServerProtocolVersion = 4;
 // src/instance.ts
@@ -6586,7 +6586,8 @@ var TrackpadSensorDataManager = class {
 				trackpadIndex,
 				touchIndex,
 				normalizedDelta,
-				delta: this.#toMm(trackpadIndex, normalizedDelta)
+				delta: this.#toMm(trackpadIndex, normalizedDelta),
+				displayDelta: this.#toDisplayDelta(trackpadIndex, normalizedDelta)
 			});
 		}
 		touchMovements.forEach((touchMovement) => {
@@ -6594,6 +6595,7 @@ var TrackpadSensorDataManager = class {
 			if (touch) {
 				touch.normalizedDelta = touchMovement.normalizedDelta;
 				touch.delta = touchMovement.delta;
+				touch.displayDelta = touchMovement.displayDelta;
 			}
 			this.#eventDispatcher.dispatchEvent("trackpadTouchMovement", touchMovement);
 		});
@@ -6624,7 +6626,8 @@ var TrackpadSensorDataManager = class {
 				trackpadIndex,
 				touchIndex,
 				normalizedPosition,
-				position: this.#toMm(trackpadIndex, normalizedPosition)
+				position: this.#toMm(trackpadIndex, normalizedPosition),
+				displayPosition: this.#toDisplay(trackpadIndex, normalizedPosition)
 			});
 		}
 		touchPositions.forEach((touchPosition) => {
@@ -6632,12 +6635,30 @@ var TrackpadSensorDataManager = class {
 			if (touch) {
 				touch.normalizedPosition = touchPosition.normalizedPosition;
 				touch.position = touchPosition.position;
+				touch.displayPosition = touchPosition.displayPosition;
 			}
 			this.#eventDispatcher.dispatchEvent("trackpadTouchPosition", touchPosition);
 		});
 		return touchPositions;
 	}
 	getTrackpadSize;
+	getDisplaySize;
+	#toDisplay(trackpadIndex, normalized) {
+		const size = this.getDisplaySize?.(trackpadIndex);
+		if (!size) return;
+		return {
+			x: normalized.x * size.width,
+			y: (1 - normalized.y) * size.height
+		};
+	}
+	#toDisplayDelta(trackpadIndex, normalized) {
+		const size = this.getDisplaySize?.(trackpadIndex);
+		if (!size) return;
+		return {
+			x: normalized.x * size.width,
+			y: -normalized.y * size.height
+		};
+	}
 	#toMm(trackpadIndex, normalized) {
 		const size = this.getTrackpadSize?.(trackpadIndex);
 		if (!size) return;
@@ -6702,6 +6723,10 @@ var TrackpadSensorDataManager = class {
 						y
 					},
 					position: this.#toMm(trackpadIndex, {
+						x,
+						y
+					}),
+					displayPosition: this.#toDisplay(trackpadIndex, {
 						x,
 						y
 					})
@@ -9887,695 +9912,12 @@ function deepEqual(obj1, obj2) {
 	for (let key of keys1) if (!keys2.includes(key) || !deepEqual(obj1[key], obj2[key])) return false;
 	return true;
 }
-// src/actuator/display/DisplayContextState.ts
-const logger$61 = createLogger("DisplayContextState", { log: false });
-const DisplaySegmentCaps = ["flat", "round"];
-const DisplayFillRules = ["evenodd", "nonzero"];
-const DisplayAlignments = [
-	"start",
-	"center",
-	"end"
-];
-const DisplayAlignmentDirections = ["horizontal", "vertical"];
-const DisplayDirections = [
-	"right",
-	"left",
-	"up",
-	"down"
-];
-const DefaultDisplayContextState = {
-	backgroundColorIndex: 0,
-	fillColorIndex: 1,
-	lineColorIndex: 1,
-	ignoreFill: false,
-	ignoreLine: false,
-	fillBackground: false,
-	fillRule: "evenodd",
-	lineWidth: 0,
-	rotation: 0,
-	horizontalAlignment: "center",
-	verticalAlignment: "center",
-	segmentStartCap: "flat",
-	segmentEndCap: "flat",
-	segmentStartRadius: 1,
-	segmentEndRadius: 1,
-	cropTop: 0,
-	cropRight: 0,
-	cropBottom: 0,
-	cropLeft: 0,
-	rotationCropTop: 0,
-	rotationCropRight: 0,
-	rotationCropBottom: 0,
-	rotationCropLeft: 0,
-	bitmapColorIndices: new Array(0).fill(0),
-	bitmapScaleX: 1,
-	bitmapScaleY: 1,
-	spriteColorIndices: new Array(0).fill(0),
-	spriteScaleX: 1,
-	spriteScaleY: 1,
-	spriteSheetName: void 0,
-	spritesLineHeight: 0,
-	spritesDirection: "right",
-	spritesLineDirection: "down",
-	spritesSpacing: 0,
-	spritesLineSpacing: 0,
-	spritesAlignment: "end",
-	spritesLineAlignment: "start"
-};
-function isDirectionPositive(direction) {
-	switch (direction) {
-		case "right":
-		case "down": return true;
-		case "left":
-		case "up": return false;
-	}
-}
-function isDirectionHorizontal(direction) {
-	switch (direction) {
-		case "right":
-		case "left": return true;
-		case "down":
-		case "up": return false;
-	}
-}
-function diffContextState(state, other = DefaultDisplayContextState) {
-	let differences = [];
-	Object.keys(other).forEach((key) => {
-		const value = other[key];
-		if (!deepEqual(state[key], value)) differences.push(key);
-	});
-	logger$61.log("diff displayContextState", other, differences);
-	return differences;
-}
-function updateContextState(state, newState) {
-	let differences = diffContextState(state, newState);
-	if (differences.length == 0) logger$61.log("redundant contextState", newState);
-	else logger$61.log("found contextState differences", newState);
-	differences.forEach((key) => {
-		const value = newState[key];
-		state[key] = value;
-		logger$61.log("updated state", {
-			key,
-			value
-		}, state);
-	});
-	return differences;
-}
-function getDefaultColorIndices(numberOfColors) {
-	return new Array(numberOfColors).fill(0);
-}
-function getDefaultColors(numberOfColors) {
-	return new Array(numberOfColors).fill("#000000");
-}
-function resetContextState(state, numberOfColors, keepColorIndices, keepSpriteColorIndices) {
-	logger$61.log("reset", {
-		numberOfColors,
-		keepColorIndices,
-		keepSpriteColorIndices
-	});
-	const spriteColorIndices = state.spriteColorIndices.slice();
-	const { fillColorIndex, lineColorIndex, backgroundColorIndex } = state;
-	const differences = diffContextState(state, DefaultDisplayContextState);
-	logger$61.log("reset differences", differences);
-	Object.assign(state, DefaultDisplayContextState);
-	if (keepColorIndices) {
-		state.fillColorIndex = fillColorIndex;
-		state.lineColorIndex = lineColorIndex;
-		state.backgroundColorIndex = backgroundColorIndex;
-	}
-	if (keepSpriteColorIndices) state.spriteColorIndices = spriteColorIndices;
-	else state.spriteColorIndices = getDefaultColorIndices(numberOfColors);
-	state.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
-	return differences;
-}
-// src/actuator/display/DisplayUtils.ts
-const logger$60 = createLogger("DisplayUtils", { log: false });
-function formatRotation(rotation, isRadians, isSigned) {
-	if (isRadians) {
-		const rotationRad = rotation;
-		logger$60.log({ rotationRad });
-		if (isSigned) rotation = clamp(rotation, -twoPi, twoPi);
-		else rotation %= twoPi;
-		rotation /= twoPi;
-	} else {
-		const rotationDeg = rotation;
-		logger$60.log({ rotationDeg });
-		if (isSigned) rotation = clamp(rotation, -360, 360);
-		else rotation %= 360;
-		rotation /= 360;
-	}
-	if (isSigned) rotation = Math.round(rotation * (rotation > 0 ? Int16Max : -Int16Min));
-	else rotation = Math.floor(rotation * Uint16Max);
-	logger$60.log({ formattedRotation: rotation });
-	return rotation;
-}
-function parseRotation(formattedRotation, isRadians, isSigned) {
-	let rotation = formattedRotation;
-	if (isSigned) rotation /= rotation > 0 ? Int16Max : -Int16Min;
-	else rotation /= Uint16Max;
-	if (isRadians) rotation *= 2 * Math.PI;
-	else rotation *= 360;
-	logger$60.log({ parsedRotation: rotation });
-	return rotation;
-}
-function roundToStep(value, step) {
-	return Math.round(value / step) * step;
-}
-const maxDisplayScale = 50;
-const displayScaleStep = .002;
-function formatScale(scale) {
-	scale /= displayScaleStep;
-	return scale;
-}
-function parseScale(scale) {
-	scale *= displayScaleStep;
-	return scale;
-}
-function roundScale(scale) {
-	return roundToStep(scale, displayScaleStep);
-}
-function assertValidFillRule(fillRule) {
-	logger$60.assertEnumWithError(DisplayFillRules, fillRule);
-}
-function assertValidSegmentCap(segmentCap) {
-	logger$60.assertEnumWithError(DisplaySegmentCaps, segmentCap);
-}
-function assertValidColorValue(name, value) {
-	logger$60.assertRangeWithError(name, value, 0, 255);
-}
-function assertValidColor(color) {
-	assertValidColorValue("red", color.r);
-	assertValidColorValue("green", color.g);
-	assertValidColorValue("blue", color.b);
-}
-function assertValidOpacity(value) {
-	logger$60.assertRangeWithError("opacity", value, 0, 1);
-}
-const DisplayCropDirections = [
-	"top",
-	"right",
-	"bottom",
-	"left"
-];
-const DisplayCropDirectionToStateKey = {
-	top: "cropTop",
-	right: "cropRight",
-	bottom: "cropBottom",
-	left: "cropLeft"
-};
-const DisplayCropDirectionToCommandType = {
-	top: "setCropTop",
-	right: "setCropRight",
-	bottom: "setCropBottom",
-	left: "setCropLeft"
-};
-const DisplayRotationCropDirectionToStateKey = {
-	top: "rotationCropTop",
-	right: "rotationCropRight",
-	bottom: "rotationCropBottom",
-	left: "rotationCropLeft"
-};
-const DisplayRotationCropDirectionToCommandType = {
-	top: "setRotationCropTop",
-	right: "setRotationCropRight",
-	bottom: "setRotationCropBottom",
-	left: "setRotationCropLeft"
-};
-const DisplayAlignmentDirectionToCommandType = {
-	horizontal: "setHorizontalAlignment",
-	vertical: "setVerticalAlignment"
-};
-const DisplayAlignmentDirectionToStateKey = {
-	horizontal: "horizontalAlignment",
-	vertical: "verticalAlignment"
-};
-function pixelDepthToNumberOfColors(pixelDepth) {
-	return 2 ** Number(pixelDepth);
-}
-function pixelDepthToPixelsPerByte(pixelDepth) {
-	return 8 / Number(pixelDepth);
-}
-function pixelDepthToPixelBitWidth(pixelDepth) {
-	return Number(pixelDepth);
-}
-function numberOfColorsToPixelDepth(numberOfColors) {
-	return DisplayPixelDepths.find((pixelDepth) => numberOfColors <= pixelDepthToNumberOfColors(pixelDepth));
-}
-const DisplayBitmapScaleDirectionToCommandType = {
-	x: "setBitmapScaleX",
-	y: "setBitmapScaleY",
-	all: "setBitmapScale"
-};
-function assertValidAlignment(alignment) {
-	logger$60.assertEnumWithError(DisplayAlignments, alignment);
-}
-function assertValidDirection(direction) {
-	logger$60.assertEnumWithError(DisplayDirections, direction);
-}
-function assertValidAlignmentDirection(direction) {
-	logger$60.assertEnumWithError(DisplayAlignmentDirections, direction);
-}
-const displayCurveTypeToNumberOfControlPoints = {
-	segment: 2,
-	quadratic: 3,
-	cubic: 4
-};
-const minDisplayCurveToleranceScale = .25;
-const maxDisplaySegmentRadius = 65535 / 16;
-function serializeSegmentRadius(segmentRadius) {
-	return Math.min(65535, Math.max(0, Math.round(segmentRadius * 16)));
-}
-function parseSegmentRadius(value) {
-	return value / 16;
-}
-function assertValidPolygonNumberOfPoints(numberOfPoints, name = "numberOfPoints") {
-	logger$60.assertRangeWithError(name, numberOfPoints, 3, 255);
-}
-function assertValidNumberOfControlPoints(curveType, controlPoints, isPath = false) {
-	const numberOfControlPoints = getNumberOfConrolPoints(curveType, isPath);
-	logger$60.assertWithError(controlPoints.length == numberOfControlPoints, `invalid number of control points ${controlPoints.length}, expected ${numberOfControlPoints}`);
-}
-function getNumberOfConrolPoints(curveType, isPath = false) {
-	let numberOfControlPoints = displayCurveTypeToNumberOfControlPoints[curveType];
-	if (isPath) numberOfControlPoints -= 1;
-	return numberOfControlPoints;
-}
-function assertValidPathNumberOfControlPoints(curveType, controlPoints) {
-	const numberOfControlPoints = displayCurveTypeToNumberOfControlPoints[curveType];
-	logger$60.assertWithError((controlPoints.length - 1) % (numberOfControlPoints - 1) == 0, `invalid number of path control points ${controlPoints.length} for path "${curveType}"`);
-}
-function assertValidPath(curves) {
-	curves.forEach((curve, index) => {
-		const { type, controlPoints } = curve;
-		assertValidNumberOfControlPoints(type, controlPoints, index > 0);
-	});
-}
-function assertValidWireframe({ points, edges }) {
-	logger$60.assertRangeWithError("numberOfPoints", points.length, 2, 255);
-	logger$60.assertRangeWithError("numberOfEdges", edges.length, 1, 255);
-	edges.forEach((edge, index) => {
-		logger$60.assertRangeWithError(`edgeStartIndex.${index}`, edge.startIndex, 0, points.length);
-		logger$60.assertRangeWithError(`edgeEndIndex.${index}`, edge.endIndex, 0, points.length);
-	});
-}
-function isWireframePolygon({ points, edges }) {
-	logger$60.log("isWireframePolygon?", points, edges);
-	if (points.length != edges.length) return;
-	const _edges = edges.slice();
-	let pointIndices = [];
-	for (let i = 0; i < points.length; i++) {
-		if (i == 0) {
-			const { startIndex, endIndex } = _edges.shift();
-			pointIndices.push(startIndex);
-			pointIndices.push(endIndex);
-		} else {
-			const startIndex = pointIndices.at(-1);
-			const edge = _edges.find((edge) => edge.startIndex == startIndex || edge.endIndex == startIndex);
-			logger$60.log(i, "edge", edge);
-			if (edge) {
-				_edges.splice(_edges.indexOf(edge), 1);
-				const endIndex = edge.startIndex == startIndex ? edge.endIndex : edge.startIndex;
-				if (i == points.length - 1) {
-					if (endIndex != pointIndices[0]) return;
-				} else if (pointIndices.includes(endIndex)) {
-					logger$60.log("duplicate endIndex", endIndex);
-					return;
-				}
-				pointIndices.push(endIndex);
-			} else {
-				logger$60.log("no edge found");
-				return;
-			}
-		}
-		logger$60.log("remaining edges", _edges);
-	}
-	logger$60.log("pointIndices", pointIndices);
-	const polygon = pointIndices.map((pointIndex) => points[pointIndex]).filter((point, index, polygon) => polygon.indexOf(point) == index);
-	if (polygon.length == points.length) {
-		polygon.push(polygon[0]);
-		logger$60.log("polygon", polygon);
-		return polygon;
-	}
-}
-function mergeWireframes(a, b) {
-	const wireframe = structuredClone(a);
-	const pointIndexOffset = a.points.length;
-	b.points.forEach((point) => {
-		wireframe.points.push(point);
-	});
-	b.edges.forEach(({ startIndex, endIndex }) => {
-		wireframe.edges.push({
-			startIndex: startIndex + pointIndexOffset,
-			endIndex: endIndex + pointIndexOffset
-		});
-	});
-	return trimWireframe(wireframe);
-}
-function intersectWireframes(a, b, ignoreDirection = true) {
-	a = trimWireframe(a);
-	b = trimWireframe(b);
-	const wireframe = {
-		points: [],
-		edges: []
-	};
-	const pointIndices = [];
-	const aPointIndices = [];
-	const bPointIndices = [];
-	a.points.forEach((point, aPointIndex) => {
-		const bPointIndex = b.points.findIndex((_point) => {
-			return getVector2Distance(point, _point) == 0;
-		});
-		if (bPointIndex != -1) {
-			pointIndices.push({
-				a: aPointIndex,
-				b: bPointIndex
-			});
-			aPointIndices.push(aPointIndex);
-			bPointIndices.push(bPointIndex);
-			wireframe.points.push(structuredClone(point));
-		}
-	});
-	a.edges.forEach((aEdge) => {
-		if (!aPointIndices.includes(aEdge.startIndex) || !aPointIndices.includes(aEdge.endIndex)) return;
-		const startIndex = aPointIndices.indexOf(aEdge.startIndex);
-		const endIndex = aPointIndices.indexOf(aEdge.endIndex);
-		if (!b.edges.find((bEdge) => {
-			if (!bPointIndices.includes(bEdge.startIndex) || !bPointIndices.includes(bEdge.endIndex)) return false;
-			const bStartIndex = bPointIndices.indexOf(bEdge.startIndex);
-			const bEndIndex = bPointIndices.indexOf(bEdge.endIndex);
-			if (ignoreDirection) return startIndex == bStartIndex && endIndex == bEndIndex || startIndex == bEndIndex && endIndex == bStartIndex;
-			else return startIndex == bStartIndex && endIndex == bEndIndex;
-		})) return;
-		wireframe.edges.push({
-			startIndex,
-			endIndex
-		});
-	});
-	return wireframe;
-}
-function trimWireframe(wireframe) {
-	logger$60.log("trimming wireframe", wireframe);
-	const { points, edges } = wireframe;
-	const trimmedPoints = [];
-	const trimmedEdges = [];
-	edges.forEach((edge) => {
-		const { startIndex, endIndex } = edge;
-		let startPoint = points[startIndex];
-		let endPoint = points[endIndex];
-		let trimmedStartIndex = trimmedPoints.findIndex(({ x, y }) => startPoint.x == x && startPoint.y == y);
-		if (trimmedStartIndex == -1) {
-			trimmedPoints.push(startPoint);
-			trimmedStartIndex = trimmedPoints.length - 1;
-		}
-		let trimmedEndIndex = trimmedPoints.findIndex(({ x, y }) => endPoint.x == x && endPoint.y == y);
-		if (trimmedEndIndex == -1) {
-			trimmedPoints.push(endPoint);
-			trimmedEndIndex = trimmedPoints.length - 1;
-		}
-		const trimmedEdge = {
-			startIndex: trimmedStartIndex,
-			endIndex: trimmedEndIndex
-		};
-		let trimmedEdgeIndex = trimmedEdges.findIndex(({ startIndex, endIndex }) => startIndex == trimmedEdge.startIndex && endIndex == trimmedEdge.endIndex);
-		if (trimmedEdgeIndex == -1) {
-			trimmedEdges.push(trimmedEdge);
-			trimmedEdgeIndex = trimmedEdges.length - 1;
-		}
-	});
-	logger$60.log("trimmedWireframe", trimmedPoints, trimmedEdges);
-	return {
-		points: trimmedPoints,
-		edges: trimmedEdges
-	};
-}
-function getPointDataType(points) {
-	const range = new RangeHelper();
-	points.forEach(({ x, y }) => {
-		range.update(x);
-		range.update(y);
-	});
-	const pointDataType = DisplayPointDataTypes.find((pointDataType) => {
-		const { min, max } = displayPointDataTypeToRange[pointDataType];
-		return range.min >= min && range.max <= max;
-	});
-	logger$60.log("pointDataType", pointDataType, points);
-	return pointDataType;
-}
-function serializePoints(points, pointDataType, isPath = false, radii) {
-	pointDataType = pointDataType || getPointDataType(points);
-	logger$60.log("serializePoints", points, {
-		pointDataType,
-		isPath
-	});
-	logger$60.assertEnumWithError(DisplayPointDataTypes, pointDataType);
-	const pointDataSize = displayPointDataTypeToSize[pointDataType];
-	let dataViewLength = points.length * pointDataSize;
-	if (!isPath) dataViewLength += 2;
-	const dataView = new DataView(new ArrayBuffer(dataViewLength));
-	logger$60.log(`serializing ${points.length} ${pointDataType} points (${dataView.byteLength} bytes)...`);
-	let offset = 0;
-	if (!isPath) {
-		dataView.setUint8(offset++, getPointFormat(DisplayPointDataTypes.indexOf(pointDataType), radii));
-		dataView.setUint8(offset++, points.length);
-	}
-	points.forEach(({ x, y }) => {
-		switch (pointDataType) {
-			case "int8":
-				dataView.setInt8(offset, x);
-				offset += 1;
-				dataView.setInt8(offset, y);
-				offset += 1;
-				break;
-			case "int16":
-				dataView.setInt16(offset, x, true);
-				offset += 2;
-				dataView.setInt16(offset, y, true);
-				offset += 2;
-				break;
-			case "float":
-				dataView.setFloat32(offset, x, true);
-				offset += 4;
-				dataView.setFloat32(offset, y, true);
-				offset += 4;
-		}
-	});
-	if (radii && !isPath) return new DataView(concatenateArrayBuffers(dataView, serializePointRadii(radii)));
-	return dataView;
-}
-function parsePoints$1(dataView, offset, isPath, pointDataType, numberOfPoints) {
-	logger$60.log("parsePoints", dataView, {
-		offset,
-		isPath,
-		pointDataType,
-		numberOfPoints
-	});
-	const points = [];
-	let radiiFormat;
-	if (pointDataType == void 0) {
-		const format = parsePointFormat(dataView.getUint8(offset++));
-		pointDataType = DisplayPointDataTypes[format.pointDataTypeIndex];
-		radiiFormat = format;
-	}
-	logger$60.log({ pointDataType });
-	logger$60.assertEnumWithError(DisplayPointDataTypes, pointDataType);
-	if (numberOfPoints == void 0) numberOfPoints = dataView.getUint8(offset++);
-	logger$60.log({ numberOfPoints });
-	for (let i = 0; i < numberOfPoints; i++) {
-		let x, y;
-		switch (pointDataType) {
-			case "int8":
-				x = dataView.getInt8(offset++);
-				y = dataView.getInt8(offset++);
-				break;
-			case "int16":
-				x = dataView.getInt16(offset, true);
-				offset += 2;
-				y = dataView.getInt16(offset, true);
-				offset += 2;
-				break;
-			case "float":
-				x = dataView.getFloat32(offset, true);
-				offset += 4;
-				y = dataView.getFloat32(offset, true);
-				offset += 4;
-				break;
-			default: throw Error(`uncaught pointDataType "${pointDataType}"`);
-		}
-		points.push({
-			x,
-			y
-		});
-	}
-	logger$60.log("parsedPoints", points, { offset });
-	return {
-		points,
-		offset,
-		radiiFormat
-	};
-}
-// src/actuator/display/DisplayPointRadii.ts
-const logger$59 = createLogger("DisplayPointRadii", { log: false });
-const displayPointDataTypeMask = 3;
-function getPointFormat(pointDataTypeIndex, radii) {
-	let format = pointDataTypeIndex;
-	if (radii) {
-		format |= 4;
-		if (getPointRadiusSize(radii) == 2) format |= 8;
-	}
-	return format;
-}
-function parsePointFormat(format) {
-	logger$59.assertWithError((format & -16) == 0, `invalid point format ${format}`);
-	const radiiFormat = {
-		hasRadii: (format & 4) != 0,
-		radiusSize: (format & 8) != 0 ? 2 : 1
-	};
-	return {
-		pointDataTypeIndex: format & displayPointDataTypeMask,
-		...radiiFormat
-	};
-}
-function getPointRadiusSize(radii) {
-	return radii.every((radius) => radius <= 63.75) ? 1 : 2;
-}
-function serializePointRadii(radii) {
-	const radiusSize = getPointRadiusSize(radii);
-	const dataView = new DataView(new ArrayBuffer(radii.length * radiusSize));
-	radii.forEach((radius, index) => {
-		if (radiusSize == 1) dataView.setUint8(index, Math.min(255, Math.round(radius * 4)));
-		else dataView.setUint16(2 * index, Math.min(65535, Math.round(radius * 16)), true);
-	});
-	return dataView;
-}
-function parsePointRadii(dataView, offset, numberOfRadii, radiusSize) {
-	const radii = [];
-	for (let i = 0; i < numberOfRadii; i++) if (radiusSize == 1) {
-		radii.push(dataView.getUint8(offset) / 4);
-		offset += 1;
-	} else {
-		radii.push(dataView.getUint16(offset, true) / 16);
-		offset += 2;
-	}
-	return {
-		radii,
-		offset
-	};
-}
-function hasPointRadii(points) {
-	return points.some((point) => point.radius !== void 0);
-}
-function assertNoPointRadii(points, shape) {
-	const index = points.findIndex((point) => point.radius !== void 0);
-	logger$59.assertWithError(index == -1, `a ${shape} is filled: its points can't have a radius (point #${index} has one) - its outline is lineWidth`);
-}
-function getMaxPointRadius(points) {
-	let maxRadius;
-	points.forEach(({ radius }) => {
-		if (radius !== void 0) maxRadius = Math.max(maxRadius ?? 0, radius);
-	});
-	return maxRadius;
-}
-function assertValidRadius(radius) {
-	logger$59.assertWithError(Number.isFinite(radius) && radius >= 0 && radius <= 4095.9375, `invalid radius ${radius} (expected 0 to ${maxDisplaySegmentRadius})`);
-}
-function getCurvesOnLineIndices(numberOfControlPoints, controlPointsPerCurve) {
-	const step = controlPointsPerCurve - 1;
-	const indices = [];
-	for (let index = 0; index < numberOfControlPoints; index += step) indices.push(index);
-	return indices;
-}
-function fillPointRadii(points, startRadius, endRadius, onLineIndices) {
-	if (!hasPointRadii(points)) return points;
-	const indices = onLineIndices ?? points.map((_, index) => index);
-	const isOnLine = new Set(indices);
-	points.forEach((point, index) => {
-		if (point.radius === void 0) return;
-		logger$59.assertWithError(isOnLine.has(index), `point #${index} is a curve's control handle: only the points the line passes through (each curve's start and end) can have a radius`);
-		assertValidRadius(point.radius);
-	});
-	const radii = indices.map((index) => points[index].radius);
-	radii[0] ??= startRadius;
-	radii[radii.length - 1] ??= endRadius;
-	const distances = [0];
-	for (let i = 1; i < indices.length; i++) {
-		const a = points[indices[i - 1]];
-		const b = points[indices[i]];
-		distances.push(distances[i - 1] + Math.hypot(b.x - a.x, b.y - a.y));
-	}
-	let previousKnown = 0;
-	for (let i = 1; i < radii.length; i++) {
-		if (radii[i] !== void 0) {
-			previousKnown = i;
-			continue;
-		}
-		let nextKnown = i + 1;
-		while (radii[nextKnown] === void 0) nextKnown++;
-		const startDistance = distances[previousKnown];
-		const span = distances[nextKnown] - startDistance;
-		const t = span > 0 ? (distances[i] - startDistance) / span : 0;
-		radii[i] = radii[previousKnown] + (radii[nextKnown] - radii[previousKnown]) * t;
-	}
-	const filledRadii = radii;
-	const scale = getPointRadiusSize(filledRadii) == 1 ? 4 : 16;
-	const filled = points.slice();
-	indices.forEach((index, i) => {
-		filled[index] = {
-			...points[index],
-			radius: Math.round(filledRadii[i] * scale) / scale
-		};
-	});
-	return filled;
-}
-function assertWireframePointRadii(points) {
-	if (!hasPointRadii(points)) return;
-	points.forEach((point, index) => {
-		logger$59.assertWithError(point.radius !== void 0, `wireframe point #${index} has no radius: when some of a wireframe's points have a radius, they all need one`);
-		assertValidRadius(point.radius);
-	});
-}
-function roundWireframePointRadii(points) {
-	if (!hasPointRadii(points)) return points;
-	const scale = getPointRadiusSize(points.map((point) => point.radius)) == 1 ? 4 : 16;
-	return points.map((point) => ({
-		...point,
-		radius: Math.round(point.radius * scale) / scale
-	}));
-}
-function fillPathPointRadii(curves, startRadius, endRadius) {
-	const allControlPoints = curves.flatMap((curve) => curve.controlPoints);
-	if (!hasPointRadii(allControlPoints)) return curves;
-	const onLineIndices = [0];
-	let count = 0;
-	curves.forEach((curve) => {
-		count += curve.controlPoints.length;
-		onLineIndices.push(count - 1);
-	});
-	const filled = fillPointRadii(allControlPoints, startRadius, endRadius, onLineIndices);
-	let offset = 0;
-	return curves.map((curve) => {
-		const controlPoints = filled.slice(offset, offset + curve.controlPoints.length);
-		offset += curve.controlPoints.length;
-		return {
-			...curve,
-			controlPoints
-		};
-	});
-}
-function withMaxPointRadius(contextState, points) {
-	const maxRadius = getMaxPointRadius(points);
-	if (maxRadius === void 0) return contextState;
-	return {
-		...contextState,
-		segmentStartRadius: maxRadius,
-		segmentEndRadius: maxRadius
-	};
-}
 // src/utils/ColorUtils.ts
-const logger$58 = createLogger("ColorUtils", { log: false });
+const logger$61 = createLogger("ColorUtils", { log: false });
 function hexToRGB(hex) {
 	hex = hex.replace(/^#/, "");
 	if (hex.length == 3) hex = hex.split("").map((char) => char + char).join("");
-	logger$58.assertWithError(hex.length == 6, `hex length must be 6 (got ${hex.length})`);
+	logger$61.assertWithError(hex.length == 6, `hex length must be 6 (got ${hex.length})`);
 	return {
 		r: parseInt(hex.substring(0, 2), 16),
 		g: parseInt(hex.substring(2, 4), 16),
@@ -10642,7 +9984,7 @@ function stringToRGB(string) {
 }
 function rgbToHex$1({ r, g, b }) {
 	const toHex = (value) => value.toString(16).padStart(2, "0").toLowerCase();
-	logger$58.assertWithError([
+	logger$61.assertWithError([
 		r,
 		g,
 		b
@@ -10976,6 +10318,734 @@ function quantizeRgba(rgba, numberOfColors, palette, width = rgba.length / 4, op
 	return {
 		palette: paletteRgb,
 		indices
+	};
+}
+function areShadesOfOneColor(colors) {
+	const brightest = colors.reduce((a, b) => b[0] + b[1] + b[2] > a[0] + a[1] + a[2] ? b : a);
+	const brightestLengthSquared = brightest[0] ** 2 + brightest[1] ** 2 + brightest[2] ** 2;
+	if (brightestLengthSquared == 0) return true;
+	return colors.every((color) => {
+		const k = (color[0] * brightest[0] + color[1] * brightest[1] + color[2] * brightest[2]) / brightestLengthSquared;
+		return color.every((channel, index) => Math.abs(channel - k * brightest[index]) <= 16);
+	});
+}
+function getNearestFixedColor(color, fixedColors) {
+	const lab = new Float32Array(3 * (fixedColors.length + 1));
+	srgbToOklab(color[0], color[1], color[2], lab, 0);
+	fixedColors.forEach((fixedColor, index) => srgbToOklab(fixedColor[0], fixedColor[1], fixedColor[2], lab, 3 * (index + 1)));
+	const byLightness = areShadesOfOneColor(fixedColors);
+	let nearestIndex = 0;
+	let nearestDistance = 1e400;
+	fixedColors.forEach((_, index) => {
+		const offset = 3 * (index + 1);
+		const distance = byLightness ? Math.abs(lab[offset] - lab[0]) : distanceSquared$2(lab, 0, lab, offset);
+		if (distance < nearestDistance) {
+			nearestDistance = distance;
+			nearestIndex = index;
+		}
+	});
+	return fixedColors[nearestIndex];
+}
+// src/actuator/display/DisplayContextState.ts
+const logger$60 = createLogger("DisplayContextState", { log: false });
+const DisplaySegmentCaps = ["flat", "round"];
+const DisplayFillRules = ["evenodd", "nonzero"];
+const DisplayAlignments = [
+	"start",
+	"center",
+	"end"
+];
+const DisplayAlignmentDirections = ["horizontal", "vertical"];
+const DisplayDirections = [
+	"right",
+	"left",
+	"up",
+	"down"
+];
+const DefaultDisplayContextState = {
+	backgroundColorIndex: 0,
+	fillColorIndex: 1,
+	lineColorIndex: 1,
+	ignoreFill: false,
+	ignoreLine: false,
+	fillBackground: false,
+	fillRule: "evenodd",
+	lineWidth: 0,
+	rotation: 0,
+	horizontalAlignment: "center",
+	verticalAlignment: "center",
+	segmentStartCap: "flat",
+	segmentEndCap: "flat",
+	segmentStartRadius: 1,
+	segmentEndRadius: 1,
+	cropTop: 0,
+	cropRight: 0,
+	cropBottom: 0,
+	cropLeft: 0,
+	rotationCropTop: 0,
+	rotationCropRight: 0,
+	rotationCropBottom: 0,
+	rotationCropLeft: 0,
+	bitmapColorIndices: new Array(0).fill(0),
+	bitmapScaleX: 1,
+	bitmapScaleY: 1,
+	spriteColorIndices: new Array(0).fill(0),
+	spriteScaleX: 1,
+	spriteScaleY: 1,
+	spriteSheetName: void 0,
+	spritesLineHeight: 0,
+	spritesDirection: "right",
+	spritesLineDirection: "down",
+	spritesSpacing: 0,
+	spritesLineSpacing: 0,
+	spritesAlignment: "end",
+	spritesLineAlignment: "start"
+};
+function isDirectionPositive(direction) {
+	switch (direction) {
+		case "right":
+		case "down": return true;
+		case "left":
+		case "up": return false;
+	}
+}
+function isDirectionHorizontal(direction) {
+	switch (direction) {
+		case "right":
+		case "left": return true;
+		case "down":
+		case "up": return false;
+	}
+}
+function diffContextState(state, other = DefaultDisplayContextState) {
+	let differences = [];
+	Object.keys(other).forEach((key) => {
+		const value = other[key];
+		if (!deepEqual(state[key], value)) differences.push(key);
+	});
+	logger$60.log("diff displayContextState", other, differences);
+	return differences;
+}
+function updateContextState(state, newState) {
+	let differences = diffContextState(state, newState);
+	if (differences.length == 0) logger$60.log("redundant contextState", newState);
+	else logger$60.log("found contextState differences", newState);
+	differences.forEach((key) => {
+		const value = newState[key];
+		state[key] = value;
+		logger$60.log("updated state", {
+			key,
+			value
+		}, state);
+	});
+	return differences;
+}
+function getDefaultColorIndices(numberOfColors) {
+	return new Array(numberOfColors).fill(0);
+}
+function getDefaultColors(numberOfColors, fixedColors) {
+	if (fixedColors?.length) return Array.from({ length: numberOfColors }, (_, index) => fixedColors[index % fixedColors.length]);
+	return new Array(numberOfColors).fill("#000000");
+}
+function getDisplayColorHex(color, fixedColors) {
+	if (!fixedColors?.length) return rgbToHex$1(color);
+	const rgbs = fixedColors.map((fixedColor) => {
+		const { r, g, b } = hexToRGB(fixedColor);
+		return [
+			r,
+			g,
+			b
+		];
+	});
+	const [r, g, b] = getNearestFixedColor([
+		color.r,
+		color.g,
+		color.b
+	], rgbs);
+	return rgbToHex$1({
+		r,
+		g,
+		b
+	});
+}
+function resetContextState(state, numberOfColors, keepColorIndices, keepSpriteColorIndices) {
+	logger$60.log("reset", {
+		numberOfColors,
+		keepColorIndices,
+		keepSpriteColorIndices
+	});
+	const spriteColorIndices = state.spriteColorIndices.slice();
+	const { fillColorIndex, lineColorIndex, backgroundColorIndex } = state;
+	const differences = diffContextState(state, DefaultDisplayContextState);
+	logger$60.log("reset differences", differences);
+	Object.assign(state, DefaultDisplayContextState);
+	if (keepColorIndices) {
+		state.fillColorIndex = fillColorIndex;
+		state.lineColorIndex = lineColorIndex;
+		state.backgroundColorIndex = backgroundColorIndex;
+	}
+	if (keepSpriteColorIndices) state.spriteColorIndices = spriteColorIndices;
+	else state.spriteColorIndices = getDefaultColorIndices(numberOfColors);
+	state.bitmapColorIndices = getDefaultColorIndices(numberOfColors);
+	return differences;
+}
+// src/actuator/display/DisplayUtils.ts
+const logger$59 = createLogger("DisplayUtils", { log: false });
+function formatRotation(rotation, isRadians, isSigned) {
+	if (isRadians) {
+		const rotationRad = rotation;
+		logger$59.log({ rotationRad });
+		if (isSigned) rotation = clamp(rotation, -twoPi, twoPi);
+		else rotation %= twoPi;
+		rotation /= twoPi;
+	} else {
+		const rotationDeg = rotation;
+		logger$59.log({ rotationDeg });
+		if (isSigned) rotation = clamp(rotation, -360, 360);
+		else rotation %= 360;
+		rotation /= 360;
+	}
+	if (isSigned) rotation = Math.round(rotation * (rotation > 0 ? Int16Max : -Int16Min));
+	else rotation = Math.floor(rotation * Uint16Max);
+	logger$59.log({ formattedRotation: rotation });
+	return rotation;
+}
+function parseRotation(formattedRotation, isRadians, isSigned) {
+	let rotation = formattedRotation;
+	if (isSigned) rotation /= rotation > 0 ? Int16Max : -Int16Min;
+	else rotation /= Uint16Max;
+	if (isRadians) rotation *= 2 * Math.PI;
+	else rotation *= 360;
+	logger$59.log({ parsedRotation: rotation });
+	return rotation;
+}
+function roundToStep(value, step) {
+	return Math.round(value / step) * step;
+}
+const maxDisplayScale = 50;
+const displayScaleStep = .002;
+function formatScale(scale) {
+	scale /= displayScaleStep;
+	return scale;
+}
+function parseScale(scale) {
+	scale *= displayScaleStep;
+	return scale;
+}
+function roundScale(scale) {
+	return roundToStep(scale, displayScaleStep);
+}
+function assertValidFillRule(fillRule) {
+	logger$59.assertEnumWithError(DisplayFillRules, fillRule);
+}
+function assertValidSegmentCap(segmentCap) {
+	logger$59.assertEnumWithError(DisplaySegmentCaps, segmentCap);
+}
+function assertValidColorValue(name, value) {
+	logger$59.assertRangeWithError(name, value, 0, 255);
+}
+function assertValidColor(color) {
+	assertValidColorValue("red", color.r);
+	assertValidColorValue("green", color.g);
+	assertValidColorValue("blue", color.b);
+}
+const DisplayCropDirections = [
+	"top",
+	"right",
+	"bottom",
+	"left"
+];
+const DisplayCropDirectionToStateKey = {
+	top: "cropTop",
+	right: "cropRight",
+	bottom: "cropBottom",
+	left: "cropLeft"
+};
+const DisplayCropDirectionToCommandType = {
+	top: "setCropTop",
+	right: "setCropRight",
+	bottom: "setCropBottom",
+	left: "setCropLeft"
+};
+const DisplayRotationCropDirectionToStateKey = {
+	top: "rotationCropTop",
+	right: "rotationCropRight",
+	bottom: "rotationCropBottom",
+	left: "rotationCropLeft"
+};
+const DisplayRotationCropDirectionToCommandType = {
+	top: "setRotationCropTop",
+	right: "setRotationCropRight",
+	bottom: "setRotationCropBottom",
+	left: "setRotationCropLeft"
+};
+const DisplayAlignmentDirectionToCommandType = {
+	horizontal: "setHorizontalAlignment",
+	vertical: "setVerticalAlignment"
+};
+const DisplayAlignmentDirectionToStateKey = {
+	horizontal: "horizontalAlignment",
+	vertical: "verticalAlignment"
+};
+function pixelDepthToNumberOfColors(pixelDepth) {
+	return 2 ** Number(pixelDepth);
+}
+function pixelDepthToPixelsPerByte(pixelDepth) {
+	return 8 / Number(pixelDepth);
+}
+function pixelDepthToPixelBitWidth(pixelDepth) {
+	return Number(pixelDepth);
+}
+function numberOfColorsToPixelDepth(numberOfColors) {
+	return DisplayPixelDepths.find((pixelDepth) => numberOfColors <= pixelDepthToNumberOfColors(pixelDepth));
+}
+const DisplayBitmapScaleDirectionToCommandType = {
+	x: "setBitmapScaleX",
+	y: "setBitmapScaleY",
+	all: "setBitmapScale"
+};
+function assertValidAlignment(alignment) {
+	logger$59.assertEnumWithError(DisplayAlignments, alignment);
+}
+function assertValidDirection(direction) {
+	logger$59.assertEnumWithError(DisplayDirections, direction);
+}
+function assertValidAlignmentDirection(direction) {
+	logger$59.assertEnumWithError(DisplayAlignmentDirections, direction);
+}
+const displayCurveTypeToNumberOfControlPoints = {
+	segment: 2,
+	quadratic: 3,
+	cubic: 4
+};
+const minDisplayCurveToleranceScale = .25;
+const maxDisplaySegmentRadius = 65535 / 16;
+function serializeSegmentRadius(segmentRadius) {
+	return Math.min(65535, Math.max(0, Math.round(segmentRadius * 16)));
+}
+function parseSegmentRadius(value) {
+	return value / 16;
+}
+function assertValidPolygonNumberOfPoints(numberOfPoints, name = "numberOfPoints") {
+	logger$59.assertRangeWithError(name, numberOfPoints, 3, 255);
+}
+function assertValidNumberOfControlPoints(curveType, controlPoints, isPath = false) {
+	const numberOfControlPoints = getNumberOfConrolPoints(curveType, isPath);
+	logger$59.assertWithError(controlPoints.length == numberOfControlPoints, `invalid number of control points ${controlPoints.length}, expected ${numberOfControlPoints}`);
+}
+function getNumberOfConrolPoints(curveType, isPath = false) {
+	let numberOfControlPoints = displayCurveTypeToNumberOfControlPoints[curveType];
+	if (isPath) numberOfControlPoints -= 1;
+	return numberOfControlPoints;
+}
+function assertValidPathNumberOfControlPoints(curveType, controlPoints) {
+	const numberOfControlPoints = displayCurveTypeToNumberOfControlPoints[curveType];
+	logger$59.assertWithError((controlPoints.length - 1) % (numberOfControlPoints - 1) == 0, `invalid number of path control points ${controlPoints.length} for path "${curveType}"`);
+}
+function assertValidPath(curves) {
+	curves.forEach((curve, index) => {
+		const { type, controlPoints } = curve;
+		assertValidNumberOfControlPoints(type, controlPoints, index > 0);
+	});
+}
+function assertValidWireframe({ points, edges }) {
+	logger$59.assertRangeWithError("numberOfPoints", points.length, 2, 255);
+	logger$59.assertRangeWithError("numberOfEdges", edges.length, 1, 255);
+	edges.forEach((edge, index) => {
+		logger$59.assertRangeWithError(`edgeStartIndex.${index}`, edge.startIndex, 0, points.length);
+		logger$59.assertRangeWithError(`edgeEndIndex.${index}`, edge.endIndex, 0, points.length);
+	});
+}
+function isWireframePolygon({ points, edges }) {
+	logger$59.log("isWireframePolygon?", points, edges);
+	if (points.length != edges.length) return;
+	const _edges = edges.slice();
+	let pointIndices = [];
+	for (let i = 0; i < points.length; i++) {
+		if (i == 0) {
+			const { startIndex, endIndex } = _edges.shift();
+			pointIndices.push(startIndex);
+			pointIndices.push(endIndex);
+		} else {
+			const startIndex = pointIndices.at(-1);
+			const edge = _edges.find((edge) => edge.startIndex == startIndex || edge.endIndex == startIndex);
+			logger$59.log(i, "edge", edge);
+			if (edge) {
+				_edges.splice(_edges.indexOf(edge), 1);
+				const endIndex = edge.startIndex == startIndex ? edge.endIndex : edge.startIndex;
+				if (i == points.length - 1) {
+					if (endIndex != pointIndices[0]) return;
+				} else if (pointIndices.includes(endIndex)) {
+					logger$59.log("duplicate endIndex", endIndex);
+					return;
+				}
+				pointIndices.push(endIndex);
+			} else {
+				logger$59.log("no edge found");
+				return;
+			}
+		}
+		logger$59.log("remaining edges", _edges);
+	}
+	logger$59.log("pointIndices", pointIndices);
+	const polygon = pointIndices.map((pointIndex) => points[pointIndex]).filter((point, index, polygon) => polygon.indexOf(point) == index);
+	if (polygon.length == points.length) {
+		polygon.push(polygon[0]);
+		logger$59.log("polygon", polygon);
+		return polygon;
+	}
+}
+function mergeWireframes(a, b) {
+	const wireframe = structuredClone(a);
+	const pointIndexOffset = a.points.length;
+	b.points.forEach((point) => {
+		wireframe.points.push(point);
+	});
+	b.edges.forEach(({ startIndex, endIndex }) => {
+		wireframe.edges.push({
+			startIndex: startIndex + pointIndexOffset,
+			endIndex: endIndex + pointIndexOffset
+		});
+	});
+	return trimWireframe(wireframe);
+}
+function intersectWireframes(a, b, ignoreDirection = true) {
+	a = trimWireframe(a);
+	b = trimWireframe(b);
+	const wireframe = {
+		points: [],
+		edges: []
+	};
+	const pointIndices = [];
+	const aPointIndices = [];
+	const bPointIndices = [];
+	a.points.forEach((point, aPointIndex) => {
+		const bPointIndex = b.points.findIndex((_point) => {
+			return getVector2Distance(point, _point) == 0;
+		});
+		if (bPointIndex != -1) {
+			pointIndices.push({
+				a: aPointIndex,
+				b: bPointIndex
+			});
+			aPointIndices.push(aPointIndex);
+			bPointIndices.push(bPointIndex);
+			wireframe.points.push(structuredClone(point));
+		}
+	});
+	a.edges.forEach((aEdge) => {
+		if (!aPointIndices.includes(aEdge.startIndex) || !aPointIndices.includes(aEdge.endIndex)) return;
+		const startIndex = aPointIndices.indexOf(aEdge.startIndex);
+		const endIndex = aPointIndices.indexOf(aEdge.endIndex);
+		if (!b.edges.find((bEdge) => {
+			if (!bPointIndices.includes(bEdge.startIndex) || !bPointIndices.includes(bEdge.endIndex)) return false;
+			const bStartIndex = bPointIndices.indexOf(bEdge.startIndex);
+			const bEndIndex = bPointIndices.indexOf(bEdge.endIndex);
+			if (ignoreDirection) return startIndex == bStartIndex && endIndex == bEndIndex || startIndex == bEndIndex && endIndex == bStartIndex;
+			else return startIndex == bStartIndex && endIndex == bEndIndex;
+		})) return;
+		wireframe.edges.push({
+			startIndex,
+			endIndex
+		});
+	});
+	return wireframe;
+}
+function trimWireframe(wireframe) {
+	logger$59.log("trimming wireframe", wireframe);
+	const { points, edges } = wireframe;
+	const trimmedPoints = [];
+	const trimmedEdges = [];
+	edges.forEach((edge) => {
+		const { startIndex, endIndex } = edge;
+		let startPoint = points[startIndex];
+		let endPoint = points[endIndex];
+		let trimmedStartIndex = trimmedPoints.findIndex(({ x, y }) => startPoint.x == x && startPoint.y == y);
+		if (trimmedStartIndex == -1) {
+			trimmedPoints.push(startPoint);
+			trimmedStartIndex = trimmedPoints.length - 1;
+		}
+		let trimmedEndIndex = trimmedPoints.findIndex(({ x, y }) => endPoint.x == x && endPoint.y == y);
+		if (trimmedEndIndex == -1) {
+			trimmedPoints.push(endPoint);
+			trimmedEndIndex = trimmedPoints.length - 1;
+		}
+		const trimmedEdge = {
+			startIndex: trimmedStartIndex,
+			endIndex: trimmedEndIndex
+		};
+		let trimmedEdgeIndex = trimmedEdges.findIndex(({ startIndex, endIndex }) => startIndex == trimmedEdge.startIndex && endIndex == trimmedEdge.endIndex);
+		if (trimmedEdgeIndex == -1) {
+			trimmedEdges.push(trimmedEdge);
+			trimmedEdgeIndex = trimmedEdges.length - 1;
+		}
+	});
+	logger$59.log("trimmedWireframe", trimmedPoints, trimmedEdges);
+	return {
+		points: trimmedPoints,
+		edges: trimmedEdges
+	};
+}
+function getPointDataType(points) {
+	const range = new RangeHelper();
+	points.forEach(({ x, y }) => {
+		range.update(x);
+		range.update(y);
+	});
+	const pointDataType = DisplayPointDataTypes.find((pointDataType) => {
+		const { min, max } = displayPointDataTypeToRange[pointDataType];
+		return range.min >= min && range.max <= max;
+	});
+	logger$59.log("pointDataType", pointDataType, points);
+	return pointDataType;
+}
+function serializePoints(points, pointDataType, isPath = false, radii) {
+	pointDataType = pointDataType || getPointDataType(points);
+	logger$59.log("serializePoints", points, {
+		pointDataType,
+		isPath
+	});
+	logger$59.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+	const pointDataSize = displayPointDataTypeToSize[pointDataType];
+	let dataViewLength = points.length * pointDataSize;
+	if (!isPath) dataViewLength += 2;
+	const dataView = new DataView(new ArrayBuffer(dataViewLength));
+	logger$59.log(`serializing ${points.length} ${pointDataType} points (${dataView.byteLength} bytes)...`);
+	let offset = 0;
+	if (!isPath) {
+		dataView.setUint8(offset++, getPointFormat(DisplayPointDataTypes.indexOf(pointDataType), radii));
+		dataView.setUint8(offset++, points.length);
+	}
+	points.forEach(({ x, y }) => {
+		switch (pointDataType) {
+			case "int8":
+				dataView.setInt8(offset, x);
+				offset += 1;
+				dataView.setInt8(offset, y);
+				offset += 1;
+				break;
+			case "int16":
+				dataView.setInt16(offset, x, true);
+				offset += 2;
+				dataView.setInt16(offset, y, true);
+				offset += 2;
+				break;
+			case "float":
+				dataView.setFloat32(offset, x, true);
+				offset += 4;
+				dataView.setFloat32(offset, y, true);
+				offset += 4;
+		}
+	});
+	if (radii && !isPath) return new DataView(concatenateArrayBuffers(dataView, serializePointRadii(radii)));
+	return dataView;
+}
+function parsePoints$1(dataView, offset, isPath, pointDataType, numberOfPoints) {
+	logger$59.log("parsePoints", dataView, {
+		offset,
+		isPath,
+		pointDataType,
+		numberOfPoints
+	});
+	const points = [];
+	let radiiFormat;
+	if (pointDataType == void 0) {
+		const format = parsePointFormat(dataView.getUint8(offset++));
+		pointDataType = DisplayPointDataTypes[format.pointDataTypeIndex];
+		radiiFormat = format;
+	}
+	logger$59.log({ pointDataType });
+	logger$59.assertEnumWithError(DisplayPointDataTypes, pointDataType);
+	if (numberOfPoints == void 0) numberOfPoints = dataView.getUint8(offset++);
+	logger$59.log({ numberOfPoints });
+	for (let i = 0; i < numberOfPoints; i++) {
+		let x, y;
+		switch (pointDataType) {
+			case "int8":
+				x = dataView.getInt8(offset++);
+				y = dataView.getInt8(offset++);
+				break;
+			case "int16":
+				x = dataView.getInt16(offset, true);
+				offset += 2;
+				y = dataView.getInt16(offset, true);
+				offset += 2;
+				break;
+			case "float":
+				x = dataView.getFloat32(offset, true);
+				offset += 4;
+				y = dataView.getFloat32(offset, true);
+				offset += 4;
+				break;
+			default: throw Error(`uncaught pointDataType "${pointDataType}"`);
+		}
+		points.push({
+			x,
+			y
+		});
+	}
+	logger$59.log("parsedPoints", points, { offset });
+	return {
+		points,
+		offset,
+		radiiFormat
+	};
+}
+// src/actuator/display/DisplayPointRadii.ts
+const logger$58 = createLogger("DisplayPointRadii", { log: false });
+const displayPointDataTypeMask = 3;
+function getPointFormat(pointDataTypeIndex, radii) {
+	let format = pointDataTypeIndex;
+	if (radii) {
+		format |= 4;
+		if (getPointRadiusSize(radii) == 2) format |= 8;
+	}
+	return format;
+}
+function parsePointFormat(format) {
+	logger$58.assertWithError((format & -16) == 0, `invalid point format ${format}`);
+	const radiiFormat = {
+		hasRadii: (format & 4) != 0,
+		radiusSize: (format & 8) != 0 ? 2 : 1
+	};
+	return {
+		pointDataTypeIndex: format & displayPointDataTypeMask,
+		...radiiFormat
+	};
+}
+function getPointRadiusSize(radii) {
+	return radii.every((radius) => radius <= 63.75) ? 1 : 2;
+}
+function serializePointRadii(radii) {
+	const radiusSize = getPointRadiusSize(radii);
+	const dataView = new DataView(new ArrayBuffer(radii.length * radiusSize));
+	radii.forEach((radius, index) => {
+		if (radiusSize == 1) dataView.setUint8(index, Math.min(255, Math.round(radius * 4)));
+		else dataView.setUint16(2 * index, Math.min(65535, Math.round(radius * 16)), true);
+	});
+	return dataView;
+}
+function parsePointRadii(dataView, offset, numberOfRadii, radiusSize) {
+	const radii = [];
+	for (let i = 0; i < numberOfRadii; i++) if (radiusSize == 1) {
+		radii.push(dataView.getUint8(offset) / 4);
+		offset += 1;
+	} else {
+		radii.push(dataView.getUint16(offset, true) / 16);
+		offset += 2;
+	}
+	return {
+		radii,
+		offset
+	};
+}
+function hasPointRadii(points) {
+	return points.some((point) => point.radius !== void 0);
+}
+function assertNoPointRadii(points, shape) {
+	const index = points.findIndex((point) => point.radius !== void 0);
+	logger$58.assertWithError(index == -1, `a ${shape} is filled: its points can't have a radius (point #${index} has one) - its outline is lineWidth`);
+}
+function getMaxPointRadius(points) {
+	let maxRadius;
+	points.forEach(({ radius }) => {
+		if (radius !== void 0) maxRadius = Math.max(maxRadius ?? 0, radius);
+	});
+	return maxRadius;
+}
+function assertValidRadius(radius) {
+	logger$58.assertWithError(Number.isFinite(radius) && radius >= 0 && radius <= 4095.9375, `invalid radius ${radius} (expected 0 to ${maxDisplaySegmentRadius})`);
+}
+function getCurvesOnLineIndices(numberOfControlPoints, controlPointsPerCurve) {
+	const step = controlPointsPerCurve - 1;
+	const indices = [];
+	for (let index = 0; index < numberOfControlPoints; index += step) indices.push(index);
+	return indices;
+}
+function fillPointRadii(points, startRadius, endRadius, onLineIndices) {
+	if (!hasPointRadii(points)) return points;
+	const indices = onLineIndices ?? points.map((_, index) => index);
+	const isOnLine = new Set(indices);
+	points.forEach((point, index) => {
+		if (point.radius === void 0) return;
+		logger$58.assertWithError(isOnLine.has(index), `point #${index} is a curve's control handle: only the points the line passes through (each curve's start and end) can have a radius`);
+		assertValidRadius(point.radius);
+	});
+	const radii = indices.map((index) => points[index].radius);
+	radii[0] ??= startRadius;
+	radii[radii.length - 1] ??= endRadius;
+	const distances = [0];
+	for (let i = 1; i < indices.length; i++) {
+		const a = points[indices[i - 1]];
+		const b = points[indices[i]];
+		distances.push(distances[i - 1] + Math.hypot(b.x - a.x, b.y - a.y));
+	}
+	let previousKnown = 0;
+	for (let i = 1; i < radii.length; i++) {
+		if (radii[i] !== void 0) {
+			previousKnown = i;
+			continue;
+		}
+		let nextKnown = i + 1;
+		while (radii[nextKnown] === void 0) nextKnown++;
+		const startDistance = distances[previousKnown];
+		const span = distances[nextKnown] - startDistance;
+		const t = span > 0 ? (distances[i] - startDistance) / span : 0;
+		radii[i] = radii[previousKnown] + (radii[nextKnown] - radii[previousKnown]) * t;
+	}
+	const filledRadii = radii;
+	const scale = getPointRadiusSize(filledRadii) == 1 ? 4 : 16;
+	const filled = points.slice();
+	indices.forEach((index, i) => {
+		filled[index] = {
+			...points[index],
+			radius: Math.round(filledRadii[i] * scale) / scale
+		};
+	});
+	return filled;
+}
+function assertWireframePointRadii(points) {
+	if (!hasPointRadii(points)) return;
+	points.forEach((point, index) => {
+		logger$58.assertWithError(point.radius !== void 0, `wireframe point #${index} has no radius: when some of a wireframe's points have a radius, they all need one`);
+		assertValidRadius(point.radius);
+	});
+}
+function roundWireframePointRadii(points) {
+	if (!hasPointRadii(points)) return points;
+	const scale = getPointRadiusSize(points.map((point) => point.radius)) == 1 ? 4 : 16;
+	return points.map((point) => ({
+		...point,
+		radius: Math.round(point.radius * scale) / scale
+	}));
+}
+function fillPathPointRadii(curves, startRadius, endRadius) {
+	const allControlPoints = curves.flatMap((curve) => curve.controlPoints);
+	if (!hasPointRadii(allControlPoints)) return curves;
+	const onLineIndices = [0];
+	let count = 0;
+	curves.forEach((curve) => {
+		count += curve.controlPoints.length;
+		onLineIndices.push(count - 1);
+	});
+	const filled = fillPointRadii(allControlPoints, startRadius, endRadius, onLineIndices);
+	let offset = 0;
+	return curves.map((curve) => {
+		const controlPoints = filled.slice(offset, offset + curve.controlPoints.length);
+		offset += curve.controlPoints.length;
+		return {
+			...curve,
+			controlPoints
+		};
+	});
+}
+function withMaxPointRadius(contextState, points) {
+	const maxRadius = getMaxPointRadius(points);
+	if (maxRadius === void 0) return contextState;
+	return {
+		...contextState,
+		segmentStartRadius: maxRadius,
+		segmentEndRadius: maxRadius
 	};
 }
 // src/actuator/display/CanvasUtils.ts
@@ -11353,8 +11423,6 @@ function serializeSpriteSheetHeader(spriteSheet) {
 				u8(g);
 				u8(b);
 			}
-			u8(palette.opacities ? 1 : 0);
-			if (palette.opacities) for (let index = 0; index < palette.numberOfColors; index++) float(palette.opacities[index] ?? 1, 4);
 		}
 	}
 	logger$56.assertWithError(bytes.length <= 65535, `the sprite sheet's header is too large (${bytes.length} bytes, max 65535): fewer sprites or kerning pairs`);
@@ -11445,13 +11513,6 @@ function parseSpriteSheetHeader(dataView) {
 				numberOfColors,
 				colors
 			};
-			if (dataView.getUint8(offset++)) {
-				palette.opacities = [];
-				for (let colorIndex = 0; colorIndex < numberOfColors; colorIndex++) {
-					palette.opacities.push(dataView.getFloat32(offset, true));
-					offset += 4;
-				}
-			}
 			header.palettes.push(palette);
 		}
 	}
@@ -12070,7 +12131,7 @@ const spritesLayoutFields = [
 	"spritesAlignment",
 	"spritesLineAlignment"
 ];
-const paletteFields = [...range(MaxNumberOfColors).map((i) => `color.${i}`), ...range(MaxNumberOfColors).map((i) => `colorOpacity.${i}`)];
+const paletteFields = [...range(MaxNumberOfColors).map((i) => `color.${i}`)];
 const contextFields = [
 	...fillFields,
 	...shapeFields,
@@ -12275,12 +12336,6 @@ function getWrites(command) {
 			};
 		case "setColor":
 			set(`color.${c.colorIndex}`, normalizeColor(c.color));
-			break;
-		case "setColorOpacity":
-			set(`colorOpacity.${c.colorIndex}`, c.opacity);
-			break;
-		case "setOpacity":
-			range(MaxNumberOfColors).forEach((i) => set(`colorOpacity.${i}`, c.opacity));
 			break;
 		default: return;
 	}
@@ -12582,8 +12637,6 @@ const DisplayContextCommandTypes = [
 	"show",
 	"clear",
 	"setColor",
-	"setColorOpacity",
-	"setOpacity",
 	"selectBackgroundColor",
 	"selectFillColor",
 	"selectLineColor",
@@ -12721,16 +12774,11 @@ const DisplaySpriteContextCommandTypes = [
 	"drawBitmap",
 	"drawSprite"
 ];
-const DisplayPaletteCommandTypes = [
-	"setColor",
-	"setColorOpacity",
-	"setOpacity"
-];
+const DisplayPaletteCommandTypes = ["setColor"];
 const ShowDisplayContextCommandTypes = [
 	"show",
 	"clear",
-	"setColor",
-	"setColorOpacity"
+	"setColor"
 ];
 function getRadiiToSend(points, onLineIndices) {
 	if (!hasPointRadii(points)) return;
@@ -12775,24 +12823,6 @@ function serializeDisplayContextCommandData(displayManager, command) {
 				dataView.setUint8(1, color.r);
 				dataView.setUint8(2, color.g);
 				dataView.setUint8(3, color.b);
-			}
-			break;
-		case "setColorOpacity":
-			{
-				const { colorIndex, opacity } = command;
-				displayManager.assertValidColorIndex(colorIndex);
-				assertValidOpacity(opacity);
-				dataView = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(2));
-				dataView.setUint8(0, colorIndex);
-				dataView.setUint8(1, Math.round(opacity * 255));
-			}
-			break;
-		case "setOpacity":
-			{
-				const { opacity } = command;
-				assertValidOpacity(opacity);
-				dataView = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(1));
-				dataView.setUint8(0, Math.round(opacity * 255));
 			}
 			break;
 		case "selectFillColor":
@@ -13503,19 +13533,6 @@ function parseDisplayContextCommands(displayManager, dataView) {
 						g: dataView.getUint8(offset++),
 						b: dataView.getUint8(offset++)
 					}
-				};
-				break;
-			case "setColorOpacity":
-				command = {
-					type,
-					colorIndex: dataView.getUint8(offset++),
-					opacity: dataView.getUint8(offset++) / 255
-				};
-				break;
-			case "setOpacity":
-				command = {
-					type,
-					opacity: dataView.getUint8(offset++) / 255
 				};
 				break;
 			case "selectFillColor":
@@ -14603,10 +14620,17 @@ function serializeContextState(displayManager, state, numberOfColors, other) {
 					spritesLineAlignment: state[difference]
 				});
 				break;
-			case "spriteSheetName": contextCommands.push({
-				type: "selectSpriteSheet",
-				spriteSheetIndex: displayManager.spriteSheetIndices[state[difference]]
-			});
+			case "spriteSheetName": {
+				const spriteSheetIndex = displayManager.spriteSheetIndices[state[difference]];
+				if (spriteSheetIndex == void 0) {
+					logger$53.log(`skipping selectSpriteSheet "${state[difference]}" - not uploaded yet`);
+					break;
+				}
+				contextCommands.push({
+					type: "selectSpriteSheet",
+					spriteSheetIndex
+				});
+			}
 		}
 	});
 	logger$53.log("serialized displayContextState", contextCommands);
@@ -16006,7 +16030,6 @@ const DisplayCanvasEventTypes = [
 	"numberOfColors",
 	"brightness",
 	"color",
-	"colorOpacity",
 	"resize",
 	"update",
 	"ready",
@@ -16195,8 +16218,19 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		this.#drawBackground();
 		if (this.snapToPalette) this.#drawFrontDrawStackSampled();
 		else this.#frontDrawStack.forEach((callback) => callback());
-		if (this.#applyTransparency) this.#applyTransparencyToCanvas();
+		if (this.#applyTransparency && this.isSeeThrough) this.#applyTransparencyToCanvas();
+		if (this.isRound) this.#clearOutsideRoundDisplay();
 		this.dispatchEvent("update", {});
+	}
+	#clearOutsideRoundDisplay() {
+		const context = this.#context;
+		context.save();
+		context.resetTransform();
+		context.globalCompositeOperation = "destination-in";
+		context.beginPath();
+		context.ellipse(this.width / 2, this.height / 2, this.width / 2, this.height / 2, 0, 0, 2 * Math.PI);
+		context.fill();
+		context.restore();
 	}
 	snapToPalette = true;
 	static #SampleScale = 4;
@@ -16435,17 +16469,13 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 	}
 	#onSentContextCommands(flushPalette = true) {
 		let redraw = false;
-		if (flushPalette) {
-			redraw = this.#flushColors() || redraw;
-			redraw = this.#flushOpacities() || redraw;
-		}
+		if (flushPalette) redraw = this.#flushColors() || redraw;
 		redraw = this.#flushBrightness() || redraw;
 		logger$51.log("onSentContextCommands", { redraw });
 		if (redraw) this.#drawFrontDrawStack();
 	}
 	async #updateDevice(sendImmediately, updateSelf) {
 		await this.#updateDeviceColors(false, updateSelf);
-		await this.#updateDeviceOpacity(false, updateSelf);
 		await this.#updateDeviceContextState(false, false, updateSelf);
 		await this.#updateDeviceBrightness(false, updateSelf);
 		await this.#updateDeviceDrawCallback(false);
@@ -16455,6 +16485,31 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		if (sendImmediately) await this.flushContextCommands();
 		this.dispatchEvent("deviceUpdated", { device: this.device });
 	}
+	#fixedColors;
+	get fixedColors() {
+		return this.device?.isDisplayAvailable ? this.device.displayInformation?.fixedColors : this.#fixedColors;
+	}
+	set fixedColors(newFixedColors) {
+		this.#fixedColors = newFixedColors?.slice();
+		this.#resetColors();
+		this.#drawFrontDrawStack();
+	}
+	#isSeeThrough = true;
+	get isSeeThrough() {
+		return this.device?.isDisplayAvailable ? this.device.displayInformation.isSeeThrough : this.#isSeeThrough;
+	}
+	set isSeeThrough(newIsSeeThrough) {
+		this.#isSeeThrough = newIsSeeThrough;
+		this.#drawFrontDrawStack();
+	}
+	#isRound = false;
+	get isRound() {
+		return this.device?.isDisplayAvailable ? this.device.displayInformation.isRound : this.#isRound;
+	}
+	set isRound(newIsRound) {
+		this.#isRound = newIsRound;
+		this.#drawFrontDrawStack();
+	}
 	#numberOfColors = 0;
 	get numberOfColors() {
 		return this.#numberOfColors;
@@ -16462,8 +16517,7 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 	set numberOfColors(newNumberOfColors) {
 		if (this.#numberOfColors == newNumberOfColors) return;
 		this.#numberOfColors = newNumberOfColors;
-		this.#colors = getDefaultColors(this.numberOfColors);
-		this.#opacities = new Array(this.numberOfColors).fill(1);
+		this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
 		this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
 		this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
 		this.dispatchEvent("numberOfColors", { numberOfColors: this.numberOfColors });
@@ -16495,7 +16549,7 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		return true;
 	}
 	#resetColors() {
-		this.#colors = getDefaultColors(this.numberOfColors);
+		this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
 		this.#pendingColors.length = 0;
 	}
 	async #updateDeviceColors(sendImmediately, updateSelf) {
@@ -16514,40 +16568,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 			}, this.deviceDisplayManager.setColor, colorIndex, color, false);
 		}
 		if (sendImmediately) await this.flushContextCommands();
-	}
-	#opacities = [];
-	get opacities() {
-		return this.#opacities;
-	}
-	#pendingOpacities = [];
-	#setColorOpacity(colorIndex, opacity) {
-		this.#pendingOpacities[colorIndex] = opacity;
-	}
-	#flushOpacities() {
-		if (this.#pendingOpacities.length == 0) return false;
-		this.#pendingOpacities.forEach((opacity, colorIndex) => {
-			this.#opacities[colorIndex] = opacity;
-			this.dispatchEvent("colorOpacity", {
-				colorIndex,
-				opacity
-			});
-		});
-		this.#pendingOpacities.length = 0;
-		logger$51.log("flushOpacities");
-		return true;
-	}
-	#resetOpacities() {
-		this.#opacities.length = 0;
-		this.#pendingOpacities.length = 0;
-	}
-	async #updateDeviceOpacity(sendImmediately, updateSelf, isSending) {
-		if (!this.device?.isConnected) return;
-		for (const [colorIndex, opacity] of this.#opacities.entries()) if (updateSelf) await callDisplayInternal({ isSending: false }, this.setColorOpacity, colorIndex, this.deviceDisplayManager.opacities[colorIndex], false);
-		else await callDisplayInternal({
-			isSending: false,
-			displayCanvas: this
-		}, this.deviceDisplayManager.setColorOpacity, colorIndex, opacity, false);
-		if (sendImmediately) await callDisplayInternal({ isSending }, this.flushContextCommands);
 	}
 	#contextStateHelper = new DisplayContextStateHelper();
 	get contextState() {
@@ -16731,6 +16751,7 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		this.#context.clearRect(0, 0, this.width, this.height);
 		this.#restore();
 		this.#drawBackground();
+		if (this.isRound) this.#clearOutsideRoundDisplay();
 		this.#isDrawingBlankSprite = false;
 		if (!this.device?.isConnected && !this.#ignoreDevice) {
 			this.#frameCalls = [];
@@ -16761,7 +16782,8 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		if (typeof color == "string") color = stringToRGB(color);
 		else color = color;
 		assertValidColor(color);
-		const colorHex = rgbToHex$1(color);
+		const colorHex = getDisplayColorHex(color, this.fixedColors);
+		color = hexToRGB(colorHex);
 		if (this.colors[colorIndex] == colorHex) {
 			logger$51.log(`redundant color #${colorIndex} ${colorHex}`);
 			return;
@@ -16781,38 +16803,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 	}
 	serializeColors(other) {
 		return serializeColors(this, other);
-	}
-	async setColorOpacity(colorIndex, opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		this.assertValidColorIndex(colorIndex);
-		assertValidOpacity(opacity);
-		if (Math.floor(255 * this.#opacities[colorIndex]) == Math.floor(255 * opacity)) return;
-		this.#setColorOpacity(colorIndex, opacity);
-		this.#recordFrameCall("setColorOpacity", [
-			colorIndex,
-			opacity,
-			sendImmediately
-		], { isSending });
-		if (this.device?.isConnected && !this.#ignoreDevice) await callDisplayInternal({
-			isSending,
-			displayCanvas: this
-		}, this.deviceDisplayManager.setColorOpacity, colorIndex, opacity, sendImmediately);
-		else if (sendImmediately) this.#onSentContextCommands();
-	}
-	async setOpacity(opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		assertValidOpacity(opacity);
-		this.#recordFrameCall("setOpacity", [opacity, sendImmediately], { isSending });
-		if (this.device?.isConnected && !this.#ignoreDevice) await callDisplayInternal({
-			isSending,
-			displayCanvas: this
-		}, this.deviceDisplayManager.setOpacity, opacity, sendImmediately);
-		this.#opacities.forEach((_, colorIndex) => {
-			this.#setColorOpacity(colorIndex, opacity);
-		});
-	}
-	serializeOpacities(other) {
-		return serializeOpacities(this, other);
 	}
 	#contextStack = [];
 	#saveContext(sendImmediately, isSending) {
@@ -17281,10 +17271,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		const { isSending } = takeDisplayInternalCall();
 		return callDisplayInternal({ isSending }, this.setColor, this.bitmapColorIndices[bitmapColorIndex], color, sendImmediately);
 	}
-	async setBitmapColorOpacity(bitmapColorIndex, opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		return callDisplayInternal({ isSending }, this.setColorOpacity, this.bitmapColorIndices[bitmapColorIndex], opacity, sendImmediately);
-	}
 	async setBitmapScaleDirection(direction, bitmapScale, sendImmediately) {
 		const { isSending } = takeDisplayInternalCall();
 		bitmapScale = clamp(bitmapScale, -50, 50);
@@ -17397,10 +17383,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 	async setSpriteColor(spriteColorIndex, color, sendImmediately) {
 		const { isSending } = takeDisplayInternalCall();
 		return callDisplayInternal({ isSending }, this.setColor, this.spriteColorIndices[spriteColorIndex], color, sendImmediately);
-	}
-	async setSpriteColorOpacity(spriteColorIndex, opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		return callDisplayInternal({ isSending }, this.setColorOpacity, this.spriteColorIndices[spriteColorIndex], opacity, sendImmediately);
 	}
 	async resetSpriteColors(sendImmediately) {
 		const { isSending } = takeDisplayInternalCall();
@@ -17717,30 +17699,12 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		ctx.rect(x + rotationCropLeft, y + rotationCropTop, width - rotationCropRight, height - rotationCropBottom);
 		ctx.clip();
 	}
-	#hexToRgbWithOpacity(hex, opacity) {
-		if (hex.length === 4) hex = "#" + [...hex.slice(1)].map((c) => c + c).join("");
-		const r = parseInt(hex.slice(1, 3), 16);
-		const g = parseInt(hex.slice(3, 5), 16);
-		const b = parseInt(hex.slice(5, 7), 16);
-		const darken = (c) => Math.round(c * opacity);
-		return {
-			r: darken(r),
-			g: darken(g),
-			b: darken(b)
-		};
-	}
-	#hexToRgbStringWithOpacity(hex, opacity) {
-		const { r, g, b } = this.#hexToRgbWithOpacity(hex, opacity);
+	#colorIndexToRgbString(colorIndex) {
+		const { r, g, b } = this.#colorIndexToRgb(colorIndex);
 		return `rgb(${r}, ${g}, ${b})`;
 	}
-	#getColorOpacity(colorIndex, includeBrightness = false) {
-		return this.opacities[colorIndex] * (includeBrightness ? this.#brightnessOpacity : 1);
-	}
-	#colorIndexToRgbString(colorIndex) {
-		return this.#hexToRgbStringWithOpacity(this.colors[colorIndex], this.#getColorOpacity(colorIndex));
-	}
 	#colorIndexToRgb(colorIndex) {
-		return this.#hexToRgbWithOpacity(this.colors[colorIndex], this.#getColorOpacity(colorIndex));
+		return hexToRGB(this.colors[colorIndex]);
 	}
 	#ignoreCanvasContextStyle = "rgba(0,0,0,0)";
 	#updateContext({ lineWidth, fillColorIndex, lineColorIndex, spriteColorIndices, ignoreFill, ignoreLine }) {
@@ -18711,13 +18675,12 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 			if (isZeroTransparent && pixel == 0) return;
 			let colorIndex = contextState.bitmapColorIndices[pixel];
 			if (this.#useSpriteColorIndices) colorIndex = contextState.spriteColorIndices[colorIndex];
-			const color = hexToRGB(this.colors[colorIndex]);
-			const opacity = this.#getColorOpacity(colorIndex);
+			const color = this.#colorIndexToRgb(colorIndex);
 			const imageDataOffset = pixelIndex * 4;
 			rawBitmapImageData[imageDataOffset + 0] = color.r;
 			rawBitmapImageData[imageDataOffset + 1] = color.g;
 			rawBitmapImageData[imageDataOffset + 2] = color.b;
-			rawBitmapImageData[imageDataOffset + 3] = Math.floor(opacity * 255);
+			rawBitmapImageData[imageDataOffset + 3] = 255;
 		});
 		this.#bitmapContext.putImageData(bitmapImageData, 0, 0);
 		this.#context.scale(Math.sign(bitmapScaleX), Math.sign(bitmapScaleY));
@@ -19100,9 +19063,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 	get brightness() {
 		return this.#brightness;
 	}
-	get #brightnessOpacity() {
-		return this.brightness / 100;
-	}
 	#didSetBrightness = false;
 	#flushBrightness() {
 		if (!this.#didSetBrightness) return false;
@@ -19322,7 +19282,6 @@ var DisplayCanvas = class DisplayCanvas extends Listenable {
 		this.#setIsDrawingSprite(false, true);
 		this.#setIgnoreDevice(false, true);
 		this.#resetColors();
-		this.#resetOpacities();
 		this.#resetContextState();
 		this.#resetBrightness();
 		Object.keys(this.#spriteSheets).forEach((spriteSheetName) => delete this.#spriteSheets[spriteSheetName]);
@@ -19464,8 +19423,6 @@ __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "setContextState"
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "show", null);
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "clear", null);
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "setColor", null);
-__decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "setColorOpacity", null);
-__decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "setOpacity", null);
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "saveContext", null);
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "restoreContext", null);
 __decorate([ForwardToDeviceIfClient], DisplayCanvas.prototype, "clearContext", null);
@@ -19572,18 +19529,6 @@ async function runDisplayContextCommand(displayManager, command, sendImmediately
 			{
 				const { colorIndex, color } = command;
 				await callDisplayInternal({ isSending }, displayManager.setColor, colorIndex, color, sendImmediately);
-			}
-			break;
-		case "setColorOpacity":
-			{
-				const { colorIndex, opacity } = command;
-				await callDisplayInternal({ isSending }, displayManager.setColorOpacity, colorIndex, opacity, sendImmediately);
-			}
-			break;
-		case "setOpacity":
-			{
-				const { opacity } = command;
-				await callDisplayInternal({ isSending }, displayManager.setOpacity, opacity, sendImmediately);
 			}
 			break;
 		case "selectBackgroundColor":
@@ -20080,10 +20025,7 @@ async function selectSpriteSheetPalette(displayManagerInterface, paletteName, of
 	for (let index = 0; index < palette.numberOfColors; index++) {
 		if (!indicesOnly) {
 			const color = palette.colors[index];
-			let opacity = palette.opacities?.[index];
-			if (opacity == void 0) opacity = 1;
 			callDisplayInternal({ isSending }, displayManagerInterface.setColor, index + offset, color, false);
-			callDisplayInternal({ isSending }, displayManagerInterface.setColorOpacity, index + offset, opacity, false);
 		}
 		callDisplayInternal({ isSending }, displayManagerInterface.selectSpriteColor, index, index + offset, false);
 	}
@@ -20191,25 +20133,13 @@ async function drawSpriteTextWithHighlights(displayManager, offsetX, offsetY, st
 	await Promise.all(promises);
 }
 function serializeColors(displayManager, other) {
-	other = other ?? getDefaultColors(displayManager.numberOfColors);
+	other = other ?? getDefaultColors(displayManager.numberOfColors, displayManager.fixedColors);
 	const commands = [];
 	displayManager.colors.forEach((color, colorIndex) => {
 		if (color != other[colorIndex]) commands.push({
 			type: "setColor",
 			colorIndex,
 			color
-		});
-	});
-	return commands;
-}
-function serializeOpacities(displayManager, other) {
-	other = other ?? new Array(displayManager.numberOfColors).fill(1);
-	const commands = [];
-	displayManager.opacities.forEach((opacity, colorIndex) => {
-		if (opacity != other[colorIndex]) commands.push({
-			type: "setColorOpacity",
-			colorIndex,
-			opacity
 		});
 	});
 	return commands;
@@ -20223,7 +20153,12 @@ const DisplayInformationTypes = [
 	"width",
 	"height",
 	"pixelDepth",
-	"brightnessRange"
+	"brightnessRange",
+	"isSeeThrough",
+	"isRound",
+	"fixedColors",
+	"trackpadIndex",
+	"refreshModes"
 ];
 const DisplayTypes = [
 	"none",
@@ -20236,6 +20171,11 @@ const DisplayPixelDepths = [
 	"1",
 	"2",
 	"4"
+];
+const DisplayRefreshModes = [
+	"full",
+	"partial",
+	"fast"
 ];
 const DisplayMessageTypes = [
 	"isDisplayAvailable",
@@ -20250,7 +20190,7 @@ const DisplayMessageTypes = [
 	"setDisplaySpriteSheetName",
 	"displaySpriteSheetIndex"
 ];
-const DisplayConfigurationTypes = ["brightness"];
+const DisplayConfigurationTypes = ["brightness", "refreshMode"];
 const DisplayBezierCurveTypes = [
 	"segment",
 	"quadratic",
@@ -20294,8 +20234,6 @@ const DisplayEventTypes = [
 	"displaySpriteSheetName",
 	"displayContextState",
 	"displayColor",
-	"displayColorOpacity",
-	"displayOpacity",
 	"displaySpriteSheetUploadStart",
 	"displaySpriteSheetUploadProgress",
 	"displaySpriteSheetUploadComplete",
@@ -20487,18 +20425,48 @@ var DisplayManager = class {
 						if (parsedValue != void 0) parsedDisplayInformation[type] = parsedValue;
 					}
 					break;
-				case "brightnessRange": if (value.byteLength == 2) parsedDisplayInformation.brightnessRange = {
-					min: value.getUint8(0),
-					max: value.getUint8(1)
-				};
+				case "brightnessRange":
+					if (value.byteLength == 2) parsedDisplayInformation.brightnessRange = {
+						min: value.getUint8(0),
+						max: value.getUint8(1)
+					};
+					break;
+				case "isSeeThrough":
+				case "isRound":
+					if (value.byteLength == 1) parsedDisplayInformation[type] = value.getUint8(0) != 0;
+					break;
+				case "fixedColors":
+					if (value.byteLength >= 3 && value.byteLength % 3 == 0) {
+						const fixedColors = [];
+						for (let offset = 0; offset < value.byteLength; offset += 3) fixedColors.push(rgbToHex$1({
+							r: value.getUint8(offset),
+							g: value.getUint8(offset + 1),
+							b: value.getUint8(offset + 2)
+						}));
+						parsedDisplayInformation.fixedColors = fixedColors;
+					}
+					break;
+				case "trackpadIndex":
+					if (value.byteLength == 1) parsedDisplayInformation.trackpadIndex = value.getUint8(0);
+					break;
+				case "refreshModes": {
+					const refreshModes = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).map((index) => DisplayRefreshModes[index]).filter((mode) => mode != void 0);
+					if (refreshModes.length > 0) parsedDisplayInformation.refreshModes = refreshModes;
+				}
 			}
 		});
+		parsedDisplayInformation.isSeeThrough ??= false;
+		parsedDisplayInformation.isRound ??= false;
 		logger$49.log({ parsedDisplayInformation });
-		const missingDisplayInformationType = DisplayInformationTypes.find((type) => type != "brightnessRange" && !(type in parsedDisplayInformation));
+		const missingDisplayInformationType = [
+			"type",
+			"width",
+			"height",
+			"pixelDepth"
+		].find((type) => !(type in parsedDisplayInformation));
 		logger$49.assertWithError(!missingDisplayInformationType, `missingDisplayInformationType ${missingDisplayInformationType}`);
 		this.#displayInformation = parsedDisplayInformation;
-		this.#colors = getDefaultColors(this.numberOfColors);
-		this.#opacities = new Array(this.numberOfColors).fill(1);
+		this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
 		this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
 		this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
 		this.#pendingContextStateHelper.update(this.contextState);
@@ -20515,7 +20483,10 @@ var DisplayManager = class {
 		const parsedDisplayConfiguration = {};
 		parseTypeLengthValues$1(dataView, DisplayConfigurationTypes, (type, value) => {
 			switch (type) {
-				case "brightness": if (value.byteLength == 1) parsedDisplayConfiguration.brightness = value.getUint8(0);
+				case "brightness":
+					if (value.byteLength == 1) parsedDisplayConfiguration.brightness = value.getUint8(0);
+					break;
+				case "refreshMode": if (value.byteLength == 1 && DisplayRefreshModes[value.getUint8(0)] != void 0) parsedDisplayConfiguration.refreshMode = DisplayRefreshModes[value.getUint8(0)];
 			}
 		});
 		Object.assign(this.#displayConfiguration, parsedDisplayConfiguration);
@@ -20538,6 +20509,13 @@ var DisplayManager = class {
 					};
 					const brightness = Math.min(Math.max(Math.round(value), range.min), range.max);
 					if (brightness != this.#displayConfiguration.brightness) bytes.push(DisplayConfigurationTypes.indexOf(type), 1, brightness);
+					break;
+				}
+				case "refreshMode": {
+					const value = newDisplayConfiguration.refreshMode;
+					const refreshModes = this.#displayInformation?.refreshModes ?? [];
+					logger$49.assertWithError(refreshModes.includes(value), `this display's refresh modes are ${refreshModes.join(", ")} (got ${value})`);
+					if (value != this.#displayConfiguration.refreshMode) bytes.push(DisplayConfigurationTypes.indexOf(type), 1, DisplayRefreshModes.indexOf(value));
 					break;
 				}
 			}
@@ -20564,6 +20542,16 @@ var DisplayManager = class {
 			return;
 		}
 		await this.setDisplayConfiguration({ brightness: newDisplayBrightness }, sendImmediately);
+	}
+	get refreshMode() {
+		return this.#displayConfiguration.refreshMode;
+	}
+	async setRefreshMode(newRefreshMode, sendImmediately) {
+		if (!("refreshMode" in this.#displayConfiguration)) {
+			logger$49.log("this display has no refresh modes");
+			return;
+		}
+		await this.setDisplayConfiguration({ refreshMode: newRefreshMode }, sendImmediately);
 	}
 	getMaxCommandDataLength(single) {
 		if (this.isClientConnectionType && !single) {
@@ -20806,6 +20794,9 @@ var DisplayManager = class {
 	get colors() {
 		return this.#colors;
 	}
+	get fixedColors() {
+		return this.#displayInformation?.fixedColors;
+	}
 	async #setColor(colorIndex, color, sendImmediately, isSending) {
 		await this.#sendContextCommand({
 			type: "setColor",
@@ -20822,12 +20813,12 @@ var DisplayManager = class {
 			isSending
 		});
 		if (typeof color == "string") color = stringToRGB(color);
-		else color = color;
+		const colorHex = getDisplayColorHex(color, this.fixedColors);
+		color = hexToRGB(colorHex);
 		if (this.#shouldWait(isSending)) {
 			await this.#setColor(colorIndex, color, sendImmediately, isSending);
 			return;
 		}
-		const colorHex = rgbToHex$1(color);
 		if (this.colors[colorIndex] == colorHex) {
 			logger$49.log(`redundant color #${colorIndex} ${colorHex}`);
 			return;
@@ -20842,51 +20833,6 @@ var DisplayManager = class {
 	}
 	serializeColors(other) {
 		return serializeColors(this, other);
-	}
-	#opacities = [];
-	get opacities() {
-		return this.#opacities;
-	}
-	serializeOpacities(other) {
-		return serializeOpacities(this, other);
-	}
-	async #setColorOpacity(colorIndex, opacity, sendImmediately, isSending) {
-		await this.#sendContextCommand({
-			type: "setColorOpacity",
-			colorIndex,
-			opacity
-		}, sendImmediately, isSending);
-	}
-	async setColorOpacity(colorIndex, opacity, sendImmediately) {
-		const { isSending, displayCanvas } = takeDisplayInternalCall();
-		if (this.#shouldWait(isSending)) {
-			await this.#setColorOpacity(colorIndex, opacity, sendImmediately, isSending);
-			return;
-		}
-		if (Math.floor(255 * this.#opacities[colorIndex]) == Math.floor(255 * opacity)) return;
-		await this.#setColorOpacity(colorIndex, opacity, sendImmediately, isSending);
-		this.#opacities[colorIndex] = opacity;
-		this.#dispatchEvent("displayColorOpacity", {
-			colorIndex,
-			opacity
-		});
-	}
-	async #setOpacity(opacity, sendImmediately, isSending) {
-		await this.#sendContextCommand({
-			type: "setOpacity",
-			opacity
-		}, sendImmediately, isSending);
-	}
-	async setOpacity(opacity, sendImmediately) {
-		const { isSending, displayCanvas } = takeDisplayInternalCall();
-		if (this.#shouldWait(isSending)) {
-			await this.#setOpacity(opacity, sendImmediately, isSending);
-			return;
-		}
-		if (this.opacities.every((_opacity) => opacity == _opacity)) return;
-		await this.#setOpacity(opacity, sendImmediately, isSending);
-		this.#opacities.fill(opacity);
-		this.#dispatchEvent("displayOpacity", { opacity });
 	}
 	#contextStack = [];
 	#pendingContextStack = [];
@@ -21518,10 +21464,6 @@ var DisplayManager = class {
 		const { isSending } = takeDisplayInternalCall();
 		return callDisplayInternal({ isSending }, this.setColor, this.bitmapColorIndices[bitmapColorIndex], color, sendImmediately);
 	}
-	async setBitmapColorOpacity(bitmapColorIndex, opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		return callDisplayInternal({ isSending }, this.setColorOpacity, this.bitmapColorIndices[bitmapColorIndex], opacity, sendImmediately);
-	}
 	async setBitmapScaleDirection(direction, bitmapScale, sendImmediately) {
 		const { isSending, displayCanvas } = takeDisplayInternalCall();
 		bitmapScale = clamp(bitmapScale, -50, 50);
@@ -21654,10 +21596,6 @@ var DisplayManager = class {
 	async setSpriteColor(spriteColorIndex, color, sendImmediately) {
 		const { isSending } = takeDisplayInternalCall();
 		return callDisplayInternal({ isSending }, this.setColor, this.spriteColorIndices[spriteColorIndex], color, sendImmediately);
-	}
-	async setSpriteColorOpacity(spriteColorIndex, opacity, sendImmediately) {
-		const { isSending } = takeDisplayInternalCall();
-		await callDisplayInternal({ isSending }, this.setColorOpacity, this.spriteColorIndices[spriteColorIndex], opacity, sendImmediately);
 	}
 	async #resetSpriteColors(sendImmediately, isSending) {
 		await this.#sendContextCommand({ type: "resetSpriteColors" }, sendImmediately, isSending);
@@ -22787,7 +22725,6 @@ var DisplayManager = class {
 		this.#contextCommandBuffers = [];
 		this.#resetContextState();
 		this.#colors.length = 0;
-		this.#opacities.length = 0;
 		this.#isReady = true;
 		this.#pendingSpriteSheet = void 0;
 		this.#pendingSpriteSheetName = void 0;
@@ -22859,8 +22796,6 @@ __decorate([ForwardToHelper], DisplayManager.prototype, "setBrightness", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "show", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "clear", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "setColor", null);
-__decorate([ForwardToHelper], DisplayManager.prototype, "setColorOpacity", null);
-__decorate([ForwardToHelper], DisplayManager.prototype, "setOpacity", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "saveContext", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "restoreContext", null);
 __decorate([ForwardToHelper], DisplayManager.prototype, "clearContext", null);
@@ -27453,6 +27388,14 @@ var Device = class Device extends Listenable {
 		this.#sensorConfigurationManager.sendMessages = this.sendTxMessages;
 		this.#sensorConfigurationManager.eventDispatcher = this.eventDispatcher;
 		this.#sensorDataManager.eventDispatcher = this.eventDispatcher;
+		this.#sensorDataManager.trackpadSensorDataManager.getDisplaySize = (trackpadIndex) => {
+			const displayInformation = this.isDisplayAvailable ? this.#displayManager.displayInformation : void 0;
+			if (displayInformation?.trackpadIndex != trackpadIndex) return;
+			return {
+				width: displayInformation.width,
+				height: displayInformation.height
+			};
+		};
 		this.#vibrationManager.sendMessages = this.sendTxMessages;
 		this.#vibrationManager.eventDispatcher = this.eventDispatcher;
 		this.#tfliteManager.sendMessages = this.sendTxMessages;
@@ -28960,9 +28903,6 @@ var Device = class Device extends Listenable {
 	get displayBitmapColorIndices() {
 		return this.#displayManager.bitmapColorIndices;
 	}
-	get displayColorOpacities() {
-		return this.#displayManager.opacities;
-	}
 	#assertDisplayIsAvailable() {
 		logger$30.assertWithError(this.isDisplayAvailable, "display not available");
 	}
@@ -28975,6 +28915,13 @@ var Device = class Device extends Listenable {
 	get setDisplayBrightness() {
 		this.#assertDisplayIsAvailable();
 		return this.#displayManager.setBrightness;
+	}
+	get displayRefreshMode() {
+		return this.isDisplayAvailable ? this.#displayManager.refreshMode : void 0;
+	}
+	get setDisplayRefreshMode() {
+		this.#assertDisplayIsAvailable();
+		return this.#displayManager.setRefreshMode;
 	}
 	get displayConfiguration() {
 		return this.isDisplayAvailable ? this.#displayManager.displayConfiguration : void 0;
@@ -29039,14 +28986,6 @@ var Device = class Device extends Listenable {
 	get setDisplayColor() {
 		this.#assertDisplayIsAvailable();
 		return this.#displayManager.setColor;
-	}
-	get setDisplayColorOpacity() {
-		this.#assertDisplayIsAvailable();
-		return this.#displayManager.setColorOpacity;
-	}
-	get setDisplayOpacity() {
-		this.#assertDisplayIsAvailable();
-		return this.#displayManager.setOpacity;
 	}
 	get saveDisplayContext() {
 		this.#assertDisplayIsAvailable();
@@ -29256,10 +29195,6 @@ var Device = class Device extends Listenable {
 		this.#assertDisplayIsAvailable();
 		return this.#displayManager.setBitmapColor;
 	}
-	get setDisplayBitmapColorOpacity() {
-		this.#assertDisplayIsAvailable();
-		return this.#displayManager.setBitmapColorOpacity;
-	}
 	get setDisplayBitmapScaleDirection() {
 		this.#assertDisplayIsAvailable();
 		return this.#displayManager.setBitmapScaleDirection;
@@ -29291,10 +29226,6 @@ var Device = class Device extends Listenable {
 	get setDisplaySpriteColor() {
 		this.#assertDisplayIsAvailable();
 		return this.#displayManager.setSpriteColor;
-	}
-	get setDisplaySpriteColorOpacity() {
-		this.#assertDisplayIsAvailable();
-		return this.#displayManager.setSpriteColorOpacity;
 	}
 	get resetDisplaySpriteColors() {
 		this.#assertDisplayIsAvailable();
@@ -33592,11 +33523,7 @@ var BaseServer = class BaseServer extends Listenable {
 			};
 			case "displayContextCommands": return {
 				type: "displayContextCommands",
-				data: dataView ?? new DataView(serializeDisplayContextCommands(device.displayManager, [
-					...device.displayManager.serializeColors(),
-					...device.displayManager.serializeOpacities(),
-					...device.displayManager.serializeContextState()
-				]))
+				data: dataView ?? new DataView(serializeDisplayContextCommands(device.displayManager, [...device.displayManager.serializeColors(), ...device.displayManager.serializeContextState()]))
 			};
 			default:
 				if (ConnectionMessageTypes.includes(messageType)) {
@@ -48572,6 +48499,7 @@ exports.DisplayDirections = DisplayDirections;
 exports.DisplayFillRules = DisplayFillRules;
 exports.DisplayInformationTypes = DisplayInformationTypes;
 exports.DisplayPixelDepths = DisplayPixelDepths;
+exports.DisplayRefreshModes = DisplayRefreshModes;
 exports.DisplaySegmentCaps = DisplaySegmentCaps;
 exports.DisplaySpriteContextCommandTypes = DisplaySpriteContextCommandTypes;
 Object.defineProperty(exports, "Environment", {

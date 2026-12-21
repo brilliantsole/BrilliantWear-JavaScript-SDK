@@ -113,87 +113,6 @@ displayCanvas.addEventListener("color", (event) => {
   ].value = colorHex;
 });
 
-// OPACITIES
-
-/** @type {HTMLTemplateElement} */
-const displayColorOpacityTemplate = document.getElementById(
-  "displayColorOpacityTemplate",
-);
-const displayColorOpacitiesContainer = document.getElementById(
-  "displayColorOpacities",
-);
-const setDisplayColorOpacity = throttle(
-  (colorIndex, opacity) => {
-    console.log({ colorIndex, opacity });
-    displayCanvas.setColorOpacity(colorIndex, opacity, true);
-  },
-  100,
-  true,
-);
-const setupColorOpacities = () => {
-  displayColorOpacitiesContainer.innerHTML = "";
-  for (
-    let colorIndex = 0;
-    colorIndex < displayCanvas.numberOfColors;
-    colorIndex++
-  ) {
-    const displayColorOpacityContainer = displayColorOpacityTemplate.content
-      .cloneNode(true)
-      .querySelector(".displayColorOpacity");
-
-    const displayColorOpacityIndex =
-      displayColorOpacityContainer.querySelector(".colorIndex");
-    displayColorOpacityIndex.innerText = `opacity #${colorIndex}`;
-    const displayColorOpacityInput =
-      displayColorOpacityContainer.querySelector("input");
-    displayColorOpacityInput.addEventListener("input", () => {
-      const opacity = Number(displayColorOpacityInput.value);
-      setDisplayColorOpacity(colorIndex, opacity);
-    });
-    displayColorOpacitiesContainer.appendChild(displayColorOpacityContainer);
-  }
-};
-displayCanvas.addEventListener("numberOfColors", () =>
-  setupColorOpacities(),
-);
-setupColorOpacities();
-displayCanvas.addEventListener("colorOpacity", (event) => {
-  const { colorIndex, opacity } = event.message;
-  const displayColorOpacityContainer =
-    displayColorOpacitiesContainer.querySelectorAll(".displayColorOpacity")[
-      colorIndex
-    ];
-  displayColorOpacityContainer.querySelector("input").value = opacity;
-  displayColorOpacityContainer.querySelector("span.opacity").innerText =
-    Math.round(opacity * 100);
-});
-
-const displayOpacityContainer = document.getElementById("displayOpacity");
-const displayOpacitySpan = displayOpacityContainer.querySelector("span");
-const displayOpacityInput = displayOpacityContainer.querySelector("input");
-
-const setDisplayOpacity = throttle(
-  (opacity) => {
-    console.log({ opacity });
-    displayCanvas.setOpacity(opacity, true);
-  },
-  100,
-  true,
-);
-displayOpacityInput.addEventListener("input", () => {
-  const opacity = Number(displayOpacityInput.value);
-  displayOpacitySpan.innerText = Math.round(opacity * 100);
-  setDisplayOpacity(opacity);
-  displayColorOpacitiesContainer
-    .querySelectorAll(".displayColorOpacity")
-    .forEach((container) => {
-      const input = container.querySelector("input");
-      const opacitySpan = container.querySelector(".opacity");
-      input.value = opacity;
-      opacitySpan.innerText = Math.round(opacity * 100);
-    });
-});
-
 // SPRITE COLORS
 
 /** @type {HTMLTemplateElement} */
@@ -322,7 +241,6 @@ const addPalette = () => {
     name: `myPalette ${Object.keys(spriteSheet.palettes).length}`,
     numberOfColors: 0,
     colors: [],
-    opacities: [],
     spriteColorIndices: [],
   });
   const paletteIndex = spriteSheet.palettes.length - 1;
@@ -371,13 +289,6 @@ displayCanvas.addEventListener("color", (event) => {
   const { colorIndex, colorHex } = event.message;
   selectedPalette.colors[colorIndex] = colorHex;
 });
-displayCanvas.addEventListener("colorOpacity", (event) => {
-  if (!selectedPalette) {
-    return;
-  }
-  const { colorIndex, opacity } = event.message;
-  selectedPalette.opacities[colorIndex] = opacity;
-});
 
 const paletteNameInput = document.getElementById("paletteName");
 paletteNameInput.addEventListener("input", () => {
@@ -405,16 +316,10 @@ const setNumberOfPaletteColors = (numberOfPaletteColors) => {
     selectedPalette.numberOfColors = numberOfPaletteColors;
 
     selectedPalette.colors.length = numberOfPaletteColors;
-    selectedPalette.opacities.length = numberOfPaletteColors;
     for (let colorIndex = 0; colorIndex < numberOfPaletteColors; colorIndex++) {
       const color = selectedPalette.colors[colorIndex];
       if (color == undefined) {
         selectedPalette.colors[colorIndex] = "#000000";
-      }
-
-      const opacity = selectedPalette.opacities[colorIndex];
-      if (opacity == undefined) {
-        selectedPalette.opacities[colorIndex] = 1;
       }
     }
   }
@@ -472,10 +377,6 @@ const onNumberOfPaletteColorsUpdate = () => {
     displayCanvas.setColor(
       colorIndex,
       selectedPalette?.colors?.[colorIndex] ?? "#000000",
-    );
-    displayCanvas.setColorOpacity(
-      colorIndex,
-      selectedPalette?.opacities?.[colorIndex] ?? 1,
     );
     displayCanvas.selectSpriteColor(colorIndex, colorIndex);
   }

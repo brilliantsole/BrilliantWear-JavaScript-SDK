@@ -189,6 +189,14 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
     this.#sensorDataManager.eventDispatcher = this
       .eventDispatcher as SensorDataEventDispatcher &
       SensorMetaDataEventDispatcher;
+    // (a touchscreen: the trackpad over the display, whose touches are also given in the display's pixels)
+    this.#sensorDataManager.trackpadSensorDataManager.getDisplaySize = (trackpadIndex) => {
+      const displayInformation = this.isDisplayAvailable ? this.#displayManager.displayInformation : undefined;
+      if (displayInformation?.trackpadIndex != trackpadIndex) {
+        return;
+      }
+      return { width: displayInformation.width, height: displayInformation.height };
+    };
 
     this.#vibrationManager.sendMessages = this
       .sendTxMessages as SendVibrationMessagesCallback;
@@ -2664,9 +2672,6 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
   get displayBitmapColorIndices() {
     return this.#displayManager.bitmapColorIndices;
   }
-  get displayColorOpacities() {
-    return this.#displayManager.opacities;
-  }
   #assertDisplayIsAvailable() {
     logger.assertWithError(this.isDisplayAvailable, "display not available");
   }
@@ -2683,6 +2688,14 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
     return this.#displayManager.setBrightness;
   }
   /** the display's settings (brightness, on displays whose brightness can be set) */
+  get displayRefreshMode() {
+    // (undefined if the device has no display, or its display has no choice of refresh mode)
+    return this.isDisplayAvailable ? this.#displayManager.refreshMode : undefined;
+  }
+  get setDisplayRefreshMode() {
+    this.#assertDisplayIsAvailable();
+    return this.#displayManager.setRefreshMode;
+  }
   get displayConfiguration() {
     // (undefined if the device has no display)
     return this.isDisplayAvailable ? this.#displayManager.displayConfiguration : undefined;
@@ -2761,14 +2774,6 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
   get setDisplayColor() {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.setColor;
-  }
-  get setDisplayColorOpacity() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.setColorOpacity;
-  }
-  get setDisplayOpacity() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.setOpacity;
   }
 
   get saveDisplayContext() {
@@ -2989,10 +2994,6 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.setBitmapColor;
   }
-  get setDisplayBitmapColorOpacity() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.setBitmapColorOpacity;
-  }
 
   get setDisplayBitmapScaleDirection() {
     this.#assertDisplayIsAvailable();
@@ -3026,10 +3027,6 @@ class Device extends Listenable<Device, DeviceEventType, DeviceEventMessages> {
   get setDisplaySpriteColor() {
     this.#assertDisplayIsAvailable();
     return this.#displayManager.setSpriteColor;
-  }
-  get setDisplaySpriteColorOpacity() {
-    this.#assertDisplayIsAvailable();
-    return this.#displayManager.setSpriteColorOpacity;
   }
   get resetDisplaySpriteColors() {
     this.#assertDisplayIsAvailable();

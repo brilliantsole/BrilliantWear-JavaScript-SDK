@@ -97,6 +97,8 @@ export interface DisplayManagerInterface {
   ): Promise<void>;
 
   get colors(): string[];
+  /** the only colors the display can show (eg e-ink), if it has fixed colors: see DisplayInformation.fixedColors */
+  get fixedColors(): string[] | undefined;
   get numberOfColors(): number;
   /**
    * Colors change with the frame: sent before a show, they change when that frame appears (so what's on screen isn't
@@ -114,20 +116,6 @@ export interface DisplayManagerInterface {
   assertValidLineWidth(lineWidth: number): void;
   assertValidNumberOfColors(numberOfColors: number): void;
   assertValidBitmap(bitmap: DisplayBitmap, checkSize?: boolean): void;
-
-  get opacities(): number[];
-  /** changes with the frame, like setColor */
-  setColorOpacity(
-    colorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ): Promise<void>;
-  /** changes with the frame, like setColor */
-  setOpacity(
-    opacity: number,
-    sendImmediately?: boolean,
-  ): Promise<void>;
-  serializeOpacities(other?: number[]): DisplayContextCommand[];
 
   saveContext(sendImmediately?: boolean): Promise<void>;
   restoreContext(sendImmediately?: boolean): Promise<void>;
@@ -281,11 +269,6 @@ export interface DisplayManagerInterface {
     color: DisplayColorRGBOrString,
     sendImmediately?: boolean,
   ): Promise<void>;
-  setBitmapColorOpacity(
-    bitmapColorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ): Promise<void>;
 
   setBitmapScaleDirection(
     direction: DisplayScaleDirection,
@@ -327,11 +310,6 @@ export interface DisplayManagerInterface {
   setSpriteColor(
     spriteColorIndex: number,
     color: DisplayColorRGBOrString,
-    sendImmediately?: boolean,
-  ): Promise<void>;
-  setSpriteColorOpacity(
-    spriteColorIndex: number,
-    opacity: number,
     sendImmediately?: boolean,
   ): Promise<void>;
 
@@ -714,24 +692,6 @@ export async function runDisplayContextCommand(
           color,
           sendImmediately,
         );
-      }
-      break;
-    case "setColorOpacity":
-      {
-        const { colorIndex, opacity } = command;
-        await callDisplayInternal(
-          { isSending },
-          displayManager.setColorOpacity,
-          colorIndex,
-          opacity,
-          sendImmediately,
-        );
-      }
-      break;
-    case "setOpacity":
-      {
-        const { opacity } = command;
-        await callDisplayInternal({ isSending }, displayManager.setOpacity, opacity, sendImmediately);
       }
       break;
     case "selectBackgroundColor":
@@ -1707,19 +1667,8 @@ export async function selectSpriteSheetPalette(
   for (let index = 0; index < palette.numberOfColors; index++) {
     if (!indicesOnly) {
       const color = palette.colors[index];
-      let opacity = palette.opacities?.[index];
-      if (opacity == undefined) {
-        opacity = 1;
-      }
       //logger.log({ index, offset, color });
       callDisplayInternal({ isSending }, displayManagerInterface.setColor, index + offset, color, false);
-      callDisplayInternal(
-        { isSending },
-        displayManagerInterface.setColorOpacity,
-        index + offset,
-        opacity,
-        false,
-      );
     }
     callDisplayInternal(
       { isSending },
@@ -2073,24 +2022,11 @@ export function serializeColors(
   displayManager: DisplayManagerInterface,
   other?: string[],
 ): DisplayContextCommand[] {
-  other = other ?? getDefaultColors(displayManager.numberOfColors);
+  other = other ?? getDefaultColors(displayManager.numberOfColors, displayManager.fixedColors);
   const commands: DisplayContextCommand[] = [];
   displayManager.colors.forEach((color, colorIndex) => {
     if (color != other[colorIndex]) {
       commands.push({ type: "setColor", colorIndex, color });
-    }
-  });
-  return commands;
-}
-export function serializeOpacities(
-  displayManager: DisplayManagerInterface,
-  other?: number[],
-): DisplayContextCommand[] {
-  other = other ?? new Array(displayManager.numberOfColors).fill(1);
-  const commands: DisplayContextCommand[] = [];
-  displayManager.opacities.forEach((opacity, colorIndex) => {
-    if (opacity != other[colorIndex]) {
-      commands.push({ type: "setColorOpacity", colorIndex, opacity });
     }
   });
   return commands;

@@ -42,7 +42,7 @@ export interface TrimContextCommandsOptions {
   /**
    * Keep the last value written to each field even if nothing in `commands` reads it, because later commands
    * (eg the next frame) will. Use false for self-contained command lists, like a sprite's commands, which run in
-   * their own context. Palette changes (setColor, setColorOpacity, setOpacity) are always kept, since they're visible.
+   * their own context. Palette changes (setColor) are always kept, since they're visible.
    * @default false
    */
   keepFinalState?: boolean;
@@ -108,7 +108,6 @@ const spritesLayoutFields = [
 ];
 const paletteFields = [
   ...range(MaxNumberOfColors).map((i) => `color.${i}`),
-  ...range(MaxNumberOfColors).map((i) => `colorOpacity.${i}`),
 ];
 
 /** the drawing context (saved and restored around a sprite); the palette isn't part of it */
@@ -336,14 +335,6 @@ function getWrites(command: DisplayContextCommand): Writes | undefined {
     // palette: not part of the context, shown immediately / at show
     case "setColor":
       set(`color.${c.colorIndex}`, normalizeColor(c.color));
-      break;
-    case "setColorOpacity":
-      set(`colorOpacity.${c.colorIndex}`, c.opacity);
-      break;
-    case "setOpacity":
-      range(MaxNumberOfColors).forEach((i) =>
-        set(`colorOpacity.${i}`, c.opacity),
-      );
       break;
 
     default:

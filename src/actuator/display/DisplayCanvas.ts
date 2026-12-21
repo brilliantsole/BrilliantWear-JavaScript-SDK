@@ -53,6 +53,7 @@ import {
   PartialDisplayContextState,
   getDefaultColorIndices,
   getDefaultColors,
+  getDisplayColorHex,
 } from "./DisplayContextState.ts";
 import DisplayContextStateHelper from "./DisplayContextStateHelper.ts";
 import {
@@ -71,14 +72,12 @@ import {
   runDisplayContextCommands,
   selectSpriteSheetPalette,
   serializeColors,
-  serializeOpacities,
   DrawSpriteTextOptions,
   getDrawSpriteTextOptions,
   drawSpriteTextWithHighlights,
 } from "./DisplayManagerInterface.ts";
 import {
   assertValidColor,
-  assertValidOpacity,
   assertValidSegmentCap,
   assertValidFillRule,
   DisplayScaleDirection,
@@ -184,7 +183,6 @@ export const DisplayCanvasEventTypes = [
   "numberOfColors",
   "brightness",
   "color",
-  "colorOpacity",
   "resize",
   "update",
   "ready",
@@ -216,13 +214,6 @@ export interface DisplayCanvasEventMessages {
     color: DisplayColorRGB;
     colorHex: string;
   };
-  colorOpacity: {
-    opacity: number;
-    colorIndex: number;
-  };
-  // opacity: {
-  //   opacity: number;
-  // };
   resize: {
     width: number;
     height: number;
@@ -611,10 +602,24 @@ class DisplayCanvas extends Listenable<
     } else {
       this.#frontDrawStack.forEach((callback) => callback());
     }
-    if (this.#applyTransparency) {
+    if (this.#applyTransparency && this.isSeeThrough) {
       this.#applyTransparencyToCanvas();
     }
+    if (this.isRound) {
+      this.#clearOutsideRoundDisplay();
+    }
     this.dispatchEvent("update", {});
+  }
+  /** a round display shows no corners: they're left clear */
+  #clearOutsideRoundDisplay() {
+    const context = this.#context;
+    context.save();
+    context.resetTransform();
+    context.globalCompositeOperation = "destination-in";
+    context.beginPath();
+    context.ellipse(this.width / 2, this.height / 2, this.width / 2, this.height / 2, 0, 0, 2 * Math.PI);
+    context.fill();
+    context.restore();
   }
   /**
    * Whether the preview shows the display's pixels: each pixel is lit by what's at its center (not blended with what
@@ -749,6 +754,7 @@ class DisplayCanvas extends Listenable<
     this.#restore();
   }
   #applyTransparency = false;
+  /** on a see-through display (isSeeThrough), draws dark pixels as clear, as you'd see it over what's behind the page */
   get applyTransparency() {
     return this.#applyTransparency;
   }
@@ -966,7 +972,6 @@ class DisplayCanvas extends Listenable<
     let redraw = false;
     if (flushPalette) {
       redraw = this.#flushColors() || redraw;
-      redraw = this.#flushOpacities() || redraw;
     }
     redraw = this.#flushBrightness() || redraw; // (each flushed, even once one has)
     logger.log("onSentContextCommands", { redraw });
@@ -977,7 +982,6 @@ class DisplayCanvas extends Listenable<
 
   async #updateDevice(sendImmediately?: boolean, updateSelf?: boolean) {
     await this.#updateDeviceColors(false, updateSelf);
-    await this.#updateDeviceOpacity(false, updateSelf);
     await this.#updateDeviceContextState(false, false, updateSelf);
     await this.#updateDeviceBrightness(false, updateSelf);
     await this.#updateDeviceDrawCallback(false); // favor the displayManager over the device
@@ -988,6 +992,39 @@ class DisplayCanvas extends Listenable<
       await this.flushContextCommands();
     }
     this.dispatchEvent("deviceUpdated", { device: this.device! });
+  }
+
+  // HOW THE DISPLAY LOOKS (the device's display information when it's set, otherwise set here for a preview)
+  #fixedColors?: string[];
+  /**
+   * the only colors the display can show (eg ["#ffffff", "#000000"] for black/white e-ink), if it has fixed colors:
+   * setColor shows the nearest of them. The device's, when it's set; otherwise set it to preview such a display
+   */
+  get fixedColors() {
+    return this.device?.isDisplayAvailable ? this.device.displayInformation?.fixedColors : this.#fixedColors;
+  }
+  set fixedColors(newFixedColors) {
+    this.#fixedColors = newFixedColors?.slice();
+    this.#resetColors();
+    this.#drawFrontDrawStack();
+  }
+  #isSeeThrough = true;
+  /** whether you see through the display (eg glasses: black shows as clear). The device's, when it's set */
+  get isSeeThrough() {
+    return this.device?.isDisplayAvailable ? this.device.displayInformation!.isSeeThrough : this.#isSeeThrough;
+  }
+  set isSeeThrough(newIsSeeThrough) {
+    this.#isSeeThrough = newIsSeeThrough;
+    this.#drawFrontDrawStack();
+  }
+  #isRound = false;
+  /** whether the display is round (its corners aren't shown). The device's, when it's set */
+  get isRound() {
+    return this.device?.isDisplayAvailable ? this.device.displayInformation!.isRound : this.#isRound;
+  }
+  set isRound(newIsRound) {
+    this.#isRound = newIsRound;
+    this.#drawFrontDrawStack();
   }
 
   // NUMBER OF COLORS
@@ -1003,8 +1040,7 @@ class DisplayCanvas extends Listenable<
     this.#numberOfColors = newNumberOfColors;
     // logger.log({ numberOfColors: this.numberOfColors });
 
-    this.#colors = getDefaultColors(this.numberOfColors);
-    this.#opacities = new Array(this.numberOfColors).fill(1);
+    this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
     this.contextState.bitmapColorIndices = getDefaultColorIndices(
       this.numberOfColors,
     );
@@ -1048,7 +1084,7 @@ class DisplayCanvas extends Listenable<
     return true;
   }
   #resetColors() {
-    this.#colors = getDefaultColors(this.numberOfColors);
+    this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
     this.#pendingColors.length = 0;
   }
   async #updateDeviceColors(sendImmediately?: boolean, updateSelf?: boolean) {
@@ -1086,63 +1122,6 @@ class DisplayCanvas extends Listenable<
     }
   }
 
-  // OPACITIES
-  #opacities: number[] = [];
-  get opacities() {
-    return this.#opacities;
-  }
-  #pendingOpacities: number[] = [];
-  #setColorOpacity(colorIndex: number, opacity: number) {
-    this.#pendingOpacities[colorIndex] = opacity;
-  }
-  #flushOpacities() {
-    if (this.#pendingOpacities.length == 0) {
-      return false;
-    }
-    this.#pendingOpacities.forEach((opacity, colorIndex) => {
-      this.#opacities[colorIndex] = opacity;
-      this.dispatchEvent("colorOpacity", { colorIndex, opacity });
-    });
-    this.#pendingOpacities.length = 0;
-    logger.log("flushOpacities");
-    return true;
-  }
-  #resetOpacities() {
-    this.#opacities.length = 0;
-    this.#pendingOpacities.length = 0;
-  }
-
-  async #updateDeviceOpacity(
-    sendImmediately?: boolean,
-    updateSelf?: boolean,
-    isSending?: boolean,
-  ) {
-    if (!this.device?.isConnected) {
-      return;
-    }
-    for (const [colorIndex, opacity] of this.#opacities.entries()) {
-      if (updateSelf) {
-        await callDisplayInternal(
-          { isSending: false },
-          this.setColorOpacity,
-          colorIndex,
-          this.deviceDisplayManager!.opacities[colorIndex],
-          false,
-        );
-      } else {
-        await callDisplayInternal(
-          { isSending: false, displayCanvas: this },
-          this.deviceDisplayManager!.setColorOpacity,
-          colorIndex,
-          opacity,
-          false,
-        );
-      }
-    }
-    if (sendImmediately) {
-      await callDisplayInternal({ isSending }, this.flushContextCommands);
-    }
-  }
 
   // CONEXT STATE
   #contextStateHelper = new DisplayContextStateHelper();
@@ -1431,6 +1410,9 @@ class DisplayCanvas extends Listenable<
     this.#context.clearRect(0, 0, this.width, this.height);
     this.#restore();
     this.#drawBackground();
+    if (this.isRound) {
+      this.#clearOutsideRoundDisplay();
+    }
 
     this.#isDrawingBlankSprite = false;
 
@@ -1477,7 +1459,9 @@ class DisplayCanvas extends Listenable<
     }
     assertValidColor(color);
 
-    const colorHex = rgbToHex(color);
+    // (on a display with fixed colors, the nearest of them: what it shows)
+    const colorHex = getDisplayColorHex(color, this.fixedColors);
+    color = hexToRGB(colorHex);
     if (this.colors[colorIndex] == colorHex) {
       logger.log(`redundant color #${colorIndex} ${colorHex}`);
       return;
@@ -1510,64 +1494,6 @@ class DisplayCanvas extends Listenable<
     return serializeColors(this, other);
   }
 
-  @ForwardToDeviceIfClient
-  async setColorOpacity(
-    colorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    this.assertValidColorIndex(colorIndex);
-    assertValidOpacity(opacity);
-    if (
-      Math.floor(255 * this.#opacities[colorIndex]) == Math.floor(255 * opacity)
-    ) {
-      // logger.log(`redundant opacity #${colorIndex} ${opacity}`);
-      return;
-    }
-    this.#setColorOpacity(colorIndex, opacity);
-    this.#recordFrameCall("setColorOpacity", [
-      colorIndex,
-      opacity,
-      sendImmediately,
-    ], { isSending });
-    if (this.device?.isConnected && !this.#ignoreDevice) {
-      await callDisplayInternal(
-        { isSending, displayCanvas: this },
-        this.deviceDisplayManager!.setColorOpacity,
-        colorIndex,
-        opacity,
-        sendImmediately,
-      );
-    } else {
-      if (sendImmediately) {
-        this.#onSentContextCommands();
-      }
-    }
-  }
-  @ForwardToDeviceIfClient
-  async setOpacity(
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    assertValidOpacity(opacity);
-    this.#recordFrameCall("setOpacity", [opacity, sendImmediately], { isSending });
-    if (this.device?.isConnected && !this.#ignoreDevice) {
-      await callDisplayInternal(
-        { isSending, displayCanvas: this },
-        this.deviceDisplayManager!.setOpacity,
-        opacity,
-        sendImmediately,
-      );
-    }
-    this.#opacities.forEach((_, colorIndex) => {
-      this.#setColorOpacity(colorIndex, opacity);
-    });
-  }
-  serializeOpacities(other?: number[]): DisplayContextCommand[] {
-    return serializeOpacities(this, other);
-  }
 
   // CONTEXT COMMANDS
   #contextStack: DisplayContextState[] = [];
@@ -2583,20 +2509,6 @@ class DisplayCanvas extends Listenable<
       sendImmediately,
     );
   }
-  async setBitmapColorOpacity(
-    bitmapColorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    return callDisplayInternal(
-      { isSending },
-      this.setColorOpacity,
-      this.bitmapColorIndices[bitmapColorIndex],
-      opacity,
-      sendImmediately,
-    );
-  }
 
   @ForwardToDeviceIfClient
   async setBitmapScaleDirection(
@@ -2828,20 +2740,6 @@ class DisplayCanvas extends Listenable<
       this.setColor,
       this.spriteColorIndices[spriteColorIndex],
       color,
-      sendImmediately,
-    );
-  }
-  async setSpriteColorOpacity(
-    spriteColorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    return callDisplayInternal(
-      { isSending },
-      this.setColorOpacity,
-      this.spriteColorIndices[spriteColorIndex],
-      opacity,
       sendImmediately,
     );
   }
@@ -3452,46 +3350,12 @@ class DisplayCanvas extends Listenable<
     ctx.clip();
   }
 
-  #hexToRgbWithOpacity(hex: string, opacity: number): DisplayColorRGB {
-    // Expand shorthand hex (#f00 → #ff0000)
-    if (hex.length === 4) {
-      hex = "#" + [...hex.slice(1)].map((c) => c + c).join("");
-    }
-
-    const r = parseInt(hex.slice(1, 3), 16);
-    const g = parseInt(hex.slice(3, 5), 16);
-    const b = parseInt(hex.slice(5, 7), 16);
-
-    // Darken color by blending toward black
-    const darken = (c: number) => Math.round(c * opacity);
-
-    const dr = darken(r);
-    const dg = darken(g);
-    const db = darken(b);
-
-    return { r: dr, g: dg, b: db };
-  }
-  #hexToRgbStringWithOpacity(hex: string, opacity: number) {
-    const { r, g, b } = this.#hexToRgbWithOpacity(hex, opacity);
+  #colorIndexToRgbString(colorIndex: number) {
+    const { r, g, b } = this.#colorIndexToRgb(colorIndex);
     return `rgb(${r}, ${g}, ${b})`;
   }
-  #getColorOpacity(colorIndex: number, includeBrightness = false) {
-    return (
-      this.opacities[colorIndex] *
-      (includeBrightness ? this.#brightnessOpacity : 1)
-    );
-  }
-  #colorIndexToRgbString(colorIndex: number) {
-    return this.#hexToRgbStringWithOpacity(
-      this.colors[colorIndex],
-      this.#getColorOpacity(colorIndex),
-    );
-  }
-  #colorIndexToRgb(colorIndex: number) {
-    return this.#hexToRgbWithOpacity(
-      this.colors[colorIndex],
-      this.#getColorOpacity(colorIndex),
-    );
+  #colorIndexToRgb(colorIndex: number): DisplayColorRGB {
+    return hexToRGB(this.colors[colorIndex]);
   }
   #ignoreCanvasContextStyle = "rgba(0,0,0,0)";
   #updateContext({
@@ -5408,15 +5272,14 @@ class DisplayCanvas extends Listenable<
       if (this.#useSpriteColorIndices) {
         colorIndex = contextState.spriteColorIndices[colorIndex];
       }
-      const color = hexToRGB(this.colors[colorIndex]);
-      const opacity = this.#getColorOpacity(colorIndex);
+      const color = this.#colorIndexToRgb(colorIndex);
 
       const imageDataOffset = pixelIndex * 4;
 
       rawBitmapImageData[imageDataOffset + 0] = color.r;
       rawBitmapImageData[imageDataOffset + 1] = color.g;
       rawBitmapImageData[imageDataOffset + 2] = color.b;
-      rawBitmapImageData[imageDataOffset + 3] = Math.floor(opacity * 255);
+      rawBitmapImageData[imageDataOffset + 3] = 255;
     });
 
     // logger.log("rawBitmapImageData", rawBitmapImageData);
@@ -6165,9 +6028,6 @@ class DisplayCanvas extends Listenable<
   get brightness() {
     return this.#brightness;
   }
-  get #brightnessOpacity() {
-    return this.brightness / 100;
-  }
   #didSetBrightness = false;
   #flushBrightness() {
     if (!this.#didSetBrightness) {
@@ -6587,7 +6447,6 @@ class DisplayCanvas extends Listenable<
     this.#setIsDrawingSprite(false, true);
     this.#setIgnoreDevice(false, true);
     this.#resetColors();
-    this.#resetOpacities();
     this.#resetContextState();
     this.#resetBrightness();
     Object.keys(this.#spriteSheets).forEach(

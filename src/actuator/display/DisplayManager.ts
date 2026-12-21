@@ -46,7 +46,7 @@ import {
   normalizeRadians,
   Vector2,
 } from "../../utils/MathUtils.ts";
-import { rgbToHex, stringToRGB } from "../../utils/ColorUtils.ts";
+import { hexToRGB, rgbToHex, stringToRGB } from "../../utils/ColorUtils.ts";
 import DisplayContextStateHelper from "./DisplayContextStateHelper.ts";
 import {
   assertValidSegmentCap,
@@ -104,6 +104,7 @@ import {
   PartialDisplayContextState,
   getDefaultColorIndices,
   getDefaultColors,
+  getDisplayColorHex,
 } from "./DisplayContextState.ts";
 import {
   DisplayContextCommand,
@@ -132,7 +133,6 @@ import {
   runDisplayContextCommands,
   selectSpriteSheetPalette,
   serializeColors,
-  serializeOpacities,
   DrawSpriteTextOptions,
   getDrawSpriteTextOptions,
   drawSpriteTextWithHighlights,
@@ -179,6 +179,16 @@ export const DisplayInformationTypes = [
   "pixelDepth",
   /** [min u8][max u8]: the brightness it takes (only on displays whose brightness can be set) */
   "brightnessRange",
+  /** [u8]: 1 on displays you see through (eg glasses: black shows as clear), 0 on screens */
+  "isSeeThrough",
+  /** [u8]: 1 on round displays (the corners aren't visible) */
+  "isRound",
+  /** [r, g, b]...: the only colors it can show (eg e-ink), slot 0's default first. Left out on full-color displays */
+  "fixedColors",
+  /** [u8]: the trackpad over the display (a touchscreen): see trackpadIndex */
+  "trackpadIndex",
+  /** [u8]...: the refresh modes it has (DisplayRefreshModes, eg e-ink): see the refreshMode setting */
+  "refreshModes",
 ] as const;
 export type DisplayInformationType = (typeof DisplayInformationTypes)[number];
 
@@ -192,6 +202,14 @@ export const DisplayTypes = [
 export type DisplayType = (typeof DisplayTypes)[number];
 
 export const DisplayPixelDepths = ["1", "2", "4"] as const;
+
+/**
+ * How an e-ink display updates the image: "full" (it flashes to reset every pixel: the cleanest, and the slowest),
+ * "partial" (only what changed, without a flash: faster, but leftover "ghost" images build up, so the device mixes in
+ * a full refresh now and then) or "fast" (a shorter full refresh: quicker, with more ghosting and less contrast)
+ */
+export const DisplayRefreshModes = ["full", "partial", "fast"] as const;
+export type DisplayRefreshMode = (typeof DisplayRefreshModes)[number];
 export type DisplayPixelDepth = (typeof DisplayPixelDepths)[number];
 
 export const DisplayMessageTypes = [
@@ -220,14 +238,33 @@ export type DisplayInformation = {
   pixelDepth: DisplayPixelDepth;
   /** the brightness it takes (left out on displays whose brightness can't be set, e.g. e-paper) */
   brightnessRange?: { min: number; max: number };
+  /** you see through it (eg glasses): black shows as clear. False on screens, where black is black */
+  isSeeThrough: boolean;
+  /** it's round: the corners of its width x height aren't visible */
+  isRound: boolean;
+  /**
+   * the only colors it can show (eg ["#ffffff", "#000000", "#ff0000"] on black/white/red e-ink, or shades of green on
+   * green-only glasses). setColor still takes any color: it's shown as the nearest of these (see colors). Undefined on
+   * full-color displays
+   */
+  fixedColors?: string[];
+  /**
+   * the trackpad over the display, on touchscreens: its touches have a displayPosition (in pixels). Undefined when the
+   * display has none
+   */
+  trackpadIndex?: number;
+  /** the refresh modes it has, on displays where there's a choice (eg e-ink): see setRefreshMode */
+  refreshModes?: DisplayRefreshMode[];
 };
 
-export const DisplayConfigurationTypes = ["brightness"] as const;
+export const DisplayConfigurationTypes = ["brightness", "refreshMode"] as const;
 export type DisplayConfigurationType =
   (typeof DisplayConfigurationTypes)[number];
 export type DisplayConfiguration = {
   /** within displayInformation.brightnessRange (only on displays whose brightness can be set) */
   brightness?: number;
+  /** one of displayInformation.refreshModes (only on displays that have a choice, eg e-ink) */
+  refreshMode?: DisplayRefreshMode;
 };
 
 export type DisplayBitmapColorPair = {
@@ -301,8 +338,6 @@ export const DisplayEventTypes = [
   "displaySpriteSheetName",
   "displayContextState",
   "displayColor",
-  "displayColorOpacity",
-  "displayOpacity",
   "displaySpriteSheetUploadStart",
   "displaySpriteSheetUploadProgress",
   "displaySpriteSheetUploadComplete",
@@ -333,13 +368,6 @@ export interface DisplayEventMessages {
     colorIndex: number;
     color: DisplayColorRGB;
     colorHex: string;
-  };
-  displayColorOpacity: {
-    opacity: number;
-    colorIndex: number;
-  };
-  displayOpacity: {
-    opacity: number;
   };
   displayReady: {
     /** ms from show()/clear() to the device reporting that the frame is on screen */
@@ -686,21 +714,54 @@ class DisplayManager implements DisplayManagerInterface {
             };
           }
           break;
+        case "isSeeThrough":
+        case "isRound":
+          if (value.byteLength == 1) {
+            parsedDisplayInformation[type] = value.getUint8(0) != 0;
+          }
+          break;
+        case "fixedColors":
+          if (value.byteLength >= 3 && value.byteLength % 3 == 0) {
+            const fixedColors: string[] = [];
+            for (let offset = 0; offset < value.byteLength; offset += 3) {
+              fixedColors.push(
+                rgbToHex({ r: value.getUint8(offset), g: value.getUint8(offset + 1), b: value.getUint8(offset + 2) }),
+              );
+            }
+            parsedDisplayInformation.fixedColors = fixedColors;
+          }
+          break;
+        case "trackpadIndex":
+          if (value.byteLength == 1) {
+            parsedDisplayInformation.trackpadIndex = value.getUint8(0);
+          }
+          break;
+        case "refreshModes":
+          {
+            // (modes this SDK doesn't know are left out)
+            const refreshModes = Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+              .map((index) => DisplayRefreshModes[index])
+              .filter((mode) => mode != undefined);
+            if (refreshModes.length > 0) {
+              parsedDisplayInformation.refreshModes = refreshModes;
+            }
+          }
+          break;
       }
     });
+    parsedDisplayInformation.isSeeThrough ??= false;
+    parsedDisplayInformation.isRound ??= false;
 
     logger.log({ parsedDisplayInformation });
-    // (brightnessRange is only on displays whose brightness can be set)
-    const missingDisplayInformationType = DisplayInformationTypes.find(
-      (type) => type != "brightnessRange" && !(type in parsedDisplayInformation),
+    const missingDisplayInformationType = (["type", "width", "height", "pixelDepth"] as const).find(
+      (type) => !(type in parsedDisplayInformation),
     );
     logger.assertWithError(
       !missingDisplayInformationType,
       `missingDisplayInformationType ${missingDisplayInformationType}`,
     );
     this.#displayInformation = parsedDisplayInformation;
-    this.#colors = getDefaultColors(this.numberOfColors);
-    this.#opacities = new Array(this.numberOfColors).fill(1);
+    this.#colors = getDefaultColors(this.numberOfColors, this.fixedColors);
     this.contextState.bitmapColorIndices = getDefaultColorIndices(this.numberOfColors);
     this.contextState.spriteColorIndices = getDefaultColorIndices(this.numberOfColors);
     this.#pendingContextStateHelper.update(this.contextState);
@@ -729,6 +790,11 @@ class DisplayManager implements DisplayManagerInterface {
             parsedDisplayConfiguration.brightness = value.getUint8(0);
           }
           break;
+        case "refreshMode":
+          if (value.byteLength == 1 && DisplayRefreshModes[value.getUint8(0)] != undefined) {
+            parsedDisplayConfiguration.refreshMode = DisplayRefreshModes[value.getUint8(0)];
+          }
+          break;
       }
     });
     // (merged: a reply to a "set" only has what was set)
@@ -740,8 +806,8 @@ class DisplayManager implements DisplayManagerInterface {
   }
   /**
    * Changes some of the display's settings, and resolves with its configuration once the device has applied them.
-   * brightness is rounded and kept within displayInformation.brightnessRange; throws for a setting the display doesn't
-   * have (e.g. brightness on e-paper)
+   * brightness is rounded and kept within displayInformation.brightnessRange, and refreshMode must be one of
+   * displayInformation.refreshModes; throws for a setting the display doesn't have (e.g. brightness on e-paper)
    */
   async setDisplayConfiguration(
     newDisplayConfiguration: DisplayConfiguration,
@@ -774,6 +840,18 @@ class DisplayManager implements DisplayManagerInterface {
           );
           if (brightness != this.#displayConfiguration.brightness) {
             bytes.push(DisplayConfigurationTypes.indexOf(type), 1, brightness);
+          }
+          break;
+        }
+        case "refreshMode": {
+          const value = newDisplayConfiguration.refreshMode!;
+          const refreshModes = this.#displayInformation?.refreshModes ?? [];
+          logger.assertWithError(
+            refreshModes.includes(value),
+            `this display's refresh modes are ${refreshModes.join(", ")} (got ${value})`,
+          );
+          if (value != this.#displayConfiguration.refreshMode) {
+            bytes.push(DisplayConfigurationTypes.indexOf(type), 1, DisplayRefreshModes.indexOf(value));
           }
           break;
         }
@@ -815,6 +893,19 @@ class DisplayManager implements DisplayManagerInterface {
       { brightness: newDisplayBrightness },
       sendImmediately,
     );
+  }
+
+  /** the refresh mode, on displays that have a choice (eg e-ink): see displayInformation.refreshModes */
+  get refreshMode() {
+    return this.#displayConfiguration.refreshMode;
+  }
+  /** sets displayConfiguration.refreshMode (on a display without a choice of refresh mode, this does nothing) */
+  async setRefreshMode(newRefreshMode: DisplayRefreshMode, sendImmediately?: boolean) {
+    if (!("refreshMode" in this.#displayConfiguration)) {
+      logger.log("this display has no refresh modes");
+      return;
+    }
+    await this.setDisplayConfiguration({ refreshMode: newRefreshMode }, sendImmediately);
   }
 
   // DISPLAY CONTEXT
@@ -1002,7 +1093,7 @@ class DisplayManager implements DisplayManagerInterface {
   }
   /**
    * Which queued commands go in the next message. All of them if they fit. Otherwise as many as fit, keeping the
-   * palette commands (setColor, setColorOpacity, setOpacity) for the last message: the device changes colors with the
+   * palette commands (setColor) for the last message: the device changes colors with the
    * show in the same message (or at the end of a message without one), so a frame's colors change with the frame even
    * when it's sent in several messages. Drawing uses color indices, so sending them later draws the same. Not done when
    * the queue isn't what's reported as sent (relaying through a server: see #canReorderQueuedCommands), or when the
@@ -1254,6 +1345,10 @@ class DisplayManager implements DisplayManagerInterface {
   get colors() {
     return this.#colors;
   }
+  /** the only colors the display can show (eg e-ink), if it has fixed colors: see DisplayInformation.fixedColors */
+  get fixedColors() {
+    return this.#displayInformation?.fixedColors;
+  }
   async #setColor(
     colorIndex: number,
     color: DisplayColorRGBOrString,
@@ -1276,16 +1371,16 @@ class DisplayManager implements DisplayManagerInterface {
     logger.log("setColor", { color, colorIndex, sendImmediately, isSending });
     if (typeof color == "string") {
       color = stringToRGB(color);
-    } else {
-      color = color;
     }
+    // (on a display with fixed colors, the nearest of them: what it shows, and what it's sent)
+    const colorHex = getDisplayColorHex(color, this.fixedColors);
+    color = hexToRGB(colorHex);
 
     if (this.#shouldWait(isSending)) {
       await this.#setColor(colorIndex, color, sendImmediately, isSending);
       return;
     }
 
-    const colorHex = rgbToHex(color);
     if (this.colors[colorIndex] == colorHex) {
       logger.log(`redundant color #${colorIndex} ${colorHex}`);
       return;
@@ -1303,90 +1398,6 @@ class DisplayManager implements DisplayManagerInterface {
   serializeColors(other?: string[]): DisplayContextCommand[] {
     return serializeColors(this, other);
   }
-  #opacities: number[] = [];
-  get opacities() {
-    return this.#opacities;
-  }
-  serializeOpacities(other?: number[]): DisplayContextCommand[] {
-    return serializeOpacities(this, other);
-  }
-  async #setColorOpacity(
-    colorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ) {
-    await this.#sendContextCommand(
-      { type: "setColorOpacity", colorIndex, opacity },
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToHelper
-  async setColorOpacity(
-    colorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending, displayCanvas } = takeDisplayInternalCall();
-    if (this.#shouldWait(isSending)) {
-      await this.#setColorOpacity(
-        colorIndex,
-        opacity,
-        sendImmediately,
-        isSending,
-      );
-      return;
-    }
-
-    if (
-      Math.floor(255 * this.#opacities[colorIndex]) == Math.floor(255 * opacity)
-    ) {
-      // logger.log(`redundant opacity #${colorIndex} ${opacity}`);
-      return;
-    }
-
-    await this.#setColorOpacity(
-      colorIndex,
-      opacity,
-      sendImmediately,
-      isSending,
-    );
-
-    this.#opacities[colorIndex] = opacity;
-    this.#dispatchEvent("displayColorOpacity", { colorIndex, opacity });
-  }
-  async #setOpacity(
-    opacity: number,
-    sendImmediately?: boolean,
-    isSending?: boolean,
-  ) {
-    await this.#sendContextCommand(
-      { type: "setOpacity", opacity },
-      sendImmediately,
-      isSending,
-    );
-  }
-  @ForwardToHelper
-  async setOpacity(
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending, displayCanvas } = takeDisplayInternalCall();
-    if (this.#shouldWait(isSending)) {
-      await this.#setOpacity(opacity, sendImmediately, isSending);
-      return;
-    }
-    if (this.opacities.every((_opacity) => opacity == _opacity)) {
-      // logger.log(`redundant opacity ${opacity}`);
-      return;
-    }
-    await this.#setOpacity(opacity, sendImmediately, isSending);
-
-    this.#opacities.fill(opacity);
-    this.#dispatchEvent("displayOpacity", { opacity });
-  }
-
   #contextStack: DisplayContextState[] = [];
   #pendingContextStack: DisplayContextState[] = [];
   #getContextStack(isSending?: boolean) {
@@ -2568,20 +2579,6 @@ class DisplayManager implements DisplayManagerInterface {
       sendImmediately,
     );
   }
-  async setBitmapColorOpacity(
-    bitmapColorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    return callDisplayInternal(
-      { isSending },
-      this.setColorOpacity,
-      this.bitmapColorIndices[bitmapColorIndex],
-      opacity,
-      sendImmediately,
-    );
-  }
 
   @ForwardToHelper
   async setBitmapScaleDirection(
@@ -2832,20 +2829,6 @@ class DisplayManager implements DisplayManagerInterface {
       this.setColor,
       this.spriteColorIndices[spriteColorIndex],
       color,
-      sendImmediately,
-    );
-  }
-  async setSpriteColorOpacity(
-    spriteColorIndex: number,
-    opacity: number,
-    sendImmediately?: boolean,
-  ) {
-    const { isSending } = takeDisplayInternalCall();
-    await callDisplayInternal(
-      { isSending },
-      this.setColorOpacity,
-      this.spriteColorIndices[spriteColorIndex],
-      opacity,
       sendImmediately,
     );
   }
@@ -4935,7 +4918,6 @@ class DisplayManager implements DisplayManagerInterface {
 
     this.#resetContextState();
     this.#colors.length = 0;
-    this.#opacities.length = 0;
 
     this.#isReady = true;
     this.#pendingSpriteSheet = undefined;

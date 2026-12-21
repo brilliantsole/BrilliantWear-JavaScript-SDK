@@ -1,0 +1,87 @@
+<html>
+  <head>
+    <title>Display Test | BrilliantWear JavaScript SDK</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../favicon.ico" />
+    <!-- the SDK, by name: in your own project, use "https://cdn.jsdelivr.net/npm/brilliantwear/build/browser/brilliantwear.js" -->
+    <script type="importmap">
+      {
+        "imports": {
+          "brilliantwear": "../../build/browser/brilliantwear.js"
+        }
+      }
+    </script>
+    <script type="module" src="./script.js"></script>
+  </head>
+  <style>
+    body {
+      font-family: sans-serif;
+    }
+    #display {
+      max-width: 100%;
+      border: 1px solid gray;
+      image-rendering: pixelated;
+    }
+    #information td:first-child {
+      color: gray;
+      padding-right: 1em;
+    }
+    #tests button {
+      margin: 2px;
+    }
+    #log {
+      height: 12em;
+      overflow-y: auto;
+      background: #f4f4f4;
+      font-family: monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      padding: 4px;
+    }
+    .swatch {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      border: 1px solid gray;
+      vertical-align: middle;
+    }
+  </style>
+  <body>
+    <nav>
+      <a href="../../">home</a>
+    </nav>
+
+    <h1>Display Test | BrilliantWear JavaScript SDK</h1>
+    <p>
+      Draws test frames on a device's display (eg the Supercon 2026 badge's
+      e-paper) and times each one, from the show to the device's "ready" (the
+      frame on its screen).
+    </p>
+
+    <button id="toggleConnection">connect</button>
+
+    <h3>Device</h3>
+    <table id="information">
+      <tbody></tbody>
+    </table>
+
+    <label>
+      refresh mode
+      <select id="refreshMode" disabled></select>
+    </label>
+
+    <h3>Tests</h3>
+    <div id="tests"></div>
+    <label
+      ><input id="loop" type="checkbox" /> run the selected test again as soon
+      as the device is ready</label
+    >
+
+    <h3>Preview</h3>
+    <canvas id="display" width="960" height="672"></canvas>
+
+    <h3>Log</h3>
+    <button id="clearLog">clear log</button>
+    <div id="log"></div>
+  </body>
+</html>

@@ -142,9 +142,6 @@ export function assertValidColor(color: DisplayColorRGB) {
   assertValidColorValue("blue", color.b);
 }
 
-export function assertValidOpacity(value: number) {
-  logger.assertRangeWithError("opacity", value, 0, 1);
-}
 
 export const DisplayCropDirections = [
   "top",

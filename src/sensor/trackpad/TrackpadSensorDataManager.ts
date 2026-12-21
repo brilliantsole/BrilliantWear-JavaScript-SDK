@@ -39,6 +39,8 @@ export type TrackpadSwipeDirection = (typeof TrackpadSwipeDirections)[number];
  *   angle the finger moved at). Only if the device sends the pad's size (`device.sensorSizes`): undefined otherwise
  * (a fraction of the width and of the height are different distances on a pad that isn't square, so an angle from the
  * normalized values is skewed)
+ * - `displayPosition`, `displayDelta`: in the display's pixels, from its top left with y down (like drawing on it) -
+ *   only on a touchscreen: the trackpad over the device's display (`displayInformation.trackpadIndex`)
  */
 
 export interface TrackpadTapMessage {
@@ -48,6 +50,8 @@ export interface TrackpadTapMessage {
   normalizedPosition: Vector2;
   /** where it was tapped, in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
   position?: Vector2;
+  /** where it was tapped, in the display's pixels from its top left, y down (only on a touchscreen) */
+  displayPosition?: Vector2;
 }
 /**
  * A swipe. Every swipe has the nearest `direction` (each covers 90°, so one always fires): to accept only straighter
@@ -114,10 +118,14 @@ export interface TrackpadTouch {
   normalizedPosition?: Vector2;
   /** its last position in mm, y up (if the device sends the pad's size) */
   position?: Vector2;
+  /** its last position in the display's pixels, y down (only on a touchscreen) */
+  displayPosition?: Vector2;
   /** its last movement: a fraction of the pad's width and height, y up */
   normalizedDelta?: Vector2;
   /** its last movement in mm, y up (if the device sends the pad's size) */
   delta?: Vector2;
+  /** its last movement in the display's pixels, y down (only on a touchscreen) */
+  displayDelta?: Vector2;
   area?: number;
   strength?: number;
 }
@@ -211,6 +219,8 @@ export interface TrackpadSensorEventMessages {
     normalizedDelta: Vector2;
     /** in mm, y up (undefined if the device doesn't send the pad's size) */
     delta?: Vector2;
+    /** in the display's pixels, y down (only on a touchscreen: see displayInformation.trackpadIndex) */
+    displayDelta?: Vector2;
   };
   trackpadTouchPosition: {
     trackpadIndex: number;
@@ -219,6 +229,8 @@ export interface TrackpadSensorEventMessages {
     normalizedPosition: Vector2;
     /** in mm from the pad's bottom left, y up (undefined if the device doesn't send the pad's size) */
     position?: Vector2;
+    /** in the display's pixels from its top left, y down (only on a touchscreen: see displayInformation.trackpadIndex) */
+    displayPosition?: Vector2;
   };
   trackpadGesture: TrackpadTapMessage | TrackpadSwipeMessage;
   trackpadTouchStrength: {
@@ -549,6 +561,7 @@ class TrackpadSensorDataManager {
         touchIndex,
         normalizedDelta,
         delta: this.#toMm(trackpadIndex, normalizedDelta),
+        displayDelta: this.#toDisplayDelta(trackpadIndex, normalizedDelta),
       });
     }
 
@@ -559,6 +572,7 @@ class TrackpadSensorDataManager {
       if (touch) {
         touch.normalizedDelta = touchMovement.normalizedDelta;
         touch.delta = touchMovement.delta;
+        touch.displayDelta = touchMovement.displayDelta;
       }
 
       this.#eventDispatcher.dispatchEvent(
@@ -594,6 +608,7 @@ class TrackpadSensorDataManager {
         touchIndex,
         normalizedPosition,
         position: this.#toMm(trackpadIndex, normalizedPosition),
+        displayPosition: this.#toDisplay(trackpadIndex, normalizedPosition),
       });
     }
 
@@ -604,6 +619,7 @@ class TrackpadSensorDataManager {
       if (touch) {
         touch.normalizedPosition = touchPosition.normalizedPosition;
         touch.position = touchPosition.position;
+        touch.displayPosition = touchPosition.displayPosition;
       }
 
       this.#eventDispatcher.dispatchEvent(
@@ -616,6 +632,25 @@ class TrackpadSensorDataManager {
   }
   /** the pad's size in mm, if the device sent it (for swipes' angles and distances) */
   getTrackpadSize?: (trackpadIndex: number) => Size2 | undefined;
+  /** the display's size in pixels, if the trackpad is over it (a touchscreen) */
+  getDisplaySize?: (trackpadIndex: number) => Size2 | undefined;
+
+  /** a normalized position in the display's pixels, y down (undefined if the trackpad isn't over the display) */
+  #toDisplay(trackpadIndex: number, normalized: Vector2): Vector2 | undefined {
+    const size = this.getDisplaySize?.(trackpadIndex);
+    if (!size) {
+      return;
+    }
+    return { x: normalized.x * size.width, y: (1 - normalized.y) * size.height };
+  }
+  /** a normalized movement in the display's pixels, y down (undefined if the trackpad isn't over the display) */
+  #toDisplayDelta(trackpadIndex: number, normalized: Vector2): Vector2 | undefined {
+    const size = this.getDisplaySize?.(trackpadIndex);
+    if (!size) {
+      return;
+    }
+    return { x: normalized.x * size.width, y: -normalized.y * size.height };
+  }
 
   /** a normalized position or movement in mm (undefined if the pad's size isn't known) */
   #toMm(trackpadIndex: number, normalized: Vector2): Vector2 | undefined {
@@ -682,6 +717,7 @@ class TrackpadSensorDataManager {
           gesture: gesture as TrackpadTapGesture,
           normalizedPosition: { x, y },
           position: this.#toMm(trackpadIndex, { x, y }),
+          displayPosition: this.#toDisplay(trackpadIndex, { x, y }),
         });
       } else if (
         TrackpadSwipeGestures.includes(gesture as TrackpadSwipeGesture)

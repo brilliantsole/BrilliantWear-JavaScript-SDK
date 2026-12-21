@@ -9,7 +9,7 @@
   "alwaysCreateEntryPointModule": false,
   "out": "docs",
   "readme": "README.md",
-  "projectDocuments": ["guides/getting-started.md", "guides/events.md", "guides/server-protocol.md", "guides/server-guards.md", "guides/development.md"],
+  "projectDocuments": ["guides/getting-started.md", "guides/events.md", "guides/server-protocol.md", "guides/server-guards.md", "guides/displays.md", "guides/development.md"],
   "tsconfig": "tsconfig.json",
   // (type errors are "npm run typecheck"'s job)
   "skipErrorChecking": true,

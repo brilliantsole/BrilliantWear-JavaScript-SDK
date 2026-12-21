@@ -48,7 +48,7 @@ const template = `
     </p>
     <div data-part="middle"></div>
     <div data-part="colorsSection">
-      <h2>Colors <span class="hint">color 0 is the background · sliders: opacity</span></h2>
+      <h2>Colors <span class="hint">color 0 is the background</span></h2>
       <div data-part="colors" class="colors"></div>
     </div>
     <p data-part="status" class="hint"></p>
@@ -85,7 +85,7 @@ export function createSequenceEditor(options) {
   const setStatus = options.setStatus ?? ((text) => (part("status").innerText = text));
 
   // THE DOCUMENT
-  // { colors: ["#rrggbb", ...16], opacities: [0-1, ...16], blocks: [{ id, type, enabled, params }] }
+  // { colors: ["#rrggbb", ...16], blocks: [{ id, type, enabled, params }] }
 
   let nextId = 1;
   const createBlock = (type, params) => ({
@@ -102,7 +102,6 @@ export function createSequenceEditor(options) {
     }
     doc = {
       colors: [...newDoc.colors],
-      opacities: newDoc.colors.map((_, index) => newDoc.opacities?.[index] ?? 1),
       blocks: newDoc.blocks
         .filter((block) => blockTypes[block.type])
         .map((block) => ({
@@ -369,7 +368,6 @@ export function createSequenceEditor(options) {
   display.setDrawCallback(async (display) => {
     doc.colors.slice(0, display.numberOfColors).forEach((color, index) => {
       display.setColor(index, color);
-      display.setColorOpacity(index, doc.opacities[index]);
     });
     const result = await runSequence(display);
     numberOfCalls = result.numberOfCommands;
@@ -1007,20 +1005,7 @@ export function createSequenceEditor(options) {
       });
       const number = document.createElement("span");
       number.innerText = index;
-      const opacity = document.createElement("input");
-      opacity.type = "range";
-      opacity.min = 0;
-      opacity.max = 1;
-      opacity.step = 0.05;
-      opacity.value = doc.opacities[index];
-      opacity.title = `color ${index} opacity: ${doc.opacities[index]}`;
-      opacity.addEventListener("input", () => {
-        checkpoint(`opacity${index}`);
-        doc.opacities[index] = opacity.valueAsNumber;
-        opacity.title = `color ${index} opacity: ${doc.opacities[index]}`;
-        onValueChange();
-      });
-      label.append(input, number, opacity);
+      label.append(input, number);
       colorsElement.append(label);
     });
   };
@@ -1420,7 +1405,6 @@ export function createSequenceEditor(options) {
     }
     doc.colors.slice(0, display.numberOfColors).forEach((color, index) => {
       lines.push(`display.setColor(${index}, "${color}");`);
-      if (doc.opacities[index] != 1) lines.push(`display.setColorOpacity(${index}, ${doc.opacities[index]});`);
     });
     lines.push("", "display.setDrawCallback(async (display) => {");
     lines.push(`  // start from the default style ("reset style" alone keeps the colors)`);
@@ -1481,7 +1465,7 @@ export function createSequenceEditor(options) {
   resizeOverlay();
 
   return {
-    /** the document: { colors, opacities, blocks } */
+    /** the document: { colors, blocks } */
     get doc() {
       return doc;
     },

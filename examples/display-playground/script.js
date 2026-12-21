@@ -100,10 +100,9 @@ document.getElementById("exportCommands").addEventListener("click", async () => 
 // SHARING, SAVING AND OPENING
 
 const serialize = () => {
-  const { colors, opacities, blocks } = editor.doc;
+  const { colors, blocks } = editor.doc;
   return JSON.stringify({
     colors,
-    opacities,
     blocks: blocks.map(({ type, enabled, params }) => ({ type, enabled, params })),
   });
 };

@@ -1,5 +1,7 @@
 import { createLogger } from "../../utils/Logger.ts";
 import { deepEqual } from "../../utils/ObjectUtils.ts";
+import { hexToRGB, rgbToHex } from "../../utils/ColorUtils.ts";
+import { getNearestFixedColor } from "./ColorQuantization.ts";
 
 const logger = createLogger("DisplayContextState", { log: false });
 
@@ -199,9 +201,31 @@ export function updateContextState(
 export function getDefaultColorIndices(numberOfColors: number) {
   return new Array(numberOfColors).fill(0);
 }
-/** the palette the display starts with, as the firmware: every slot black (set the ones you use with setColor) */
-export function getDefaultColors(numberOfColors: number) {
+/**
+ * the palette the display starts with, as the firmware: every slot black (set the ones you use with setColor). On a
+ * display with fixed colors (eg e-ink), its fixed colors in order (repeating if it has more slots than colors), so slot
+ * 0 (the background) is the first one (eg white paper)
+ */
+export function getDefaultColors(numberOfColors: number, fixedColors?: string[]) {
+  if (fixedColors?.length) {
+    return Array.from({ length: numberOfColors }, (_, index) => fixedColors[index % fixedColors.length]);
+  }
   return new Array(numberOfColors).fill("#000000");
+}
+/**
+ * the color a display shows for a color (as "#rrggbb"): the color itself, or on a display with fixed colors (eg e-ink),
+ * the nearest of them (see getNearestFixedColor)
+ */
+export function getDisplayColorHex(color: { r: number; g: number; b: number }, fixedColors?: string[]) {
+  if (!fixedColors?.length) {
+    return rgbToHex(color);
+  }
+  const rgbs = fixedColors.map((fixedColor) => {
+    const { r, g, b } = hexToRGB(fixedColor);
+    return [r, g, b] as [number, number, number];
+  });
+  const [r, g, b] = getNearestFixedColor([color.r, color.g, color.b], rgbs);
+  return rgbToHex({ r, g, b });
 }
 
 export function resetContextState(

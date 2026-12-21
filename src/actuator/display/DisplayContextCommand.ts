@@ -65,7 +65,6 @@ import {
   assertValidDirection,
   assertValidPathNumberOfControlPoints,
   assertValidNumberOfControlPoints,
-  assertValidOpacity,
   assertValidPath,
   assertValidSegmentCap,
   assertValidFillRule,
@@ -104,8 +103,6 @@ export const DisplayContextCommandTypes = [
   "clear",
 
   "setColor",
-  "setColorOpacity",
-  "setOpacity",
 
   "selectBackgroundColor",
   "selectFillColor",
@@ -300,8 +297,6 @@ export type DisplaySpriteContextCommandType =
  */
 export const DisplayPaletteCommandTypes = [
   "setColor",
-  "setColorOpacity",
-  "setOpacity",
 ] as const satisfies readonly DisplayContextCommandType[];
 export type DisplayPaletteCommandType = (typeof DisplayPaletteCommandTypes)[number];
 
@@ -309,7 +304,6 @@ export const ShowDisplayContextCommandTypes = [
   "show",
   "clear",
   "setColor",
-  "setColorOpacity",
 ] as const satisfies readonly DisplayContextCommandType[];
 export type ShowDisplayContextCommandType =
   (typeof ShowDisplayContextCommandTypes)[number];
@@ -338,15 +332,6 @@ export interface SetDisplayColorCommand extends BaseDisplayContextCommand {
   type: "setColor";
   colorIndex: number;
   color: DisplayColorRGBOrString;
-}
-export interface SetDisplayColorOpacityCommand extends BaseDisplayContextCommand {
-  type: "setColorOpacity";
-  colorIndex: number;
-  opacity: number;
-}
-export interface SetDisplayOpacityCommand extends BaseDisplayContextCommand {
-  type: "setOpacity";
-  opacity: number;
 }
 
 export interface SetDisplayHorizontalAlignmentCommand extends BaseDisplayContextCommand {
@@ -663,8 +648,6 @@ export type DisplayContextCommand =
   | SimpleDisplayCommand
   | SetDisplayFillRuleCommand
   | SetDisplayColorCommand
-  | SetDisplayColorOpacityCommand
-  | SetDisplayOpacityCommand
   | SelectDisplayBackgroundColorCommand
   | SelectDisplayFillColorCommand
   | SelectDisplayLineColorCommand
@@ -800,24 +783,6 @@ export function serializeDisplayContextCommandData(
         dataView.setUint8(1, color.r);
         dataView.setUint8(2, color.g);
         dataView.setUint8(3, color.b);
-      }
-      break;
-    case "setColorOpacity":
-      {
-        const { colorIndex, opacity } = command;
-        displayManager.assertValidColorIndex(colorIndex);
-        assertValidOpacity(opacity);
-        dataView = new DataView(new ArrayBuffer(2));
-        dataView.setUint8(0, colorIndex);
-        dataView.setUint8(1, Math.round(opacity * 255));
-      }
-      break;
-    case "setOpacity":
-      {
-        const { opacity } = command;
-        assertValidOpacity(opacity);
-        dataView = new DataView(new ArrayBuffer(1));
-        dataView.setUint8(0, Math.round(opacity * 255));
       }
       break;
     case "selectFillColor":
@@ -1720,19 +1685,6 @@ export function parseDisplayContextCommands(
           command = { type, colorIndex, color: { r, g, b } };
         }
         break;
-      case "setColorOpacity":
-        {
-          const colorIndex = dataView.getUint8(offset++);
-          const opacity = dataView.getUint8(offset++) / 255;
-          command = { type, colorIndex, opacity };
-        }
-        break;
-      case "setOpacity":
-        {
-          const opacity = dataView.getUint8(offset++) / 255;
-          command = { type, opacity };
-        }
-        break;
       case "selectFillColor":
         {
           const fillColorIndex = dataView.getUint8(offset++);
@@ -2504,8 +2456,6 @@ type DrawDisplayContextCommandType =
 
 const StateDisplayContextCommandTypes = [
   "setColor",
-  "setColorOpacity",
-  "setOpacity",
 
   "selectBackgroundColor",
   "selectFillColor",
@@ -2942,11 +2892,18 @@ export function serializeContextState(
         });
         break;
       case "spriteSheetName":
-        contextCommands.push({
-          type: "selectSpriteSheet",
-          spriteSheetIndex:
-            displayManager.spriteSheetIndices[state[difference]],
-        });
+        {
+          const spriteSheetIndex =
+            displayManager.spriteSheetIndices[state[difference]];
+          if (spriteSheetIndex == undefined) {
+            // not on this device (yet), eg just reconnected: it's selected again once it's uploaded
+            logger.log(
+              `skipping selectSpriteSheet "${state[difference]}" - not uploaded yet`,
+            );
+            break;
+          }
+          contextCommands.push({ type: "selectSpriteSheet", spriteSheetIndex });
+        }
         break;
     }
   });

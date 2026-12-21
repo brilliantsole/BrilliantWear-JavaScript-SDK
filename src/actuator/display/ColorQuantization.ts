@@ -365,3 +365,42 @@ export function quantizeRgba(
   }
   return { palette: paletteRgb, indices };
 }
+
+/**
+ * whether colors are shades of one color, darkest to brightest (eg gray e-ink levels, or greens on green-only
+ * glasses): each is the brightest one scaled down, within a little rounding
+ */
+function areShadesOfOneColor(colors: RGB[]) {
+  const brightest = colors.reduce((a, b) => (b[0] + b[1] + b[2] > a[0] + a[1] + a[2] ? b : a));
+  const brightestLengthSquared = brightest[0] ** 2 + brightest[1] ** 2 + brightest[2] ** 2;
+  if (brightestLengthSquared == 0) {
+    return true;
+  }
+  return colors.every((color) => {
+    const k = (color[0] * brightest[0] + color[1] * brightest[1] + color[2] * brightest[2]) / brightestLengthSquared;
+    return color.every((channel, index) => Math.abs(channel - k * brightest[index]) <= 16);
+  });
+}
+
+/**
+ * The fixed color a color shows as, on a display that can only show fixedColors (eg e-ink): for shades of one color
+ * (gray levels, greens on green-only glasses), the one as bright (so white is the brightest, black the darkest, and
+ * red something in between); otherwise the one that looks closest (eg orange is red on black/white/red e-ink)
+ */
+export function getNearestFixedColor(color: RGB, fixedColors: RGB[]): RGB {
+  const lab = new Float32Array(3 * (fixedColors.length + 1));
+  srgbToOklab(color[0], color[1], color[2], lab, 0);
+  fixedColors.forEach((fixedColor, index) => srgbToOklab(fixedColor[0], fixedColor[1], fixedColor[2], lab, 3 * (index + 1)));
+  const byLightness = areShadesOfOneColor(fixedColors);
+  let nearestIndex = 0;
+  let nearestDistance = Infinity;
+  fixedColors.forEach((_, index) => {
+    const offset = 3 * (index + 1);
+    const distance = byLightness ? Math.abs(lab[offset] - lab[0]) : distanceSquared(lab, 0, lab, offset);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearestIndex = index;
+    }
+  });
+  return fixedColors[nearestIndex];
+}

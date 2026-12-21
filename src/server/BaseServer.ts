@@ -913,7 +913,6 @@ abstract class BaseServer<ServerClient extends BaseServerClient> extends Listena
             new DataView(
               serializeDisplayContextCommands(device.displayManager, [
                 ...device.displayManager.serializeColors(),
-                ...device.displayManager.serializeOpacities(),
                 ...device.displayManager.serializeContextState(),
               ]),
             ),

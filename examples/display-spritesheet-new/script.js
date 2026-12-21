@@ -69,7 +69,6 @@ const state = {
   /** edited since it was made (so remaking it asks first) */
   isEdited: false,
   colors: [...defaultColors],
-  opacities: defaultColors.map(() => 1),
   selectedSprite: undefined,
 };
 let saveTimeout;
@@ -554,12 +553,9 @@ const commitEditor = () => {
   const sprite = getSprite(state.selectedSprite);
   if (!sprite) return;
   const commands = editor.getCommands();
-  const colorsChanged =
-    JSON.stringify(editor.doc.colors) != JSON.stringify(state.colors) ||
-    JSON.stringify(editor.doc.opacities) != JSON.stringify(state.opacities);
+  const colorsChanged = JSON.stringify(editor.doc.colors) != JSON.stringify(state.colors);
   if (colorsChanged) {
     state.colors = [...editor.doc.colors];
-    state.opacities = [...editor.doc.opacities];
   }
   if (JSON.stringify(commands) != JSON.stringify(sprite.commands)) {
     sprite.commands = commands;
@@ -589,7 +585,6 @@ const selectSprite = (name) => {
   editor.load(
     {
       colors: state.colors,
-      opacities: state.opacities,
       blocks: sprite ? commandsToBlocks(sprite.commands, editor.createBlock) : [],
     },
     { resetHistory: true },
@@ -795,7 +790,6 @@ const drawPreview = async (display) => {
   if (!sheet || !display.spriteSheets[sheet.name]) return;
   const settings = getPreviewSettings();
   state.colors.forEach((color, index) => display.setColor(index, color));
-  state.opacities.forEach((opacity, index) => display.setColorOpacity(index, opacity));
   if (settings.mode == "text") display.setColor(textColorIndex, settings.textColor);
 
   const lineHeight = sheet.metrics?.lineHeight ?? Math.max(...sheet.sprites.map((sprite) => sprite.height));
@@ -923,7 +917,6 @@ const start = async () => {
   setPreviewSettings(saved?.preview);
   if (!textInput.value) textInput.value = characterPresets[sampleSelect.value]?.sample ?? characterPresets.ascii.sample;
   if (saved?.colors) state.colors = saved.colors;
-  if (saved?.opacities) state.opacities = saved.opacities;
   if (saved?.sheet) {
     state.sheet = saved.sheet;
     state.source = saved.source ?? "blank";
